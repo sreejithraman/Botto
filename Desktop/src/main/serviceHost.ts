@@ -6,6 +6,7 @@ import type { BottoService } from "../contract/service.ts";
 import { type CredentialStore, EngineBottoService } from "../core/engineService.ts";
 import { FakeBottoService } from "../fake/fakeService.ts";
 import { isFakeSeedName } from "../fake/seed.ts";
+import { currentPlatform } from "../platform/index.ts";
 import { supervisedAccess, supervisedEngine } from "./engine/service.ts";
 import type { EngineSupervisor } from "./engine/supervisor.ts";
 
@@ -72,29 +73,37 @@ export function createService(settings: ServiceSettings, engine?: EngineSupervis
 
 /**
  * The local pairing, encrypted with Electron `safeStorage` (the Keychain on
- * macOS). Without encryption it stays in memory, and the app pairs again on
- * its next launch.
+ * macOS) through its asynchronous API, so a slow Keychain never stalls the main
+ * process. Without a secret store or encryption it stays in memory, and the app
+ * pairs again on its next launch.
  */
 function safeStorageCredentials(path: string): CredentialStore {
   let memory: string | undefined;
+  const store = currentPlatform().hasSecretStore();
+  const encrypted = async () => store && (await safeStorage.isAsyncEncryptionAvailable().catch(() => false));
+  const write = async (value: string) => {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, await safeStorage.encryptStringAsync(value), { mode: 0o600 });
+  };
   return {
     load: async () => {
-      if (!safeStorage.isEncryptionAvailable()) return memory;
+      if (!(await encrypted())) return memory;
       const sealed = await readFile(path).catch(() => undefined);
       if (!sealed) return undefined;
       try {
-        return safeStorage.decryptString(sealed);
+        const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(sealed);
+        if (shouldReEncrypt) await write(result).catch(() => {});
+        return result;
       } catch {
         return undefined;
       }
     },
     save: async (value) => {
-      if (!safeStorage.isEncryptionAvailable()) {
+      if (!(await encrypted())) {
         memory = value;
         return;
       }
-      await mkdir(dirname(path), { recursive: true });
-      await writeFile(path, safeStorage.encryptString(value), { mode: 0o600 });
+      await write(value);
     },
     clear: async () => {
       memory = undefined;

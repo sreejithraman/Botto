@@ -18,6 +18,11 @@ export interface DesktopPlatform {
   applicationMenu(appName: string): MenuItemConstructorOptions[];
   /** Opens the system terminal app. */
   openTerminal(): Promise<void>;
+  /**
+   * Whether the system's secret store can hold the local pairing without asking.
+   * When it can't, the pairing stays in memory and the app pairs again next launch.
+   */
+  hasSecretStore(): boolean;
   /** Marks a file Botto wrote as downloaded, so the system and the apps that open it treat it as untrusted. */
   markDownloaded(path: string): Promise<void>;
   readonly engine: EnginePlatform;

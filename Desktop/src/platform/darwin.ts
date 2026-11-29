@@ -1,5 +1,8 @@
 import { shell } from "electron";
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 
 import type { DesktopPlatform } from "./index.ts";
@@ -29,6 +32,8 @@ export const darwinPlatform: DesktopPlatform = {
     { role: "viewMenu" },
     { role: "windowMenu" },
   ],
+  // Without the user's keychains, safeStorage waits on a prompt to create one, and that holds the app open.
+  hasSecretStore: () => existsSync(join(homedir(), "Library", "Keychains")),
   markDownloaded: async (path) => {
     // The quarantine flag makes Gatekeeper and apps such as Office open the file as a download.
     const stamp = Math.floor(Date.now() / 1000).toString(16);

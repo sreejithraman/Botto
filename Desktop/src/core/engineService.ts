@@ -267,7 +267,10 @@ export class EngineBottoService implements BottoService {
   /** Connects whenever the engine comes up, and stops trying while it is down. */
   private engineChanged(engine: Engine): void {
     if (engine.state === "running") {
-      if (!this.session?.ready) void this.connect().catch(() => {});
+      // After the supervisor's other listeners have heard it.
+      queueMicrotask(() => {
+        if (!this.session?.ready && this.options.engine?.engine.state === "running") void this.connect().catch(() => {});
+      });
       return;
     }
     if (engine.state === "starting") return;
