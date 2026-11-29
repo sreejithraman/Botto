@@ -1,8 +1,13 @@
 import { app, BrowserWindow, dialog, Menu, session } from "electron";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { currentPlatform } from "../platform/index.ts";
 import { appEntryURL, isAppSchemeURL, registerAppScheme, serveApp } from "./appProtocol.ts";
+import { engineLocation } from "./engine/config.ts";
+import { stopEngineWhenAppEnds } from "./engine/lifetime.ts";
+import { engineSettingsFile } from "./engine/settings.ts";
+import { EngineSupervisor } from "./engine/supervisor.ts";
 import { exposeBridge } from "./ipc.ts";
 import { unavailablePreviewHost } from "./preview.ts";
 import { hardenWebContents } from "./security.ts";
@@ -33,8 +38,19 @@ async function start(): Promise<void> {
   await app.whenReady();
   const platform = currentPlatform();
   let service;
+  let engine: EngineSupervisor | undefined;
   try {
-    service = createService(serviceSettings(process.env));
+    const settings = serviceSettings(process.env);
+    if (settings.kind === "engine") {
+      engine = new EngineSupervisor({
+        ...engineLocation(process.env, homedir()),
+        platform: platform.engine,
+        // Packaged, T3Engine/ sits in the app's Resources; from the repo, `npm run engine:stage` puts it in resources/.
+        resources: app.isPackaged ? process.resourcesPath : join(app.getAppPath(), "resources"),
+        settings: engineSettingsFile(app.getPath("userData")),
+      });
+    }
+    service = createService(settings, engine);
   } catch (error) {
     dialog.showErrorBox("Botto can't start", error instanceof Error ? error.message : String(error));
     app.exit(1);
@@ -58,15 +74,28 @@ async function start(): Promise<void> {
     serveApp(join(import.meta.dirname, "../renderer"));
   }
   exposeBridge({ service, preview: unavailablePreviewHost, platform, isAppURL });
+  // While the engine stops on the way out, no new window opens.
+  const ending = engine ? stopEngineWhenAppEnds(app, engine) : { exiting: false };
+  if (engine) {
+    let reported = "";
+    engine.subscribe((event) => {
+      if (event.type !== "engine") return;
+      const line = `Engine ${event.engine.state}${event.engine.reason ? `: ${event.engine.reason}` : ""}`;
+      if (line !== reported) console.info((reported = line));
+    });
+    void engine.start();
+  }
   Menu.setApplicationMenu(Menu.buildFromTemplate(platform.applicationMenu(app.name)));
 
   let window = createMainWindow(platform, entryURL);
   app.on("second-instance", () => {
+    if (ending.exiting) return;
     if (window.isDestroyed()) window = createMainWindow(platform, entryURL);
     if (window.isMinimized()) window.restore();
     window.focus();
   });
   app.on("activate", () => {
+    if (ending.exiting) return;
     if (BrowserWindow.getAllWindows().length === 0) window = createMainWindow(platform, entryURL);
   });
   app.on("window-all-closed", () => {

@@ -3,3 +3,5 @@ out/
 dist/
 test-results/
 playwright-report/
+/resources/T3Engine/
+/resources/.t3-engine.*

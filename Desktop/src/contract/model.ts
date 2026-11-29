@@ -266,8 +266,30 @@ export interface Connection {
   readonly reason?: string;
 }
 
+/** `LocalT3ServerManager.State`: the local T3 engine the app runs. */
+export type EngineState = "stopped" | "starting" | "running" | "failed";
+
+/** Addresses other devices can reach this computer's engine on, as `http://host:port` origins. */
+export interface EngineRoutes {
+  /** The local network address. */
+  readonly lan?: string;
+  /** The Tailscale address, when this computer is on a tailnet. */
+  readonly tailscale?: string;
+}
+
+/** The local engine. Its server log is read with `engineLog` and follows as `engineLog` events. */
+export interface Engine {
+  readonly state: EngineState;
+  /** Why the engine stopped or couldn't start, in plain words. Set when `failed`. */
+  readonly reason?: string;
+  /** The t3 executable chosen in Settings. Empty finds the bundled engine, then `t3` on PATH. */
+  readonly executableOverride: string;
+  readonly routes: EngineRoutes;
+}
+
 /** Everything a freshly loaded window needs before live events take over. */
 export interface ServiceSnapshot {
+  readonly engine: Engine;
   readonly connection: Connection;
   readonly bot?: Bot;
   readonly spaces: readonly Space[];
