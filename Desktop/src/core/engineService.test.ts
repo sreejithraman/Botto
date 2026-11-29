@@ -863,10 +863,9 @@ describe("the engine service", () => {
     await expect(service.startEngine()).rejects.toMatchObject({ code: "unavailable" });
   });
 
-  test("bot workspace operations wait for W4", async () => {
+  test("look editing remains unavailable", async () => {
     const { service } = await connected();
-    await expect(service.loadBrain()).rejects.toMatchObject({ code: "unavailable" });
-    expect(await service.listWorkflowRoutines()).toEqual([]);
+    await expect(service.setLook()).rejects.toMatchObject({ code: "unavailable" });
   });
 });
 

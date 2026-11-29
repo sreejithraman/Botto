@@ -229,6 +229,8 @@ export interface WorkflowRoutine {
   readonly id: string;
   readonly proposal: WorkflowRoutineProposal;
   readonly enabled: boolean;
+  /** The definition version the person saw when choosing to update the routine. */
+  readonly version: number;
 }
 
 /** `T3WorkflowRoutineQuestion`: a choice a running workflow routine asks for. */

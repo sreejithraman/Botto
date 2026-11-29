@@ -544,22 +544,28 @@ export class FakeBottoService implements BottoService, FakeControls {
   async turnOnWorkflowRoutine(proposal: WorkflowRoutineProposal): Promise<WorkflowRoutine> {
     this.begin("turnOnWorkflowRoutine");
     this.space(proposal.spaceId);
-    const routine: WorkflowRoutine = { id: proposal.id, proposal, enabled: true };
+    const routine: WorkflowRoutine = { id: proposal.id, proposal, enabled: true, version: 1 };
     this.workflowRoutines = [...this.workflowRoutines.filter((existing) => existing.id !== proposal.id), routine];
     return clone(routine);
   }
 
-  async setWorkflowRoutineEnabled(routineId: string, enabled: boolean): Promise<WorkflowRoutine> {
+  async setWorkflowRoutineEnabled(routine: WorkflowRoutine, enabled: boolean): Promise<WorkflowRoutine> {
     this.begin("setWorkflowRoutineEnabled");
-    const routine = { ...this.workflowRoutine(routineId), enabled };
-    this.workflowRoutines = this.workflowRoutines.map((existing) => (existing.id === routineId ? routine : existing));
-    return clone(routine);
+    const current = this.workflowRoutines.find((existing) => existing.id === routine.id);
+    const version = routine.enabled === enabled ? routine.version : routine.version + 1;
+    if (current?.version === version) return clone(current);
+    if (!current || current.version !== routine.version) throw workflowChanged();
+    const updated = { ...current, enabled, version };
+    this.workflowRoutines = this.workflowRoutines.map((existing) => (existing.id === routine.id ? updated : existing));
+    return clone(updated);
   }
 
-  async deleteWorkflowRoutine(routineId: string): Promise<void> {
+  async deleteWorkflowRoutine(routine: WorkflowRoutine): Promise<void> {
     this.begin("deleteWorkflowRoutine");
-    this.workflowRoutine(routineId);
-    this.workflowRoutines = this.workflowRoutines.filter((routine) => routine.id !== routineId);
+    const current = this.workflowRoutines.find((existing) => existing.id === routine.id);
+    if (!current) return;
+    if (current.version !== routine.version) throw workflowChanged();
+    this.workflowRoutines = this.workflowRoutines.filter((existing) => existing.id !== routine.id);
   }
 
   async listWorkflowRoutineActivity(spaceId: string): Promise<readonly WorkflowRoutineActivity[]> {
@@ -783,12 +789,6 @@ export class FakeBottoService implements BottoService, FakeControls {
     return found;
   }
 
-  private workflowRoutine(routineId: string): WorkflowRoutine {
-    const found = this.workflowRoutines.find((routine) => routine.id === routineId);
-    if (!found) throw notFound("That routine is gone.");
-    return found;
-  }
-
   private requireBot(): Bot {
     if (!this.bot) throw new BottoServiceError({ code: "unavailable", message: "Set up your bot first." });
     return this.bot;
@@ -858,4 +858,9 @@ function invalid(message: string): BottoServiceError {
 
 function notFound(message: string): BottoServiceError {
   return new BottoServiceError({ code: "notFound", message });
+}
+
+
+function workflowChanged(): BottoServiceError {
+  return new BottoServiceError({ code: "failed", message: "This Routine changed on the host. Refresh Routines and try again." });
 }

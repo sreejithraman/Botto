@@ -5,6 +5,9 @@
 // No provider is installed, so no model turn runs. The engine's default model
 // is set to one it can't start, which lets Spaces exist and a send be accepted:
 // the run then fails, as a turn would without a working provider.
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import type { BottoEvent } from "../../src/contract/service.ts";
@@ -59,6 +62,30 @@ describe.runIf(live)("Botto's engine service against a disposable pinned T3", { 
     expect(saved?.workspaceRoot).toBe(engine.workspaceRoot);
     expect(snapshot.engine.state).toBe("running");
     log(`paired with the engine's startup link and connected: project ${snapshot.bot?.id}, no models, no Spaces`);
+  });
+
+  test("bootstraps the brain and persists expected-text saves on the engine", async () => {
+    const brain = await service.loadBrain();
+    expect(brain).toEqual({
+      workspaceRoot: engine.workspaceRoot,
+      soulMarkdown: "# Soul\n\nBe a thoughtful, clear collaborator.\n",
+      memoryMarkdown: "# Memory\n\nKeep durable decisions and useful context here.\n",
+      skills: [],
+    });
+    const read = (name: string) => readFile(join(engine.workspaceRoot, name), "utf8");
+    const agents = await read("AGENTS.md");
+    expect(agents).toContain("You are Botto, one person's companion.");
+    expect(await read("CLAUDE.md")).toBe(agents);
+    log("fresh workspace bootstrapped bot.json, SOUL.md, MEMORY.md, AGENTS.md and CLAUDE.md");
+
+    const soulMarkdown = "# Soul\n\nBe curious and clear.\n";
+    const memoryMarkdown = "# Memory\n\nKeep the garden notes.\n";
+    await service.saveSoul(soulMarkdown, { expected: brain.soulMarkdown });
+    await service.saveMemory(memoryMarkdown, { expected: brain.memoryMarkdown });
+    expect(await service.loadBrain()).toMatchObject({ soulMarkdown, memoryMarkdown });
+    expect(await read("SOUL.md")).toBe(soulMarkdown);
+    expect(await read("MEMORY.md")).toBe(memoryMarkdown);
+    log("saved both brain files with expected text and read back the saved bytes through the service and on disk");
   });
 
   test("reconnects with the saved pairing, and re-pairs when the engine refuses it", async () => {

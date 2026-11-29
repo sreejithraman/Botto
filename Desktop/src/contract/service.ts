@@ -143,8 +143,8 @@ export interface BottoService {
     readonly spaceId: string;
   }): Promise<WorkflowRoutineProposal>;
   turnOnWorkflowRoutine(proposal: WorkflowRoutineProposal): Promise<WorkflowRoutine>;
-  setWorkflowRoutineEnabled(routineId: string, enabled: boolean): Promise<WorkflowRoutine>;
-  deleteWorkflowRoutine(routineId: string): Promise<void>;
+  setWorkflowRoutineEnabled(routine: WorkflowRoutine, enabled: boolean): Promise<WorkflowRoutine>;
+  deleteWorkflowRoutine(routine: WorkflowRoutine): Promise<void>;
   /** Recent runs in a Space. Changes for the selected Space follow as events. */
   listWorkflowRoutineActivity(spaceId: string): Promise<readonly WorkflowRoutineActivity[]>;
   answerWorkflowRoutineQuestion(question: WorkflowRoutineQuestion, choice: string): Promise<void>;
