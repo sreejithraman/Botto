@@ -139,10 +139,12 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   setEngine(state: Engine["state"], reason?: string): void {
     if (state !== "running") this.interruptTurns();
+    const resumes = state === "running" && this.engine.state !== "running";
     const { reason: _previous, ...engine } = this.engine;
     this.engine = state === "failed" && reason !== undefined ? { ...engine, state, reason } : { ...engine, state };
     this.connection = { state: state === "running" ? "connected" : "disconnected" };
     this.sync();
+    if (resumes) this.resumeQueuedTurns();
   }
 
   appendEngineLog(line: string): void {
@@ -166,6 +168,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.take("restartEngine");
     this.interruptTurns();
     this.setEngine("running");
+    this.resumeQueuedTurns();
   }
 
   async setEngineExecutable(path: string): Promise<void> {
@@ -687,6 +690,13 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.queuedAttachments.delete(next.id);
     this.setConversation({ ...conversation, queuedMessages: rest });
     this.startTurn(spaceId, next.text, attachments);
+  }
+
+  /** A started engine takes up messages that were waiting behind an interrupted turn. */
+  private resumeQueuedTurns(): void {
+    for (const conversation of [...this.conversations.values()]) {
+      if (!conversation.isWorking && conversation.queuedMessages.length > 0) this.startQueuedTurn(conversation.spaceId);
+    }
   }
 
   /** An engine that stops ends its running turns, as stopping each would. */

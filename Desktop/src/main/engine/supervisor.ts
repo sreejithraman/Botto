@@ -279,17 +279,18 @@ export class EngineSupervisor {
       if (current) this.receive(stripColors(line), command);
     });
     void command.exited.then(async (status) => {
-      // Output can still be in flight when the leader exits; give it a moment to arrive.
+      if (this.server === command) {
+        clearTimeout(this.startupTimer);
+        this.server = undefined;
+        this.startupLinks = new PairingOutput();
+        if (this.pairing) void this.end(this.pairing);
+        this.setState("failed", `T3 exited with status ${status}.`);
+      }
+      // Output can still be in flight when the leader exits; let it reach the log, then
+      // stop anything the leader left behind.
       await Promise.race([command.closed, delay(500)]);
       current = false;
-      if (this.server !== command) return;
-      clearTimeout(this.startupTimer);
-      this.server = undefined;
-      this.startupLinks = new PairingOutput();
-      // The leader is gone; stop anything it left behind, and any pairing in flight.
       void this.end(command);
-      if (this.pairing) void this.end(this.pairing);
-      this.setState("failed", `T3 exited with status ${status}.`);
     });
   }
 
@@ -305,7 +306,10 @@ export class EngineSupervisor {
   }
 
   private receive(line: string, command: EngineCommand): void {
-    if (this.server === command && this.startupLinks.consume(line)) {
+    // A run that has ended still shows its last lines, but its pairing lines no longer count.
+    const links = this.server === command ? this.startupLinks : new PairingOutput();
+    if (links.consume(line)) {
+      if (this.server !== command) return;
       const link = this.startupLinks.pairingURL;
       if (this.state === "starting" && link !== undefined && routePairingURL(link, this.loopbackOrigin) !== undefined) {
         clearTimeout(this.startupTimer);

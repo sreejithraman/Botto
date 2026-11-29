@@ -11,6 +11,10 @@ describe("server log", () => {
     for (const line of [
       "Token: ABCDEF",
       "  pairing token: abc",
+      "100% done redirect=%3Ftoken%3DLAKEGEJJQXMT",
+      "double %2523token%253DLAKEGEJJQXMT 100%",
+      'body: "{\\"token\\":\\"LAKEGEJJQXMT\\"}"',
+      "{'token': 'LAKEGEJJQXMT'}",
       "Pairing code: 1234",
       "see http://host:3774/pair#token=abc",
       "App: t3code://pair?pairingUrl=http%3A%2F%2Fhost%2Fpair%23token%3DABC",
@@ -18,7 +22,7 @@ describe("server log", () => {
       "open t3code://pair?token=ABC",
       "redirect=%3Ftoken%3DABC",
       "[23:59:00.540] INFO (#647): Pairing token: ABC",
-      '{"token":"ABC"}',
+      '{"token":"LAKEGEJJQXMT"}',
       "double %2523token%253DABC",
       "Your pairing code: 1234",
       "  █▀▀▀▀▀█ █ ▀▀██▀  ",
@@ -31,6 +35,8 @@ describe("server log", () => {
     expect(isLoggable("Tokenizer ready; 3 codes loaded")).toBe(true);
     expect(isLoggable("bad escape %E0%A4%A")).toBe(true);
     expect(isLoggable("  code: 'EADDRINUSE',")).toBe(true);
+    expect(isLoggable("SyntaxError: Unexpected token : in JSON at position 5")).toBe(true);
+    expect(isLoggable("Uploaded 100% of the files")).toBe(true);
   });
 
   it("keeps the identity line and the most recent output", () => {

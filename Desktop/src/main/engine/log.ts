@@ -3,8 +3,16 @@ export const serverLogLines = 100;
 const lineLength = 1_000;
 const ansiEscape = /\u001B\[[0-9;]*m/g;
 const qrBlocks = /[▀▄█]/;
-/** A token or pairing code anywhere in a line: a label, a JSON field, or a URL parameter. */
-const credential = /\b(?:pairing\s+)?token"?\s*[:=]|\bpairing\s+code\s*[:=]|[?&#]token=/i;
+/** Ways the CLI or a log line can carry a pairing token or code. */
+const credentials = [
+  // A label line, as `t3 serve` prints: "Token: ...".
+  /^(?:pairing\s+)?token\s*:/i,
+  /\bpairing\s+(?:token|code)\s*[:=]/i,
+  // A token value, plain or in (escaped) JSON; "Unexpected token : in JSON" isn't one.
+  /\btoken\\?["']?\s*[:=]\s*\\?["']?[\w.~+/-]{6,}/i,
+  // A URL parameter or fragment.
+  /[?&#]token=/i,
+];
 
 /** Removes terminal colors from one line of engine output. */
 export function stripColors(line: string): string {
@@ -17,15 +25,13 @@ export function stripColors(line: string): string {
  */
 export function isLoggable(line: string): boolean {
   const text = line.trim();
-  return text !== "" && !qrBlocks.test(line) && ![text, decoded(text), decoded(decoded(text))].some((form) => credential.test(form));
+  const forms = [text, percentDecoded(text), percentDecoded(percentDecoded(text))];
+  return text !== "" && !qrBlocks.test(line) && !forms.some((form) => credentials.some((pattern) => pattern.test(form)));
 }
 
-function decoded(text: string): string {
-  try {
-    return decodeURIComponent(text);
-  } catch {
-    return text;
-  }
+/** Decodes %XX escapes one level, leaving anything else (a stray %) as it is. */
+function percentDecoded(text: string): string {
+  return text.replace(/%([0-9a-f]{2})/gi, (_match, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
 }
 
 /** The engine's recent output, newest last, after one line naming which engine runs. */

@@ -474,4 +474,16 @@ describe("FakeBottoService engine", () => {
     expect(snapshot.conversation).toMatchObject({ isWorking: false, activity: { reaction: "failed" } });
     expect(snapshot.spaces.find((space) => space.id === "thread-lisbon")?.status).toBe("idle");
   });
+
+  it("takes up queued messages when the engine comes back", async () => {
+    const service = new FakeBottoService({ now, replyDelayMs: 10_000 });
+    await service.selectSpace("thread-lisbon");
+    await service.send({ spaceId: "thread-lisbon", text: "First", attachments: [] });
+    await service.send({ spaceId: "thread-lisbon", text: "Second", attachments: [] });
+    await service.restartEngine();
+    const conversation = (await service.snapshot()).conversation;
+    expect(conversation?.isWorking).toBe(true);
+    expect(conversation?.queuedMessages).toEqual([]);
+    expect(conversation?.messages.at(-1)?.text).toBe("Second");
+  });
 });

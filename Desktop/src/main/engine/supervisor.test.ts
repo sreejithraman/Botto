@@ -190,6 +190,17 @@ describe("EngineSupervisor", () => {
     expect(states()).toEqual(["starting", "running", "stopped", "starting", "running", "stopped"]);
   });
 
+  it("reports a dead engine at once and still logs its last words", async () => {
+    executable(join(bin, "t3"), `#!/bin/sh\necho "Pairing URL: http://127.0.0.1:1/pair#token=x"\n( /bin/sleep 0.2; echo "late: address in use" ) &\nexit 4\n`);
+    const { engine, states } = supervisor();
+    await engine.start();
+    await until(() => engine.engine.state === "failed");
+    expect(engine.engine.reason).toBe("T3 exited with status 4.");
+    await until(() => engine.log.includes("late: address in use"));
+    expect(states()).not.toContain("stopped");
+    await expect(engine.mintPairingLink()).rejects.toMatchObject({ code: "serverStopped" });
+  });
+
   it("still stops when a listener throws", async () => {
     const { engine } = supervisor();
     await engine.start();
