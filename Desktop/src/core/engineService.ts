@@ -741,6 +741,8 @@ export class EngineBottoService implements BottoService {
       // A host that can't hold a Main Space yet (no model, a refused command) still connects.
       await this.ensureMain(session).catch(() => {});
       this.check(attempt);
+      // The steps above swallow their errors, so a session that ended meanwhile stops here, keeping its Space wanted.
+      this.requireAlive(session);
       const wanted = this.wantedSpaceId;
       if (wanted && this.listed(session, wanted)) {
         // A Space that fails to open is retired (and forgotten) in `attach`; a lost session keeps it wanted.
@@ -750,8 +752,7 @@ export class EngineBottoService implements BottoService {
       }
       this.check(attempt);
       // A session that already ended doesn't save its pairing (its project may be gone).
-      if (this.session !== session) throw session.failure ?? new WireError({ kind: "closed" });
-      if (session.failure) throw session.failure;
+      this.requireAlive(session);
       const saved = JSON.stringify(session.pairing);
       await this.credential(attempt, () => this.options.credentials.save(saved).catch(() => {}));
       this.check(attempt);
@@ -1084,7 +1085,8 @@ export class EngineBottoService implements BottoService {
    * Windows hear that nothing is open once the service is ready.
    */
   private retire(session: Session, selection: Selection, options?: { readonly keep?: boolean }): void {
-    if (session.selection !== selection) return;
+    // A session that ended keeps its Space wanted, so the next connection reopens it.
+    if (this.session !== session || session.selection !== selection) return;
     this.closeSelection(session);
     if (options?.keep) this.wantedSpaceId = selection.spaceId;
     else if (this.wantedSpaceId === selection.spaceId) this.wantedSpaceId = undefined;
@@ -1411,6 +1413,12 @@ export class EngineBottoService implements BottoService {
     const next = this.credentialWork.then(run, run);
     this.credentialWork = next.catch(() => {});
     return next;
+  }
+
+  /** A connecting session that ended, or failed, ends its attempt with that failure. */
+  private requireAlive(session: Session): void {
+    if (this.session !== session) throw session.failure ?? new WireError({ kind: "closed" });
+    if (session.failure) throw session.failure;
   }
 
   private check(attempt: number): void {

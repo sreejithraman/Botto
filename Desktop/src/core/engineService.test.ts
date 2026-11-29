@@ -589,6 +589,21 @@ describe("the engine service", () => {
     await service.disconnect();
   });
 
+  test("a connection dropped before it reopens the open Space still reopens it next time", async () => {
+    const engine = new ScriptedEngine();
+    const { service } = await connected(engine, [5, 5]);
+    await service.selectSpace("lisbon");
+    const first = engine.sockets.at(-1)!;
+    engine.onRequest = (tag, socket) => {
+      if (tag === "orchestration.getArchivedShellSnapshot" && socket !== first && engine.sockets.length === 2) socket.drop();
+    };
+    first.drop();
+    await waitFor(async () => expect(engine.sockets.length).toBeGreaterThanOrEqual(3));
+    await waitFor(async () => expect((await service.snapshot()).connection.state).toBe("connected"));
+    expect((await service.snapshot()).selectedSpaceId).toBe("lisbon");
+    await service.disconnect();
+  });
+
   test("a connection whose project goes away while it starts doesn't save its pairing", async () => {
     const engine = new ScriptedEngine();
     engine.shells = [engine.shell("main", "Pip")];
