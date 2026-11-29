@@ -20,6 +20,19 @@ export interface DesktopPlatform {
   openTerminal(): Promise<void>;
   /** Marks a file Botto wrote as downloaded, so the system and the apps that open it treat it as untrusted. */
   markDownloaded(path: string): Promise<void>;
+  readonly engine: EnginePlatform;
+}
+
+/** Where the local engine comes from and which network routes reach it. */
+export interface EnginePlatform {
+  /** Whether the bundled engine runs on this computer. The pinned archive is Apple Silicon macOS only. */
+  readonly runsBundledEngine: boolean;
+  /** Directories searched for `t3` and `tailscale` after the PATH entries. */
+  readonly searchDirectories: readonly string[];
+  /** Whether a network interface can carry the LAN route. */
+  isLANInterface(name: string): boolean;
+  /** The interface whose address wins the LAN route, when it has one. */
+  readonly preferredLANInterface?: string;
 }
 
 export function currentPlatform(os: NodeJS.Platform = process.platform): DesktopPlatform {

@@ -38,4 +38,12 @@ export const darwinPlatform: DesktopPlatform = {
     const failure = await shell.openPath("/System/Applications/Utilities/Terminal.app");
     if (failure) throw new Error(failure);
   },
+  engine: {
+    runsBundledEngine: process.arch === "arm64",
+    // Apps opened from the Finder get a minimal PATH; Homebrew installs t3 and tailscale here.
+    searchDirectories: ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"],
+    // Wi-Fi and Ethernet are en*; Wi-Fi is usually en0.
+    isLANInterface: (name) => name.startsWith("en"),
+    preferredLANInterface: "en0",
+  },
 };

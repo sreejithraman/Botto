@@ -6,6 +6,8 @@ import type {
   Connection,
   Conversation,
   DownloadedFile,
+  Engine,
+  EngineRoutes,
   LookChoice,
   ModelOption,
   OutputFile,
@@ -35,6 +37,20 @@ import type {
  * replay it automatically (ADR 0005).
  */
 export interface BottoService {
+  // Engine
+
+  /** Starts the local engine. The `engine` event reports when it is running or why it failed. */
+  startEngine(): Promise<void>;
+  /** Stops the engine and every process it started. An engine launched outside Botto keeps running. */
+  stopEngine(): Promise<void>;
+  restartEngine(): Promise<void>;
+  /** Saves the t3 executable override; empty finds it automatically. It applies from the next start. */
+  setEngineExecutable(path: string): Promise<void>;
+  /** Looks again for the LAN and Tailscale routes. */
+  refreshEngineRoutes(): Promise<EngineRoutes>;
+  /** The server log: which engine runs, then its recent output, with pairing credentials left out. */
+  engineLog(): Promise<readonly string[]>;
+
   // Connection
 
   /** Current state for a window that has just loaded. Live changes follow as events. */
@@ -147,6 +163,9 @@ export interface BottoService {
 
 /** One live change. Each carries the whole new value, never a patch. */
 export type BottoEvent =
+  | { readonly type: "engine"; readonly engine: Engine }
+  /** The whole server log, as `engineLog` returns it. */
+  | { readonly type: "engineLog"; readonly lines: readonly string[] }
   | { readonly type: "connection"; readonly connection: Connection }
   | { readonly type: "bot"; readonly bot: Bot | null }
   | { readonly type: "spaces"; readonly spaces: readonly Space[] }
@@ -216,6 +235,12 @@ export type BottoServiceMethod = Exclude<keyof BottoService, "subscribe">;
  * so the bridge can never silently miss one.
  */
 export const bottoServiceMethods = Object.keys({
+  startEngine: true,
+  stopEngine: true,
+  restartEngine: true,
+  setEngineExecutable: true,
+  refreshEngineRoutes: true,
+  engineLog: true,
   snapshot: true,
   connect: true,
   disconnect: true,

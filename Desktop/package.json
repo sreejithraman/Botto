@@ -18,9 +18,11 @@
     "typecheck": "tsc -p tsconfig.contract.json && tsc -p tsconfig.node.json && tsc -p tsconfig.web.json && tsc -p tsconfig.e2e.json",
     "test": "vitest run",
     "test:e2e": "electron-vite build && playwright test",
+    "engine:stage": "../scripts/bundle-t3-engine.sh --embed resources",
     "package": "electron-vite build && electron-builder --dir --publish never",
     "check": "npm run typecheck && npm test && npm run test:e2e",
-    "package:smoke": "scripts/smoke-package.sh"
+    "package:smoke": "scripts/smoke-package.sh",
+    "package:engine-check": "python3 ../scripts/check-botto-desktop-sigterm.py dist/mac-arm64/Botto.app"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

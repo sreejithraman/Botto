@@ -73,3 +73,13 @@ After building the Apple Silicon app, run
 SIGTERM and Quit against the bundled engine. The test uses disposable data and
 verifies that a separately launched engine keeps responding in both cases. It
 also checks escalation when an engine's child ignores SIGTERM.
+
+Botto Desktop embeds the same `T3Engine/` folder: its electron-builder
+`afterPack` hook runs `scripts/bundle-t3-engine.sh --embed` on the packed app's
+`Contents/Resources`, before signing. After `npm run package` in `Desktop/`,
+`npm run package:engine-check` runs
+[`scripts/check-botto-desktop-sigterm.py`](../scripts/check-botto-desktop-sigterm.py)
+on `Desktop/dist/mac-arm64/Botto.app`. It covers the same cases (SIGTERM, Quit
+through the system quit event, a SIGTERM-resistant child, and an engine leader
+that exits on its own) with disposable data on free loopback ports, and runs in
+the `desktop` CI job.

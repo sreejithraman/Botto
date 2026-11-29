@@ -6,6 +6,8 @@ import type {
   Connection,
   Conversation,
   DownloadedFile,
+  Engine,
+  EngineRoutes,
   LookChoice,
   Message,
   ModelOption,
@@ -33,6 +35,8 @@ import { type FakeSeedName, fakeSeeds } from "./seed.ts";
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 const imageBytes = 10 * 1024 * 1024;
 const fileBytes = 25 * 1024 * 1024;
+const fakeRoutes: EngineRoutes = { lan: "http://192.168.1.20:3774", tailscale: "http://100.101.102.103:3774" };
+const fakeEngineLog = ["T3 engine: bundled (fake)", "T3 Code server is ready."];
 
 export interface FakeOptions {
   readonly seed?: FakeSeedName;
@@ -55,6 +59,13 @@ export interface FakeControls {
   reset(seed?: FakeSeedName): void;
   /** Drops or restores the connection, as the engine stopping would. */
   setConnection(connection: Connection): void;
+  /**
+   * Puts the engine in a state, as if it got there itself: running connects,
+   * anything else disconnects. `failed` with a reason is an engine that couldn't start.
+   */
+  setEngine(state: Engine["state"], reason?: string): void;
+  /** The engine prints a line to its server log. */
+  appendEngineLog(line: string): void;
   /** The bot says something in a Space, as a reply or a routine would. */
   receiveReply(spaceId: string, text: string): void;
 }
@@ -68,6 +79,8 @@ export class FakeBottoService implements BottoService, FakeControls {
   private readonly now: () => Date;
   private nextID = 1;
 
+  private engine: Engine = { state: "running", executableOverride: "", routes: {} };
+  private engineLines: string[] = [];
   private connection: Connection = { state: "disconnected" };
   private bot: Bot | undefined;
   private spaces: Space[] = [];
@@ -124,11 +137,60 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.reply(spaceId, text);
   }
 
+  setEngine(state: Engine["state"], reason?: string): void {
+    const { reason: _previous, ...engine } = this.engine;
+    this.engine = state === "failed" && reason !== undefined ? { ...engine, state, reason } : { ...engine, state };
+    this.connection = { state: state === "running" ? "connected" : "disconnected" };
+    this.sync();
+  }
+
+  appendEngineLog(line: string): void {
+    this.engineLines = [...this.engineLines, line].slice(-100);
+    this.sync();
+  }
+
+  // Engine
+
+  async startEngine(): Promise<void> {
+    this.take("startEngine");
+    if (this.engine.state !== "running" && this.engine.state !== "starting") this.setEngine("running");
+  }
+
+  async stopEngine(): Promise<void> {
+    this.take("stopEngine");
+    this.setEngine("stopped");
+  }
+
+  async restartEngine(): Promise<void> {
+    this.take("restartEngine");
+    this.setEngine("running");
+  }
+
+  async setEngineExecutable(path: string): Promise<void> {
+    this.take("setEngineExecutable");
+    if (typeof path !== "string") throw invalid("That isn't a path.");
+    this.engine = { ...this.engine, executableOverride: path.trim() };
+    this.sync();
+  }
+
+  async refreshEngineRoutes(): Promise<EngineRoutes> {
+    this.take("refreshEngineRoutes");
+    this.engine = { ...this.engine, routes: fakeRoutes };
+    this.sync();
+    return clone(fakeRoutes);
+  }
+
+  async engineLog(): Promise<readonly string[]> {
+    this.take("engineLog");
+    return clone(this.engineLines);
+  }
+
   // Connection
 
   async snapshot(): Promise<ServiceSnapshot> {
     const conversation = this.selectedSpaceId ? this.conversations.get(this.selectedSpaceId) : undefined;
     return clone({
+      engine: this.engine,
       connection: this.connection,
       spaces: this.spaces,
       ...(this.bot ? { bot: this.bot } : {}),
@@ -139,6 +201,9 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   async connect(_options?: { readonly pairAgain?: boolean }): Promise<void> {
     this.take("connect");
+    if (this.engine.state !== "running") {
+      throw new BottoServiceError({ code: "unavailable", message: "Start the engine first." });
+    }
     this.setConnection({ state: "connected" });
   }
 
@@ -548,6 +613,8 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.failures.clear();
     const seed = clone(fakeSeeds[seedName]);
     this.connection = { state: this.startsConnected ? "connected" : "disconnected" };
+    this.engine = { state: "running", executableOverride: "", routes: {} };
+    this.engineLines = [...fakeEngineLog];
     this.bot = seed.bot;
     this.spaces = [...seed.spaces];
     this.conversations = new Map(seed.conversations.map((conversation) => [conversation.spaceId, conversation]));
@@ -722,9 +789,12 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   /**
    * Tells the windows whatever changed since they were last told. A dropped
-   * connection tells them nothing but that; reconnecting catches them up.
+   * connection tells them nothing but that and the engine; reconnecting catches them up.
    */
   private sync(): void {
+    // The engine runs whether or not Botto is connected to it.
+    this.deliver({ type: "engine", engine: this.engine });
+    this.deliver({ type: "engineLog", lines: this.engineLines });
     this.deliver({ type: "connection", connection: this.connection });
     if (this.connection.state !== "connected") return;
     const spaceId = this.selectedSpaceId ?? null;

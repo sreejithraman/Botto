@@ -8,6 +8,8 @@ files:
   - out/**
   - package.json
 asar: true
+# Embeds the pinned T3 engine as Contents/Resources/T3Engine, as BottoMac ships it.
+afterPack: scripts/embed-engine.mjs
 mac:
   target: dir
   # Ad-hoc signature: Apple Silicon refuses to run an app whose signature broke during packaging.

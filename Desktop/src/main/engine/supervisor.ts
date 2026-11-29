@@ -1,0 +1,312 @@
+import { mkdirSync } from "node:fs";
+import { homedir, networkInterfaces } from "node:os";
+import { delimiter } from "node:path";
+
+import type { Engine, EngineRoutes, EngineState } from "../../contract/model.ts";
+import type { BottoEvent } from "../../contract/service.ts";
+import type { EnginePlatform } from "../../platform/index.ts";
+import { EngineCommand } from "./command.ts";
+import { EngineError } from "./errors.ts";
+import { describeEngine, executableSearchPath, findExecutable, resolveEngineExecutable } from "./executable.ts";
+import { ServerLog, stripColors } from "./log.ts";
+import { PairingOutput, routePairingURL } from "./pairing.ts";
+import { discoverRoutes, engineOrigin, type NetworkInterfaces, tailscaleAddress } from "./routes.ts";
+import type { EngineSettings } from "./settings.ts";
+
+export type EngineEvent = Extract<BottoEvent, { type: "engine" | "engineLog" }>;
+
+export interface EngineSupervisorOptions {
+  readonly port: number;
+  /** The engine's data folder, `~/.botto/t3-server` in production. */
+  readonly baseDirectory: string;
+  readonly platform: EnginePlatform;
+  /** The folder holding the bundled `T3Engine/`. Used only where the platform runs the bundled engine. */
+  readonly resources: string;
+  readonly settings: EngineSettings;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly home?: string;
+  readonly networkInterfaces?: () => NetworkInterfaces;
+  readonly timeouts?: {
+    /** How long `t3 serve` has to print its pairing URL. */
+    readonly startupMs?: number;
+    readonly pairingMs?: number;
+    readonly tailscaleMs?: number;
+    /** How long a stopped command has between SIGTERM and SIGKILL. */
+    readonly stopGraceMs?: number;
+    /** How often log changes are sent at most. */
+    readonly logEventMs?: number;
+  };
+}
+
+/**
+ * Runs the local T3 engine: `t3 serve --lan` on the engine port with the
+ * engine data folder, `t3 pair` for local pairing links, and route discovery.
+ * Every command it starts leads its own process group, and stopping stops the
+ * whole group, so an engine launched outside Botto keeps running.
+ *
+ * Start, stop and restart run one at a time, in the order they were asked for.
+ */
+export class EngineSupervisor {
+  readonly port: number;
+  readonly baseDirectory: string;
+  private readonly options: EngineSupervisorOptions;
+  private readonly searchDirectories: readonly string[];
+  private readonly childEnv: NodeJS.ProcessEnv;
+  private readonly listeners = new Set<(event: EngineEvent) => void>();
+  private readonly serverLog = new ServerLog();
+  private state: EngineState = "stopped";
+  private reason: string | undefined;
+  private routes: EngineRoutes = {};
+  private server: EngineCommand | undefined;
+  private pairing: EngineCommand | undefined;
+  private tailscale: EngineCommand | undefined;
+  private startupLinks = new PairingOutput();
+  private startupTimer: ReturnType<typeof setTimeout> | undefined;
+  private logTimer: ReturnType<typeof setTimeout> | undefined;
+  private queue: Promise<void> = Promise.resolve();
+
+  constructor(options: EngineSupervisorOptions) {
+    this.options = options;
+    this.port = options.port;
+    this.baseDirectory = options.baseDirectory;
+    const env = options.env ?? process.env;
+    this.searchDirectories = executableSearchPath(env["PATH"], options.platform.searchDirectories);
+    const childEnv: NodeJS.ProcessEnv = {};
+    for (const [key, value] of Object.entries(env)) {
+      // Electron's own switches, ELECTRON_RUN_AS_NODE above all, must not reach T3's runtime.
+      if (!key.startsWith("ELECTRON_")) childEnv[key] = value;
+    }
+    childEnv["PATH"] = this.searchDirectories.join(delimiter);
+    childEnv["NO_COLOR"] = "1";
+    this.childEnv = childEnv;
+  }
+
+  get engine(): Engine {
+    return {
+      state: this.state,
+      ...(this.reason !== undefined ? { reason: this.reason } : {}),
+      executableOverride: this.options.settings.executableOverride,
+      routes: this.routes,
+    };
+  }
+
+  /** Which engine runs, then its recent output, without pairing credentials. */
+  get log(): readonly string[] {
+    return this.serverLog.lines;
+  }
+
+  get loopbackOrigin(): string {
+    return engineOrigin("127.0.0.1", this.port);
+  }
+
+  /** Whether a process Botto started may still be running. */
+  get ownsProcesses(): boolean {
+    return this.server !== undefined || this.pairing !== undefined || this.tailscale !== undefined;
+  }
+
+  subscribe(listener: (event: EngineEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  start(): Promise<void> {
+    return this.serialize(async () => this.launch());
+  }
+
+  stop(): Promise<void> {
+    return this.serialize(() => this.terminate());
+  }
+
+  restart(): Promise<void> {
+    return this.serialize(async () => {
+      await this.terminate();
+      this.launch();
+    });
+  }
+
+  /** Saves the executable override. It applies from the next start, as in BottoMac. */
+  setExecutableOverride(path: string): void {
+    this.options.settings.setExecutableOverride(path.trim());
+    this.emitEngine();
+  }
+
+  /** The pairing URL `t3 serve` printed at startup, once. Later links come from `mintPairingLink`. */
+  takeStartupPairingLink(): string | undefined {
+    const link = this.startupLinks.pairingURL;
+    this.startupLinks = new PairingOutput();
+    return link;
+  }
+
+  /** Runs `t3 pair` for a new pairing URL. It names the engine's LAN address; `routePairingURL` moves it. */
+  async mintPairingLink(): Promise<string> {
+    const server = this.server;
+    if (this.state !== "running" || !server) throw new EngineError("serverStopped");
+    if (this.pairing) throw new EngineError("pairingInProgress");
+    let command: EngineCommand;
+    try {
+      command = new EngineCommand({
+        executable: server.executable,
+        args: ["pair", "--base-dir", this.baseDirectory],
+        cwd: this.baseDirectory,
+        env: this.childEnv,
+        ...this.grace(),
+      });
+    } catch {
+      throw new EngineError("pairingFailed");
+    }
+    this.pairing = command;
+    const links = new PairingOutput();
+    let status: number | undefined;
+    try {
+      status = await command.collect(this.options.timeouts?.pairingMs ?? 12_000, (line) => links.consume(stripColors(line)));
+    } finally {
+      this.pairing = undefined;
+    }
+    if (this.server !== server || this.state !== "running") throw new EngineError("serverStopped");
+    const link = links.pairingURL;
+    if (status !== 0 || link === undefined || routePairingURL(link, this.loopbackOrigin) === undefined) {
+      throw new EngineError("pairingFailed");
+    }
+    return link;
+  }
+
+  /** Looks for LAN and Tailscale addresses, asking the Tailscale CLI when no interface has one. */
+  async refreshRoutes(): Promise<EngineRoutes> {
+    const interfaces = (this.options.networkInterfaces ?? networkInterfaces)();
+    this.setRoutes(discoverRoutes(interfaces, this.port, this.options.platform));
+    if (this.routes.tailscale !== undefined || this.tailscale) return this.routes;
+    const executable = findExecutable("tailscale", this.searchDirectories);
+    if (executable === undefined) return this.routes;
+    let command: EngineCommand;
+    try {
+      command = new EngineCommand({ executable, args: ["ip", "-4"], env: this.childEnv, ...this.grace() });
+    } catch {
+      return this.routes;
+    }
+    this.tailscale = command;
+    const lines: string[] = [];
+    try {
+      const status = await command.collect(this.options.timeouts?.tailscaleMs ?? 4_000, (line) => lines.push(line));
+      const address = status === 0 ? tailscaleAddress(lines) : undefined;
+      if (address !== undefined) this.setRoutes({ ...this.routes, tailscale: engineOrigin(address, this.port) });
+    } finally {
+      this.tailscale = undefined;
+    }
+    return this.routes;
+  }
+
+  private serialize(operation: () => Promise<void>): Promise<void> {
+    const next = this.queue.then(operation);
+    this.queue = next.catch(() => {});
+    return next;
+  }
+
+  private launch(): void {
+    if (this.server) return;
+    this.startupLinks = new PairingOutput();
+    this.serverLog.reset();
+    this.setState("starting");
+    let command: EngineCommand;
+    try {
+      const executable = resolveEngineExecutable({
+        override: this.options.settings.executableOverride,
+        ...(this.options.platform.runsBundledEngine ? { resources: this.options.resources } : {}),
+        searchDirectories: this.searchDirectories,
+        home: this.options.home ?? homedir(),
+      });
+      this.serverLog.reset(describeEngine(executable));
+      this.emitLog();
+      mkdirSync(this.baseDirectory, { recursive: true, mode: 0o700 });
+      command = new EngineCommand({
+        executable: executable.path,
+        args: ["serve", "--port", String(this.port), "--lan", "--base-dir", this.baseDirectory],
+        cwd: this.baseDirectory,
+        env: this.childEnv,
+        ...this.grace(),
+      });
+    } catch (error) {
+      this.emitLog();
+      this.setState("failed", error instanceof Error ? error.message : String(error));
+      return;
+    }
+    this.server = command;
+    this.startupTimer = setTimeout(() => {
+      void this.serialize(async () => {
+        if (this.server !== command || this.state !== "starting") return;
+        await this.terminate();
+        this.setState("failed", "T3 did not print a pairing URL within 30 seconds.");
+      });
+    }, this.options.timeouts?.startupMs ?? 30_000);
+    command.onLine((line) => {
+      if (this.server === command) this.receive(stripColors(line));
+    });
+    void command.exited.then((status) => {
+      if (this.server !== command) return;
+      clearTimeout(this.startupTimer);
+      this.server = undefined;
+      this.startupLinks = new PairingOutput();
+      // The leader is gone; stop anything it left behind, and any pairing in flight.
+      void command.stop();
+      void this.pairing?.stop();
+      this.setState("failed", `T3 exited with status ${status}.`);
+    });
+  }
+
+  private async terminate(): Promise<void> {
+    clearTimeout(this.startupTimer);
+    const running = [this.server, this.pairing, this.tailscale];
+    this.server = undefined;
+    this.startupLinks = new PairingOutput();
+    this.setState("stopped");
+    await Promise.all(running.map((command) => command?.stop()));
+  }
+
+  private receive(line: string): void {
+    if (this.startupLinks.consume(line)) {
+      const link = this.startupLinks.pairingURL;
+      if (this.state === "starting" && link !== undefined && routePairingURL(link, this.loopbackOrigin) !== undefined) {
+        clearTimeout(this.startupTimer);
+        this.setState("running");
+        void this.refreshRoutes().catch(() => {});
+      }
+      return;
+    }
+    if (this.serverLog.append(line)) this.scheduleLog();
+  }
+
+  private grace(): { stopGraceMs?: number } {
+    const ms = this.options.timeouts?.stopGraceMs;
+    return ms === undefined ? {} : { stopGraceMs: ms };
+  }
+
+  private setState(state: EngineState, reason?: string): void {
+    if (this.state === state && this.reason === reason) return;
+    this.state = state;
+    this.reason = reason;
+    this.emitEngine();
+  }
+
+  private setRoutes(routes: EngineRoutes): void {
+    if (routes.lan === this.routes.lan && routes.tailscale === this.routes.tailscale) return;
+    this.routes = routes;
+    this.emitEngine();
+  }
+
+  private emitEngine(): void {
+    this.emit({ type: "engine", engine: this.engine });
+  }
+
+  private scheduleLog(): void {
+    this.logTimer ??= setTimeout(() => this.emitLog(), this.options.timeouts?.logEventMs ?? 100);
+  }
+
+  private emitLog(): void {
+    clearTimeout(this.logTimer);
+    this.logTimer = undefined;
+    this.emit({ type: "engineLog", lines: this.log });
+  }
+
+  private emit(event: EngineEvent): void {
+    for (const listener of this.listeners) listener(event);
+  }
+}

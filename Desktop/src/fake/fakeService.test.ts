@@ -411,3 +411,55 @@ function seededRandom(seed: number): () => number {
     return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+describe("FakeBottoService engine", () => {
+  it("starts with a running engine and its server log", async () => {
+    const service = new FakeBottoService({ now });
+    const snapshot = await service.snapshot();
+    expect(snapshot.engine).toEqual({ state: "running", executableOverride: "", routes: {} });
+    expect(await service.engineLog()).toContain("T3 Code server is ready.");
+  });
+
+  it("disconnects when the engine stops, and reconnects when it starts", async () => {
+    const service = new FakeBottoService({ now });
+    const events = record(service);
+    await service.stopEngine();
+    expect((await service.snapshot()).connection.state).toBe("disconnected");
+    expect((await rejection(service.connect())).code).toBe("unavailable");
+    await service.startEngine();
+    const snapshot = await service.snapshot();
+    expect(snapshot.engine.state).toBe("running");
+    expect(snapshot.connection.state).toBe("connected");
+    expect(events.filter((event) => event.type === "engine").map((event) => event.type === "engine" && event.engine.state)).toEqual([
+      "stopped",
+      "running",
+    ]);
+  });
+
+  it("can fail to start with a reason, for first-run and recovery screens", async () => {
+    const service = new FakeBottoService({ now });
+    service.setEngine("failed", "T3 exited with status 1.");
+    expect((await service.snapshot()).engine).toMatchObject({ state: "failed", reason: "T3 exited with status 1." });
+    service.failNext("startEngine", { code: "failed", message: "Couldn’t find t3." });
+    expect((await rejection(service.startEngine())).message).toBe("Couldn’t find t3.");
+    await service.restartEngine();
+    expect((await service.snapshot()).engine).toEqual({ state: "running", executableOverride: "", routes: {} });
+  });
+
+  it("keeps the executable override, routes and log lines, and tells windows while disconnected", async () => {
+    const service = new FakeBottoService({ now });
+    service.setConnection({ state: "disconnected" });
+    const events = record(service);
+    await service.setEngineExecutable(" /opt/t3 ");
+    expect(await service.refreshEngineRoutes()).toEqual({
+      lan: "http://192.168.1.20:3774",
+      tailscale: "http://100.101.102.103:3774",
+    });
+    service.appendEngineLog("INFO listening");
+    expect((await service.engineLog()).at(-1)).toBe("INFO listening");
+    expect(events.at(-1)).toMatchObject({ type: "engineLog" });
+    const window = events.reduce(applyEvent, { ...(await new FakeBottoService({ now }).snapshot()) });
+    expect(window.engine).toEqual((await service.snapshot()).engine);
+    expect(window.engine.executableOverride).toBe("/opt/t3");
+  });
+});

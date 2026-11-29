@@ -1,11 +1,14 @@
 import type { BottoService } from "../contract/service.ts";
 import { FakeBottoService } from "../fake/fakeService.ts";
 import { isFakeSeedName } from "../fake/seed.ts";
+import { engineOnlyService } from "./engine/service.ts";
+import type { EngineSupervisor } from "./engine/supervisor.ts";
 
 /**
  * Which `BottoService` the app runs on. This is the one fixture flag the
  * Playwright seam sets: `fake` is the in-memory fake every screen proves
- * itself on; `engine` will be the TypeScript T3 client against a real engine.
+ * itself on, with no engine; `engine` runs the real engine (and, once it
+ * exists, the TypeScript T3 client against it).
  */
 export type ServiceKind = "fake" | "engine";
 
@@ -30,7 +33,8 @@ export function serviceSettings(env: NodeJS.ProcessEnv): ServiceSettings {
   };
 }
 
-export function createService(settings: ServiceSettings): BottoService {
+/** `engine` is the supervisor the `engine` kind runs on; the fake simulates its own. */
+export function createService(settings: ServiceSettings, engine?: EngineSupervisor): BottoService {
   switch (settings.kind) {
     case "fake": {
       if (settings.fakeSeed !== undefined && !isFakeSeedName(settings.fakeSeed)) {
@@ -45,6 +49,8 @@ export function createService(settings: ServiceSettings): BottoService {
       return fake;
     }
     case "engine":
-      throw new Error("The engine service isn't built yet. Run with BOTTO_DESKTOP_SERVICE=fake.");
+      if (!engine) throw new Error("The engine service needs the engine supervisor.");
+      // The T3 client replaces this, spreading in engineOperations.
+      return engineOnlyService(engine);
   }
 }

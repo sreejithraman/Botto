@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""Exercise Botto Desktop's Quit and SIGTERM paths with its bundled engine.
+
+The Electron twin of check-botto-mac-sigterm.py. It runs the packaged app on
+the engine service with disposable data on free loopback ports, never ~/.botto
+or ports 3774 and 3775.
+"""
+
+import argparse
+import contextlib
+import json
+import os
+from pathlib import Path
+from shlex import quote
+import signal
+import socket
+import subprocess
+from tempfile import TemporaryDirectory
+import time
+from urllib.request import urlopen
+
+# Sends the app the same quit Apple event the Dock, Cmd-Q and logout send.
+QUIT_SOURCE = """
+import AppKit
+guard let pid = Int32(CommandLine.arguments[1]),
+      let app = NSRunningApplication(processIdentifier: pid), app.terminate() else { exit(1) }
+"""
+
+
+def wait_for(condition, timeout=5):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def free_port():
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        return listener.getsockname()[1]
+
+
+def responds(port):
+    try:
+        with urlopen(f"http://127.0.0.1:{port}/.well-known/t3/environment", timeout=0.4) as response:
+            return json.load(response)["orchestrationProtocolVersion"] == 2
+    except OSError:
+        return False
+
+
+def listening(port):
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.4):
+            return True
+    except OSError:
+        return False
+
+
+def processes():
+    output = subprocess.check_output(["/bin/ps", "-axo", "pid=,ppid=,pgid=,command="], text=True)
+    for line in output.splitlines():
+        fields = line.split(maxsplit=3)
+        if len(fields) == 4:
+            pid, parent, group, command = fields
+            yield int(pid), int(parent), int(group), command
+
+
+def engine_processes(base):
+    argument = f"--base-dir {base}"
+    return [row for row in processes() if argument in row[3] and "/T3Engine/t3 serve " in row[3]]
+
+
+def app_log(directory):
+    log = directory / "app.log"
+    return log.read_text() if log.exists() else ""
+
+
+@contextlib.contextmanager
+def launch(argv, home, extra_env=None, output=None):
+    home.mkdir()
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "CFFIXED_USER_HOME": str(home), "TMPDIR": str(home)}
+    env.update(extra_env or {})
+    sink = output.open("w") if output else subprocess.DEVNULL
+    try:
+        with subprocess.Popen(
+            argv, env=env, start_new_session=True, stdin=subprocess.DEVNULL, stdout=sink, stderr=sink,
+        ) as process:
+            try:
+                yield process
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(process.pid, signal.SIGKILL)
+                        process.wait(timeout=5)
+    finally:
+        if output:
+            sink.close()
+
+
+def exercise(app_executable, engine, quit_helper, directory, action, override=None):
+    directory.mkdir()
+    other_port = free_port()
+    other_base = directory / "independent-data"
+    independent = [engine, "serve", "--host", "127.0.0.1", "--port", str(other_port), "--base-dir", other_base]
+    with launch(independent, directory / "independent-home") as other:
+        assert wait_for(lambda: responds(other_port), 30), "Independent engine did not start"
+        assert [row[0] for row in engine_processes(other_base)] == [other.pid]
+        port = free_port()
+        base = directory / "owned-data"
+        user_data = directory / "user-data"
+        user_data.mkdir()
+        if override is not None:
+            # The Settings override, saved where the app keeps it.
+            (user_data / "engine.json").write_text(json.dumps({"executableOverride": str(override)}))
+        app_env = {
+            "BOTTO_DESKTOP_SERVICE": "engine",
+            "BOTTO_DESKTOP_USER_DATA": str(user_data),
+            "BOTTO_DESKTOP_ENGINE_PORT": str(port),
+            "BOTTO_DESKTOP_ENGINE_DATA": str(base),
+        }
+        with launch([app_executable], directory / "app-home", app_env, directory / "app.log") as app:
+            resistant_pid = None
+            owned_group = None
+            try:
+                assert wait_for(lambda: engine_processes(base) or app.poll() is not None, 30)
+                assert app.poll() is None, f"Botto exited during startup:\n{app_log(directory)}"
+                (pid, parent, group, _), = engine_processes(base)
+                leader = pid if override is None else parent
+                assert leader == group and any(row[:3] == (group, app.pid, group) for row in processes()), (
+                    "Engine is outside the app's child group"
+                )
+                owned_group = group
+                if override is not None:
+                    child_pid = base / "resistant-pid"
+                    assert wait_for(lambda: child_pid.exists() and (base / "resistant-ready").exists()), (
+                        "SIGTERM-resistant child did not start"
+                    )
+                    resistant_pid = int(child_pid.read_text())
+                    assert any(row[0] == resistant_pid and row[2] == group for row in processes())
+                    print(f"Wrapped engine has a SIGTERM-responsive leader and a resistant child PID={resistant_pid}", flush=True)
+                assert wait_for(lambda: responds(port) or app.poll() is not None, 30) and app.poll() is None, (
+                    f"Bundled engine did not start:\n{app_log(directory)}"
+                )
+                assert wait_for(lambda: "Engine running" in app_log(directory), 30), (
+                    f"Botto never saw the engine running:\n{app_log(directory)}"
+                )
+                print(f"PATH=/usr/bin:/bin; {action}; app={app.pid}; bundled engine={pid}; group={group}; protocol=2", flush=True)
+                if action == "SIGTERM":
+                    app.send_signal(signal.SIGTERM)
+                elif action == "leader exit":
+                    os.kill(leader, signal.SIGTERM)
+                else:
+                    subprocess.run([quit_helper, str(app.pid)], check=True, timeout=10)
+
+                def owned_engine_stopped():
+                    return not any(row[2] == group for row in processes()) and not listening(port)
+
+                if action == "leader exit":
+                    stopped = wait_for(owned_engine_stopped)
+                    reported = wait_for(lambda: "Engine failed: T3 exited with status 0." in app_log(directory))
+                    still_running = app.poll() is None
+                    independent_alive = other.poll() is None and responds(other_port)
+                    print(f"{action}: owned process group and listener gone={stopped}; app still running={still_running}; "
+                          f"reported failure={reported}; independent engine PID={other.pid} still responds={independent_alive}",
+                          flush=True)
+                    assert stopped, f"{action} left the app-owned process group or listener"
+                    assert still_running and reported, f"{action} was not reported:\n{app_log(directory)}"
+                    assert independent_alive, f"{action} stopped the independent engine"
+                    app.send_signal(signal.SIGTERM)
+                    assert app.wait(timeout=5) == 0
+                    return
+                status = app.wait(timeout=10)
+                stopped = wait_for(owned_engine_stopped)
+                independent_alive = other.poll() is None and responds(other_port)
+                print(f"{action}: app exit={status}; owned process group and listener gone={stopped}; "
+                      f"independent engine PID={other.pid} still responds={independent_alive}", flush=True)
+                assert stopped, f"{action} left the app-owned process group or listener"
+                assert independent_alive, f"{action} stopped the independent engine"
+                assert status == 0, f"{action} exited with status {status}:\n{app_log(directory)}"
+            finally:
+                owned = {
+                    group for pid, parent, group, _ in engine_processes(base)
+                    if group == owned_group or (pid == group and parent in (app.pid, 1))
+                }
+                if resistant_pid is not None and owned_group is not None and any(
+                    row[0] == resistant_pid and row[2] == owned_group for row in processes()
+                ):
+                    owned.add(owned_group)
+                for group in owned:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(group, signal.SIGKILL)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("app", type=Path, help="path to the packaged Apple Silicon Botto.app (Desktop/dist/mac-arm64)")
+    args = parser.parse_args()
+    app = args.app.resolve()
+    executable = app / "Contents/MacOS/Botto"
+    engine = app / "Contents/Resources/T3Engine/t3"
+    for path in (executable, engine):
+        if not os.access(path, os.X_OK):
+            parser.error(f"Missing {path}")
+    with TemporaryDirectory(prefix="botto-desktop-sigterm-") as temp:
+        temp = Path(temp)
+        quit_helper = temp / "quit-app"
+        (temp / "quit-app.swift").write_text(QUIT_SOURCE)
+        subprocess.run(["/usr/bin/swiftc", "-swift-version", "6", temp / "quit-app.swift", "-o", quit_helper], check=True)
+        for action in ("SIGTERM", "Quit"):
+            exercise(executable, engine, quit_helper, temp / action, action)
+        override = temp / "t3-with-resistant-child"
+        override.write_text(f"""#!/bin/sh
+trap 'exit 0' TERM
+{quote(str(engine))} "$@" &
+(
+    trap '' TERM
+    : > resistant-ready
+    exec /bin/sleep 60
+) &
+printf '%s\\n' "$!" > resistant-pid
+wait
+""")
+        override.chmod(0o700)
+        exercise(executable, engine, quit_helper, temp / "SIGTERM-with-child", "SIGTERM", override=override)
+        exercise(executable, engine, quit_helper, temp / "Quit-with-child", "Quit", override=override)
+        exercise(executable, engine, quit_helper, temp / "leader-exit", "leader exit", override=override)
+    print("All Botto Desktop engine shutdown cases passed.", flush=True)
+
+
+if __name__ == "__main__":
+    main()

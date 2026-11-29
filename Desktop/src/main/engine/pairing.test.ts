@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+
+import { PairingOutput, routePairingURL } from "./pairing.ts";
+
+describe("PairingOutput", () => {
+  it("takes the pairing URL and app link and leaves other lines", () => {
+    const output = new PairingOutput();
+    expect(output.consume("T3 Code server is ready.")).toBe(false);
+    expect(output.consume("  Pairing URL: http://192.168.1.5:3774/pair#token=abc  ")).toBe(true);
+    expect(output.consume("App link: t3code://pair?pairingUrl=x")).toBe(true);
+    expect(output.pairingURL).toBe("http://192.168.1.5:3774/pair#token=abc");
+    expect(output.appLink).toBe("t3code://pair?pairingUrl=x");
+  });
+});
+
+describe("routePairingURL", () => {
+  const raw = "http://192.168.1.5:3774/pair#token=abc";
+
+  it("moves the credential onto the route", () => {
+    expect(routePairingURL(raw, "http://127.0.0.1:3774")).toBe("http://127.0.0.1:3774/pair#token=abc");
+    expect(routePairingURL(raw, "http://100.64.1.2:3774/")).toBe("http://100.64.1.2:3774/pair#token=abc");
+  });
+
+  it("takes the route's scheme and port, or none", () => {
+    expect(routePairingURL(raw, "https://botto.example.ts.net")).toBe("https://botto.example.ts.net/pair#token=abc");
+  });
+
+  it("refuses a URL without a token", () => {
+    expect(routePairingURL("http://192.168.1.5:3774/pair", "http://127.0.0.1:3774")).toBeUndefined();
+    expect(routePairingURL("http://192.168.1.5:3774/pair#token=", "http://127.0.0.1:3774")).toBeUndefined();
+    expect(routePairingURL("http://192.168.1.5:3774/pair#code=abc", "http://127.0.0.1:3774")).toBeUndefined();
+  });
+
+  it("refuses anything but a plain web origin", () => {
+    for (const route of [
+      "ftp://127.0.0.1:3774",
+      "http://user:pass@127.0.0.1:3774",
+      "http://127.0.0.1:3774/path",
+      "http://127.0.0.1:3774/?query",
+      "http://127.0.0.1:3774/#fragment",
+      "http://127.0.0.1:0",
+      "not a url",
+    ]) {
+      expect(routePairingURL(raw, route), route).toBeUndefined();
+    }
+    expect(routePairingURL("t3code://pair#token=abc", "http://127.0.0.1:3774")).toBeUndefined();
+    expect(routePairingURL("http://me@192.168.1.5:3774/pair#token=abc", "http://127.0.0.1:3774")).toBeUndefined();
+  });
+});

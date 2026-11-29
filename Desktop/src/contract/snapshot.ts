@@ -2,6 +2,7 @@ import type { ServiceSnapshot } from "./model.ts";
 import type { BottoEvent } from "./service.ts";
 
 export const emptySnapshot: ServiceSnapshot = {
+  engine: { state: "stopped", executableOverride: "", routes: {} },
   connection: { state: "disconnected" },
   spaces: [],
 };
@@ -9,6 +10,10 @@ export const emptySnapshot: ServiceSnapshot = {
 /** Applies one live event to a window's copy of the service state. */
 export function applyEvent(snapshot: ServiceSnapshot, event: BottoEvent): ServiceSnapshot {
   switch (event.type) {
+    case "engine":
+      return { ...snapshot, engine: event.engine };
+    case "engineLog":
+      return snapshot;
     case "connection":
       return { ...snapshot, connection: event.connection };
     case "bot": {
