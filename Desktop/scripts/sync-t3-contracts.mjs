@@ -9,7 +9,7 @@
 // Either way, Botto's `effect` dev dependency must be the version T3 builds the
 // contracts with, since their types come from it.
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -62,9 +62,10 @@ try {
     const differences = compare(staged, vendor);
     if (differences.length > 0) {
       console.error(`vendor/t3-contracts differs from ${pin.ref} (${pin.commit}):\n  ${differences.join("\n  ")}`);
-      process.exit(1);
+      process.exitCode = 1;
+    } else {
+      console.log(`vendor/t3-contracts matches ${pin.ref} (${pin.commit}).`);
     }
-    console.log(`vendor/t3-contracts matches ${pin.ref} (${pin.commit}).`);
   } else {
     if (existsSync(vendor)) rmSync(vendor, { recursive: true });
     cpSync(staged, vendor, { recursive: true });
@@ -76,16 +77,10 @@ try {
 
 function files(root) {
   if (!existsSync(root)) return [];
-  const found = [];
-  const walk = (directory) => {
-    for (const name of readdirSync(directory)) {
-      const path = join(directory, name);
-      if (statSync(path).isDirectory()) walk(path);
-      else found.push(relative(root, path));
-    }
-  };
-  walk(root);
-  return found.sort();
+  return readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(root, join(entry.parentPath, entry.name)))
+    .sort();
 }
 
 function compare(expected, actual) {
