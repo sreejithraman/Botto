@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, shell } from "electron";
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { basename, extname, join } from "node:path";
+import { writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 
 import { ipcChannels, type PreviewRequest, type ServiceResult } from "../contract/bridge.ts";
 import type { DownloadedFile } from "../contract/model.ts";
@@ -18,19 +18,6 @@ export interface BridgeHost {
 }
 
 const externalProtocols = new Set(["https:", "http:", "mailto:"]);
-
-/**
- * Kinds a bot file may open in its default app: documents, images and media.
- * None is a web page, script, app, archive or installer, though a document's
- * own app may still follow links inside it; that app sees the file marked as
- * downloaded. HTML and SVG render only in the isolated preview (ADR 0004).
- */
-const openableExtensions = new Set([
-  ".pdf", ".txt", ".md", ".csv", ".tsv", ".json", ".rtf", ".log",
-  ".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".tiff", ".bmp",
-  ".mp3", ".m4a", ".wav", ".aac", ".flac", ".mp4", ".mov", ".m4v",
-  ".docx", ".xlsx", ".pptx", ".pages", ".numbers", ".key", ".odt", ".ods", ".odp",
-]);
 
 /** Exposes the service and host actions to trusted renderers, and forwards live events. */
 export function exposeBridge(host: BridgeHost): () => void {
@@ -68,19 +55,6 @@ export function exposeBridge(host: BridgeHost): () => void {
     await writeFile(choice.filePath, file.data);
     await host.platform.markDownloaded(choice.filePath);
     return { saved: true };
-  });
-  handle(ipcChannels.openFile, async (_event, raw) => {
-    const file = checkFile(raw);
-    const name = safeName(file.name);
-    if (!openableExtensions.has(extname(name).toLowerCase())) {
-      throw invalid(`Botto doesn't open ${name} outside the app. Save it instead.`);
-    }
-    const folder = await mkdtemp(join(app.getPath("temp"), "botto-open-"));
-    const path = join(folder, name);
-    await writeFile(path, file.data, { mode: 0o600 });
-    await host.platform.markDownloaded(path);
-    const failure = await shell.openPath(path);
-    if (failure) throw new Error(failure);
   });
   handle(ipcChannels.openTerminal, () => host.platform.openTerminal());
 

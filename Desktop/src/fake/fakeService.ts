@@ -84,14 +84,20 @@ export class FakeBottoService implements BottoService, FakeControls {
   private models: ModelOption[] = [];
   /** The running turn's pending reply, per Space. */
   private replies = new Map<string, ReturnType<typeof setTimeout>>();
-  /** Messages waiting for the running turn, with their attachments. */
-  private queued = new Map<string, { id: string; text: string; attachments: readonly Attachment[] }[]>();
+  /** Attachments of queued messages, by queued message ID. */
+  private queuedAttachments = new Map<string, readonly Attachment[]>();
+  /**
+   * What the windows were last told, per event type, as JSON. `sync` sends only
+   * what differs, so the windows match the host whenever the fake is connected.
+   */
+  private readonly delivered = new Map<BottoEvent["type"], string>();
 
   constructor(options: FakeOptions = {}) {
     this.replyDelayMs = options.replyDelayMs ?? 400;
     this.startsConnected = options.connected ?? true;
     this.now = options.now ?? (() => new Date());
     this.load(options.seed ?? "default");
+    this.sync();
   }
 
   // Test controls
@@ -104,19 +110,12 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   reset(seed: FakeSeedName = "default"): void {
     this.load(seed);
-    this.setConnection(this.connection);
+    this.sync();
   }
 
-  /** Changes the connection. Becoming connected catches the window up on everything. */
   setConnection(connection: Connection): void {
     this.connection = connection;
-    this.emit({ type: "connection", connection });
-    if (connection.state !== "connected") return;
-    this.emit({ type: "bot", bot: this.bot ?? null });
-    this.emit({ type: "spaces", spaces: this.spaces });
-    this.emit({ type: "selection", spaceId: this.selectedSpaceId ?? null });
-    const conversation = this.selectedSpaceId ? this.conversations.get(this.selectedSpaceId) : undefined;
-    if (conversation) this.emit({ type: "conversation", conversation });
+    this.sync();
   }
 
   receiveReply(spaceId: string, text: string): void {
@@ -151,16 +150,9 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   async selectSpace(spaceId: string | null): Promise<Conversation | null> {
     this.begin("selectSpace");
-    if (spaceId === null) {
-      this.selectedSpaceId = undefined;
-      this.emit({ type: "selection", spaceId: null });
-      return null;
-    }
-    const conversation = this.conversation(spaceId);
-    this.selectedSpaceId = spaceId;
-    this.emit({ type: "selection", spaceId });
-    this.emit({ type: "conversation", conversation });
-    this.emit({ type: "workflowRoutineActivity", spaceId, activity: this.workflowActivity.get(spaceId) ?? [] });
+    const conversation = spaceId === null ? null : this.conversation(spaceId);
+    this.selectedSpaceId = spaceId ?? undefined;
+    this.sync();
     return clone(conversation);
   }
 
@@ -191,7 +183,7 @@ export class FakeBottoService implements BottoService, FakeControls {
       queuedMessages: [],
       isWorking: false,
     });
-    this.emitSpaces();
+    this.sync();
     return created;
   }
 
@@ -238,11 +230,11 @@ export class FakeBottoService implements BottoService, FakeControls {
     const conversation = this.conversation(input.spaceId);
     if (conversation.isWorking) {
       // Like T3's queue delivery: the message waits for the running turn.
-      const queued = { id: this.makeID("queued"), text, canEdit: true, isSteering: false, attachments: input.attachments };
-      this.queued.set(input.spaceId, [...(this.queued.get(input.spaceId) ?? []), queued]);
+      const id = this.makeID("queued");
+      this.queuedAttachments.set(id, input.attachments);
       this.setConversation({
         ...conversation,
-        queuedMessages: [...conversation.queuedMessages, { id: queued.id, text, canEdit: true, isSteering: false }],
+        queuedMessages: [...conversation.queuedMessages, { id, text, canEdit: true, isSteering: false }],
       });
       return;
     }
@@ -335,9 +327,8 @@ export class FakeBottoService implements BottoService, FakeControls {
         queuedMessages: [],
         isWorking: false,
       });
-      this.emitSpaces();
     }
-    return this.emitBot();
+    return this.botResult();
   }
 
   async renameBot(name: string): Promise<Bot> {
@@ -345,7 +336,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     const trimmed = name.trim();
     if (!trimmed) throw invalid("Your bot needs a name.");
     this.bot = { ...this.requireBot(), name: trimmed };
-    return this.emitBot();
+    return this.botResult();
   }
 
   async setLook(choice: LookChoice): Promise<Bot> {
@@ -371,7 +362,7 @@ export class FakeBottoService implements BottoService, FakeControls {
       }
     }
     this.bot = { ...bot, appearance, lookRevision: (bot.lookRevision ?? 0) + 1 };
-    return this.emitBot();
+    return this.botResult();
   }
 
   // Bot brain
@@ -517,7 +508,7 @@ export class FakeBottoService implements BottoService, FakeControls {
       const answered: WorkflowRoutineActivity = { id: run.id, routineName: run.routineName, result: choice };
       const next = activity.map((entry) => (entry.id === run.id ? answered : entry));
       this.workflowActivity.set(spaceId, next);
-      if (spaceId === this.selectedSpaceId) this.emit({ type: "workflowRoutineActivity", spaceId, activity: next });
+      this.sync();
       return;
     }
     throw notFound("That question was already answered.");
@@ -539,7 +530,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.begin("setDefaultModel");
     const { defaultModel: _previous, ...bot } = this.requireBot();
     this.bot = model ? { ...bot, defaultModel: { providerInstanceId: model.providerInstanceId, model: model.modelId } } : bot;
-    return this.emitBot();
+    return this.botResult();
   }
 
   subscribe(listener: (event: BottoEvent) => void): () => void {
@@ -551,7 +542,7 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   private load(seedName: FakeSeedName): void {
     this.cancelReplies();
-    this.queued.clear();
+    this.queuedAttachments.clear();
     this.failures.clear();
     const seed = clone(fakeSeeds[seedName]);
     this.connection = { state: this.startsConnected ? "connected" : "disconnected" };
@@ -618,15 +609,13 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   /** Starts the next queued message once a turn ends. */
   private startQueuedTurn(spaceId: string): void {
-    const [next, ...rest] = this.queued.get(spaceId) ?? [];
-    if (!next) return;
-    this.queued.set(spaceId, rest);
     const conversation = this.conversation(spaceId);
-    this.setConversation({
-      ...conversation,
-      queuedMessages: conversation.queuedMessages.filter((message) => message.id !== next.id),
-    });
-    this.startTurn(spaceId, next.text, next.attachments);
+    const [next, ...rest] = conversation.queuedMessages;
+    if (!next) return;
+    const attachments = this.queuedAttachments.get(next.id) ?? [];
+    this.queuedAttachments.delete(next.id);
+    this.setConversation({ ...conversation, queuedMessages: rest });
+    this.startTurn(spaceId, next.text, attachments);
   }
 
   private cancelReplies(): void {
@@ -716,29 +705,47 @@ export class FakeBottoService implements BottoService, FakeControls {
   private updateSpace(spaceId: string, fields: Partial<Space>): void {
     const updated = { ...this.space(spaceId), ...fields };
     this.spaces = this.spaces.map((space) => (space.id === spaceId ? updated : space));
-    this.emitSpaces();
+    this.sync();
   }
 
   private setConversation(conversation: Conversation): void {
     this.conversations.set(conversation.spaceId, conversation);
-    if (conversation.spaceId === this.selectedSpaceId) this.emit({ type: "conversation", conversation });
+    this.sync();
   }
 
-  private emitSpaces(): void {
-    this.emit({ type: "spaces", spaces: this.spaces });
+  private botResult(): Bot {
+    this.sync();
+    return clone(this.requireBot());
   }
 
-  private emitBot(): Bot {
-    const bot = this.requireBot();
-    this.emit({ type: "bot", bot });
-    return clone(bot);
+  /**
+   * Tells the windows whatever changed since they were last told. A dropped
+   * connection tells them nothing but that; reconnecting catches them up.
+   */
+  private sync(): void {
+    this.deliver({ type: "connection", connection: this.connection });
+    if (this.connection.state !== "connected") return;
+    const spaceId = this.selectedSpaceId ?? null;
+    this.deliver({ type: "bot", bot: this.bot ?? null });
+    this.deliver({ type: "spaces", spaces: this.spaces });
+    if (this.deliver({ type: "selection", spaceId })) {
+      // A window drops the open conversation when the selection changes; send it again.
+      this.delivered.delete("conversation");
+      this.delivered.delete("workflowRoutineActivity");
+    }
+    const conversation = spaceId === null ? undefined : this.conversations.get(spaceId);
+    if (conversation) this.deliver({ type: "conversation", conversation });
+    if (spaceId !== null) {
+      this.deliver({ type: "workflowRoutineActivity", spaceId, activity: this.workflowActivity.get(spaceId) ?? [] });
+    }
   }
 
-  private emit(event: BottoEvent): void {
-    // A dropped connection delivers nothing but its own change.
-    if (this.connection.state !== "connected" && event.type !== "connection") return;
-    const delivered = clone(event);
-    for (const listener of this.listeners) listener(delivered);
+  private deliver(event: BottoEvent): boolean {
+    const key = JSON.stringify(event);
+    if (this.delivered.get(event.type) === key) return false;
+    this.delivered.set(event.type, key);
+    for (const listener of this.listeners) listener(clone(event));
+    return true;
   }
 
   private makeID(prefix: string): string {

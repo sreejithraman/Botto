@@ -51,7 +51,7 @@ describe("FakeBottoService", () => {
     const { spaces } = await service.snapshot();
     expect(spaces).toHaveLength(1);
     expect(spaces[0]).toMatchObject({ isMain: true, title: "Juno" });
-    expect(events.map((event) => event.type)).toEqual(["spaces", "bot"]);
+    expect(events.map((event) => event.type).sort()).toEqual(["bot", "spaces"]);
   });
 
   it("opens a Space and delivers its conversation", async () => {
@@ -157,7 +157,8 @@ describe("FakeBottoService", () => {
       expect(events).toEqual([]);
 
       await service.connect();
-      expect(events.map((event) => event.type)).toEqual(["connection", "bot", "spaces", "selection", "conversation"]);
+      // Only what changed while away comes through: the reply in the open Space and its Space row.
+      expect(events.map((event) => event.type)).toEqual(["connection", "spaces", "conversation"]);
       const last = events.at(-1);
       expect(last?.type === "conversation" && last.conversation).toMatchObject({ isWorking: false });
       await service.send({ spaceId: mainSpaceId, text: "Again", attachments: [] });
@@ -200,6 +201,58 @@ describe("FakeBottoService", () => {
     service.reset();
     await service.connect();
     expect(window).toEqual(await service.snapshot());
+  });
+
+  it("keeps every window equal to the host through any sequence of changes", async () => {
+    vi.useFakeTimers();
+    try {
+      for (let run = 0; run < 40; run++) {
+        const random = seededRandom(run + 1);
+        const pick = <T,>(items: readonly T[]): T => items[Math.floor(random() * items.length)]!;
+        const service = new FakeBottoService({ now, replyDelayMs: 50 });
+        let window = await service.snapshot();
+        service.subscribe((event) => {
+          window = applyEvent(window, event);
+        });
+        const steps: string[] = [];
+        for (let step = 0; step < 60; step++) {
+          const spaceIds = (await service.snapshot()).spaces.map((space) => space.id);
+          const spaceId = pick([...spaceIds, "thread-missing"]);
+          const actions: Record<string, () => unknown> = {
+            select: () => service.selectSpace(pick([spaceId, null])),
+            send: () => service.send({ spaceId, text: pick(["Hi", "Again", ""]), attachments: [] }),
+            stop: () => service.stop(spaceId),
+            archive: () => service.setSpaceArchived(spaceId, pick([true, false])),
+            rename: () => service.renameSpace(spaceId, pick(["A", "B"])),
+            read: () => service.markSpaceRead(spaceId),
+            create: () => service.createSpace(),
+            routine: () => service.createRoutine({ name: "R", prompt: "P", schedule: { hour: 1, minute: 0, days: [1] } }),
+            reply: () => service.receiveReply(spaceId, "Ping"),
+            answer: () =>
+              service.respondToRequest({ spaceId, requestId: "request-trays", response: { kind: "choice", choiceId: "accept" } }),
+            disconnect: () => service.disconnect(),
+            connect: () => service.connect(),
+            control: () => service.setConnection({ state: pick(["connected", "disconnected", "connecting"] as const) }),
+            reset: () => service.reset(),
+            wait: () => vi.advanceTimersByTimeAsync(pick([10, 50, 120])),
+          };
+          const name = pick(Object.keys(actions));
+          steps.push(`${name}(${spaceId})`);
+          await Promise.resolve(actions[name]!()).catch((error: unknown) => {
+            if (!(error instanceof BottoServiceError)) throw error;
+          });
+          const host = await service.snapshot();
+          if (host.connection.state === "connected") {
+            expect(window, `run ${run + 1}: ${steps.join(", ")}`).toEqual(host);
+          } else {
+            expect(window.connection).toEqual(host.connection);
+          }
+        }
+        vi.clearAllTimers();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("creates a routine's Space without using up a createSpace failure", async () => {
@@ -314,7 +367,7 @@ describe("FakeBottoService", () => {
     await service.disconnect();
     expect((await rejection(service.selectSpace(mainSpaceId))).code).toBe("disconnected");
     await service.connect();
-    expect(events.map((event) => event.type)).toEqual(["connection", "connection", "bot", "spaces", "selection"]);
+    expect(events.map((event) => event.type)).toEqual(["connection", "connection"]);
     expect(await service.selectSpace(mainSpaceId)).not.toBeNull();
   });
 
@@ -335,3 +388,14 @@ describe("FakeBottoService", () => {
     expect((await service.snapshot()).spaces[0]?.title).not.toBe("Changed");
   });
 });
+
+/** A small deterministic generator, so a failing sequence replays exactly. */
+function seededRandom(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let value = Math.imul(state ^ (state >>> 15), 1 | state);
+    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+}

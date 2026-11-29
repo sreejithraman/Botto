@@ -17,7 +17,6 @@ const bridge: BottoDesktopBridge = {
   openPreview: (request) => ipcRenderer.invoke(ipcChannels.openPreview, request),
   openExternal: (url) => ipcRenderer.invoke(ipcChannels.openExternal, url),
   saveFile: (file) => ipcRenderer.invoke(ipcChannels.saveFile, file),
-  openFile: (file) => ipcRenderer.invoke(ipcChannels.openFile, file),
   openTerminal: () => ipcRenderer.invoke(ipcChannels.openTerminal),
 };
 

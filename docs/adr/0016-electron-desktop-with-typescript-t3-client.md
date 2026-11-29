@@ -38,7 +38,7 @@ Content Security Policy: only the app's own scripts and styles, and no network.
 It loads from a privileged `botto-app:` scheme, never `file:`, and can't open
 windows, navigate away, attach webviews or use device permissions. The preload
 script exposes one typed bridge: calls to `BottoService`, its live events, and a
-few host actions (open a preview, open a link, save or open a file, open the
+few host actions (open a preview, open a link, save a file, open the
 terminal). Every call is refused unless it comes from the app's own top-level
 page. Code that only one operating system needs lives in `Desktop/src/platform`.
 

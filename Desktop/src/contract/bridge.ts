@@ -42,13 +42,12 @@ export interface BottoDesktopBridge {
   openPreview(request: PreviewRequest): Promise<ServiceResult<void>>;
   /** Opens an http, https or mailto link in the default browser or mail app. */
   openExternal(url: string): Promise<ServiceResult<void>>;
-  /** Asks where to save a file and saves it. False when the person cancels. */
-  saveFile(file: DownloadedFile): Promise<ServiceResult<{ readonly saved: boolean }>>;
   /**
-   * Opens a document, image or media file in its default app, from a private
-   * temporary copy. Refuses kinds that could run code or load the web.
+   * Asks where to save a file and saves it, marked as downloaded. False when the
+   * person cancels. This is the only way a bot file leaves the app: Botto never
+   * opens one in another app itself, as BottoMac opens a file only once it is saved.
    */
-  openFile(file: DownloadedFile): Promise<ServiceResult<void>>;
+  saveFile(file: DownloadedFile): Promise<ServiceResult<{ readonly saved: boolean }>>;
   /** Opens the system terminal, for provider sign-in commands. */
   openTerminal(): Promise<ServiceResult<void>>;
 }
@@ -60,6 +59,5 @@ export const ipcChannels = {
   openPreview: "botto:open-preview",
   openExternal: "botto:open-external",
   saveFile: "botto:save-file",
-  openFile: "botto:open-file",
   openTerminal: "botto:open-terminal",
 } as const;

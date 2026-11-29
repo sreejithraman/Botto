@@ -27,7 +27,7 @@ test("the renderer is isolated and sandboxed", async ({ app, page }) => {
     require: "undefined",
     process: "undefined",
     module: "undefined",
-    bridge: ["call", "onEvent", "openExternal", "openFile", "openPreview", "openTerminal", "os", "saveFile"],
+    bridge: ["call", "onEvent", "openExternal", "openPreview", "openTerminal", "os", "saveFile"],
     origin: "botto-app://app",
   });
 });
@@ -94,14 +94,10 @@ test("the window cannot navigate away or open new windows", async ({ app, page }
 test("host actions refuse unsafe input", async ({ page }) => {
   const results = await page.evaluate(async () => ({
     external: await window.botto.openExternal("file:///etc/passwd"),
-    open: await window.botto.openFile({ name: "run.command", mimeType: "text/plain", data: new Uint8Array([1]) }),
-    openHTML: await window.botto.openFile({ name: "report.html", mimeType: "text/html", data: new Uint8Array([1]) }),
     preview: await window.botto.openPreview({ title: "x", file: { name: "a.html", mimeType: "text/html", data: new Uint8Array() } }),
     call: await window.botto.call("subscribe" as never, [] as never),
   }));
   expect(results.external).toMatchObject({ ok: false, error: { code: "invalid" } });
-  expect(results.open).toMatchObject({ ok: false, error: { code: "invalid" } });
-  expect(results.openHTML).toMatchObject({ ok: false, error: { code: "invalid" } });
   expect(results.preview).toMatchObject({ ok: false, error: { code: "unavailable" } });
   expect(results.call).toMatchObject({ ok: false, error: { code: "invalid" } });
 });
