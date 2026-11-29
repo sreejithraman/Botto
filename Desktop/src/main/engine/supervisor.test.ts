@@ -190,6 +190,18 @@ describe("EngineSupervisor", () => {
     expect(states()).toEqual(["starting", "running", "stopped", "starting", "running", "stopped"]);
   });
 
+  it("still stops when a listener throws", async () => {
+    const { engine } = supervisor();
+    await engine.start();
+    await until(() => engine.engine.state === "running");
+    const pid = Number(readFileSync(join(root, "serve-pid"), "utf8"));
+    engine.subscribe(() => {
+      throw new Error("listener failed");
+    });
+    await engine.close();
+    expect(running(pid)).toBe(false);
+  });
+
   it("ignores a second start while running", async () => {
     const { engine } = supervisor();
     await engine.start();

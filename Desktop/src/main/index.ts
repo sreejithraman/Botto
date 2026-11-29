@@ -74,8 +74,9 @@ async function start(): Promise<void> {
     serveApp(join(import.meta.dirname, "../renderer"));
   }
   exposeBridge({ service, preview: unavailablePreviewHost, platform, isAppURL });
+  // While the engine stops on the way out, no new window opens.
+  const ending = engine ? stopEngineWhenAppEnds(app, engine) : { exiting: false };
   if (engine) {
-    stopEngineWhenAppEnds(app, engine);
     let reported = "";
     engine.subscribe((event) => {
       if (event.type !== "engine") return;
@@ -88,11 +89,13 @@ async function start(): Promise<void> {
 
   let window = createMainWindow(platform, entryURL);
   app.on("second-instance", () => {
+    if (ending.exiting) return;
     if (window.isDestroyed()) window = createMainWindow(platform, entryURL);
     if (window.isMinimized()) window.restore();
     window.focus();
   });
   app.on("activate", () => {
+    if (ending.exiting) return;
     if (BrowserWindow.getAllWindows().length === 0) window = createMainWindow(platform, entryURL);
   });
   app.on("window-all-closed", () => {

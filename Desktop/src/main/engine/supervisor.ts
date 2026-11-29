@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { homedir, networkInterfaces } from "node:os";
 import { delimiter } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 import type { Engine, EngineRoutes, EngineState } from "../../contract/model.ts";
 import type { BottoEvent } from "../../contract/service.ts";
@@ -136,8 +137,11 @@ export class EngineSupervisor {
    */
   async close(): Promise<void> {
     this.closed = true;
-    await this.serialize(() => this.terminate());
-    await Promise.all([...this.commands].map((command) => this.end(command)));
+    try {
+      await this.serialize(() => this.terminate());
+    } finally {
+      await Promise.all([...this.commands].map((command) => this.end(command)));
+    }
   }
 
   /** Saves the executable override. It applies from the next start, as in BottoMac. */
@@ -269,10 +273,15 @@ export class EngineSupervisor {
         await this.terminate("failed", `T3 did not print a pairing URL within ${seconds} second${seconds === 1 ? "" : "s"}.`);
       });
     }, startupMs);
+    // Lines are keyed to this run, so the last ones (often why it exited) still reach the log.
+    let current = true;
     command.onLine((line) => {
-      if (this.server === command) this.receive(stripColors(line));
+      if (current) this.receive(stripColors(line), command);
     });
-    void command.exited.then((status) => {
+    void command.exited.then(async (status) => {
+      // Output can still be in flight when the leader exits; give it a moment to arrive.
+      await Promise.race([command.closed, delay(500)]);
+      current = false;
       if (this.server !== command) return;
       clearTimeout(this.startupTimer);
       this.server = undefined;
@@ -289,12 +298,14 @@ export class EngineSupervisor {
     clearTimeout(this.startupTimer);
     this.server = undefined;
     this.startupLinks = new PairingOutput();
+    // Stopping starts before anyone hears about it, so a failing listener can't skip it.
+    const stopping = Promise.all([...this.commands].map((command) => this.end(command)));
     this.setState(state, reason);
-    await Promise.all([...this.commands].map((command) => this.end(command)));
+    await stopping;
   }
 
-  private receive(line: string): void {
-    if (this.startupLinks.consume(line)) {
+  private receive(line: string, command: EngineCommand): void {
+    if (this.server === command && this.startupLinks.consume(line)) {
       const link = this.startupLinks.pairingURL;
       if (this.state === "starting" && link !== undefined && routePairingURL(link, this.loopbackOrigin) !== undefined) {
         clearTimeout(this.startupTimer);
@@ -339,6 +350,12 @@ export class EngineSupervisor {
   }
 
   private emit(event: EngineEvent): void {
-    for (const listener of this.listeners) listener(event);
+    for (const listener of this.listeners) {
+      try {
+        listener(event);
+      } catch (error) {
+        console.error("An engine listener failed:", error);
+      }
+    }
   }
 }

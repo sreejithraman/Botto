@@ -8,13 +8,16 @@ import type { EngineSupervisor } from "./supervisor.ts";
  * hold the exit until every process group Botto started is gone, including
  * one still stopping from an earlier Stop or Restart.
  */
-export function stopEngineWhenAppEnds(app: App, supervisor: EngineSupervisor): void {
+export function stopEngineWhenAppEnds(app: App, supervisor: EngineSupervisor): { readonly exiting: boolean } {
   let exiting = false;
   const stopThenExit = () => {
     if (exiting) return;
     exiting = true;
     // app.exit skips will-quit, so this runs once.
-    void supervisor.close().finally(() => app.exit(0));
+    void supervisor
+      .close()
+      .catch((error: unknown) => console.error("Stopping the engine failed:", error))
+      .finally(() => app.exit(0));
   };
   app.on("will-quit", (event) => {
     event.preventDefault();
@@ -22,4 +25,9 @@ export function stopEngineWhenAppEnds(app: App, supervisor: EngineSupervisor): v
   });
   // As in BottoMac, SIGTERM stops the engine and exits without the quit questions.
   process.on("SIGTERM", stopThenExit);
+  return {
+    get exiting() {
+      return exiting;
+    },
+  };
 }

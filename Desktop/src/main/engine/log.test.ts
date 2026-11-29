@@ -17,6 +17,10 @@ describe("server log", () => {
       "open t3code://pair?host=x&token=ABC",
       "open t3code://pair?token=ABC",
       "redirect=%3Ftoken%3DABC",
+      "[23:59:00.540] INFO (#647): Pairing token: ABC",
+      '{"token":"ABC"}',
+      "double %2523token%253DABC",
+      "Your pairing code: 1234",
       "  █▀▀▀▀▀█ █ ▀▀██▀  ",
       "   ",
     ]) {
@@ -24,7 +28,9 @@ describe("server log", () => {
     }
     expect(isLoggable("[23:59:00.540] INFO (#647): Listening on http://0.0.0.0:62083")).toBe(true);
     expect(isLoggable("Connection string: http://192.168.1.5:3774")).toBe(true);
-    expect(isLoggable("refreshed session token=rotated")).toBe(true);
+    expect(isLoggable("Tokenizer ready; 3 codes loaded")).toBe(true);
+    expect(isLoggable("bad escape %E0%A4%A")).toBe(true);
+    expect(isLoggable("  code: 'EADDRINUSE',")).toBe(true);
   });
 
   it("keeps the identity line and the most recent output", () => {

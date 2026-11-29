@@ -138,6 +138,7 @@ export class FakeBottoService implements BottoService, FakeControls {
   }
 
   setEngine(state: Engine["state"], reason?: string): void {
+    if (state !== "running") this.interruptTurns();
     const { reason: _previous, ...engine } = this.engine;
     this.engine = state === "failed" && reason !== undefined ? { ...engine, state, reason } : { ...engine, state };
     this.connection = { state: state === "running" ? "connected" : "disconnected" };
@@ -158,13 +159,12 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   async stopEngine(): Promise<void> {
     this.take("stopEngine");
-    // A stopped engine ends its running turns.
-    this.cancelReplies();
     this.setEngine("stopped");
   }
 
   async restartEngine(): Promise<void> {
     this.take("restartEngine");
+    this.interruptTurns();
     this.setEngine("running");
   }
 
@@ -687,6 +687,17 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.queuedAttachments.delete(next.id);
     this.setConversation({ ...conversation, queuedMessages: rest });
     this.startTurn(spaceId, next.text, attachments);
+  }
+
+  /** An engine that stops ends its running turns, as stopping each would. */
+  private interruptTurns(): void {
+    for (const [spaceId, timer] of this.replies) {
+      clearTimeout(timer);
+      this.replies.delete(spaceId);
+      const conversation = this.conversations.get(spaceId);
+      if (conversation) this.setConversation({ ...conversation, isWorking: false, activity: { reaction: "failed" } });
+      this.updateSpace(spaceId, { status: "idle" });
+    }
   }
 
   private cancelReplies(): void {

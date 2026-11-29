@@ -3,8 +3,8 @@ export const serverLogLines = 100;
 const lineLength = 1_000;
 const ansiEscape = /\u001B\[[0-9;]*m/g;
 const qrBlocks = /[▀▄█]/;
-/** A token in a URL's query or fragment, plain or percent-encoded. */
-const urlToken = /[?&#]token=|%(23|26|3f)token%3d/i;
+/** A token or pairing code anywhere in a line: a label, a JSON field, or a URL parameter. */
+const credential = /\b(?:pairing\s+)?token"?\s*[:=]|\bpairing\s+code\s*[:=]|[?&#]token=/i;
 
 /** Removes terminal colors from one line of engine output. */
 export function stripColors(line: string): string {
@@ -16,15 +16,16 @@ export function stripColors(line: string): string {
  * pairing credential as text and as terminal QR art; neither belongs in a log.
  */
 export function isLoggable(line: string): boolean {
-  const text = line.trim().toLowerCase();
-  return (
-    text !== "" &&
-    !text.startsWith("token:") &&
-    !text.startsWith("pairing token:") &&
-    !text.startsWith("pairing code:") &&
-    !urlToken.test(text) &&
-    !qrBlocks.test(line)
-  );
+  const text = line.trim();
+  return text !== "" && !qrBlocks.test(line) && ![text, decoded(text), decoded(decoded(text))].some((form) => credential.test(form));
+}
+
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
 }
 
 /** The engine's recent output, newest last, after one line naming which engine runs. */

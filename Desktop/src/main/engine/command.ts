@@ -25,7 +25,8 @@ export class EngineCommand {
   /** The leader's exit status: its exit code, or the number of the signal that ended it. */
   readonly exited: Promise<number>;
   private readonly child: ChildProcess;
-  private readonly closed: Promise<void>;
+  /** Resolves once the command's output has ended. */
+  readonly closed: Promise<void>;
   private readonly lineListeners = new Set<(line: string) => void>();
   private readonly stopGraceMs: number;
   private status: number | undefined;
@@ -39,6 +40,7 @@ export class EngineCommand {
       env: options.env,
       // A new session and process group, led by the child.
       detached: true,
+      windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
     // A failed spawn has no pid; its error event is reported by the throw below.

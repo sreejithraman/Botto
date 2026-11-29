@@ -462,4 +462,16 @@ describe("FakeBottoService engine", () => {
     expect(window.engine).toEqual((await service.snapshot()).engine);
     expect(window.engine.executableOverride).toBe("/opt/t3");
   });
+
+  it("ends running turns when the engine stops", async () => {
+    const service = new FakeBottoService({ now, replyDelayMs: 10_000 });
+    await service.selectSpace("thread-lisbon");
+    await service.send({ spaceId: "thread-lisbon", text: "One more idea?", attachments: [] });
+    expect((await service.snapshot()).conversation?.isWorking).toBe(true);
+    await service.stopEngine();
+    await service.startEngine();
+    const snapshot = await service.snapshot();
+    expect(snapshot.conversation).toMatchObject({ isWorking: false, activity: { reaction: "failed" } });
+    expect(snapshot.spaces.find((space) => space.id === "thread-lisbon")?.status).toBe("idle");
+  });
 });
