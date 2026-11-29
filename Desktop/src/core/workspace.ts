@@ -88,24 +88,6 @@ say so plainly instead of guessing.
 `;
 }
 
-export async function bootstrapBrain(
-  manifest: Manifest,
-  read: (path: string) => Promise<string | undefined>,
-  write: (path: string, contents: string) => Promise<void>,
-): Promise<void> {
-  const instructions = agentsMarkdown(manifest);
-  const legacy = agentsMarkdown(manifest, true);
-  for (const [path, contents, replace] of [
-    ["SOUL.md", soul],
-    ["MEMORY.md", memory],
-    ["AGENTS.md", instructions, legacy],
-    ["CLAUDE.md", instructions, legacy],
-  ] as const) {
-    const current = await read(path);
-    if (current === undefined || current === replace) await write(path, contents);
-  }
-}
-
 interface WorkspaceAccess {
   readonly root: string;
   readonly projectId: string;
@@ -123,11 +105,24 @@ interface WorkspaceAccess {
 
 export class Workspace {
   private readonly saves = new Map<string, Promise<void>>();
-  private readonly proposals = new Map<string, WorkflowRoutineProposal>();
   private readonly workflowWrites = new Set<string>();
   private readonly workflowAnswers = new Set<string>();
 
   constructor(private readonly access: WorkspaceAccess) {}
+
+  async bootstrapBrain(manifest: Manifest): Promise<void> {
+    const instructions = agentsMarkdown(manifest);
+    const legacy = agentsMarkdown(manifest, true);
+    for (const [path, contents, replace] of [
+      ["SOUL.md", soul],
+      ["MEMORY.md", memory],
+      ["AGENTS.md", instructions, legacy],
+      ["CLAUDE.md", instructions, legacy],
+    ] as const) {
+      const current = await this.access.read(path, true);
+      if (current === undefined || current === replace) await this.access.write(path, contents);
+    }
+  }
 
   async loadBrain(): Promise<BotBrain> {
     const { root } = this.access;
@@ -161,9 +156,9 @@ export class Workspace {
   }
 
   async readSkill(path: string): Promise<string> {
-    if (!validRelativePath(path)) throw new BottoServiceError({ code: "invalid", message: "Use a path inside the bot workspace." });
+    if (!validRelativePath(path)) throw failure("invalid", "Use a path inside the bot workspace.");
     const contents = await this.access.read(path, true);
-    if (contents === undefined) throw new BottoServiceError({ code: "notFound", message: "That skill is gone." });
+    if (contents === undefined) throw failure("notFound", "That skill is gone.");
     return contents;
   }
 
@@ -185,7 +180,7 @@ export class Workspace {
 
   async downloadOutput(path: string): Promise<DownloadedFile> {
     if (!path.startsWith("outputs/") || !validRelativePath(path)) {
-      throw new BottoServiceError({ code: "invalid", message: "Choose a file in outputs/." });
+      throw failure("invalid", "Choose a file in outputs/.");
     }
     const { relativeUrl } = await this.access.call("assets.createUrl", {
       resource: { _tag: "draft-workspace-file", cwd: this.access.root, path, disposition: "attachment" },
@@ -204,7 +199,7 @@ export class Workspace {
     runtimeMode: Payload<"scheduledTasks.upsert">["runtimeMode"],
     createSpace: (title: string) => Promise<string>,
   ): Promise<Routine> {
-    const title = requiredText(input.name, "Enter a name.");
+    const title = requireName(input.name);
     const prompt = requiredText(input.prompt, "Enter what Botto should do.");
     const schedule = checkedSchedule(input.schedule);
     const threadId = await createSpace(title);
@@ -223,14 +218,14 @@ export class Workspace {
     } catch {
       // T3 acknowledged the write, but returned a routine Botto can't read.
     }
-    throw new BottoServiceError({ code: "uncertain", message: "Botto couldn’t confirm the routine it created." });
+    throw failure("uncertain", "Botto couldn’t confirm the routine it created.");
   }
 
   async setRoutineEnabled(id: string, enabled: boolean): Promise<void> {
     await this.requireRoutine(id);
     const { task } = await this.access.mutate("scheduledTasks.setEnabled", { id, enabled });
     if (task?.id !== id || task.projectId !== this.access.projectId || task.enabled !== enabled) {
-      throw new BottoServiceError({ code: "uncertain", message: "Botto couldn’t confirm the routine’s new state." });
+      throw failure("uncertain", "Botto couldn’t confirm the routine’s new state.");
     }
   }
 
@@ -238,13 +233,13 @@ export class Workspace {
     await this.requireRoutine(id);
     const result = await this.access.mutate("scheduledTasks.delete", { id });
     if (result.id !== id) {
-      throw new BottoServiceError({ code: "uncertain", message: "Botto couldn’t confirm the routine was deleted." });
+      throw failure("uncertain", "Botto couldn’t confirm the routine was deleted.");
     }
   }
 
   private async requireRoutine(id: string): Promise<void> {
     if (!(await this.tasks()).some((task) => task.id === id)) {
-      throw new BottoServiceError({ code: "notFound", message: "That routine is gone." });
+      throw failure("notFound", "That routine is gone.");
     }
   }
 
@@ -262,30 +257,21 @@ export class Workspace {
   proposeWorkflowRoutine(input: Omit<WorkflowRoutineProposal, "id">): WorkflowRoutineProposal {
     this.requireWorkflows();
     this.requireActiveSpace(input.spaceId);
-    const proposal = {
-      id: operationID(),
-      name: requiredText(input.name, "Enter a name."),
-      prompt: requiredText(input.prompt, "Enter what Botto should do."),
-      schedule: checkedSchedule(input.schedule),
-      spaceId: input.spaceId,
-    };
-    this.proposals.set(proposal.id, structuredClone(proposal));
-    return proposal;
+    return workflowProposal(operationID(), input);
   }
 
   async turnOnWorkflowRoutine(proposal: WorkflowRoutineProposal): Promise<WorkflowRoutine> {
     return this.writeWorkflow(proposal.id, async () => {
       this.requireActiveSpace(proposal.spaceId);
+      if (!isDeepStrictEqual(workflowProposal(proposal.id, proposal), proposal)) throw workflowChanged();
       const routine = { id: proposal.id, proposal, enabled: true, version: 1 };
       const file = await this.workflowFile(routine.id);
       if (file) {
         if (!isDeepStrictEqual(this.readWorkflow(file), routine)) throw workflowChanged();
         return routine;
       }
-      if (!isDeepStrictEqual(this.proposals.get(proposal.id), proposal)) throw workflowChanged();
       this.requireActiveSpace(proposal.spaceId);
       await this.saveWorkflow(routine);
-      this.proposals.delete(proposal.id);
       return routine;
     });
   }
@@ -311,21 +297,24 @@ export class Workspace {
       if (!file) return;
       if (!isDeepStrictEqual(this.readWorkflow(file), routine)) throw workflowChanged();
       const { changed } = await this.access.mutate("workflows.deleteDefinition", { name: file.name });
-      if (!changed) throw workspaceError("failed", "Couldn’t delete this Routine. Finish any open question or check its run in T3 Code, then try again.");
+      if (!changed) throw failure("failed", "Couldn’t delete this Routine. Finish any open question or check its run in T3 Code, then try again.");
       await this.confirmWorkflow(async () => (await this.workflowFile(routine.id)) === undefined);
     });
   }
 
   async listWorkflowRoutineActivity(spaceId: string): Promise<readonly WorkflowRoutineActivity[]> {
-    if (!this.access.workflowsEnabled() || !this.access.hasActiveSpace(spaceId)) return [];
+    if (!this.canWatchWorkflowRoutineActivity(spaceId)) return [];
     const routines = await this.workflowRoutines(spaceId);
     if (routines.length === 0) return [];
     const snapshot = await this.access.first("workflows.subscribe", {});
     return workflowActivity(snapshot, routines);
   }
 
-  watchWorkflowRoutineActivity(spaceId: string, publish: (activity: readonly WorkflowRoutineActivity[]) => void): (() => void) | undefined {
-    if (!this.access.workflowsEnabled() || !this.access.hasActiveSpace(spaceId)) return undefined;
+  canWatchWorkflowRoutineActivity(spaceId: string): boolean {
+    return this.access.workflowsEnabled() && this.access.hasActiveSpace(spaceId);
+  }
+
+  watchWorkflowRoutineActivity(spaceId: string, publish: (activity: readonly WorkflowRoutineActivity[]) => void): () => void {
     const stream = this.access.subscribe("workflows.subscribe", {});
     let watching = true;
     void (async () => {
@@ -338,7 +327,7 @@ export class Workspace {
           routines = await this.workflowRoutines(spaceId);
           revision = latest;
         }
-        if (watching) publish(workflowActivity(snapshot, routines));
+        if (watching && this.canWatchWorkflowRoutineActivity(spaceId)) publish(workflowActivity(snapshot, routines));
       }
     })().catch(() => {}).finally(() => stream.close());
     return () => {
@@ -348,7 +337,7 @@ export class Workspace {
   }
 
   async answerWorkflowRoutineQuestion(spaceId: string, question: WorkflowRoutineQuestion, choice: string, checkSelection: () => void): Promise<void> {
-    const changed = () => workspaceError("invalid", "That Routine question changed or has already been answered.");
+    const changed = () => failure("invalid", "That Routine question changed or has already been answered.");
     if (!question.choices.includes(choice) || this.workflowAnswers.has(question.runId)) throw changed();
     this.workflowAnswers.add(question.runId);
     try {
@@ -364,18 +353,18 @@ export class Workspace {
 
   private requireWorkflows(): void {
     if (!this.access.workflowsEnabled()) {
-      throw workspaceError("unavailable", "Turn on Workflows on your T3 Code host to try this Routine.");
+      throw failure("unavailable", "Turn on Workflows on your T3 Code host to try this Routine.");
     }
   }
 
   private requireActiveSpace(spaceId: string): void {
-    if (!this.access.hasActiveSpace(spaceId)) throw workspaceError("notFound", "This Space is no longer available.");
+    if (!this.access.hasActiveSpace(spaceId)) throw failure("notFound", "This Space is no longer available.");
   }
 
   private async writeWorkflow<T>(id: string, work: () => Promise<T>): Promise<T> {
     this.requireWorkflows();
     if (!uuid.test(id)) throw workflowChanged();
-    if (this.workflowWrites.has(id)) throw workspaceError("invalid", "This Routine is already updating.");
+    if (this.workflowWrites.has(id)) throw failure("invalid", "This Routine is already updating.");
     this.workflowWrites.add(id);
     try {
       return await work();
@@ -386,7 +375,7 @@ export class Workspace {
 
   private async workflowFiles() {
     const { single, files } = await this.access.call("workflows.getDefinition", {});
-    if (single) throw workspaceError("unavailable", "This T3 host only uses one workflow definition file.");
+    if (single) throw failure("unavailable", "This T3 host only uses one workflow definition file.");
     return files;
   }
 
@@ -409,7 +398,7 @@ export class Workspace {
     const name = workflowFileName(routine.id);
     const source = workflowSource(routine, this.access.environmentId, this.access.projectId);
     const { changed } = await this.access.mutate("workflows.saveDefinition", { name, source });
-    if (!changed) throw workspaceError("failed", "Couldn’t save this Routine. Check T3 Code and try again.");
+    if (!changed) throw failure("failed", "Couldn’t save this Routine. Check T3 Code and try again.");
     await this.confirmWorkflow(async () => {
       const file = await this.workflowFile(routine.id);
       return file !== undefined && isDeepStrictEqual(this.readWorkflow(file), routine);
@@ -418,7 +407,7 @@ export class Workspace {
 
   private async confirmWorkflow(check: () => Promise<boolean>): Promise<void> {
     if (!await check().catch(() => false)) {
-      throw workspaceError("uncertain", "Botto may have changed the Routine. Check before trying again.");
+      throw failure("uncertain", "Botto may have changed the Routine. Check before trying again.");
     }
   }
 
@@ -431,7 +420,6 @@ export class Workspace {
 function validRelativePath(path: string): boolean {
   return !/[\\:\0]/.test(path) && path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 }
-
 
 function compare(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
@@ -472,7 +460,6 @@ export function providerStatuses(providers: Reply<"server.refreshProviders">["pr
   });
 }
 
-
 const everyDay = [0, 1, 2, 3, 4, 5, 6];
 
 function scheduleOf(hour: number, minute: number, days: readonly number[]): RoutineSchedule | undefined {
@@ -483,13 +470,17 @@ function scheduleOf(hour: number, minute: number, days: readonly number[]): Rout
 
 function checkedSchedule({ hour, minute, days }: RoutineSchedule): RoutineSchedule {
   const schedule = scheduleOf(hour, minute, days);
-  if (!schedule) throw new BottoServiceError({ code: "invalid", message: "Choose a valid time and at least one day." });
+  if (!schedule) throw failure("invalid", "Choose a valid time and at least one day.");
   return schedule;
+}
+
+export function requireName(input: string): string {
+  return requiredText(input, "Enter a name.");
 }
 
 function requiredText(input: string, message: string): string {
   const value = input.trim();
-  if (!value) throw new BottoServiceError({ code: "invalid", message });
+  if (!value) throw failure("invalid", message);
   return value;
 }
 
@@ -499,7 +490,7 @@ function timeOfDay({ hour, minute }: RoutineSchedule): string {
 
 function readRoutine(task: Reply<"scheduledTasks.upsert">["task"]): Routine {
   const { id, title, prompt, enabled, schedule, threadId } = task;
-  const invalid = () => new BottoServiceError({ code: "failed", message: "Botto’s engine returned an invalid routine." });
+  const invalid = () => failure("failed", "Botto’s engine returned an invalid routine.");
   if (!id || !title || !prompt || typeof enabled !== "boolean" || !schedule?.type) throw invalid();
   const next = date(task.nextRunAt);
   const last = date(task.lastRunAt);
@@ -510,7 +501,7 @@ function readRoutine(task: Reply<"scheduledTasks.upsert">["task"]): Routine {
     ...(last !== undefined ? { lastRunAt: new Date(last).toISOString() } : {}),
   };
   if (schedule.type !== "fixed_time") return routine;
-  const time = /^(\d{2}):(\d{2})$/.exec(schedule.timeOfDay);
+  const time = /^(\d{1,2}):(\d{2})$/.exec(schedule.timeOfDay);
   const fixed = time && scheduleOf(Number(time[1]), Number(time[2]), schedule.weekdays?.length ? schedule.weekdays : everyDay);
   if (!fixed) throw invalid();
   return { ...routine, schedule: fixed };
@@ -520,14 +511,24 @@ type WorkflowFile = Reply<"workflows.getDefinition">["files"][number];
 const workflowMarker = "// Botto Routine v1 ";
 const workflowQuestionName = "run-routine";
 const workflowChoices = ["Run", "Skip"] as const;
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const uuid = /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/;
 
-function workspaceError(code: BottoServiceErrorCode, message: string): BottoServiceError {
+export function failure(code: BottoServiceErrorCode, message: string): BottoServiceError {
   return new BottoServiceError({ code, message });
 }
 
+function workflowProposal(id: string, input: Omit<WorkflowRoutineProposal, "id">): WorkflowRoutineProposal {
+  return {
+    id,
+    name: requireName(input.name),
+    prompt: requiredText(input.prompt, "Enter what Botto should do."),
+    schedule: checkedSchedule(input.schedule),
+    spaceId: input.spaceId,
+  };
+}
+
 function workflowChanged(): BottoServiceError {
-  return workspaceError("failed", "This Routine changed on the host. Refresh Routines and try again.");
+  return failure("failed", "This Routine changed on the host. Refresh Routines and try again.");
 }
 
 function workflowName(id: string): string {
@@ -594,7 +595,7 @@ function workflowActivity(
   snapshot: Reply<"workflows.subscribe">,
   routines: readonly WorkflowRoutine[],
 ): WorkflowRoutineActivity[] {
-  if ("_tag" in snapshot) throw workspaceError("failed", "The engine didn’t send a workflow snapshot.");
+  if ("_tag" in snapshot) throw failure("failed", "The engine didn’t send a workflow snapshot.");
   const byName = new Map(routines.map((routine) => [workflowName(routine.id), routine]));
   const recent = new Set<string>();
   const activity: WorkflowRoutineActivity[] = [];

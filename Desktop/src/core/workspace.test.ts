@@ -9,8 +9,10 @@ const environmentId = "workspace-test";
 const projectId = "bot-project";
 const workspaceRoot = "/tmp/botto-workspace-test";
 const main = { id: "main", projectId, title: "Botto", status: "idle", archivedAt: null };
+const codex = { id: "codex-gpt-5", providerInstanceId: "codex", providerName: "Codex", modelId: "gpt-5", label: "GPT-5" };
 const manifest = { displayName: "Botto", description: "", mainThreadID: "main" };
 const services: BottoService[] = [];
+const rpcFailure = Symbol("RPC failure");
 
 afterEach(async () => {
   await Promise.all(services.splice(0).map((service) => service.disconnect()));
@@ -18,8 +20,10 @@ afterEach(async () => {
 
 async function connected(options: {
   fresh?: boolean;
+  workflowsEnabled?: () => boolean;
   respond?: (method: string, payload: JsonObject) => unknown;
 } = {}) {
+  let pushShell: (item: JsonObject) => void = () => { throw new Error("No active Shell stream."); };
   const files = new Map<string, string>();
   if (!options.fresh) files.set("bot.json", JSON.stringify(manifest));
   const requests: { method: string; payload: JsonObject }[] = [];
@@ -46,6 +50,9 @@ async function connected(options: {
         const success = (value: unknown) => push({ _tag: "Exit", exit: { _tag: "Success", value } });
         const stream = (...values: unknown[]) => push({ _tag: "Chunk", values });
         const reply = options.respond?.(method, payload);
+        if (reply === rpcFailure) {
+          return push({ _tag: "Exit", exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: { _tag: "WriteFailed", message: "Could not write the file." } }] } });
+        }
         if (reply !== undefined) {
           if (method.endsWith(".subscribe")) stream(reply);
           else success(reply);
@@ -54,8 +61,9 @@ async function connected(options: {
         const path = String(payload.relativePath);
         switch (method) {
           case "server.getConfig":
-            return success({ environment: { environmentId }, settings: { workflowsEnabled: true, defaultModelSelection: { instanceId: "codex", model: "gpt-5" } }, providers: [] });
+            return success({ environment: { environmentId }, settings: { workflowsEnabled: options.workflowsEnabled?.() ?? true, defaultModelSelection: { instanceId: "codex", model: "gpt-5" } }, providers: [] });
           case "orchestration.subscribeShell":
+            pushShell = (item) => stream(item);
             return stream(
               { kind: "snapshot", snapshot: { projects: [{ id: projectId, workspaceRoot }], threads: options.fresh ? [] : [main] } },
               { kind: "synchronized" },
@@ -98,7 +106,7 @@ async function connected(options: {
   });
   services.push(service);
   await service.connect();
-  return { service, files, requests };
+  return { service, files, requests, pushShell: (item: JsonObject) => pushShell(item) };
 }
 
 test("bootstraps a fresh workspace with Botto's personality, memory, and host instructions", async () => {
@@ -169,6 +177,17 @@ test("sets up the bot and Main Space together, and later renames only the bot", 
   ]);
 });
 
+test("picks up another client's setup when its first Space update contains a message", async () => {
+  const { service, files, pushShell } = await connected();
+  const avatar = { shape: "circle", color: "hsl(180 68% 58%)", custom: true, imageKind: "shape" };
+  files.set("bot.json", JSON.stringify({ ...manifest, displayName: "Pip", avatar }));
+  pushShell({
+    kind: "thread.updated",
+    thread: { ...main, title: "Pip", latestUserMessageAt: "2026-12-01T08:00:00.000Z" },
+  });
+  await expect.poll(async () => (await service.snapshot()).bot).toMatchObject({ name: "Pip", appearance: avatar });
+});
+
 test("refreshes providers and reports a missing installation", async () => {
   const { service, requests } = await connected({
     respond(method) {
@@ -184,12 +203,33 @@ test("refreshes providers and reports a missing installation", async () => {
 test("persists the bot's default model in bot.json and restores automatic", async () => {
   const { service, files } = await connected();
   const ref = { providerInstanceId: "codex", model: "gpt-5" };
-  const model = { id: "codex-gpt-5", providerInstanceId: "codex", providerName: "Codex", modelId: "gpt-5", label: "GPT-5" };
-  expect((await service.setDefaultModel(model)).defaultModel).toEqual(ref);
+  expect((await service.setDefaultModel(codex)).defaultModel).toEqual(ref);
   expect((await service.snapshot()).bot?.defaultModel).toEqual(ref);
   expect(JSON.parse(files.get("bot.json")!)).toEqual({ ...manifest, providerInstanceID: "codex", model: "gpt-5" });
   expect((await service.setDefaultModel(null)).defaultModel).toBeUndefined();
   expect(JSON.parse(files.get("bot.json")!)).toEqual(manifest);
+});
+
+test("repairs both provider instructions after a rename only wrote one", async () => {
+  let failClaudeWrite = false;
+  const { service, files } = await connected({
+    respond(method, payload) {
+      if (failClaudeWrite && method === "projects.writeFile" && payload["relativePath"] === "CLAUDE.md") {
+        failClaudeWrite = false;
+        return rpcFailure;
+      }
+    },
+  });
+  const original = files.get("AGENTS.md");
+  failClaudeWrite = true;
+  await expect(service.renameBot("Pip")).rejects.toMatchObject({ code: "failed" });
+  expect(files.get("AGENTS.md")).toContain("You are Pip");
+  expect(files.get("CLAUDE.md")).toBe(original);
+  expect(JSON.parse(files.get("bot.json")!)).toEqual(manifest);
+
+  await service.setDefaultModel(codex);
+  expect(files.get("AGENTS.md")).toBe(original);
+  expect(files.get("CLAUDE.md")).toBe(original);
 });
 
 test("lists nested outputs and downloads the selected file as a workspace asset", async () => {
@@ -222,7 +262,12 @@ test("creates a scheduled routine in its own Space, disables it, enables it, and
     respond(method, payload) {
       switch (method) {
         case "scheduledTasks.subscribe":
-          return { tasks: [{ id: "other", projectId: "other-project" }, ...(task ? [task] : [])] };
+          return {
+            tasks: [
+              { id: "other", projectId: "other-project" },
+              ...(task ? [{ ...task, schedule: { type: "fixed_time", timeOfDay: "8:00", weekdays: [1, 4] } }] : []),
+            ],
+          };
         case "scheduledTasks.upsert":
           task = { ...payload, id: "garden", nextRunAt: "2026-12-01T08:00:00.000Z", lastRunAt: null };
           return { task };
@@ -257,11 +302,12 @@ const workflowInput = {
   spaceId: "main",
 };
 
-async function workflowHost() {
+async function workflowHost(workflowsEnabled?: () => boolean) {
   const definitions = new Map<string, JsonObject>();
   const runs: JsonObject[] = [];
   const questions: JsonObject[] = [];
   const connection = await connected({
+    ...(workflowsEnabled ? { workflowsEnabled } : {}),
     respond(method, payload) {
       switch (method) {
         case "workflows.getDefinition":
@@ -292,6 +338,8 @@ test("proposes, turns on and deletes a workflow routine", async () => {
   const proposal = await service.proposeWorkflowRoutine(workflowInput);
   expect(proposal).toMatchObject(workflowInput);
   expect(await service.listWorkflowRoutines()).toEqual([]);
+  await service.disconnect();
+  await service.connect();
   const active = await service.turnOnWorkflowRoutine(proposal);
   expect(active).toEqual({ id: proposal.id, proposal, enabled: true, version: 1 });
   expect(await service.listWorkflowRoutines()).toEqual([active]);
@@ -314,7 +362,8 @@ test("rejects deletion from the active snapshot once the workflow routine is pau
 });
 
 test("shows a workflow run asking in the selected Space and answers its current question", async () => {
-  const { service, requests, runs, questions } = await workflowHost();
+  let workflowsEnabled = true;
+  const { service, requests, runs, questions, pushShell } = await workflowHost(() => workflowsEnabled);
   const { id } = await service.turnOnWorkflowRoutine(await service.proposeWorkflowRoutine(workflowInput));
   runs.push({ runId: "run-1", workflow: `botto-routine-${id.toLowerCase()}`, version: 1 });
   const title = "Run “Read the plan” in this Space?";
@@ -325,16 +374,30 @@ test("shows a workflow run asking in the selected Space and answers its current 
   const events: BottoEvent[] = [];
   const unsubscribe = service.subscribe((event) => events.push(event));
   try {
+    workflowsEnabled = false;
+    await service.listModels();
     await service.selectSpace("main");
-    expect(await service.listWorkflowRoutineActivity("main")).toEqual(activity);
+    expect(requests.some(({ method }) => method === "workflows.subscribe")).toBe(false);
+    workflowsEnabled = true;
+    await service.listModels();
     await expect.poll(() => events.find((event) => event.type === "workflowRoutineActivity")).toEqual({
       type: "workflowRoutineActivity", spaceId: "main", activity,
     });
+    expect(await service.listWorkflowRoutineActivity("main")).toEqual(activity);
+
+    pushShell({ kind: "thread.updated", thread: { ...main, archivedAt: "2026-12-01T08:00:00.000Z" } });
+    await expect.poll(() => events.at(-1)).toEqual({ type: "workflowRoutineActivity", spaceId: "main", activity: [] });
+    pushShell({ kind: "thread.updated", thread: main });
+    await expect.poll(() => events.at(-1)).toEqual({ type: "workflowRoutineActivity", spaceId: "main", activity });
+
     await service.answerWorkflowRoutineQuestion(question, "Skip");
     expect(requests.find(({ method }) => method === "workflows.answer")?.payload).toEqual({
       runId: "run-1", name: "run-routine", choice: "Skip",
     });
     expect(await service.listWorkflowRoutineActivity("main")).toEqual([]);
+    workflowsEnabled = false;
+    await service.listModels();
+    expect(events.at(-1)).toEqual({ type: "workflowRoutineActivity", spaceId: "main", activity: [] });
   } finally {
     unsubscribe();
   }
