@@ -43,7 +43,7 @@ public final class ProseAutosaver {
         timer = Task { [weak self, delay] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
-            await self?.commit()
+            await self?.commit(afterPause: true)
         }
     }
 
@@ -67,7 +67,7 @@ public final class ProseAutosaver {
             let loaded = try await read()
             guard !Task.isCancelled, observed == revision, inFlight == nil else { return }
             accept(loaded)
-        } catch where !Task.isCancelled && observed == revision {
+        } catch where !Task.isCancelled && observed == revision && inFlight == nil {
             state = .failed(error.localizedDescription)
         } catch { }
     }
@@ -81,13 +81,17 @@ public final class ProseAutosaver {
         state = .idle
     }
 
-    private func commit() async {
+    private func commit(afterPause: Bool = false) async {
         while let writing = inFlight {
             await writing.value
             if inFlight == writing { inFlight = nil }
         }
+        // A keystroke typed while this pause waited for a save started a new pause.
+        if afterPause, Task.isCancelled { return }
         guard let value = pending else { return }
         pending = nil
+        // A read that started before this save cannot replace what it writes.
+        revision = UUID()
         state = .saving
         let save = save
         let expected = saved

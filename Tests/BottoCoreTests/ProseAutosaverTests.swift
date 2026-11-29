@@ -64,6 +64,71 @@ import Testing
         #expect(writes[1].1 - typed >= .milliseconds(300))
     }
 
+    /// A pause that ends while a save is underway waits for it. A keystroke typed during that wait starts a new pause.
+    @Test func aKeystrokeTypedWhileAnEndedPauseWaitsStartsAFreshPause() async throws {
+        let gate = Gate()
+        var writes: [(String, ContinuousClock.Instant)] = []
+        let saver = ProseAutosaver(initial: "", delay: .milliseconds(100)) { value, _ in
+            if value == "A" { await gate.wait() }
+            writes.append((value, .now))
+        }
+        saver.edit("A")
+        let flushing = Task { await saver.flush() }
+        await gate.entered()
+        saver.edit("AB")
+        try await Task.sleep(for: .milliseconds(250)) // AB's pause ends and waits for A.
+        saver.edit("ABC")
+        let typed = ContinuousClock.now
+        gate.release()
+        await flushing.value
+        while writes.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(writes.map(\.0) == ["A", "ABC"])
+        #expect(writes[1].1 - typed >= .milliseconds(100))
+    }
+
+    @Test func aReloadThatStartedBeforeASaveCannotReplaceTheSavedText() async {
+        struct Offline: Error {}
+        final class Log { var fail = true; var host = "host" }
+        let log = Log()
+        let saver = ProseAutosaver(initial: "host", delay: .seconds(60)) { value, expected in
+            if log.fail { throw Offline() }
+            #expect(expected == log.host)
+            log.host = value
+        }
+        saver.edit("draft")
+        await saver.flush()
+        guard case .failed = saver.state else { Issue.record("Expected a failed save"); return }
+        let gate = Gate()
+        let reloading = Task { await saver.reload { await gate.wait(); return "host" } }
+        await gate.entered()
+        log.fail = false
+        await saver.flush() // Try again succeeds while the reload is still reading.
+        gate.release()
+        await reloading.value
+        #expect(saver.text == "draft")
+        #expect(saver.state == .saved)
+        #expect(log.host == "draft")
+    }
+
+    @Test func aReloadErrorAfterASuccessfulRetryLeavesItSaved() async {
+        struct Offline: Error {}
+        final class Log { var fail = true }
+        let log = Log()
+        let saver = ProseAutosaver(initial: "host", delay: .seconds(60)) { _, _ in
+            if log.fail { throw Offline() }
+        }
+        saver.edit("draft")
+        await saver.flush()
+        let gate = Gate()
+        let reloading = Task { await saver.reload { await gate.wait(); throw Offline() } }
+        await gate.entered()
+        log.fail = false
+        await saver.flush()
+        gate.release()
+        await reloading.value
+        #expect(saver.state == .saved)
+    }
+
     @Test func aRevertTypedDuringASaveIsWrittenAfterIt() async {
         let gate = Gate()
         var host = "original"
