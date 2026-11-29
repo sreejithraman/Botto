@@ -2,10 +2,8 @@ import SwiftUI
 import BottoCore
 
 @MainActor @Observable final class T3BrainDrafts {
-    var soul = ""
-    var memory = ""
-    var soulAutosave: T3Autosave?
-    var memoryAutosave: T3Autosave?
+    var soulAutosave: ProseAutosaver?
+    var memoryAutosave: ProseAutosaver?
     var name = ""
     var nameError: String?
     var submittedName: String?
@@ -146,8 +144,8 @@ struct BottoPage: View {
 
     private var rows: some View {
         VStack(spacing: 0) {
-            row(.personality, title: "Personality", detail: T3BrainText.personalitySummary(drafts.soul), loaded: drafts.soulAutosave != nil)
-            row(.memory, title: "What Botto remembers", detail: T3BrainText.memorySummary(drafts.memory), loaded: drafts.memoryAutosave != nil)
+            row(.personality, title: "Personality", detail: T3BrainText.personalitySummary(drafts.soulAutosave?.text ?? ""), loaded: drafts.soulAutosave != nil)
+            row(.memory, title: "What Botto remembers", detail: T3BrainText.memorySummary(drafts.memoryAutosave?.text ?? ""), loaded: drafts.memoryAutosave != nil)
             if !store.isDemo {
                 row(.routines, title: "Routines", detail: routineSummary, loaded: true)
             }
@@ -269,13 +267,13 @@ struct BottoPage: View {
             if let soulAutosave = drafts.soulAutosave {
                 T3ProseEditor(title: "Personality",
                               blurb: "How Botto sounds and what it cares about. It reads this in every space.",
-                              text: $drafts.soul, autosave: soulAutosave,
+                              autosave: soulAutosave,
                               reload: { try await store.readT3ProjectFile(relativePath: "SOUL.md") })
-                    .onDisappear { soulAutosave.flush(drafts.soul) }
+                    .onDisappear { Task { await soulAutosave.flush() } }
             }
         case .memory:
             if let memoryAutosave = drafts.memoryAutosave {
-                T3MemoryView(text: $drafts.memory, autosave: memoryAutosave,
+                T3MemoryView(autosave: memoryAutosave,
                              reload: { try await store.readT3ProjectFile(relativePath: "MEMORY.md") })
             }
         case .routines:
@@ -308,19 +306,17 @@ struct BottoPage: View {
             let loaded = try await store.loadT3BotBrain()
             guard !Task.isCancelled, isCurrent else { return }
             if let autosave = drafts.soulAutosave {
-                if autosave.refresh(loaded.soulMarkdown, revision: soulRead) { drafts.soul = loaded.soulMarkdown }
+                autosave.refresh(loaded.soulMarkdown, revision: soulRead)
             } else {
-                drafts.soul = loaded.soulMarkdown
-                drafts.soulAutosave = T3Autosave(saved: drafts.soul) { [store, workspace] value, expected in
+                drafts.soulAutosave = ProseAutosaver(initial: loaded.soulMarkdown) { [store, workspace] value, expected in
                     guard store.chats === workspace else { throw T3ServiceError.disconnected }
                     try await store.saveT3Soul(value, replacing: expected)
                 }
             }
             if let autosave = drafts.memoryAutosave {
-                if autosave.refresh(loaded.memoryMarkdown, revision: memoryRead) { drafts.memory = loaded.memoryMarkdown }
+                autosave.refresh(loaded.memoryMarkdown, revision: memoryRead)
             } else {
-                drafts.memory = loaded.memoryMarkdown
-                drafts.memoryAutosave = T3Autosave(saved: drafts.memory) { [store, workspace] value, expected in
+                drafts.memoryAutosave = ProseAutosaver(initial: loaded.memoryMarkdown) { [store, workspace] value, expected in
                     guard store.chats === workspace else { throw T3ServiceError.disconnected }
                     try await store.saveT3Memory(value, replacing: expected)
                 }
@@ -460,125 +456,21 @@ enum T3BrainText {
 
 // MARK: - Autosave
 
-/// Saves after a short pause in typing, and once more on leaving. A failure keeps the text and offers a retry.
-@MainActor @Observable final class T3Autosave {
-    enum State: Equatable { case idle, saving, saved, failed(String) }
-    private(set) var state: State = .idle
-    private var saved: String
-    private var desired: String
-    private var debounce: Task<Void, Never>?
-    private var isWriting = false
-    private var revision = UUID()
-    private let delay: Duration
-    private let write: @MainActor (String, String) async throws -> Void
-
-    init(saved: String, delay: Duration = .milliseconds(800), write: @escaping @MainActor (String, String) async throws -> Void) {
-        self.saved = saved
-        desired = saved
-        self.delay = delay
-        self.write = write
-    }
-
-    func edited(_ text: String) {
-        if text != desired { revision = UUID() }
-        desired = text
-        debounce?.cancel()
-        debounce = nil
-        guard !isWriting, text != saved || hasFailed else { return }
-        debounce = Task { [weak self, delay] in
-            do { try await Task.sleep(for: delay) } catch { return }
-            self?.debounce = nil
-            self?.persistLatest()
-        }
-    }
-
-    func flush(_ text: String) {
-        desired = text
-        let hasWaitingEdit = debounce != nil
-        debounce?.cancel()
-        debounce = nil
-        if hasFailed, !hasWaitingEdit { return }
-        persistLatest()
-    }
-
-    func retry(_ text: String) {
-        desired = text
-        debounce?.cancel()
-        debounce = nil
-        persistLatest()
-    }
-
-    private var hasFailed: Bool {
-        if case .failed = state { return true }
-        return false
-    }
-
-    var refreshRevision: UUID? { !hasFailed && !isWriting && desired == saved ? revision : nil }
-
-    func refresh(_ text: String, revision observed: UUID?) -> Bool {
-        guard let observed, observed == refreshRevision else { return false }
-        saved = text
-        desired = text
-        revision = UUID()
-        return true
-    }
-
-    func reload(using read: @MainActor () async throws -> String) async -> String? {
-        let observed = revision
-        do {
-            let text = try await read()
-            guard !Task.isCancelled, observed == revision, !isWriting else { return nil }
-            debounce?.cancel()
-            debounce = nil
-            saved = text
-            desired = text
-            revision = UUID()
-            state = .idle
-            return text
-        } catch where !Task.isCancelled && observed == revision {
-            state = .failed(error.localizedDescription)
-        } catch { }
-        return nil
-    }
-
-    private func persistLatest() {
-        guard !isWriting, desired != saved || hasFailed else { return }
-        let text = desired
-        let expected = saved
-        revision = UUID()
-        isWriting = true
-        state = .saving
-        // Only the debounce can be cancelled. A dispatched write may already have reached the host.
-        Task {
-            do {
-                try await write(text, expected)
-                saved = text
-                isWriting = false
-                state = .saved
-                persistLatest()
-            } catch {
-                isWriting = false
-                state = .failed(error.localizedDescription)
-            }
-        }
-    }
-}
-
 private struct T3AutosaveStatus: View {
-    let autosave: T3Autosave
-    let retry: () -> Void
-    let reload: () -> Void
+    let autosave: ProseAutosaver
+    let reload: @MainActor () async throws -> String
 
     var body: some View {
         switch autosave.state {
-        case .idle: EmptyView()
+        case .idle, .pending: EmptyView()
         case .saving: Text("Saving…").font(.caption).foregroundStyle(.secondary)
         case .saved: Text("Saved").font(.caption).foregroundStyle(.tertiary)
         case .failed(let message):
             VStack(alignment: .leading, spacing: 8) {
                 InlineNotice(message: String(localized: "Not saved yet. \(message)"))
-                Button("Try again", systemImage: "arrow.clockwise", action: retry).buttonStyle(BottoPillButtonStyle())
-                Button("Reload from host", action: reload).buttonStyle(BottoPillButtonStyle())
+                Button("Try again", systemImage: "arrow.clockwise") { Task { await autosave.flush() } }
+                    .buttonStyle(BottoPillButtonStyle())
+                Button("Reload from host") { Task { await autosave.reload(using: reload) } }.buttonStyle(BottoPillButtonStyle())
             }
         }
     }
@@ -587,35 +479,30 @@ private struct T3AutosaveStatus: View {
 struct T3ProseEditor: View {
     let title: LocalizedStringKey
     let blurb: LocalizedStringKey
-    @Binding var text: String
-    let autosave: T3Autosave
+    let autosave: ProseAutosaver
     let reload: @MainActor () async throws -> String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(blurb).font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 20)
-            TextEditor(text: $text)
+            TextEditor(text: Binding(get: { autosave.text }, set: { autosave.edit($0) }))
                 .font(.body).lineSpacing(4)
                 .scrollContentBackground(.hidden)
                 .padding(.horizontal, 15)
                 .accessibilityLabel(title)
                 .accessibilityIdentifier("botto-prose-editor")
-            T3AutosaveStatus(autosave: autosave, retry: { autosave.retry(text) }, reload: {
-                Task { if let loaded = await autosave.reload(using: reload) { text = loaded } }
-            }).padding(.horizontal, 20)
+            T3AutosaveStatus(autosave: autosave, reload: reload).padding(.horizontal, 20)
         }
         .padding(.top, 8).padding(.bottom, 12)
         .frame(maxWidth: 680).frame(maxWidth: .infinity)
         .background(BottoTheme.paper)
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-        .onChange(of: text) { _, value in autosave.edited(value) }
     }
 }
 
 /// Memory reads as a list of things Botto knows; each can be forgotten, or the whole note edited as text.
 struct T3MemoryView: View {
-    @Binding var text: String
-    let autosave: T3Autosave
+    let autosave: ProseAutosaver
     let reload: @MainActor () async throws -> String
     @State private var editsText = false
 
@@ -623,9 +510,9 @@ struct T3MemoryView: View {
         Group {
             if editsText {
                 T3ProseEditor(title: "What Botto remembers", blurb: "Durable facts and decisions Botto keeps across spaces.",
-                              text: $text, autosave: autosave, reload: reload)
+                              autosave: autosave, reload: reload)
             } else {
-                T3MemoryList(text: $text, autosave: autosave, reload: reload)
+                T3MemoryList(autosave: autosave, reload: reload)
             }
         }
         .toolbar {
@@ -634,17 +521,16 @@ struct T3MemoryView: View {
                     .accessibilityIdentifier("botto-memory-mode")
             }
         }
-        .onDisappear { autosave.flush(text) }
+        .onDisappear { Task { await autosave.flush() } }
     }
 }
 
 private struct T3MemoryList: View {
-    @Binding var text: String
-    let autosave: T3Autosave
+    let autosave: ProseAutosaver
     let reload: @MainActor () async throws -> String
 
     var body: some View {
-        let items = T3BrainText.memoryItems(text)
+        let items = T3BrainText.memoryItems(autosave.text)
         List {
             Section {
                 if items.isEmpty {
@@ -654,23 +540,20 @@ private struct T3MemoryList: View {
                     Text(item).font(.body).textSelection(.enabled)
                         .swipeActions {
                             Button("Forget", systemImage: "trash", role: .destructive) {
-                                text = T3BrainText.forgetting(item, in: text)
+                                autosave.edit(T3BrainText.forgetting(item, in: autosave.text))
                             }
                         }
                 }
             } footer: {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Swipe to forget something. Botto adds to this as you talk.")
-                    T3AutosaveStatus(autosave: autosave, retry: { autosave.retry(text) }, reload: {
-                        Task { if let loaded = await autosave.reload(using: reload) { text = loaded } }
-                    })
+                    T3AutosaveStatus(autosave: autosave, reload: reload)
                 }
             }
         }
         .scrollContentBackground(.hidden)
         .background(BottoTheme.paper)
         .navigationTitle("What Botto remembers").navigationBarTitleDisplayMode(.inline)
-        .onChange(of: text) { _, value in autosave.edited(value) }
     }
 }
 

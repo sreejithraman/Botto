@@ -108,7 +108,6 @@
 		823F9C7B7F1F4847C43249AE /* cat.json in Resources */ = {isa = PBXBuildFile; fileRef = E720432C078609F7B716B2C8 /* cat.json */; };
 		863FD91024E6FD279F345F8A /* NativeAccessibilityRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E51085B11676DA2C9A92DDF /* NativeAccessibilityRuntime.swift */; };
 		876987FC9912E815CF037935 /* NativeTranscriptIdentityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB5F02400EB5F7F334829C3D /* NativeTranscriptIdentityTests.swift */; };
-		88A7D7744EB2EB9B9FD3ADFB /* MacAutosaver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09FD329209A2D50DD3622B11 /* MacAutosaver.swift */; };
 		891D3C273C365336FD4F671F /* ReadinessLimit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E6655DEA58381B6E6EF23E2 /* ReadinessLimit.swift */; };
 		8B358643FA663ABC743579C0 /* WorkspacePresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC8CA27183C70D86BCAAC059 /* WorkspacePresentationTests.swift */; };
 		8C9A761F9A28CB30B69B7E05 /* ArtifactCaptures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C9CAD308B785B957A1BE9EA /* ArtifactCaptures.swift */; };
@@ -278,7 +277,6 @@
 		079841D32C5376D26465725B /* NativeMessageText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeMessageText.swift; sourceTree = "<group>"; };
 		08CF2412D01EC65F19DAF2B7 /* MacPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPresentation.swift; sourceTree = "<group>"; };
 		0977C3A10E32A6749A785E65 /* generate.mjs */ = {isa = PBXFileReference; path = generate.mjs; sourceTree = "<group>"; };
-		09FD329209A2D50DD3622B11 /* MacAutosaver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAutosaver.swift; sourceTree = "<group>"; };
 		0A8029F315ADEE737CC59881 /* AppStoreRefreshTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStoreRefreshTests.swift; sourceTree = "<group>"; };
 		0CCC961C949E3BCB290814A0 /* AssistantReplyBody.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantReplyBody.swift; sourceTree = "<group>"; };
 		0DC59E8E22A948B90781831F /* WorkspaceTestService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceTestService.swift; sourceTree = "<group>"; };
@@ -753,7 +751,6 @@
 			isa = PBXGroup;
 			children = (
 				AB3DB80BE8FA473B1586ADFC /* LocalT3ServerManager.swift */,
-				09FD329209A2D50DD3622B11 /* MacAutosaver.swift */,
 				4030CD4A967A11E421EBE84E /* MacBottoApp.swift */,
 				D64BACB44E4B7DFEE857835F /* MacBottoStore.swift */,
 				7D64DEBEAACC37E33A1BF376 /* MacEngineLifecycle.swift */,
@@ -1383,7 +1380,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				00B6761D82CD6972744917DF /* LocalT3ServerManager.swift in Sources */,
-				88A7D7744EB2EB9B9FD3ADFB /* MacAutosaver.swift in Sources */,
 				CC1CB38391ADD251DD1EB0AB /* MacBotAvatarView.swift in Sources */,
 				2A7F7BE6AD28506F2E4A59B0 /* MacBottoApp.swift in Sources */,
 				DA8A868DCC123EE26401555B /* MacBottoInspector.swift in Sources */,

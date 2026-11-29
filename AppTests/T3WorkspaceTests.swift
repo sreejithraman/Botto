@@ -1278,69 +1278,16 @@ import UIKit
         #expect(T3BrainText.fileTitle("kyoto_5-slow-days.md") == "kyoto 5 slow days")
     }
 
-    @Test func autosaveCoalescesTypingAndKeepsFailuresForRetry() async throws {
-        var writes: [String] = []
-        var failing = false
-        let autosave = T3Autosave(saved: "start", delay: .milliseconds(30)) { text, _ in
-            if failing { throw T3ServiceError.disconnected }
-            writes.append(text)
-        }
-        autosave.edited("s")
-        autosave.edited("st")
-        autosave.edited("start")
-        try await Task.sleep(for: .milliseconds(90))
-        #expect(writes.isEmpty)
-        autosave.edited("one")
-        autosave.edited("one two")
-        try await Task.sleep(for: .milliseconds(120))
-        #expect(writes == ["one two"])
-        #expect(autosave.state == .saved)
-
-        failing = true
-        autosave.flush("one two three")
-        try await Task.sleep(for: .milliseconds(30))
-        #expect(writes == ["one two"])
-        guard case .failed = autosave.state else { Issue.record("Expected a failed save"); return }
-        failing = false
-        autosave.retry("one two three")
-        try await Task.sleep(for: .milliseconds(30))
-        #expect(writes == ["one two", "one two three"])
-        #expect(autosave.state == .saved)
-    }
-
-    @Test func autosaveWritesTheRevertAfterAnEarlierWriteFinishes() async throws {
-        let gate = WorkspaceGate()
-        var hostText = "original"
-        var writes: [String] = []
-        let autosave = T3Autosave(saved: hostText) { text, expected in
-            if text == "intermediate" { await gate.wait() }
-            #expect(expected == hostText)
-            hostText = text
-            writes.append(text)
-        }
-        autosave.flush("intermediate")
-        await gate.entered()
-        defer { gate.release() }
-        autosave.edited("original")
-        autosave.flush("original")
-        #expect(hostText == "original" && writes.isEmpty)
-        gate.release()
-
-        await waitWhile { writes.count < 2 }
-        #expect(writes == ["intermediate", "original"])
-        #expect(hostText == "original")
-        #expect(autosave.state == .saved)
-    }
-
     @Test func staleBrainReloadDoesNotReplaceADraftEditedDuringRead() throws {
-        let autosave = T3Autosave(saved: "original", delay: .seconds(60)) { _, _ in }
+        let autosave = ProseAutosaver(initial: "original", delay: .seconds(60)) { _, _ in }
         let workspaceDrafts = T3BrainDrafts()
         workspaceDrafts.memoryAutosave = autosave
         let observed = autosave.refreshRevision
-        autosave.edited("my draft")
+        autosave.edit("my draft")
         let mounted = try #require(workspaceDrafts.memoryAutosave)
-        #expect(!mounted.refresh("older host text", revision: observed))
-        autosave.edited("original") // Cancels the test's debounce without dispatching a write.
+        mounted.refresh("older host text", revision: observed)
+        #expect(mounted.text == "my draft")
+        autosave.edit("original") // Cancels the test's debounce without dispatching a write.
     }
 
     @Test func routineScheduleSummaryPreservesExistingLabels() throws {
