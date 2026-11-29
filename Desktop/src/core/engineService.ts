@@ -49,10 +49,8 @@ import {
   readManifest,
 } from "./manifest.ts";
 import {
-  chatAttachment,
   compareSpaces,
   isWorkflowStep,
-  mostRecent,
   requestAnswers,
   space as spaceFromShell,
   ThreadProjection,
@@ -67,6 +65,7 @@ import {
   type JsonObject,
   type Method,
   type ModelSelection,
+  objects,
   openSocket,
   pairingCode,
   type Payload,
@@ -82,6 +81,8 @@ import {
 export interface EngineAccess {
   /** The engine's loopback origin, for example `http://127.0.0.1:3774`. */
   readonly origin: string;
+  /** The one-time pairing URL the engine printed at startup, once, if it is still unused. */
+  startupPairing?(): string | undefined;
   /** Mints a one-time local pairing URL, as `t3 pair` prints it. */
   pair(): Promise<string>;
 }
@@ -93,7 +94,7 @@ export interface CredentialStore {
   clear(): Promise<void>;
 }
 
-type EngineMethod = "startEngine" | "stopEngine" | "restartEngine" | "setEngineExecutable" | "refreshEngineRoutes" | "engineLog";
+export type EngineMethod = "startEngine" | "stopEngine" | "restartEngine" | "setEngineExecutable" | "refreshEngineRoutes" | "engineLog";
 
 /** The engine Botto runs: in the app, the main process's `EngineSupervisor`. */
 export interface EngineHost extends Pick<BottoService, EngineMethod> {
@@ -101,7 +102,7 @@ export interface EngineHost extends Pick<BottoService, EngineMethod> {
   subscribe(listener: (event: Extract<BottoEvent, { type: "engine" | "engineLog" }>) => void): () => void;
 }
 
-/** An engine started outside the service, as in the live check: always running, with nothing to control. */
+/** An engine started outside the service (another client of it, or a check): always running, with nothing to control. */
 const externalEngine: Engine = { state: "running", executableOverride: "", routes: {} };
 
 export interface EngineServiceOptions {
@@ -198,6 +199,8 @@ class Session {
 class Selection {
   projection: ThreadProjection | undefined;
   synchronized = false;
+  /** Set when the stream ends before the connection is ready to report it. */
+  failure: Error | undefined;
   subscription: Subscription<Reply<"orchestration.subscribeThread">> | undefined;
   constructor(readonly spaceId: string) {}
 }
@@ -224,6 +227,10 @@ export class EngineBottoService implements BottoService {
   private openAttempt = 0;
   private lastBot: Bot | undefined;
   private lastSpaces: Space[] = [];
+  /** The engine state last heard, so only a change into `running` connects. */
+  private engineState: Engine["state"] | undefined;
+  /** Credential reads and writes, one at a time, so a superseded attempt can't overwrite a newer pairing. */
+  private credentialWork: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly options: EngineServiceOptions) {
     this.http = options.http ?? new Http();
@@ -231,6 +238,7 @@ export class EngineBottoService implements BottoService {
     this.reconnectDelaysMs = options.reconnectDelaysMs ?? defaultReconnectDelaysMs;
     this.subscribeTimeoutMs = options.subscribeTimeoutMs ?? 30_000;
     this.now = options.now ?? (() => new Date());
+    this.engineState = options.engine?.engine.state;
     options.engine?.subscribe((event) => {
       for (const listener of this.listeners) listener(event);
       if (event.type === "engine") this.engineChanged(event.engine);
@@ -266,10 +274,14 @@ export class EngineBottoService implements BottoService {
 
   /** Connects whenever the engine comes up, and stops trying while it is down. */
   private engineChanged(engine: Engine): void {
+    const was = this.engineState;
+    this.engineState = engine.state;
     if (engine.state === "running") {
+      // Routes and settings also arrive as `running`; only the engine coming up connects.
+      if (was === "running") return;
       // After the supervisor's other listeners have heard it.
       queueMicrotask(() => {
-        if (!this.session?.ready && this.options.engine?.engine.state === "running") void this.connect().catch(() => {});
+        if (!this.session?.ready && this.engineState === "running") void this.connect().catch(() => {});
       });
       return;
     }
@@ -293,20 +305,32 @@ export class EngineBottoService implements BottoService {
       // The engine's `running` event connects; until then there is nothing to reach.
       return Promise.reject(failure("disconnected", engine.reason ?? "Botto's engine isn't running."));
     }
-    // A background reconnect settles quietly; a caller waits for it, then tries once more if it failed.
+    // A caller waits for a connection already under way, then tries once more if it failed,
+    // unless a disconnect or an engine stop came in between.
     if (this.connecting && !options?.pairAgain) {
-      return this.connecting.then(() => (this.session?.ready ? undefined : this.connect()));
+      const attempt = this.attempt;
+      return this.connecting
+        .catch(() => {})
+        .then(() => {
+          this.check(attempt);
+          return this.session?.ready ? undefined : this.connect();
+        });
     }
     this.stopConnection();
     const attempt = ++this.attempt;
     this.reconnectStep = -1;
     this.setConnection({ state: "connecting" });
-    const connecting = this.establish(attempt, options?.pairAgain === true)
+    return this.begin(attempt, options?.pairAgain === true, 0);
+  }
+
+  /** One connection attempt. On failure it reports the reason and, when worth it, schedules backoff step `retryStep`. */
+  private begin(attempt: number, pairAgain: boolean, retryStep: number): Promise<void> {
+    const connecting = this.establish(attempt, pairAgain)
       .catch((error: unknown) => {
         if (this.attempt !== attempt) throw this.serviceError(error);
         this.stopConnection();
         this.setConnection({ state: "disconnected", reason: reason(error) });
-        if (shouldRetry(error)) this.scheduleReconnect(attempt, 0);
+        if (shouldRetry(error)) this.scheduleReconnect(attempt, retryStep);
         throw this.serviceError(error);
       })
       .finally(() => {
@@ -512,24 +536,17 @@ export class EngineBottoService implements BottoService {
         await this.dispatch(session, input.spaceId, {
           type: "runtime-request.respond",
           requestId: request.id,
-          decision: response.choiceId as never,
+          decision: response.choiceId as Extract<Respond, { decision: unknown }>["decision"],
         });
         return;
       }
       case "question": {
-        const questions = (projection.requestItem(request.id)?.["questions"] as unknown[] | undefined) ?? [];
-        const answers = requestAnswers(
-          input.response,
-          questions.flatMap((value) => {
-            const question = asObject(value);
-            return question ? [question] : [];
-          }),
-        );
+        const answers = requestAnswers(input.response, objects(projection.requestItem(request.id)?.["questions"]));
         if (!answers) throw failure("invalid", "Those answers don't fit the questions.");
         await this.dispatch(session, input.spaceId, {
           type: "runtime-request.respond",
           requestId: request.id,
-          answers: answers as never,
+          answers,
         });
         return;
       }
@@ -626,8 +643,11 @@ export class EngineBottoService implements BottoService {
 
   private async establish(attempt: number, pairAgain: boolean): Promise<void> {
     const { access, credentials } = this.options;
-    if (pairAgain) await credentials.clear();
-    const saved = pairAgain ? undefined : readSavedPairing(await credentials.load());
+    const saved = await this.credential(async () => {
+      if (!pairAgain) return readSavedPairing(await credentials.load());
+      await credentials.clear();
+      return undefined;
+    });
     this.check(attempt);
     if (saved) {
       try {
@@ -641,11 +661,23 @@ export class EngineBottoService implements BottoService {
     }
     const environment = await this.wire(() => this.http.environment(access.origin));
     this.check(attempt);
-    const code = pairingCode(await access.pair());
-    if (!code) throw failure("failed", "Botto's engine didn't give a pairing code.");
-    this.check(attempt);
-    const accessToken = await this.wire(() => this.http.exchange(access.origin, code, this.options.clientLabel ?? "Botto Desktop"));
-    this.check(attempt);
+    const exchange = async (url: string) => {
+      const code = pairingCode(url);
+      if (!code) throw failure("failed", "Botto's engine didn't give a pairing code.");
+      this.check(attempt);
+      const token = await this.wire(() => this.http.exchange(access.origin, code, this.options.clientLabel ?? "Botto Desktop"));
+      this.check(attempt);
+      return token;
+    };
+    const startup = access.startupPairing?.();
+    let accessToken: string;
+    try {
+      accessToken = await exchange(startup ?? (await access.pair()));
+    } catch (error) {
+      // The startup link may have expired or been used; a fresh `t3 pair` replaces it.
+      if (!startup || this.attempt !== attempt || !spentPairingCode(error)) throw error;
+      accessToken = await exchange(await access.pair());
+    }
     const workspaceRoot = saved?.workspaceRoot ?? this.options.workspaceRoot;
     await this.start(attempt, {
       environmentID: environment.environmentId,
@@ -702,12 +734,18 @@ export class EngineBottoService implements BottoService {
         this.wantedSpaceId = undefined;
       }
       this.check(attempt);
-      if (session.failure) throw session.failure;
-      session.ready = true;
-      this.clearReconnect();
-      await this.options.credentials.save(JSON.stringify(session.pairing)).catch(() => {});
+      const saved = JSON.stringify(session.pairing);
+      await this.credential(async () => {
+        this.check(attempt);
+        await this.options.credentials.save(saved).catch(() => {});
+      });
       this.check(attempt);
       if (this.session !== session) throw session.failure ?? new WireError({ kind: "closed" });
+      const failed = session.failure ?? session.selection?.failure;
+      if (failed) throw failed;
+      // Ready and connected together, after the last step that can wait.
+      session.ready = true;
+      this.clearReconnect();
       this.connectedAt = this.now().getTime();
       this.setConnection({ state: "connected" });
     } catch (error) {
@@ -722,7 +760,7 @@ export class EngineBottoService implements BottoService {
     if (pairing.projectID) {
       const project = available.find((candidate) => candidate["id"] === pairing.projectID);
       if (!project || (pairing.workspaceRoot && project["workspaceRoot"] !== pairing.workspaceRoot)) {
-        throw failure("failed", "Botto's saved workspace changed. Pair again to open it.");
+        throw new WorkspaceGone("Botto's saved workspace changed. Pair again to open it.");
       }
       return project;
     }
@@ -741,7 +779,7 @@ export class EngineBottoService implements BottoService {
           title: defaultManifest.displayName,
           workspaceRoot,
           createWorkspaceRootIfMissing: true,
-        } as Payload<"projects.mutate">),
+        }),
       );
       this.check(attempt);
       return project as unknown as JsonObject;
@@ -790,7 +828,7 @@ export class EngineBottoService implements BottoService {
         throw new WireError({ kind: "closed" });
       } catch (error) {
         synchronized.reject(error);
-        if (this.session !== session || WireError.is(error, "interrupted")) return;
+        if (this.session !== session) return;
         session.failure = error instanceof Error ? error : new Error(String(error));
         if (session.ready) this.connectionLost(session, error);
       }
@@ -916,7 +954,8 @@ export class EngineBottoService implements BottoService {
         try {
           await this.createThread(session, title, id);
         } catch (error) {
-          if (WireError.is(error, "remote") && error.message === `Thread ${id} already exists. Use a new thread id.`) {
+          const cause = underlying(error);
+          if (WireError.is(cause, "remote") && cause.message === `Thread ${id} already exists. Use a new thread id.`) {
             if (await this.mainExists(session, id)) throw failure("failed", "The Main Space is still syncing. Try again.");
             throw failure(
               "failed",
@@ -937,7 +976,7 @@ export class EngineBottoService implements BottoService {
   }
 
   private async mainExists(session: Session, id: string): Promise<boolean> {
-    const rows = asObject(await this.call(session, "orchestration.getThreadLinkMetadata", { threadIds: [id] } as never));
+    const rows = asObject(await this.call(session, "orchestration.getThreadLinkMetadata", { threadIds: [id] }));
     if (!rows) throw failure("failed", "Botto's engine sent an invalid reply.");
     const row = asObject(rows[id]);
     if (!row) return false;
@@ -982,10 +1021,16 @@ export class EngineBottoService implements BottoService {
     try {
       await this.subscribeThread(session, selection);
       if (this.session !== session || session.selection !== selection || this.openAttempt !== attempt) throw stale();
+      if (selection.failure) throw selection.failure;
       return selection;
     } catch (error) {
+      if (session.selection === selection) {
+        // The Space shown before was retired when this one began opening; windows hear that nothing is open.
+        session.selection = undefined;
+        if (this.wantedSpaceId === spaceId) this.wantedSpaceId = undefined;
+        if (session.ready) this.sync();
+      }
       selection.subscription?.close();
-      if (session.selection === selection) session.selection = undefined;
       if (this.openAttempt !== attempt || this.session !== session) throw stale();
       throw this.serviceError(error);
     }
@@ -1004,7 +1049,7 @@ export class EngineBottoService implements BottoService {
       threadId: selection.spaceId,
       requestCompletionMarker: true,
       acceptBoundedSnapshot: asObject(session.config)?.["threadSnapshotPagination"] === true,
-    } as Payload<"orchestration.subscribeThread">);
+    });
     selection.subscription = stream;
     const synchronized = deferred<void>();
     void (async () => {
@@ -1045,8 +1090,10 @@ export class EngineBottoService implements BottoService {
         throw new WireError({ kind: "closed" });
       } catch (error) {
         synchronized.reject(error);
-        if (this.session !== session || session.selection !== selection || WireError.is(error, "interrupted")) return;
+        // Closing locally clears ownership first, so anything that gets here ended on the engine's side.
+        if (this.session !== session || session.selection !== selection) return;
         if (session.ready && selection.synchronized) this.connectionLost(session, error);
+        else selection.failure = error instanceof Error ? error : new Error(String(error));
       }
     })();
     await this.within(synchronized.promise);
@@ -1085,7 +1132,7 @@ export class EngineBottoService implements BottoService {
         title: title ?? untitledWireTitle,
         titleRenamed: title !== undefined,
         modelSelection: model,
-        runtimeMode: runtime as never,
+        runtimeMode: runtime as Extract<Command, { type: "thread.create" }>["runtimeMode"],
         interactionMode: "default",
         branch: null,
         worktreePath: null,
@@ -1138,7 +1185,7 @@ export class EngineBottoService implements BottoService {
     try {
       return await session.rpc.call(method, payload);
     } catch (error) {
-      if (WireError.is(error, "remote")) throw failure("failed", error.message);
+      if (WireError.is(error, "remote")) throw this.serviceError(error);
       throw uncertain();
     }
   }
@@ -1152,7 +1199,7 @@ export class EngineBottoService implements BottoService {
 
   private async readFile(session: Session, path: string, allowMissing: boolean): Promise<string | undefined> {
     const reply = asObject(
-      await this.call(session, "projects.readFile", { cwd: session.workspace, relativePath: path, allowMissing } as never),
+      await this.call(session, "projects.readFile", { cwd: session.workspace, relativePath: path, allowMissing }),
     );
     if (allowMissing && reply?.["exists"] === false) return undefined;
     const contents = text(reply?.["contents"]);
@@ -1162,7 +1209,7 @@ export class EngineBottoService implements BottoService {
 
   private async writeFile(session: Session, path: string, contents: string): Promise<void> {
     const reply = asObject(
-      await this.mutate(session, "projects.writeFile", { cwd: session.workspace, relativePath: path, contents } as never),
+      await this.mutate(session, "projects.writeFile", { cwd: session.workspace, relativePath: path, contents }),
     );
     if (reply?.["relativePath"] !== path) throw uncertain();
   }
@@ -1173,6 +1220,7 @@ export class EngineBottoService implements BottoService {
     if (this.session !== session) return;
     const attempt = this.attempt;
     const wasReady = session.ready;
+    session.failure ??= error instanceof Error ? error : new Error(String(error));
     this.stopConnection();
     this.setConnection({ state: "disconnected", reason: reason(error) });
     if (!wasReady || !shouldRetry(error)) return;
@@ -1191,17 +1239,7 @@ export class EngineBottoService implements BottoService {
       this.reconnectTimer = undefined;
       if (this.attempt !== attempt) return;
       this.setConnection({ state: "connecting" });
-      const connecting = this.establish(attempt, false)
-        .catch((error: unknown) => {
-          if (this.attempt !== attempt) return;
-          this.stopConnection();
-          this.setConnection({ state: "disconnected", reason: reason(error) });
-          if (shouldRetry(error)) this.scheduleReconnect(attempt, step + 1);
-        })
-        .finally(() => {
-          if (this.connecting === connecting) this.connecting = undefined;
-        });
-      this.connecting = connecting;
+      void this.begin(attempt, false, step + 1).catch(() => {});
     }, delay);
   }
 
@@ -1242,8 +1280,8 @@ export class EngineBottoService implements BottoService {
     }
     const conversation = this.conversationOf(session.selection?.synchronized ? session.selection : undefined);
     const selected = session.selection?.synchronized ? session.selection.spaceId : undefined;
-    this.lastBot = this.bot(session);
     this.lastSpaces = this.spaces(session);
+    this.lastBot = this.bot(session, this.lastSpaces);
     return {
       engine: this.options.engine?.engine ?? externalEngine,
       connection: this.connection,
@@ -1285,8 +1323,7 @@ export class EngineBottoService implements BottoService {
       .sort(compareSpaces);
   }
 
-  private bot(session: Session): Bot {
-    const spaces = this.spaces(session);
+  private bot(session: Session, spaces = this.spaces(session)): Bot {
     const status: BotStatus = spaces.some((space) => space.status === "waiting")
       ? "waiting"
       : spaces.some((space) => space.status === "working")
@@ -1307,6 +1344,12 @@ export class EngineBottoService implements BottoService {
   }
 
   // Checks
+
+  private credential<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.credentialWork.then(work, work);
+    this.credentialWork = next.catch(() => {});
+    return next;
+  }
 
   private check(attempt: number): void {
     if (this.attempt !== attempt) throw failure("disconnected", "Botto stopped connecting.");
@@ -1392,13 +1435,14 @@ class DifferentEnvironment extends Error {
 }
 
 class WorkspaceGone extends Error {
-  constructor() {
-    super("Botto's bot workspace moved or was removed on the engine.");
+  constructor(message = "Botto's bot workspace moved or was removed on the engine.") {
+    super(message);
     this.name = "WorkspaceGone";
   }
 }
 
 type WireAttachment = Extract<Command, { readonly type: "message.dispatch" }>["attachments"][number];
+type Respond = Extract<Command, { readonly type: "runtime-request.respond" }>;
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 /** What went wrong underneath a service error. */
@@ -1419,6 +1463,12 @@ function needsFreshPairing(error: unknown): boolean {
 function isDrop(error: unknown): boolean {
   const cause = underlying(error);
   return cause instanceof WireError && ["closed", "timeout", "interrupted", "transport"].includes(cause.failure.kind);
+}
+
+/** A pairing code the engine refused or may already have taken: a fresh one is needed. */
+function spentPairingCode(error: unknown): boolean {
+  const cause = underlying(error);
+  return cause instanceof WireError && (cause.failure.kind === "credentialRefused" || cause.failure.kind === "codeMayBeUsed");
 }
 
 /** BottoCore's rule: try again unless pairing or the engine itself has to change first. */
@@ -1464,10 +1514,9 @@ function name(value: string): string {
 
 function index(session: Session, target: Map<string, JsonObject>, rows: unknown): void {
   target.clear();
-  for (const raw of Array.isArray(rows) ? rows : []) {
-    const row = asObject(raw);
-    const id = text(row?.["id"]);
-    if (row && id && row["projectId"] === session.projectID && !isWorkflowStep(row)) target.set(id, row);
+  for (const row of objects(rows)) {
+    const id = text(row["id"]);
+    if (id && row["projectId"] === session.projectID && !isWorkflowStep(row)) target.set(id, row);
   }
 }
 
@@ -1544,15 +1593,9 @@ function modelSelection(session: Session, allowingSignedOut = true): ModelSelect
   return allowingSignedOut && first ? selection(text(first["instanceId"]) ?? "", text(first["model"]) ?? "") : undefined;
 }
 
-function deferred<T>(): { promise: Promise<T>; resolve(value: T): void; reject(error: unknown): void } {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((done, fail) => {
-    resolve = done;
-    reject = fail;
-  });
-  promise.catch(() => {});
-  return { promise, resolve, reject };
+/** A promise to settle later. A stream that fails after `within` gave up on it is not an unhandled rejection. */
+function deferred<T>(): PromiseWithResolvers<T> {
+  const settled = Promise.withResolvers<T>();
+  settled.promise.catch(() => {});
+  return settled;
 }
-
-export { chatAttachment, mostRecent };

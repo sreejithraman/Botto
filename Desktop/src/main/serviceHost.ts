@@ -1,12 +1,12 @@
 import { app, safeStorage } from "electron";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import type { BottoService } from "../contract/service.ts";
-import { type CredentialStore, EngineBottoService } from "../core/engineService.ts";
+import { EngineBottoService } from "../core/engineService.ts";
 import { FakeBottoService } from "../fake/fakeService.ts";
 import { isFakeSeedName } from "../fake/seed.ts";
 import { currentPlatform } from "../platform/index.ts";
+import { type Cipher, encryptedFileCredentials } from "./credentials.ts";
 import { supervisedAccess, supervisedEngine } from "./engine/service.ts";
 import type { EngineSupervisor } from "./engine/supervisor.ts";
 
@@ -64,50 +64,20 @@ export function createService(settings: ServiceSettings, engine?: EngineSupervis
       return new EngineBottoService({
         access: supervisedAccess(engine),
         engine: supervisedEngine(engine),
-        credentials: safeStorageCredentials(join(app.getPath("userData"), "local-pairing.bin")),
+        credentials: encryptedFileCredentials(
+          join(app.getPath("userData"), "local-pairing.bin"),
+          safeStorageCipher,
+          currentPlatform().hasSecretStore(),
+        ),
         ...(settings.workspaceRoot ? { workspaceRoot: settings.workspaceRoot } : {}),
         clientLabel: "Botto for Mac",
       });
   }
 }
 
-/**
- * The local pairing, encrypted with Electron `safeStorage` (the Keychain on
- * macOS) through its asynchronous API, so a slow Keychain never stalls the main
- * process. Without a secret store or encryption it stays in memory, and the app
- * pairs again on its next launch.
- */
-function safeStorageCredentials(path: string): CredentialStore {
-  let memory: string | undefined;
-  const store = currentPlatform().hasSecretStore();
-  const encrypted = async () => store && (await safeStorage.isAsyncEncryptionAvailable().catch(() => false));
-  const write = async (value: string) => {
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, await safeStorage.encryptStringAsync(value), { mode: 0o600 });
-  };
-  return {
-    load: async () => {
-      if (!(await encrypted())) return memory;
-      const sealed = await readFile(path).catch(() => undefined);
-      if (!sealed) return undefined;
-      try {
-        const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(sealed);
-        if (shouldReEncrypt) await write(result).catch(() => {});
-        return result;
-      } catch {
-        return undefined;
-      }
-    },
-    save: async (value) => {
-      if (!(await encrypted())) {
-        memory = value;
-        return;
-      }
-      await write(value);
-    },
-    clear: async () => {
-      memory = undefined;
-      await rm(path, { force: true });
-    },
-  };
-}
+/** Electron `safeStorage` (the Keychain on macOS), through its asynchronous API so a slow Keychain never stalls the main process. */
+const safeStorageCipher: Cipher = {
+  available: () => safeStorage.isAsyncEncryptionAvailable(),
+  encrypt: (value) => safeStorage.encryptStringAsync(value),
+  decrypt: (sealed) => safeStorage.decryptStringAsync(Buffer.from(sealed)),
+};

@@ -4,7 +4,7 @@
   "compilerOptions": {
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "types": ["node"],
-    // The live checks reach T3's vendored contracts through the T3 client; see tsconfig.core.json.
+    // The live checks reach T3's vendored contracts through the T3 client; see tsconfig.node.json.
     "noPropertyAccessFromIndexSignature": false,
     "noImplicitReturns": false
   },

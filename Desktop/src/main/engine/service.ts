@@ -1,14 +1,6 @@
 import { type BottoService, BottoServiceError } from "../../contract/service.ts";
-import type { EngineAccess, EngineHost } from "../../core/engineService.ts";
+import type { EngineAccess, EngineHost, EngineMethod } from "../../core/engineService.ts";
 import type { EngineSupervisor } from "./supervisor.ts";
-
-export type EngineMethod =
-  | "startEngine"
-  | "stopEngine"
-  | "restartEngine"
-  | "setEngineExecutable"
-  | "refreshEngineRoutes"
-  | "engineLog";
 
 /** The contract's engine operations, answered by the supervisor. The T3 client spreads these into its service. */
 export function engineOperations(supervisor: EngineSupervisor): Pick<BottoService, EngineMethod> {
@@ -40,6 +32,7 @@ export function supervisedEngine(supervisor: EngineSupervisor): EngineHost {
 export function supervisedAccess(supervisor: EngineSupervisor): EngineAccess {
   return {
     origin: supervisor.loopbackOrigin,
-    pair: async () => supervisor.takeStartupPairingLink() ?? (await supervisor.mintPairingLink()),
+    startupPairing: () => supervisor.takeStartupPairingLink(),
+    pair: () => supervisor.mintPairingLink(),
   };
 }

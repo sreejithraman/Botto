@@ -3,7 +3,6 @@
   "files": [],
   "references": [
     { "path": "./tsconfig.contract.json" },
-    { "path": "./tsconfig.core.json" },
     { "path": "./tsconfig.node.json" },
     { "path": "./tsconfig.web.json" },
     { "path": "./tsconfig.e2e.json" }

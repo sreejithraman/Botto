@@ -11,14 +11,6 @@ import type * as Rpc from "effect/rpc/Rpc";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
 import type * as RpcSchema from "effect/rpc/RpcSchema";
 
-import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2Run,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadShell,
-  OrchestrationV2TurnItem,
-} from "../../vendor/t3-contracts/src/orchestrationV2.ts";
 import type { WsRpcGroup } from "../../vendor/t3-contracts/src/rpc.ts";
 
 // Wire shapes
@@ -38,34 +30,9 @@ export type Reply<M extends Method> =
       : S["Encoded"]
     : never;
 
-type Wire<S extends { readonly Encoded: unknown }> = S["Encoded"];
-export type ThreadShell = Wire<typeof OrchestrationV2ThreadShell>;
-export type ThreadProjection = Wire<typeof OrchestrationV2ThreadProjection>;
-export type TurnItem = Wire<typeof OrchestrationV2TurnItem>;
-export type Run = Wire<typeof OrchestrationV2Run>;
-export type RuntimeRequest = Wire<typeof OrchestrationV2RuntimeRequest>;
-export type DomainEvent = Wire<typeof OrchestrationV2DomainEvent>;
-export type ShellItem = Reply<"orchestration.subscribeShell">;
-/**
- * One item of a thread subscription. T3 wraps the union in a JSON codec, so the
- * members are spelled out here from the same schemas.
- */
-export type ThreadItem =
-  | { readonly kind: "synchronized" }
-  | {
-      readonly kind: "snapshot";
-      readonly snapshotSequence: number;
-      readonly projection: ThreadProjection;
-      readonly hasMoreHistory?: boolean;
-    }
-  | { readonly kind: "event"; readonly sequence: number; readonly event: DomainEvent }
-  | { readonly kind: "event"; readonly sequence: number; readonly event: { readonly type: string } };
 export type Command = Payload<"orchestration.dispatchCommand">;
-export type ServerConfig = Reply<"server.getConfig">;
-export type Provider = ServerConfig["providers"][number];
 export type ModelSelection = Extract<Command, { readonly type: "thread.create" }>["modelSelection"];
 export type Project = Reply<"projects.mutate">;
-export type AssetResource = Payload<"assets.createUrl">["resource"];
 
 /** Protocol 2 is what Botto speaks; T3 refuses sockets that ask for another. */
 export const orchestrationProtocol = "2";
@@ -193,10 +160,6 @@ export class RpcClient {
     this.scheduleHeartbeat();
   }
 
-  get isClosed(): boolean {
-    return this.failure !== undefined;
-  }
-
   /** Runs `listener` once when the client fails or closes. */
   onClose(listener: (error: WireError) => void): () => void {
     if (this.failure) {
@@ -207,18 +170,17 @@ export class RpcClient {
     return () => this.closeListeners.delete(listener);
   }
 
-  /** Calls a method and resolves with its reply, or the first item when the method streams. */
-  call<M extends Method>(method: M, payload: Payload<M>, options?: { readonly firstStreamValue?: boolean }): Promise<Reply<M>> {
+  /** Calls a method and resolves with its reply. */
+  call<M extends Method>(method: M, payload: Payload<M>): Promise<Reply<M>> {
     return new Promise((resolve, reject) => {
       let settled = false;
-      const id = this.request(method, payload, {
-        stream: options?.firstStreamValue === true,
+      this.request(method, payload, {
+        stream: false,
         timed: true,
         push: (value) => {
           if (settled) return true;
           settled = true;
           resolve(value as Reply<M>);
-          if (options?.firstStreamValue) this.interrupt(id);
           return true;
         },
         finish: (error) => {
@@ -427,6 +389,7 @@ export function openSocket(origin: string, ticket: string): Promise<Socket> {
   url.search = new URLSearchParams({ orchestrationProtocol, wsTicket: ticket }).toString();
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(url);
+    socket.binaryType = "arraybuffer";
     const adapter: Socket = {
       send: (text) => socket.send(text),
       close: () => socket.close(),
@@ -447,7 +410,9 @@ export function openSocket(origin: string, ticket: string): Promise<Socket> {
     };
     socket.onmessage = (event) => {
       if (typeof event.data === "string") adapter.onMessage?.(event.data);
-      else adapter.onMessage?.(new TextDecoder().decode(event.data as ArrayBuffer));
+      else if (event.data instanceof ArrayBuffer) adapter.onMessage?.(new TextDecoder().decode(event.data));
+      // Anything else isn't a frame; the client's frame check rejects it.
+      else adapter.onMessage?.("");
     };
     socket.onclose = () => adapter.onClose?.();
   });
@@ -532,8 +497,8 @@ export class Http {
     return projects as Project[];
   }
 
-  async upload(origin: string, path: string, data: Uint8Array, mimeType: string): Promise<void> {
-    if (!path.startsWith("/api/attachments/upload/")) throw new WireError({ kind: "invalidResponse" });
+  async upload(origin: string, path: unknown, data: Uint8Array, mimeType: string): Promise<void> {
+    if (typeof path !== "string" || !path.startsWith("/api/attachments/upload/")) throw new WireError({ kind: "invalidResponse" });
     const response = await this.send(origin, path, {
       method: "POST",
       body: new Uint8Array(data),
@@ -543,17 +508,20 @@ export class Http {
   }
 
   /** Reads a signed asset path, refusing anything past `maximumDownloadBytes`. */
-  async asset(origin: string, path: string): Promise<Uint8Array> {
-    if (!path.startsWith("/api/assets/")) throw new WireError({ kind: "invalidResponse" });
+  async asset(origin: string, path: unknown): Promise<Uint8Array> {
+    if (typeof path !== "string" || !path.startsWith("/api/assets/")) throw new WireError({ kind: "invalidResponse" });
     const response = await this.check(await this.send(origin, path, { method: "GET" }));
     const declared = Number(response.headers.get("content-length") ?? "0");
-    if (declared > maximumDownloadBytes) throw new WireError({ kind: "tooLarge" });
+    if (declared > maximumDownloadBytes) {
+      await response.body?.cancel().catch(() => {});
+      throw new WireError({ kind: "tooLarge" });
+    }
     const chunks: Uint8Array[] = [];
     let total = 0;
     const reader = response.body?.getReader();
     if (reader) {
       for (;;) {
-        const { done, value } = await reader.read();
+        const { done, value } = await body(() => reader.read());
         if (done) break;
         total += value.byteLength;
         if (total > maximumDownloadBytes) {
@@ -579,9 +547,9 @@ export class Http {
         ...(options.token ? { headers: { Authorization: `Bearer ${options.token}` } } : {}),
       }),
     );
-    const body = parseJSON(await response.text());
-    if (body === undefined) throw new WireError({ kind: "invalidResponse" });
-    return body;
+    const parsed = parseJSON(await body(() => response.text()));
+    if (parsed === undefined) throw new WireError({ kind: "invalidResponse" });
+    return parsed;
   }
 
   private async check(response: Response): Promise<Response> {
@@ -673,4 +641,26 @@ function parseJSON(source: string): unknown {
 
 function parseObject(source: string): JsonObject | undefined {
   return asObject(parseJSON(source));
+}
+
+/** Reads a response body, reporting a connection lost or timed out partway as the transport failure it is. */
+async function body<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "TimeoutError") throw new WireError({ kind: "timeout" });
+    throw new WireError({ kind: "transport", sent: true });
+  }
+}
+
+export function list(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+/** The objects in a JSON array, skipping anything else. */
+export function objects(value: unknown): JsonObject[] {
+  return list(value).flatMap((entry) => {
+    const object = asObject(entry);
+    return object ? [object] : [];
+  });
 }

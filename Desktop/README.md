@@ -75,7 +75,7 @@ calls and the wire shapes, typed against the vendored contracts. To adopt a new
 T3 release, bump `scripts/t3-engine-pin.json`, run `npm run sync:t3-contracts`,
 and let typecheck show what changed. A Vitest check fails while the vendored
 commit and the pin differ. The contracts' sources are checked with two of their
-own compiler options (`tsconfig.core.json`), and `effect` is a dev dependency
+own compiler options (`tsconfig.node.json`), and `effect` is a dev dependency
 for their types only; nothing from T3 is bundled.
 
 `projection.ts` and `shelf.ts` port BottoCore's `T3ProjectionMapper`,

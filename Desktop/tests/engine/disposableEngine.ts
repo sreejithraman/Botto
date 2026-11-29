@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { CredentialStore } from "../../src/core/engineService.ts";
 import { Http, openSocket, pairingCode, RpcClient } from "../../src/core/wire.ts";
 import { memoryEngineSettings } from "../../src/main/engine/settings.ts";
 import { EngineSupervisor } from "../../src/main/engine/supervisor.ts";
@@ -27,8 +28,6 @@ export interface EngineSandbox {
   readonly baseDir: string;
   /** The bot workspace a fresh pairing creates. */
   readonly workspaceRoot: string;
-  /** The pinned `t3`. */
-  readonly t3: string;
   /** Starts `t3` in the clean environment; the supervisor's executable override. */
   readonly wrapper: string;
   /** Mints a one-time pairing URL with `t3 pair`, for another client. */
@@ -45,18 +44,26 @@ export interface EngineSandbox {
 
 export interface DisposableEngine extends EngineSandbox {
   readonly supervisor: EngineSupervisor;
-  /** The server log so far. */
-  log(): string;
-  /** Restarts the engine on the same port and data, and waits until it runs. */
-  restart(): Promise<void>;
-  /** Stops the engine, keeping its data, as a crash or quit elsewhere would. */
-  halt(): Promise<void>;
   /** Stops the engine and deletes its data. */
   stop(): Promise<void>;
 }
 
+/** A pairing kept in memory, as a second client or a check holds it. */
+export class MemoryCredentials implements CredentialStore {
+  value: string | undefined;
+  async load() {
+    return this.value;
+  }
+  async save(value: string) {
+    this.value = value;
+  }
+  async clear() {
+    this.value = undefined;
+  }
+}
+
 /** Stages the pinned engine (`scripts/bundle-t3-engine.sh`) and returns its `t3`. */
-export function stagedEngine(): string {
+function stagedEngine(): string {
   const override = process.env["BOTTO_TEST_T3"];
   if (override) return override;
   const output = execFileSync(join(repositoryRoot, "scripts/bundle-t3-engine.sh"), { encoding: "utf8" }).trim();
@@ -64,7 +71,7 @@ export function stagedEngine(): string {
   return join(stage, "t3");
 }
 
-export async function freePort(): Promise<number> {
+async function freePort(): Promise<number> {
   for (;;) {
     const port = await new Promise<number>((resolvePort, reject) => {
       const server = createServer();
@@ -111,7 +118,6 @@ export async function engineSandbox(): Promise<EngineSandbox> {
     origin,
     baseDir,
     workspaceRoot: join(baseDir, "workspace"),
-    t3,
     wrapper,
     pair,
     setDefaultModel: async () => {
@@ -156,17 +162,7 @@ export async function startDisposableEngine(given?: EngineSandbox): Promise<Disp
     await stop();
     throw error;
   }
-  return {
-    ...sandbox,
-    supervisor,
-    log: () => supervisor.log.join("\n"),
-    restart: async () => {
-      await supervisor.restart();
-      await running(supervisor);
-    },
-    halt: () => supervisor.stop(),
-    stop,
-  };
+  return { ...sandbox, supervisor, stop };
 }
 
 async function running(supervisor: EngineSupervisor, timeoutMs = 40_000): Promise<void> {

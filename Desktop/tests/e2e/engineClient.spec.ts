@@ -3,8 +3,8 @@
 // connects when it runs. Run with `npm run test:e2e:engine`; it needs the pinned
 // engine archive (scripts/bundle-t3-engine.sh), so CI's fake run skips it.
 import type { Space } from "../../src/contract/model.ts";
-import { type CredentialStore, EngineBottoService } from "../../src/core/engineService.ts";
-import type { EngineSandbox } from "../engine/disposableEngine.ts";
+import { EngineBottoService } from "../../src/core/engineService.ts";
+import { type EngineSandbox, MemoryCredentials } from "../engine/disposableEngine.ts";
 import { expect, test } from "./fixtures.ts";
 
 test.skip(process.env["BOTTO_E2E_ENGINE"] !== "1", "Set BOTTO_E2E_ENGINE=1 (npm run test:e2e:engine) to run against a real engine.");
@@ -12,19 +12,9 @@ test.use({ service: "engine" });
 
 /** Another Botto client on the same engine, as a phone would be. */
 async function otherClient(engine: EngineSandbox): Promise<EngineBottoService> {
-  let saved: string | undefined;
-  const credentials: CredentialStore = {
-    load: async () => saved,
-    save: async (value) => {
-      saved = value;
-    },
-    clear: async () => {
-      saved = undefined;
-    },
-  };
   const client = new EngineBottoService({
     access: { origin: engine.origin, pair: async () => engine.pair() },
-    credentials,
+    credentials: new MemoryCredentials(),
     workspaceRoot: engine.workspaceRoot,
   });
   await client.connect();

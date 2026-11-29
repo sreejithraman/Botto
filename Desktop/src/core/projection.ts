@@ -18,7 +18,7 @@ import type {
   Space,
   WorkPhase,
 } from "../contract/model.ts";
-import { asObject, type JsonObject, text } from "./wire.ts";
+import { asObject, type JsonObject, list, objects, text } from "./wire.ts";
 
 const toolTypes = new Set(["command_execution", "file_change", "file_search", "web_search"]);
 const activeStatuses = new Set(["preparing", "starting", "running", "waiting"]);
@@ -78,22 +78,6 @@ export function compareSpaces(lhs: Space, rhs: Space): number {
   const right = time(rhs.updatedAt);
   if (left !== right) return right - left;
   return lhs.id < rhs.id ? -1 : lhs.id > rhs.id ? 1 : 0;
-}
-
-/** The most recently active live Space, Main or not. */
-export function mostRecent(spaces: readonly Space[]): Space | undefined {
-  let best: Space | undefined;
-  for (const candidate of spaces) {
-    if (candidate.isArchived) continue;
-    if (!best) {
-      best = candidate;
-      continue;
-    }
-    const left = time(best.updatedAt);
-    const right = time(candidate.updatedAt);
-    if (right > left || (right === left && candidate.id < best.id)) best = candidate;
-  }
-  return best;
 }
 
 /** The seed T3 turns into an untitled Space's title on its first message: the first words, on one line. */
@@ -220,10 +204,7 @@ export function pendingRequest(request: JsonObject, item: JsonObject | undefined
             ],
     };
   }
-  const questions = list(item?.["questions"]).flatMap((value) => {
-    const question = asObject(value);
-    return question ? [question] : [];
-  });
+  const questions = objects(item?.["questions"]);
   const first = questions[0];
   if (kind === "user_input" && first) {
     const choices = list(first["options"]).flatMap((value): RequestChoice[] => {
@@ -273,10 +254,7 @@ export function requestAnswers(
   for (const [index, question] of questions.entries()) {
     const id = nonempty(question["id"]);
     if (!id) return undefined;
-    const options = list(question["options"]).flatMap((value) => {
-      const option = asObject(value);
-      return option ? [option] : [];
-    });
+    const options = objects(question["options"]);
     const multi = question["multiSelect"] === true;
     const values = multi ? (lines[index] ?? "").split(",") : [lines[index] ?? ""];
     const answers: string[] = [];
@@ -616,7 +594,7 @@ export function date(value: unknown): number | undefined {
 }
 
 function time(iso: string | undefined): number {
-  return iso === undefined ? Number.NEGATIVE_INFINITY : (date(iso) ?? Number.NEGATIVE_INFINITY);
+  return date(iso) ?? Number.NEGATIVE_INFINITY;
 }
 
 function nonempty(value: unknown): string | undefined {
@@ -632,13 +610,3 @@ function ordinal(item: JsonObject): number | undefined {
   return typeof value === "number" && Number.isInteger(value) ? value : undefined;
 }
 
-function list(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : [];
-}
-
-function objects(value: unknown): JsonObject[] {
-  return list(value).flatMap((entry) => {
-    const object = asObject(entry);
-    return object ? [object] : [];
-  });
-}

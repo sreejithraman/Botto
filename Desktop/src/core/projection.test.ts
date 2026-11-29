@@ -1,7 +1,7 @@
 // Ports BottoCore's T3ProjectionMapperTests, with the same wire JSON.
 import { describe, expect, test } from "vitest";
 
-import { compareSpaces, mostRecent, requestAnswers, space, ThreadProjection, titleSeed } from "./projection.ts";
+import { compareSpaces, requestAnswers, space, ThreadProjection, titleSeed } from "./projection.ts";
 import { displayTitle, needsYou } from "./shelf.ts";
 import type { JsonObject } from "./wire.ts";
 
@@ -36,7 +36,6 @@ describe("Spaces from thread shells", () => {
     expect(fresh && displayTitle(fresh)).toBe("New space");
     expect(fresh?.model).toEqual({ providerInstanceId: "claude", model: "claude-test" });
     expect(legacy?.model).toBeUndefined();
-    expect(mostRecent(mapped)?.id).toBe("fresh");
     expect(mapped.every((entry) => !entry.isMain)).toBe(true);
     const anchored = spaces(shells, "ask");
     expect(anchored.map((entry) => entry.id)).toEqual(["ask", "legacy", "fresh", "archive"]);

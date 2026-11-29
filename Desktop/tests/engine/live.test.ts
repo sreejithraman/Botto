@@ -9,25 +9,12 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import type { BottoEvent } from "../../src/contract/service.ts";
 import { BottoServiceError } from "../../src/contract/service.ts";
-import { type CredentialStore, EngineBottoService, readSavedPairing } from "../../src/core/engineService.ts";
+import { EngineBottoService, readSavedPairing } from "../../src/core/engineService.ts";
 import { supervisedAccess, supervisedEngine } from "../../src/main/engine/service.ts";
-import { type DisposableEngine, enginePin, startDisposableEngine } from "./disposableEngine.ts";
+import { type DisposableEngine, enginePin, MemoryCredentials, startDisposableEngine } from "./disposableEngine.ts";
 
 const live = process.env["BOTTO_LIVE_T3"] === "1";
 const log = (line: string) => console.log(`[live] ${line}`);
-
-class MemoryCredentials implements CredentialStore {
-  value: string | undefined;
-  async load() {
-    return this.value;
-  }
-  async save(value: string) {
-    this.value = value;
-  }
-  async clear() {
-    this.value = undefined;
-  }
-}
 
 describe.runIf(live)("Botto's engine service against a disposable pinned T3", { timeout: 120_000 }, () => {
   let engine: DisposableEngine;

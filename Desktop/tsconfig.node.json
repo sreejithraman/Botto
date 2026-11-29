@@ -4,7 +4,9 @@
   "compilerOptions": {
     "types": ["node"],
     "resolveJsonModule": true,
-    // Main reaches T3's vendored contracts through the T3 client; see tsconfig.core.json.
+    // The T3 client (src/core) is checked here with T3's vendored contracts, so the two
+    // options T3's own sources don't follow are off. src/core/boundaries.test.ts keeps
+    // Electron and the DOM out of the client.
     "noPropertyAccessFromIndexSignature": false,
     "noImplicitReturns": false
   },

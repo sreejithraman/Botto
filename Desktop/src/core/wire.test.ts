@@ -64,25 +64,15 @@ describe("the RPC client", () => {
     client.close();
   });
 
-  test("a first stream value answers a call and interrupts the rest", async () => {
-    const socket = new TestSocket();
-    const client = new RpcClient(socket);
-    const first = client.call("orchestration.subscribeShell", {}, { firstStreamValue: true });
-    const id = socket.last()["id"];
-    socket.push({ _tag: "Chunk", requestId: id, values: [{ kind: "synchronized" }, "ignored"] });
-    expect(await first).toEqual({ kind: "synchronized" });
-    expect(socket.sent.map((frame) => frame["_tag"])).toEqual(["Request", "Interrupt", "Ack"]);
-    client.close();
-  });
-
   test("additive frames and fields keep the connection usable", async () => {
     const socket = new TestSocket();
     const client = new RpcClient(socket);
+    const closed = closes(client);
     const result = client.call("server.getConfig", {});
     socket.push({ _tag: "ServerNotice", message: "A new optional notification" });
     socket.push({ _tag: "Exit", requestId: socket.last()["id"], extra: true, exit: { _tag: "Success", value: 1 } });
     expect(await result).toBe(1);
-    expect(client.isClosed).toBe(false);
+    expect(closed()).toBe(false);
     client.close();
   });
 
@@ -110,21 +100,23 @@ describe("the RPC client", () => {
   test("a heartbeat answered in time keeps going", async () => {
     const socket = new TestSocket();
     const client = new RpcClient(socket, { heartbeatMs: 10, pongTimeoutMs: 20 });
+    const closed = closes(client);
     for (let round = 0; round < 3; round += 1) {
       while (socket.last()["_tag"] !== "Ping") await wait(2);
       socket.sent.length = 0;
       socket.push({ _tag: "Pong" });
     }
-    expect(client.isClosed).toBe(false);
+    expect(closed()).toBe(false);
     client.close();
   });
 
   test("calls time out and interrupt", async () => {
     const socket = new TestSocket();
     const client = new RpcClient(socket, { requestTimeoutMs: 20 });
+    const closed = closes(client);
     await expect(client.call("server.getConfig", {})).rejects.toMatchObject({ failure: { kind: "timeout" } });
     expect(socket.last()["_tag"]).toBe("Interrupt");
-    expect(client.isClosed).toBe(false);
+    expect(closed()).toBe(false);
     client.close();
   });
 
@@ -229,3 +221,12 @@ describe("pairing", () => {
     });
   });
 });
+
+/** Whether the client has closed, as its `onClose` listeners hear it. */
+function closes(client: RpcClient): () => boolean {
+  let closed = false;
+  client.onClose(() => {
+    closed = true;
+  });
+  return () => closed;
+}
