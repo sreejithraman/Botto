@@ -184,6 +184,8 @@ class Session {
   failure: Error | undefined;
   /** Manifest edits apply one at a time, each to what the previous one saved. */
   manifestTail: Promise<unknown> = Promise.resolve();
+  /** A bot.json re-read is queued. */
+  manifestRefresh = false;
 
   constructor(
     readonly rpc: RpcClient,
@@ -202,7 +204,11 @@ class Selection {
   /** Set when the stream ends before the connection is ready to report it. */
   failure: Error | undefined;
   subscription: Subscription<Reply<"orchestration.subscribeThread">> | undefined;
-  constructor(readonly spaceId: string) {}
+  constructor(
+    readonly spaceId: string,
+    /** When this one reopened a Space whose stream ended, by the host's clock; it gets no second reopen soon after. */
+    readonly reopenedAt?: number,
+  ) {}
 }
 
 export class EngineBottoService implements BottoService {
@@ -217,6 +223,8 @@ export class EngineBottoService implements BottoService {
   private connection: Connection = { state: "disconnected" };
   /** Bumped by every connect and disconnect; work for an older attempt stops. */
   private attempt = 0;
+  /** Counts disconnects and engine stops, which end what a waiting `connect()` waits for. */
+  private cancellations = 0;
   private connecting: Promise<void> | undefined;
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   /** The backoff step that made the current connection, and when it came up. */
@@ -286,6 +294,7 @@ export class EngineBottoService implements BottoService {
       return;
     }
     if (engine.state === "starting") return;
+    this.cancellations += 1;
     this.attempt += 1;
     this.connecting = undefined;
     this.stopConnection();
@@ -308,11 +317,12 @@ export class EngineBottoService implements BottoService {
     // A caller waits for a connection already under way, then tries once more if it failed,
     // unless a disconnect or an engine stop came in between.
     if (this.connecting && !options?.pairAgain) {
-      const attempt = this.attempt;
+      const cancellations = this.cancellations;
       return this.connecting
         .catch(() => {})
         .then(() => {
-          this.check(attempt);
+          if (this.cancellations !== cancellations) throw failure("disconnected", "Botto stopped connecting.");
+          // Another waiter may have started the retry already; `connect` joins it.
           return this.session?.ready ? undefined : this.connect();
         });
     }
@@ -341,9 +351,12 @@ export class EngineBottoService implements BottoService {
   }
 
   async disconnect(): Promise<void> {
+    this.cancellations += 1;
     this.attempt += 1;
     this.connecting = undefined;
     this.stopConnection();
+    // Connecting again starts fresh, without reopening the Space that was open.
+    this.wantedSpaceId = undefined;
     this.lastBot = undefined;
     this.lastSpaces = [];
     this.setConnection({ state: "disconnected" });
@@ -388,6 +401,8 @@ export class EngineBottoService implements BottoService {
 
   async setSpaceArchived(spaceId: string, archived: boolean): Promise<void> {
     const session = this.requireSession();
+    // Another Botto may have replaced the Main Space since connecting, so the guard reads bot.json fresh.
+    if (archived) await this.refreshManifest(session).catch(() => {});
     if (archived && spaceId === session.manifest.mainThreadID) {
       throw failure("invalid", "The Main Space stays. You can rename it instead.");
     }
@@ -536,7 +551,7 @@ export class EngineBottoService implements BottoService {
         await this.dispatch(session, input.spaceId, {
           type: "runtime-request.respond",
           requestId: request.id,
-          decision: response.choiceId as Extract<Respond, { decision: unknown }>["decision"],
+          decision: response.choiceId as NonNullable<Respond["decision"]>,
         });
         return;
       }
@@ -643,7 +658,7 @@ export class EngineBottoService implements BottoService {
 
   private async establish(attempt: number, pairAgain: boolean): Promise<void> {
     const { access, credentials } = this.options;
-    const saved = await this.credential(async () => {
+    const saved = await this.credential(attempt, async () => {
       if (!pairAgain) return readSavedPairing(await credentials.load());
       await credentials.clear();
       return undefined;
@@ -735,14 +750,15 @@ export class EngineBottoService implements BottoService {
       }
       this.check(attempt);
       const saved = JSON.stringify(session.pairing);
-      await this.credential(async () => {
-        this.check(attempt);
-        await this.options.credentials.save(saved).catch(() => {});
-      });
+      await this.credential(attempt, () => this.options.credentials.save(saved).catch(() => {}));
       this.check(attempt);
       if (this.session !== session) throw session.failure ?? new WireError({ kind: "closed" });
-      const failed = session.failure ?? session.selection?.failure;
-      if (failed) throw failed;
+      if (session.failure) throw session.failure;
+      // A Space that ended while connecting is retired, not retried; the connection itself is fine.
+      if (session.selection?.failure) {
+        this.closeSelection(session);
+        this.wantedSpaceId = undefined;
+      }
       // Ready and connected together, after the last step that can wait.
       session.ready = true;
       this.clearReconnect();
@@ -900,15 +916,21 @@ export class EngineBottoService implements BottoService {
       default:
         return;
     }
-    if (changed && session.ready) {
-      const open = session.selection;
-      // ADR 0015: a Space missing from the directory loses its live access.
-      if (open && !this.listed(session, open.spaceId)) {
-        this.closeSelection(session);
-        this.wantedSpaceId = open.spaceId;
-      }
-      this.sync();
+    if (!changed) return;
+    // When the Main Space leaves the list, another Botto may have replaced it in bot.json.
+    if (session.ready && !this.currentMain(session) && !session.manifestRefresh) {
+      session.manifestRefresh = true;
+      void this.refreshManifest(session)
+        .catch(() => {})
+        .finally(() => (session.manifestRefresh = false));
     }
+    const open = session.selection;
+    // ADR 0015: a Space missing from the directory loses its live access, while connecting too.
+    if (open && !this.listed(session, open.spaceId)) {
+      this.closeSelection(session);
+      this.wantedSpaceId = open.spaceId;
+    }
+    if (session.ready) this.sync();
   }
 
   private async refreshArchive(session: Session): Promise<void> {
@@ -966,7 +988,12 @@ export class EngineBottoService implements BottoService {
         }
       }
       manifest = await this.readManifestFile(session);
-      if (manifest.mainThreadID !== savedID && manifest.mainThreadID !== id) return;
+      if (manifest.mainThreadID !== savedID && manifest.mainThreadID !== id) {
+        // Another Botto chose the Main Space meanwhile; adopt its choice.
+        session.manifest = manifest;
+        if (session.ready) this.sync();
+        return;
+      }
       manifest = { ...manifest, mainThreadID: id };
       await this.restoreMain(session, id);
       await this.writeFile(session, manifestPath, encodeManifest(manifest));
@@ -1000,6 +1027,16 @@ export class EngineBottoService implements BottoService {
     }
   }
 
+  /** Reads bot.json again, after the work already queued on it. */
+  private refreshManifest(session: Session): Promise<void> {
+    return this.queueManifest(session, async () => {
+      const manifest = await this.readManifestFile(session);
+      if (manifest.mainThreadID === session.manifest.mainThreadID && manifest.displayName === session.manifest.displayName) return;
+      session.manifest = manifest;
+      if (session.ready) this.sync();
+    });
+  }
+
   private queueManifest(session: Session, work: () => Promise<void>): Promise<void> {
     const run = session.manifestTail.then(work, work);
     session.manifestTail = run.catch(() => {});
@@ -1013,9 +1050,9 @@ export class EngineBottoService implements BottoService {
 
   // Selection
 
-  private async attach(session: Session, spaceId: string, attempt: number): Promise<Selection> {
+  private async attach(session: Session, spaceId: string, attempt: number, reopenedAt?: number): Promise<Selection> {
     this.closeSelection(session);
-    const selection = new Selection(spaceId);
+    const selection = new Selection(spaceId, reopenedAt);
     session.selection = selection;
     this.wantedSpaceId = spaceId;
     try {
@@ -1034,6 +1071,25 @@ export class EngineBottoService implements BottoService {
       if (this.openAttempt !== attempt || this.session !== session) throw stale();
       throw this.serviceError(error);
     }
+  }
+
+  /**
+   * The engine ended the open Space's stream. It reopens once in place; if the reopened stream also ends
+   * soon after, the Space is retired: windows hear that nothing is open, and no reconnect reopens it.
+   */
+  private streamEnded(session: Session, selection: Selection): void {
+    if (session.selection !== selection) return;
+    const now = this.now().getTime();
+    if (selection.reopenedAt === undefined || now - selection.reopenedAt >= steadyConnectionMs) {
+      // A failed reopen clears the selection and tells windows, in attach.
+      void this.attach(session, selection.spaceId, ++this.openAttempt, now)
+        .then(() => this.sync())
+        .catch(() => {});
+      return;
+    }
+    this.closeSelection(session);
+    if (this.wantedSpaceId === selection.spaceId) this.wantedSpaceId = undefined;
+    this.sync();
   }
 
   private closeSelection(session: Session): void {
@@ -1092,7 +1148,9 @@ export class EngineBottoService implements BottoService {
         synchronized.reject(error);
         // Closing locally clears ownership first, so anything that gets here ended on the engine's side.
         if (this.session !== session || session.selection !== selection) return;
-        if (session.ready && selection.synchronized) this.connectionLost(session, error);
+        // A lost socket has already ended the session (its close listeners run before any stream's catch),
+        // so this is the engine ending this one Space. The connection stays up either way.
+        if (session.ready && selection.synchronized) this.streamEnded(session, selection);
         else selection.failure = error instanceof Error ? error : new Error(String(error));
       }
     })();
@@ -1345,8 +1403,13 @@ export class EngineBottoService implements BottoService {
 
   // Checks
 
-  private credential<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.credentialWork.then(work, work);
+  /** Credential work runs one at a time, and only while `attempt` is still the current one when its turn comes. */
+  private credential<T>(attempt: number, work: () => Promise<T>): Promise<T> {
+    const run = () => {
+      this.check(attempt);
+      return work();
+    };
+    const next = this.credentialWork.then(run, run);
     this.credentialWork = next.catch(() => {});
     return next;
   }

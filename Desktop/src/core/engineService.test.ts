@@ -6,7 +6,7 @@ import type { Engine } from "../contract/model.ts";
 import type { BottoEvent } from "../contract/service.ts";
 import { type CredentialStore, EngineBottoService, type EngineHost } from "./engineService.ts";
 import { stableID } from "./identity.ts";
-import { Http, type JsonObject, type Socket } from "./wire.ts";
+import { Http, type JsonObject, type Socket, WireError } from "./wire.ts";
 
 const origin = "http://127.0.0.1:4100";
 const environmentId = "environment-test";
@@ -37,6 +37,8 @@ class ScriptedEngine {
   /** End each Space stream right after it synchronizes, before anything else can run. */
   failThreadsAtOnce = false;
   readonly metadataRequests: string[][] = [];
+  /** The bot project's workspace in the engine's project list. */
+  projectRoot = workspace;
   /** Thread IDs the engine has no row for. */
   readonly missingThreads = new Set<string>();
   /** Fail every Space stream right after it synchronizes. */
@@ -59,11 +61,32 @@ class ScriptedEngine {
         return json({ access_token: token, token_type: "Bearer" });
       }
       if (path === "/api/auth/websocket-ticket/rpc") return json({ ticket: "ticket", expiresAt: "2026-12-01T00:00:00Z" });
-      if (path === "/api/projects") return json({ projects: [{ id: projectId, workspaceRoot: workspace, deletedAt: null }] });
+      if (path === "/api/projects") return json({ projects: [{ id: projectId, workspaceRoot: this.projectRoot, deletedAt: null }] });
       if (path.startsWith("/api/attachments/upload/")) return new Response(null, { status: 204 });
       if (path.startsWith("/api/assets/")) return new Response(init.method === "GET" ? "file bytes" : null, { status: 200 });
       return new Response("{}", { status: 404 });
     });
+  }
+
+  /** The latest connection's open request for `tag` (and `threadId`). */
+  request(tag: string, threadId?: string): { socket: EngineSocket; id: unknown } {
+    const socket = this.sockets.at(-1)!;
+    const frame = socket.requests.findLast(
+      (request) => request["tag"] === tag && (threadId === undefined || (request["payload"] as JsonObject)["threadId"] === threadId),
+    )!;
+    return { socket, id: frame["id"] };
+  }
+
+  /** An item on the latest connection's Space-list stream. */
+  pushShell(item: JsonObject): void {
+    const { socket, id } = this.request("orchestration.subscribeShell");
+    socket.push({ _tag: "Chunk", requestId: id, values: [item] });
+  }
+
+  /** The engine ends one Space's stream on the latest connection. */
+  endThread(threadId: string): void {
+    const { socket, id } = this.request("orchestration.subscribeThread", threadId);
+    socket.push({ _tag: "Exit", requestId: id, exit: { _tag: "Failure", cause: [{ _tag: "Die", defect: "ended" }] } });
   }
 
   open = async (): Promise<Socket> => {
@@ -309,18 +332,18 @@ describe("the engine service", () => {
     expect(events.slice(before).map((event) => event.type)).toEqual(["selection", "conversation"]);
   });
 
-  test("a Space stream the engine ends with an error reconnects and resends the open conversation", async () => {
-    const { engine, service, events } = await connected(undefined, [10]);
+  test("a Space stream the engine ends with an error reopens that Space on the same connection", async () => {
+    const { engine, service } = await connected(undefined, [10]);
     await service.selectSpace("lisbon");
     const thread = engine.sockets.at(-1)!;
     const request = thread.requests.find((frame) => frame["tag"] === "orchestration.subscribeThread")!;
-    const before = events.length;
     thread.push({ _tag: "Exit", requestId: request["id"], exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: { _tag: "ThreadNotFound", message: "gone" } }] } });
-    await waitFor(async () => expect((await service.snapshot()).connection.state).toBe("connected"));
-    await waitFor(async () => expect((await service.snapshot()).selectedSpaceId).toBe("lisbon"));
-    const after = events.slice(before).map((event) => event.type);
-    expect(after).toContain("connection");
-    expect(after.slice(after.lastIndexOf("selection"))).toContain("conversation");
+    const opens = () => thread.requests.filter((frame) => frame["tag"] === "orchestration.subscribeThread").length;
+    await waitFor(async () => expect(opens()).toBe(2));
+    await waitFor(async () => expect((await service.snapshot()).conversation?.spaceId).toBe("lisbon"));
+    expect((await service.snapshot()).selectedSpaceId).toBe("lisbon");
+    expect((await service.snapshot()).connection.state).toBe("connected");
+    expect(engine.sockets).toHaveLength(1);
     await service.disconnect();
   });
 
@@ -349,18 +372,56 @@ describe("the engine service", () => {
     await service.disconnect();
   });
 
-  test("a Space stream that fails after every reconnect backs off and stops", async () => {
+  test("a Space stream the engine keeps ending closes that Space, not the connection", async () => {
     const engine = new ScriptedEngine();
-    const { service } = await connected(engine, [5, 5, 5]);
+    const { service, events } = await connected(engine, [5, 5, 5]);
     await service.selectSpace("lisbon");
     engine.failThreads = true;
-    const thread = engine.sockets.at(-1)!;
-    const request = thread.requests.find((frame) => frame["tag"] === "orchestration.subscribeThread")!;
-    thread.push({ _tag: "Exit", requestId: request["id"], exit: { _tag: "Failure", cause: [{ _tag: "Die", defect: "boom" }] } });
-    await new Promise((done) => setTimeout(done, 300));
-    // One socket for the first connection, and at most one per backoff step.
-    expect(engine.sockets.length).toBeLessThanOrEqual(1 + 3);
-    expect((await service.snapshot()).connection.state).toBe("disconnected");
+    engine.endThread("lisbon");
+    await waitFor(async () => expect((await service.snapshot()).selectedSpaceId).toBeUndefined());
+    await new Promise((done) => setTimeout(done, 50));
+    expect(engine.sockets).toHaveLength(1);
+    expect((await service.snapshot()).connection.state).toBe("connected");
+    expect(events.filter((event) => event.type === "selection").at(-1)).toEqual({ type: "selection", spaceId: null });
+    // Other Spaces still open, and a reconnect after a disconnect doesn't reopen Lisbon.
+    engine.failThreads = false;
+    await service.selectSpace("garden");
+    await service.disconnect();
+    await service.connect();
+    expect((await service.snapshot()).selectedSpaceId).toBeUndefined();
+    await service.disconnect();
+  });
+
+  test("a dropped connection still reopens the Space that was open", async () => {
+    const engine = new ScriptedEngine();
+    const { service } = await connected(engine, [5]);
+    await service.selectSpace("lisbon");
+    engine.sockets.at(-1)!.drop();
+    await waitFor(async () => expect((await service.snapshot()).connection.state).toBe("connected"));
+    expect((await service.snapshot()).selectedSpaceId).toBe("lisbon");
+    await service.disconnect();
+  });
+
+  test("another Botto's replacement Main Space is adopted, and can't be archived here", async () => {
+    const engine = new ScriptedEngine();
+    const { service } = await connected(engine);
+    engine.manifest = `{"displayName":"Pip","mainThreadID":"main2"}`;
+    engine.pushShell({ kind: "thread.updated", thread: engine.shell("main2", "Pip") });
+    engine.pushShell({ kind: "thread.removed", threadId: "main", location: "active" });
+    await waitFor(async () => expect((await service.snapshot()).bot?.mainSpaceId).toBe("main2"));
+    const commands = engine.commands.length;
+    await expect(service.setSpaceArchived("main2", true)).rejects.toMatchObject({ code: "invalid" });
+    expect(engine.commands).toHaveLength(commands);
+    await service.disconnect();
+  });
+
+  test("the archive guard reads bot.json fresh", async () => {
+    const engine = new ScriptedEngine();
+    const { service } = await connected(engine);
+    // bot.json changes with no list event to prompt a re-read.
+    engine.manifest = `{"displayName":"Pip","mainThreadID":"garden"}`;
+    await expect(service.setSpaceArchived("garden", true)).rejects.toMatchObject({ code: "invalid" });
+    await service.disconnect();
   });
 
   test("pairing again drops the saved pairing first, even when the new one fails", async () => {
@@ -449,24 +510,131 @@ describe("the engine service", () => {
     expect(events.slice(before)).toContainEqual({ type: "selection", spaceId: null });
     expect((await service.snapshot()).selectedSpaceId).toBeUndefined();
     await service.disconnect();
+    // Garden works again, but a reconnect doesn't reopen the Space that failed.
+    engine.failingThreads.clear();
+    await service.connect();
+    expect((await service.snapshot()).selectedSpaceId).toBeUndefined();
+    await service.disconnect();
   });
 
-  test("a Space stream that ends while reconnecting isn't reported as open", async () => {
+  test("callers waiting on a failed connection all join the one retry", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip")];
+    let fail = true;
+    const http = engine.http();
+    const environment = http.environment.bind(http);
+    http.environment = async (origin) => {
+      if (fail) {
+        fail = false;
+        throw new WireError({ kind: "transport", sent: false });
+      }
+      return environment(origin);
+    };
+    const service = new EngineBottoService({
+      access: { origin, pair: async () => `${origin}/pair#token=code` },
+      credentials: new MemoryCredentials(),
+      workspaceRoot: workspace,
+      http,
+      openSocket: engine.open,
+      reconnectDelaysMs: [],
+    });
+    const first = service.connect().catch((error: unknown) => error);
+    const waiters = [service.connect(), service.connect()];
+    await expect(Promise.all(waiters)).resolves.toEqual([undefined, undefined]);
+    await first;
+    expect((await service.snapshot()).connection.state).toBe("connected");
+    await service.disconnect();
+  });
+
+  test("a saved workspace that changed stops reconnecting", async () => {
+    const engine = new ScriptedEngine();
+    const credentials = new MemoryCredentials();
+    const { service } = await connected(engine, [5, 5], credentials);
+    await service.disconnect();
+    engine.projectRoot = "/tmp/elsewhere";
+    const sockets = engine.sockets.length;
+    await expect(service.connect()).rejects.toMatchObject({ code: "failed" });
+    await new Promise((done) => setTimeout(done, 40));
+    expect(engine.sockets.length - sockets).toBeLessThanOrEqual(1);
+    expect((await service.snapshot()).connection).toMatchObject({ state: "disconnected", reason: expect.stringContaining("Pair again") });
+  });
+
+  test("a Space stream that ends while reconnecting is retired, and the connection still opens", async () => {
     const engine = new ScriptedEngine();
     const { service, events } = await connected(engine, [5, 5]);
     await service.selectSpace("lisbon");
     engine.failThreadsAtOnce = true;
     engine.sockets.at(-1)!.drop();
-    await waitFor(async () => expect((await service.snapshot()).connection.state).not.toBe("connecting"));
-    await new Promise((done) => setTimeout(done, 50));
-    // Either the reconnect fails, or it connects with nothing open; it never claims the dead Space.
-    const snapshot = await service.snapshot();
-    if (snapshot.connection.state === "connected") {
-      expect(snapshot.selectedSpaceId).toBeUndefined();
-      expect(events.filter((event) => event.type === "selection").at(-1)).toEqual({ type: "selection", spaceId: null });
-    }
+    await waitFor(async () => expect((await service.snapshot()).connection.state).toBe("connected"));
+    expect((await service.snapshot()).selectedSpaceId).toBeUndefined();
+    expect(events.filter((event) => event.type === "selection").at(-1)).toEqual({ type: "selection", spaceId: null });
     await expect(service.send({ spaceId: "lisbon", text: "hi", attachments: [] })).rejects.toBeDefined();
     await service.disconnect();
+  });
+
+  describe("while a reconnect saves its pairing", () => {
+    // Reconnects with Lisbon open, and holds the pairing save so `act` lands before the service is ready.
+    async function reconnecting(act: (engine: ScriptedEngine) => void) {
+      const engine = new ScriptedEngine();
+      const credentials = new MemoryCredentials();
+      const { service, events } = await connected(engine, [5, 5], credentials);
+      await service.selectSpace("lisbon");
+      let release: () => void = () => {};
+      const held = new Promise<void>((done) => (release = done));
+      let saving = false;
+      credentials.save = async (value: string) => {
+        saving = true;
+        await held;
+        credentials.value = value;
+      };
+      const sockets = engine.sockets.length;
+      engine.sockets.at(-1)!.drop();
+      await waitFor(async () => expect(saving && engine.sockets.length > sockets).toBe(true));
+      act(engine);
+      await new Promise((done) => setTimeout(done, 10));
+      release();
+      await waitFor(async () => expect((await service.snapshot()).connection.state).toBe("connected"));
+      return { service, events };
+    }
+
+    test("a Space removed from the list isn't published as open", async () => {
+      const { service, events } = await reconnecting((engine) => engine.pushShell({ kind: "thread.removed", threadId: "lisbon", location: "active" }));
+      const snapshot = await service.snapshot();
+      expect(snapshot.spaces.map((space) => space.id)).not.toContain("lisbon");
+      expect(snapshot.selectedSpaceId).toBeUndefined();
+      expect(events.filter((event) => event.type === "selection").at(-1)).toEqual({ type: "selection", spaceId: null });
+      await service.disconnect();
+    });
+
+    test("a Space stream that ends retires that Space and keeps the connection", async () => {
+      const { service } = await reconnecting((engine) => engine.endThread("lisbon"));
+      await new Promise((done) => setTimeout(done, 30));
+      const snapshot = await service.snapshot();
+      expect(snapshot.connection.state).toBe("connected");
+      expect(snapshot.selectedSpaceId).toBeUndefined();
+      await service.disconnect();
+    });
+  });
+
+  test("a re-pair cancelled while it waits for the credential store leaves the pairing saved", async () => {
+    const engine = new ScriptedEngine();
+    const credentials = new MemoryCredentials();
+    const { service } = await connected(engine, [], credentials);
+    const pairing = credentials.value;
+    await service.disconnect();
+    let release: () => void = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    const load = credentials.load.bind(credentials);
+    credentials.load = async () => {
+      await held;
+      return load();
+    };
+    const first = service.connect().catch((error: unknown) => error);
+    const second = service.connect({ pairAgain: true }).catch((error: unknown) => error);
+    await service.disconnect();
+    release();
+    await Promise.all([first, second]);
+    expect(credentials.value).toBe(pairing);
   });
 
   test("a Main Space replacement ID the engine already reserved is looked up, not just retried", async () => {

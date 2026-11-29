@@ -609,4 +609,3 @@ function ordinal(item: JsonObject): number | undefined {
   const value = item["ordinal"];
   return typeof value === "number" && Number.isInteger(value) ? value : undefined;
 }
-

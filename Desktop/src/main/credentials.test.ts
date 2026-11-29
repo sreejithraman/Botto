@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -35,7 +35,8 @@ describe("the saved pairing file", () => {
     const path = fresh();
     const store = encryptedFileCredentials(path, cipher(), true);
     await store.save("first");
-    writeFileSync(path, readFileSync(path), { mode: 0o644 });
+    chmodSync(path, 0o644);
+    expect(statSync(path).mode & 0o777).toBe(0o644);
     await store.save("second");
     expect(readFileSync(path, "utf8")).toBe("sealed:second");
     expect(statSync(path).mode & 0o777).toBe(0o600);
@@ -53,7 +54,11 @@ describe("the saved pairing file", () => {
   });
 
   test("without a secret store or encryption, keeps the pairing in memory and writes nothing", async () => {
-    for (const store of [encryptedFileCredentials(fresh(), cipher(), false), encryptedFileCredentials(fresh(), cipher({ available: false }), true)]) {
+    for (const [key, hasSecretStore] of [
+      [cipher(), false],
+      [cipher({ available: false }), true],
+    ] as const) {
+      const store = encryptedFileCredentials(fresh(), key, hasSecretStore);
       await store.save("token");
       expect(await store.load()).toBe("token");
       expect(() => statSync(join(folder, "nested"))).toThrow();

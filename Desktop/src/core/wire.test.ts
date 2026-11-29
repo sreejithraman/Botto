@@ -1,7 +1,7 @@
 // Ports BottoCore's T3RPCClientTests and pairing exchange rules.
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
-import { Http, isCredentialRefusal, pairingCode, RpcClient, type Socket, WireError } from "./wire.ts";
+import { Http, isCredentialRefusal, openSocket, pairingCode, RpcClient, type Socket, WireError } from "./wire.ts";
 
 class TestSocket implements Socket {
   readonly sent: Record<string, unknown>[] = [];
@@ -210,6 +210,43 @@ describe("pairing", () => {
     await expect(http.asset(origin, "/api/assets/signed")).rejects.toMatchObject({ failure: { kind: "tooLarge" } });
   });
 
+  test("a signed path that isn't a string is refused before any request", async () => {
+    let requests = 0;
+    const http = new Http(async () => {
+      requests += 1;
+      return new Response(null, { status: 200 });
+    });
+    await expect(http.asset(origin, 42)).rejects.toMatchObject({ failure: { kind: "invalidResponse" } });
+    await expect(http.upload(origin, undefined, new Uint8Array(1), "text/plain")).rejects.toMatchObject({ failure: { kind: "invalidResponse" } });
+    expect(requests).toBe(0);
+  });
+
+  test("an asset declared over 25 MiB is refused without reading its body", async () => {
+    let cancelled = false;
+    const http = new Http(async () => {
+      const body = new ReadableStream<Uint8Array>({
+        cancel() {
+          cancelled = true;
+        },
+      });
+      return new Response(body, { status: 200, headers: { "content-length": String(26 * 1024 * 1024) } });
+    });
+    await expect(http.asset(origin, "/api/assets/signed")).rejects.toMatchObject({ failure: { kind: "tooLarge" } });
+    expect(cancelled).toBe(true);
+  });
+
+  test("a body that fails while it downloads is a transport failure", async () => {
+    const http = new Http(async () => {
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          controller.error(new TypeError("terminated"));
+        },
+      });
+      return new Response(body, { status: 200 });
+    });
+    await expect(http.asset(origin, "/api/assets/signed")).rejects.toMatchObject({ failure: { kind: "transport", sent: true } });
+  });
+
   test("the environment must speak orchestration protocol 2", async () => {
     await expect(new Http(reply(200, { environmentId: "e", orchestrationProtocolVersion: 1 })).environment(origin)).rejects.toMatchObject({
       failure: { kind: "remote", tag: "IncompatibleProtocol" },
@@ -219,6 +256,36 @@ describe("pairing", () => {
       label: "Mac",
       serverVersion: "0.1.12",
     });
+  });
+});
+
+describe("the WebSocket", () => {
+  test("binary frames arrive as text", async () => {
+    const sockets: FakeWebSocket[] = [];
+    class FakeWebSocket {
+      binaryType = "blob";
+      onopen: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      onclose: (() => void) | null = null;
+      onmessage: ((event: { data: unknown }) => void) | null = null;
+      constructor(readonly url: URL) {
+        sockets.push(this);
+        queueMicrotask(() => this.onopen?.());
+      }
+      send() {}
+      close() {}
+    }
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+    try {
+      const socket = await openSocket("http://127.0.0.1:4000", "ticket");
+      const received: string[] = [];
+      socket.onMessage = (text) => received.push(text);
+      expect(sockets[0]?.binaryType).toBe("arraybuffer");
+      sockets[0]?.onmessage?.({ data: new TextEncoder().encode('{"_tag":"Pong"}').buffer });
+      expect(received).toEqual(['{"_tag":"Pong"}']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

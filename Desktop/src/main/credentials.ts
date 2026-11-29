@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
@@ -22,9 +23,14 @@ export function encryptedFileCredentials(path: string, cipher: Cipher, hasSecret
   const encrypted = async () => hasSecretStore && (await cipher.available().catch(() => false));
   const write = async (value: string) => {
     await mkdir(dirname(path), { recursive: true });
-    const next = `${path}.${process.pid}.tmp`;
-    await writeFile(next, await cipher.encrypt(value), { mode: 0o600 });
-    await rename(next, path);
+    const next = `${path}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(next, await cipher.encrypt(value), { mode: 0o600, flag: "wx" });
+      await rename(next, path);
+    } catch (error) {
+      await rm(next, { force: true }).catch(() => {});
+      throw error;
+    }
   };
   return {
     load: async () => {
