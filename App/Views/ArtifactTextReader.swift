@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// Decoding is a display operation. The session keeps the original Data/URL for
 /// export, including BOMs and line endings, independently of this Unicode text.
@@ -14,21 +13,6 @@ nonisolated enum ArtifactPlainText {
             }
         }
         var message: String { "You can still save or share the original file to open it in another app." }
-    }
-
-    static func supports(filename: String, mimeType: String) -> Bool {
-        let ext = (filename as NSString).pathExtension.lowercased()
-        let mime = String(mimeType.split(separator: ";", maxSplits: 1).first ?? "").trimmingCharacters(in: .whitespaces).lowercased()
-        if ["html", "htm", "xhtml", "rtf", "rtfd", "svg"].contains(ext) ||
-            ["text/html", "application/xhtml+xml", "text/rtf", "application/rtf", "text/richtext", "text/enriched"].contains(mime) ||
-            mime.hasPrefix("image/") || mime.hasPrefix("audio/") || mime.hasPrefix("video/") || mime == "application/pdf" { return false }
-        if let type = UTType(filenameExtension: ext) {
-            if [.image, .pdf, .audio, .movie, .archive].contains(where: { type.conforms(to: $0) }) { return false }
-            if [.plainText, .sourceCode, .json, .xml, .commaSeparatedText, .tabSeparatedText].contains(where: { type.conforms(to: $0) }) { return true }
-        }
-        return ["txt", "text", "log", "md", "markdown", "yaml", "yml", "toml", "ini", "conf", "jsonl", "ndjson"].contains(ext) ||
-            mime.hasPrefix("text/") || ["application/json", "application/xml", "application/yaml", "application/x-yaml"].contains(mime) ||
-            mime.hasSuffix("+json") || mime.hasSuffix("+xml")
     }
 
     static func decode(_ data: Data, mimeType: String) -> Result<String, Failure> {

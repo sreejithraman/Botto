@@ -172,7 +172,7 @@ struct MacChatSidebar: View {
             ForEach(results.files) { file in
                 Button { onPreview(.output(file, store: store)) } label: {
                     HStack(spacing: 10) {
-                        MacPageThumbnail(kind: MacFileKind(name: file.name, mimeType: file.mimeType))
+                        MacPageThumbnail(kind: FileKind(name: file.name, mimeType: file.mimeType))
                             .frame(width: 26, height: 32)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(file.name).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle)

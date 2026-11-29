@@ -30,7 +30,7 @@ import BottoCore
     func loadPreview(_ output: T3OutputFile, store: AppStore) async {
         let key = output.relativePath
         guard previews[key] == nil, !loadingPreviews.contains(key), store.isConnected,
-              T3OutputKind(output) != .other else { return }
+              FileKind(output) != .other else { return }
         let workspace = store.chats
         loadingPreviews.insert(key)
         defer { loadingPreviews.remove(key) }
@@ -47,7 +47,7 @@ enum T3OutputMiniature: Equatable {
     case image(UIImage)
 
     static func make(_ output: T3OutputFile, data: Data) async -> T3OutputMiniature? {
-        let kind = T3OutputKind(output)
+        let kind = FileKind(output)
         return await Task.detached(priority: .utility) { () -> T3OutputMiniature? in
             switch kind {
             case .image:
@@ -82,13 +82,13 @@ struct T3OutputThumbnail: View {
     var width: CGFloat = 104
 
     var body: some View {
-        MiniPage(kind: T3OutputKind(output), miniature: model.previews[output.relativePath], width: width)
+        MiniPage(kind: FileKind(output), miniature: model.previews[output.relativePath], width: width)
             .task(id: output.relativePath) { await model.loadPreview(output, store: store) }
     }
 }
 
 struct MiniPage: View {
-    let kind: T3OutputKind
+    let kind: FileKind
     var miniature: T3OutputMiniature?
     var width: CGFloat = 104
 
@@ -138,17 +138,8 @@ struct MiniPage: View {
     }
 }
 
-enum T3OutputKind {
-    case markdown, text, image, other
-
-    init(_ output: T3OutputFile) {
-        let ext = (output.name as NSString).pathExtension.lowercased()
-        let mime = output.mimeType.lowercased()
-        if ["md", "markdown"].contains(ext) || mime == "text/markdown" { self = .markdown }
-        else if mime.hasPrefix("image/"), ext != "svg" { self = .image }
-        else if ArtifactPlainText.supports(filename: output.name, mimeType: output.mimeType) { self = .text }
-        else { self = .other }
-    }
+extension FileKind {
+    init(_ output: T3OutputFile) { self.init(name: output.name, mimeType: output.mimeType) }
 
     var symbol: String {
         switch self {
@@ -157,11 +148,6 @@ enum T3OutputKind {
         case .image: "photo"
         case .other: "doc"
         }
-    }
-
-    static func extensionLabel(_ name: String) -> String {
-        let ext = (name as NSString).pathExtension.uppercased()
-        return ext.isEmpty ? String(localized: "FILE") : ext
     }
 }
 
@@ -206,7 +192,7 @@ struct T3OutputPreview: View {
 
     @ViewBuilder private var content: some View {
         if let file {
-            switch T3OutputKind(output) {
+            switch FileKind(output) {
             case .markdown:
                 if case .success(let text) = ArtifactPlainText.decode(file.data, mimeType: file.mimeType) {
                     ScrollView {
@@ -252,7 +238,7 @@ struct T3OutputPreview: View {
     @ViewBuilder private var unavailable: some View {
         if let file {
             VStack(spacing: 14) {
-                Image(systemName: T3OutputKind(output).symbol)
+                Image(systemName: FileKind(output).symbol)
                     .font(.system(size: 44)).foregroundStyle(BottoTheme.action)
                     .frame(width: 88, height: 88)
                     .background(BottoTheme.selection, in: RoundedRectangle(cornerRadius: 26, style: .continuous))

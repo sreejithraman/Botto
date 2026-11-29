@@ -33,13 +33,12 @@ import BottoCore
         }
     }
 
-    @Test func onlyPlainFormatsUseNativeTextWithoutParsingHTML() {
-        for (name, mime) in [("notes.txt", "text/plain"), ("source.swift", "application/octet-stream"), ("data.json", "application/json"), ("rows.csv", "text/csv"), ("plain", "text/plain")] {
-            #expect(ArtifactPlainText.supports(filename: name, mimeType: mime))
+    @Test func outputsOfEveryTextTypeOpenAsText() {
+        for (name, mime) in [("page.html", "text/html"), ("notes.rtf", "text/rtf"), ("config.toml", "application/octet-stream"),
+                             ("data.csv", "text/csv"), ("run.sh", "application/octet-stream")] {
+            #expect(FileKind(T3OutputFile(name: name, relativePath: name, mimeType: mime)) == .text, "\(name)")
         }
-        for (name, mime) in [("page.html", "text/plain"), ("notes.txt", "text/html"), ("rich.rtf", "text/rtf"), ("chart.svg", "image/svg+xml"), ("report.pdf", "application/pdf"), ("photo.png", "image/png")] {
-            #expect(!ArtifactPlainText.supports(filename: name, mimeType: mime))
-        }
+        #expect(FileKind(T3OutputFile(name: "logo.svg", relativePath: "logo.svg", mimeType: "image/svg+xml")) == .other)
     }
 
     @Test func nativeTextIsReadOnlySelectableAndKeepsPassageAndSelectionAcrossReflow() async throws {
