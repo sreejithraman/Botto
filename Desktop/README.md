@@ -106,6 +106,7 @@ mounts the engine's live renderer; every avatar shares its one frame loop, and
 | `catalog.json` | The looks a bot can wear. Placeholder: the engine's examples and its gallery. |
 | `catalog.ts` | Reads and validates the catalog; `resolveLook` falls back to the first look for an unknown or invalid one. |
 | `materials.ts` | Maps the stored names `flat`, `fluffy` and `glass` to the engine's materials. |
+| `texture.ts` | `texturePolicy`: fluffy and glass only on faces of 44 px or more, and at most 12 animating textured faces at once; the rest draw flat. |
 
 `avatar-gallery.html` in the built app is a contact sheet of every look,
 material and activity, plus the layouts `tests/e2e/avatar.spec.ts` compares

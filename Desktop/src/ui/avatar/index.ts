@@ -10,3 +10,4 @@ export {
   type MaterialName,
   type ResolvedLook,
 } from "./catalog.ts";
+export { texturePolicy } from "./texture.ts";

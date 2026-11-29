@@ -1,7 +1,7 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 
-import { botActivities, type BotActivity } from "../../src/ui/avatar/activity.ts";
+import { avatarLook, botActivities, type BotActivity } from "../../src/ui/avatar/activity.ts";
 import { expect, test } from "./fixtures.ts";
 
 const gallery = "botto-app://app/avatar-gallery.html";
@@ -100,7 +100,16 @@ test.describe("bot avatar", () => {
       for (const activity of covering) {
         await page.goto(`${gallery}?mode=compare&material=${material}&activity=${activity}&size=72`);
         const reference = await settled(page.locator('[data-grid="reference"]'));
+        // Mount the component only now, so a Turn reaction is still playing when it's captured.
+        await page.getByRole("button", { name: "Show BotAvatar" }).click();
+        const cells = page.locator('[data-grid="component"] .botto-avatar');
+        await expect(cells).toHaveCount(23);
         const component = await settled(page.locator('[data-grid="component"]'));
+        const expected = avatarLook(activity, 0);
+        for (const cell of await cells.all()) {
+          await expect(cell).toHaveAttribute("data-state", expected.state, { timeout: 0 });
+          await expect(cell).toHaveAttribute("data-mood", expected.mood, { timeout: 0 });
+        }
         await keep(testInfo, `${material}-${activity}-reference.png`, reference);
         await keep(testInfo, `${material}-${activity}-component.png`, component);
         const difference = await compare(page, reference, component);
@@ -121,6 +130,7 @@ test.describe("bot avatar", () => {
     const shots: Record<string, Buffer> = {};
     for (const material of materialNames) {
       await page.goto(`${gallery}?mode=compare&material=${material}&activity=idle&size=72`);
+      await page.getByRole("button", { name: "Show BotAvatar" }).click();
       shots[material] = await settled(page.locator('[data-grid="component"]'));
     }
     for (const material of ["fluffy", "glass"] as const) {
@@ -133,18 +143,20 @@ test.describe("bot avatar", () => {
     const avatar = page.getByRole("img", { name: "Test bot" });
     const frames = async () => {
       const first = await avatar.screenshot();
-      await page.waitForTimeout(700);
+      await page.waitForTimeout(500);
       const second = await avatar.screenshot();
-      await page.waitForTimeout(700);
+      await page.waitForTimeout(500);
       return [first, second, await avatar.screenshot()];
     };
     for (const activity of ["idle", "working", "succeeded"] as const) {
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(`${gallery}?mode=single&activity=${activity}&reduced=system&size=160`);
       await expect(avatar).toBeVisible();
-      await page.waitForTimeout(800); // Let the easing into the state settle.
+      await page.waitForTimeout(600); // Let the easing into the state settle.
       const still = await frames();
       expect(still[1]!.equals(still[0]!) && still[2]!.equals(still[1]!), `${activity} holds still under Reduce Motion`).toBe(true);
+      // The frames were all of the state under test, not of the rest after a celebration.
+      await expect(page.locator(".botto-avatar")).toHaveAttribute("data-state", avatarLook(activity, 0).state, { timeout: 0 });
 
       await page.emulateMedia({ reducedMotion: "no-preference" });
       await page.goto(`${gallery}?mode=single&activity=${activity}&reduced=system&size=160`);
@@ -154,9 +166,9 @@ test.describe("bot avatar", () => {
     }
   });
 
-  test("many live avatars share one frame loop and keep the window responsive", async ({ page }, testInfo) => {
-    // Count animation-frame requests per frame before the page's scripts run.
-    await page.addInitScript(() => {
+  // Count animation-frame requests per frame before the page's scripts run.
+  const countFrameRequests = (page: Page) =>
+    page.addInitScript(() => {
       const original = window.requestAnimationFrame.bind(window);
       const stats = { requests: 0 };
       (window as unknown as { avatarFrameStats: typeof stats }).avatarFrameStats = stats;
@@ -165,10 +177,11 @@ test.describe("bot avatar", () => {
         return original(callback);
       };
     });
-    await page.goto(`${gallery}?mode=many&count=120&size=32`);
-    await expect(page.locator(".botto-avatar")).toHaveCount(120);
+
+  /** Frame intervals over three seconds, and animation-frame requests per frame. */
+  async function frameStats(page: Page) {
     await page.waitForTimeout(1000);
-    const result = await page.evaluate(async () => {
+    return page.evaluate(async () => {
       const stats = (window as unknown as { avatarFrameStats: { requests: number } }).avatarFrameStats;
       const intervals: number[] = [];
       const before = stats.requests;
@@ -193,6 +206,21 @@ test.describe("bot avatar", () => {
         p95: intervals[Math.floor(frames * 0.95)]!,
       };
     });
+  }
+
+  async function allOnScreen(page: Page, count: number) {
+    await expect(page.locator(".botto-avatar")).toHaveCount(count);
+    // None is paused for being out of view.
+    const height = await page.evaluate(() => innerHeight);
+    const lastBox = await page.locator(".botto-avatar").last().boundingBox();
+    expect(lastBox!.y + lastBox!.height).toBeLessThan(height);
+  }
+
+  test("many live avatars share one frame loop and keep the window responsive", async ({ page }, testInfo) => {
+    await countFrameRequests(page);
+    await page.goto(`${gallery}?mode=many&count=120&size=32`);
+    await allOnScreen(page, 120);
+    const result = await frameStats(page);
     await keep(testInfo, "many-avatars.json", JSON.stringify(result, null, 2));
     await keep(testInfo, "many-avatars.png", await page.screenshot());
     // The engine's loop and ours: about two requests a frame however many avatars there are.
@@ -201,6 +229,66 @@ test.describe("bot avatar", () => {
     // 120 live avatars keep the window near its refresh rate.
     expect(result.median).toBeLessThan(20);
     expect(result.p95).toBeLessThan(40);
+  });
+
+  test("textures only faces of 44 px or more, at most 12 animating at once, and stays responsive", async ({ page }, testInfo) => {
+    // Small faces draw flat whatever their finish.
+    await page.goto(`${gallery}?mode=many&count=24&size=32&material=glass`);
+    await allOnScreen(page, 24);
+    await expect(page.locator('.botto-avatar[data-finish="flat"]')).toHaveCount(24);
+
+    await countFrameRequests(page);
+    await page.goto(`${gallery}?mode=many&count=60&size=48&material=fluffy`);
+    await allOnScreen(page, 60);
+    // Still faces (offline, every ninth row) paint once, keep their finish and don't count toward the cap.
+    const stillFaces = page.locator(".botto-avatar[data-still]");
+    await expect(stillFaces).toHaveCount(6);
+    await expect(page.locator('.botto-avatar[data-still][data-finish="fluffy"]')).toHaveCount(6);
+    await expect(page.locator('.botto-avatar:not([data-still])[data-finish="fluffy"]')).toHaveCount(12);
+    await expect(page.locator('.botto-avatar:not([data-still])[data-finish="flat"]')).toHaveCount(42);
+    const result = await frameStats(page);
+    await keep(testInfo, "many-textured-avatars.json", JSON.stringify(result, null, 2));
+    await keep(testInfo, "many-textured-avatars.png", await page.screenshot());
+    expect(result.requestsPerFrame).toBeGreaterThan(1.5);
+    expect(result.requestsPerFrame).toBeLessThan(2.5);
+    expect(result.median).toBeLessThan(20);
+    expect(result.p95).toBeLessThan(40);
+  });
+
+  test("changes look as the activity changes, celebrates a turn once and never replays an old one", async ({ page }) => {
+    const avatar = page.locator(".botto-avatar");
+    const choose = (name: string) => page.getByRole("group", { name: "Activity" }).getByRole("button", { name, exact: true }).click();
+
+    // A reaction already there when the avatar appears is an old one.
+    await page.goto(`${gallery}?mode=lifecycle&activity=succeeded&size=120`);
+    await expect(avatar).toHaveAttribute("data-state", "idle");
+
+    // Changes reach the engine: thinking replaces the body with three dots.
+    const before = await avatar.screenshot();
+    await choose("thinking");
+    await expect(avatar).toHaveAttribute("data-state", "thinking");
+    await page.waitForTimeout(600);
+    expect((await avatar.screenshot()).equals(before)).toBe(false);
+
+    // A turn that ends celebrates once, then rests.
+    await choose("succeeded");
+    await expect(avatar).toHaveAttribute("data-state", "done", { timeout: 0 });
+    await expect(avatar).toHaveAttribute("data-mood", "happy", { timeout: 0 });
+    await expect(avatar).toHaveAttribute("data-state", "idle", { timeout: 6_000 });
+
+    // Reaching a reaction without a turn ending (opening a Space, reconnecting) doesn't replay it.
+    await choose("offline");
+    await expect(avatar).toHaveAttribute("data-still", "");
+    await choose("succeeded");
+    await expect(avatar).toHaveAttribute("data-state", "idle");
+    await expect(avatar).not.toHaveAttribute("data-still", "");
+
+    // A failed turn holds its mark, across a remount too.
+    await choose("working");
+    await choose("failed");
+    await expect(avatar).toHaveAttribute("data-state", "blocked");
+    await page.getByRole("button", { name: "Remount" }).click();
+    await expect(avatar).toHaveAttribute("data-state", "blocked");
   });
 
   test("contact sheet of every look, material and activity", async ({ page }, testInfo) => {

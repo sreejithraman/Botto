@@ -76,6 +76,30 @@ export function avatarLook(activity: BotActivity, elapsed: number): AvatarLook {
   }
 }
 
+const workPhases: ReadonlySet<BotActivity> = new Set(["working", "thinking", "tools", "replying", "needsYou"]);
+
+/**
+ * When the avatar starts the clock for `next`, in milliseconds since the epoch;
+ * `-Infinity` means its time-limited look is already over. A Turn reaction
+ * plays when the avatar sees a turn end (a Work phase or a request gives way
+ * to it), or when `since` says it began less than its look lasts ago. A
+ * reaction seen any other way (on mount, on reconnecting, on opening a Space)
+ * is an old one and isn't replayed. The clock starts when the avatar shows
+ * the look, so the engine's celebration always plays in full.
+ */
+export function activityStart(input: {
+  readonly previous?: BotActivity;
+  readonly next: BotActivity;
+  readonly since?: number | undefined;
+  readonly now: number;
+}): number {
+  const { previous, next, since, now } = input;
+  const until = avatarLook(next, 0).until;
+  if (until === undefined) return now;
+  const fresh = since !== undefined ? (now - since) / 1000 < until : previous !== undefined && workPhases.has(previous);
+  return fresh ? now : -Infinity;
+}
+
 /**
  * The activity of a bot, or of one Space, from what the service reports.
  * With a conversation, its live state wins over the Space's coarse status.

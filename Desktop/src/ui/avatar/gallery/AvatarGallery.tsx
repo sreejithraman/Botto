@@ -3,13 +3,16 @@
  * activity, and the fixed layouts the Playwright checks compare. It reads its
  * setup from the query string and never touches the service.
  */
-import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { mountAvatar } from "open-bot-avatar/dom";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { AvatarDefinition, AvatarMood, AvatarState } from "open-bot-avatar";
+import { mountAvatar, type AvatarMaterial } from "open-bot-avatar/dom";
+import { fluffy } from "open-bot-avatar/materials/fluffy";
+import { glass } from "open-bot-avatar/materials/glass";
 
 import { avatarLook, botActivities, type BotActivity } from "../activity.ts";
 import { BotAvatar } from "../BotAvatar.tsx";
-import { catalog, materialNames, resolveLook, type MaterialName } from "../catalog.ts";
-import { engineMaterials } from "../materials.ts";
+import { catalog, materialNames, type MaterialName } from "../catalog.ts";
+import catalogData from "../catalog.json";
 
 const params = new URLSearchParams(location.search);
 const number = (name: string, fallback: number) => {
@@ -28,6 +31,8 @@ export function AvatarGallery(): ReactNode {
       return <Many />;
     case "single":
       return <Single />;
+    case "lifecycle":
+      return <Lifecycle />;
     default:
       return <ContactSheet />;
   }
@@ -102,44 +107,58 @@ function ContactSheet(): ReactNode {
 /**
  * Two grids in the same layout: the engine's own still output for the state
  * an activity maps to, and the BotAvatar component drawing that activity live
- * under reduced motion.
+ * under reduced motion. The component grid mounts on request, so a check can
+ * let the reference settle first and still catch a Turn reaction while it plays.
  */
 function Compare(): ReactNode {
   const shown = avatarLook(activity, 0);
+  const [showComponent, setShowComponent] = useState(false);
   return (
     <main className="gallery-compare">
       <div className="grid" data-grid="reference" aria-label="Engine still output">
-        {catalog.map((look) => (
-          <EngineStill key={look.id} id={look.id} state={shown.state} mood={shown.mood} />
+        {catalogData.looks.map((look) => (
+          <EngineStill key={look.id} definition={look.definition as AvatarDefinition} color={look.color} state={shown.state} mood={shown.mood} />
         ))}
       </div>
-      <div className="grid" data-grid="component" aria-label="BotAvatar">
-        {catalog.map((look) => (
-          <div className="cell" key={look.id}>
-            <BotAvatar look={{ definition: look.id, material }} activity={activity} activitySince={Date.now()} size={size} reducedMotion />
-          </div>
-        ))}
-      </div>
+      <button type="button" onClick={() => setShowComponent(true)}>
+        Show BotAvatar
+      </button>
+      {showComponent && (
+        <div className="grid" data-grid="component" aria-label="BotAvatar">
+          {catalog.map((look) => (
+            <div className="cell" key={look.id}>
+              <BotAvatar look={{ definition: look.id, material }} activity={activity} activitySince={Date.now()} size={size} reducedMotion />
+            </div>
+          ))}
+        </div>
+      )}
     </main>
   );
 }
 
-/** Mounts the engine directly, with no Botto code between it and the page. */
-function EngineStill(props: { readonly id: string; readonly state: string; readonly mood: string }): ReactNode {
+/** The engine's materials, imported here rather than through Botto's map. */
+const referenceMaterials: Readonly<Record<MaterialName, AvatarMaterial>> = { flat: "flat", fluffy, glass };
+
+/** Mounts the engine directly from the catalog's data, with no Botto code between it and the page. */
+function EngineStill(props: {
+  readonly definition: AvatarDefinition;
+  readonly color: string;
+  readonly state: AvatarState;
+  readonly mood: AvatarMood;
+}): ReactNode {
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const look = resolveLook({ definition: props.id });
     const avatar = mountAvatar(host.current!, {
-      definition: look.definition,
-      color: look.color,
-      material: engineMaterials[material],
-      state: props.state as never,
-      mood: props.mood as never,
+      definition: props.definition,
+      color: props.color,
+      material: referenceMaterials[material],
+      state: props.state,
+      mood: props.mood,
       still: true,
       label: "",
     });
     return () => avatar.destroy();
-  }, [props.id, props.state, props.mood]);
+  }, [props.definition, props.color, props.state, props.mood]);
   return (
     <div className="cell">
       <div ref={host} style={{ width: size, height: size }} />
@@ -147,7 +166,7 @@ function EngineStill(props: { readonly id: string; readonly state: string; reado
   );
 }
 
-/** Many live avatars in list rows, cycling through activities. */
+/** Many live avatars, all on screen, cycling through activities. */
 function Many(): ReactNode {
   const count = number("count", 60);
   const rows = Array.from({ length: count }, (_, index) => {
@@ -167,6 +186,30 @@ function Many(): ReactNode {
           </li>
         ))}
       </ul>
+    </main>
+  );
+}
+
+/**
+ * One avatar whose activity changes by button, as a screen would change it,
+ * with no start times given: the component's own clock decides.
+ */
+function Lifecycle(): ReactNode {
+  const [current, setCurrent] = useState<BotActivity>(activity);
+  const [mount, setMount] = useState(0);
+  return (
+    <main className="gallery-lifecycle">
+      <BotAvatar key={mount} look={{ definition: params.get("look") ?? "chat", material }} activity={current} size={size} label="Lifecycle bot" />
+      <div role="group" aria-label="Activity">
+        {botActivities.map((name) => (
+          <button type="button" key={name} aria-pressed={name === current} onClick={() => setCurrent(name)}>
+            {name}
+          </button>
+        ))}
+        <button type="button" onClick={() => setMount((n) => n + 1)}>
+          Remount
+        </button>
+      </div>
     </main>
   );
 }

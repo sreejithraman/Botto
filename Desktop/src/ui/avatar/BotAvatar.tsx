@@ -1,18 +1,19 @@
-import { useEffect, useLayoutEffect, useReducer, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { mountAvatar, type AvatarOptions, type MountedAvatar } from "open-bot-avatar/dom";
 
-import { avatarLook, type BotActivity } from "./activity.ts";
+import { activityStart, avatarLook, type BotActivity } from "./activity.ts";
 import { resolveLook, type BotLook } from "./catalog.ts";
 import { engineMaterials } from "./materials.ts";
+import { useTexture } from "./texture.ts";
 import "./avatar.css";
 
 export interface BotAvatarProps {
   readonly look: BotLook;
   readonly activity?: BotActivity;
   /**
-   * When `activity` began, in milliseconds since the epoch. Without it, an
-   * activity that changes while the avatar is shown begins then, and the one
-   * it mounts with began long ago, so an old Turn reaction is not replayed.
+   * When `activity` began, in milliseconds since the epoch, if known. A Turn
+   * reaction plays only while it is fresh; without this, only when the avatar
+   * sees the turn end. See `activityStart`.
    */
   readonly activitySince?: number;
   /** Width and height in CSS pixels. */
@@ -35,19 +36,21 @@ export function BotAvatar(props: BotAvatarProps): ReactNode {
   const host = useRef<HTMLDivElement>(null);
   const avatar = useRef<MountedAvatar | null>(null);
   const shownOptions = useRef<AvatarOptions | null>(null);
-  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const [tick, redraw] = useReducer((n: number) => n + 1, 0);
 
   const began = useActivityStart(activity, props.activitySince);
   const elapsed = Math.max(0, (Date.now() - began) / 1000);
   const shown = avatarLook(activity, elapsed);
   const resolved = resolveLook(look);
+  const fixed = still || shown.still;
+  const finish = useTexture(resolved.material, size, !fixed && reducedMotion !== true);
   const options: AvatarOptions = {
     definition: resolved.definition,
     color: resolved.color,
-    material: engineMaterials[resolved.material],
+    material: engineMaterials[finish],
     state: shown.state,
     mood: shown.mood,
-    still: still || shown.still,
+    still: fixed,
     reducedMotion,
     label,
   };
@@ -72,12 +75,14 @@ export function BotAvatar(props: BotAvatarProps): ReactNode {
   });
 
   // A look that gives way to another (a celebration ending) needs one more render.
+  // Each render re-arms from the clock, so an early timer only checks again.
   const until = shown.until;
   useEffect(() => {
     if (until === undefined) return;
-    const timer = setTimeout(redraw, Math.max(0, (until - elapsed) * 1000) + 16);
+    const remaining = until - (Date.now() - began) / 1000;
+    const timer = setTimeout(redraw, Math.max(0, remaining * 1000) + 16);
     return () => clearTimeout(timer);
-  }, [until, began, activity]);
+  }, [until, began, activity, tick]);
 
   return (
     <div
@@ -86,6 +91,7 @@ export function BotAvatar(props: BotAvatarProps): ReactNode {
       style={{ width: size, height: size }}
       data-look={resolved.definition.id}
       data-material={resolved.material}
+      data-finish={finish}
       data-state={shown.state}
       data-mood={shown.mood}
       data-still={options.still ? "" : undefined}
@@ -106,9 +112,11 @@ function sameOptions(a: AvatarOptions, b: AvatarOptions): boolean {
   );
 }
 
-function useActivityStart(activity: BotActivity, given: number | undefined): number {
-  const seen = useRef<{ readonly activity: BotActivity; readonly at: number } | null>(null);
-  if (seen.current === null) seen.current = { activity, at: -Infinity };
-  else if (seen.current.activity !== activity) seen.current = { activity, at: Date.now() };
-  return given ?? seen.current.at;
+/** When this avatar started showing `activity`; kept as state so a discarded render changes nothing. */
+function useActivityStart(activity: BotActivity, since: number | undefined): number {
+  const [seen, setSeen] = useState(() => ({ activity, at: activityStart({ next: activity, since, now: Date.now() }) }));
+  if (seen.activity === activity) return seen.at;
+  const next = { activity, at: activityStart({ previous: seen.activity, next: activity, since, now: Date.now() }) };
+  setSeen(next);
+  return next.at;
 }

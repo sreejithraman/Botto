@@ -77,6 +77,8 @@ export function resolveLook(look: BotLook): ResolvedLook {
     }
     definition = valid;
   }
-  if (!definition) return { definition: fallback.definition, color: look.color ?? fallback.color, material: look.material ?? "flat" };
-  return { definition, color: look.color ?? entry?.color ?? DEFAULT_COLOR, material: look.material ?? "flat" };
+  // A finish this build doesn't know, such as one saved by a newer Botto, draws flat.
+  const material = look.material !== undefined && materialNames.includes(look.material) ? look.material : "flat";
+  if (!definition) return { definition: fallback.definition, color: look.color ?? fallback.color, material };
+  return { definition, color: look.color ?? entry?.color ?? DEFAULT_COLOR, material };
 }

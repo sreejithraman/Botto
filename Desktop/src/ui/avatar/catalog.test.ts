@@ -31,6 +31,10 @@ describe("resolveLook", () => {
     });
   });
 
+  it("draws a finish this build doesn't know flat", () => {
+    expect(resolveLook({ definition: "ghost", material: "velvet" as never }).material).toBe("flat");
+  });
+
   it("draws a valid definition of the bot's own, in the engine's default color unless given one", () => {
     const own = { version: 1, id: "box", name: "Box", body: { path: "M20 20 H80 V80 H20 Z" }, eyes: { x: 50, y: 46, spacing: 15, scale: 1 } };
     const resolved = resolveLook({ definition: own as never });
