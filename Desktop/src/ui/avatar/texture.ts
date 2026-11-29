@@ -23,11 +23,14 @@ const claims: object[] = [];
 /**
  * Faces rendered but not yet committed, in render order, with when they first
  * rendered; their layout effects claim in the same order. A render React
- * spreads over several tasks keeps its place here until it commits; one that
- * never commits ages out. Leftovers only make a face draw flat, never over the cap.
+ * spreads over several tasks keeps its place here until it commits. A render
+ * that never commits leaves an entry that ages out; until then it only makes a
+ * face's first frame flat, since a committed face re-renders from its claim.
+ * The lifetime is far longer than any one render pass, because ageing out a
+ * pass still in progress could hand its places out twice.
  */
 const pending = new Map<object, number>();
-const pendingLifetimeMs = 2000;
+const pendingLifetimeMs = 60_000;
 const listeners = new Set<() => void>();
 let version = 0;
 
