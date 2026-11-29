@@ -66,6 +66,7 @@ export function exposeBridge(host: BridgeHost): () => void {
     const choice = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
     if (choice.canceled || !choice.filePath) return { saved: false };
     await writeFile(choice.filePath, file.data);
+    await host.platform.markDownloaded(choice.filePath);
     return { saved: true };
   });
   handle(ipcChannels.openFile, async (_event, raw) => {

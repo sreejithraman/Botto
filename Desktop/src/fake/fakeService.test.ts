@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { applyEvent } from "../contract/snapshot.ts";
 import type { BottoEvent } from "../contract/service.ts";
 import { BottoServiceError } from "../contract/service.ts";
 import { FakeBottoService } from "./fakeService.ts";
@@ -156,7 +157,7 @@ describe("FakeBottoService", () => {
       expect(events).toEqual([]);
 
       await service.connect();
-      expect(events.map((event) => event.type)).toEqual(["connection", "bot", "spaces", "conversation"]);
+      expect(events.map((event) => event.type)).toEqual(["connection", "bot", "spaces", "selection", "conversation"]);
       const last = events.at(-1);
       expect(last?.type === "conversation" && last.conversation).toMatchObject({ isWorking: false });
       await service.send({ spaceId: mainSpaceId, text: "Again", attachments: [] });
@@ -167,6 +168,38 @@ describe("FakeBottoService", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("catches a window up when a test control restores the connection", async () => {
+    vi.useFakeTimers();
+    try {
+      const service = new FakeBottoService({ now, replyDelayMs: 100 });
+      await service.selectSpace(mainSpaceId);
+      await service.send({ spaceId: mainSpaceId, text: "Hi", attachments: [] });
+      let window = await service.snapshot();
+      service.subscribe((event) => {
+        window = applyEvent(window, event);
+      });
+      service.setConnection({ state: "disconnected" });
+      await vi.advanceTimersByTimeAsync(100);
+      service.setConnection({ state: "connected" });
+      expect(window).toEqual(await service.snapshot());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("resets a disconnected fake without leaving a stale selection behind", async () => {
+    const service = new FakeBottoService({ now, connected: false });
+    await service.connect();
+    await service.selectSpace("thread-lisbon");
+    let window = await service.snapshot();
+    service.subscribe((event) => {
+      window = applyEvent(window, event);
+    });
+    service.reset();
+    await service.connect();
+    expect(window).toEqual(await service.snapshot());
   });
 
   it("creates a routine's Space without using up a createSpace failure", async () => {
@@ -281,7 +314,7 @@ describe("FakeBottoService", () => {
     await service.disconnect();
     expect((await rejection(service.selectSpace(mainSpaceId))).code).toBe("disconnected");
     await service.connect();
-    expect(events.map((event) => event.type)).toEqual(["connection", "connection", "bot", "spaces"]);
+    expect(events.map((event) => event.type)).toEqual(["connection", "connection", "bot", "spaces", "selection"]);
     expect(await service.selectSpace(mainSpaceId)).not.toBeNull();
   });
 

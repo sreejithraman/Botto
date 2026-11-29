@@ -104,15 +104,19 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   reset(seed: FakeSeedName = "default"): void {
     this.load(seed);
-    this.emit({ type: "connection", connection: this.connection });
-    this.emit({ type: "bot", bot: this.bot ?? null });
-    this.emit({ type: "spaces", spaces: this.spaces });
-    this.emit({ type: "selection", spaceId: null });
+    this.setConnection(this.connection);
   }
 
+  /** Changes the connection. Becoming connected catches the window up on everything. */
   setConnection(connection: Connection): void {
     this.connection = connection;
     this.emit({ type: "connection", connection });
+    if (connection.state !== "connected") return;
+    this.emit({ type: "bot", bot: this.bot ?? null });
+    this.emit({ type: "spaces", spaces: this.spaces });
+    this.emit({ type: "selection", spaceId: this.selectedSpaceId ?? null });
+    const conversation = this.selectedSpaceId ? this.conversations.get(this.selectedSpaceId) : undefined;
+    if (conversation) this.emit({ type: "conversation", conversation });
   }
 
   receiveReply(spaceId: string, text: string): void {
@@ -135,11 +139,6 @@ export class FakeBottoService implements BottoService, FakeControls {
   async connect(_options?: { readonly pairAgain?: boolean }): Promise<void> {
     this.take("connect");
     this.setConnection({ state: "connected" });
-    // Catch the window up on what the host did while it was away.
-    this.emit({ type: "bot", bot: this.bot ?? null });
-    this.emit({ type: "spaces", spaces: this.spaces });
-    const conversation = this.selectedSpaceId ? this.conversations.get(this.selectedSpaceId) : undefined;
-    if (conversation) this.emit({ type: "conversation", conversation });
   }
 
   async disconnect(): Promise<void> {
