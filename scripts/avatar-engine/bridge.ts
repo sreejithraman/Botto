@@ -126,7 +126,7 @@ export const frame = (raw: string, input: string) => answer(() => {
     let animator = animators.get(instanceKey);
     if (!animator) { animator = createAnimator(); bounded(animators, instanceKey, animator, 128); }
     const step = animator.step({ now, ...stateOptions(options), target: options.gaze ?? null, reducedMotion: options.reducedMotion });
-    Object.assign(renderOptions, step);
+    Object.assign(renderOptions, step, { stateAge: options.stateAge ?? step.stateAge });
   }
   return hotFrame(entry, renderOptions);
 });

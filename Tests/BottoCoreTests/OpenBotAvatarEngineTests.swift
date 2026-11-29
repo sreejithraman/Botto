@@ -31,6 +31,14 @@ import Darwin
         }
     }
 
+    @Test func liveFrameHonorsAnExplicitStateAge() async throws {
+        let geometry = try BotAvatarGeometry(json: String(decoding: fixture("cat"), as: UTF8.self))
+        let engine = BotAvatarEngine()
+        let frame = try await engine.frame(geometry, options: .init(time: 1.2, instanceID: "completed-turn", now: 1200,
+                                                                     state: .done, mood: .happy, stateAge: 0.7))
+        #expect(frame.shapes.contains { if case .ribbon = $0 { true } else { false } })
+    }
+
     @Test func canonicalDefinitionsAcceptTheCompleteOfficialExamplesAndGallery() async throws {
         let engine = BotAvatarEngine()
         let examples = try JSONDecoder().decode([BotAvatarGeometry].self, from: fixture("official-examples"))
