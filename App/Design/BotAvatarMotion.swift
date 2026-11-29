@@ -44,21 +44,11 @@ struct BotAvatarMotion: View {
 
     var body: some View {
         let geometry = (profile.look ?? .fallback).displayDefinition
-        let drawing = model.drawing(for: geometry)
         let reaction = BotCharacterFrame.resolve(elapsed: still ? .infinity : max(0, model.date.timeIntervalSince(presentation.enteredAt)),
                                                  activity: presentation.activity, still: still)
         Group {
-            if let (asset, frame) = drawing {
-                BotAvatarCanvas(asset: asset, frame: frame, color: (profile.look ?? .fallback).displayColor,
-                                eyes: BotAvatarActivityStyle.eyes(profile: profile, activity: presentation.activity))
-                    .overlay {
-                        BotAvatarActivityCue(shape: (profile.look ?? .fallback).shape, size: size, activity: presentation.activity,
-                            frame: reaction, minimumCueTop: minimumCueTop,
-                            placement: BotAvatarContourPlacement(asset: asset, frame: frame))
-                    }
-                    .scaleEffect(x: reaction.scaleX * reaction.tuck, y: reaction.scaleY * reaction.tuck)
-                    .rotationEffect(.degrees(reaction.roll + reaction.turn))
-                    .offset(x: size * reaction.shiftX, y: size * reaction.lift)
+            if let (asset, frame) = model.drawing(for: geometry) {
+                drawing(asset: asset, frame: frame, reaction: reaction)
             }
         }
         .frame(width: size, height: size)
@@ -70,6 +60,19 @@ struct BotAvatarMotion: View {
             await model.runClock(presentation: presentation, still: still)
         }
         .onDisappear { model.retire() }
+    }
+
+    func drawing(asset: BotAvatarNativeAsset, frame: BotAvatarRenderFrame, reaction: BotCharacterFrame) -> some View {
+        BotAvatarCanvas(asset: asset, frame: frame, color: (profile.look ?? .fallback).displayColor,
+                        eyes: BotAvatarActivityStyle.eyes(profile: profile, activity: presentation.activity))
+            .overlay {
+                BotAvatarActivityCue(shape: (profile.look ?? .fallback).shape, size: size, activity: presentation.activity,
+                    frame: reaction, minimumCueTop: minimumCueTop,
+                    placement: BotAvatarContourPlacement(asset: asset, frame: frame))
+            }
+            .scaleEffect(x: reaction.scaleX * reaction.tuck, y: reaction.scaleY * reaction.tuck)
+            .rotationEffect(.degrees(reaction.roll + reaction.turn))
+            .offset(x: size * reaction.shiftX, y: size * reaction.lift)
     }
 
     private struct NativeClock: Equatable {
@@ -162,20 +165,16 @@ struct BotAvatarActivityCue: View {
                 .offset(x: anchor.x, y: anchor.y)
         case .thinking:
             let anchor = cueAnchor(.topLeft)
-            ZStack {
-                Circle().fill(Color.yellow.opacity(0.08 + frame.idea * 0.18))
-                    .frame(width: cueSize * 0.38, height: cueSize * 0.38)
-                Image(systemName: "lightbulb.fill")
-                    .foregroundStyle(Color(red: 1, green: 0.86, blue: 0.22))
-                    .overlay {
-                        Image(systemName: "lightbulb")
-                            .foregroundStyle(Color(red: 0.70, green: 0.53, blue: 0.10))
-                    }
-                    .font(.system(size: cueSize * 0.27, weight: .semibold))
-            }
-            .rotationEffect(.degrees(-8 + 12 * frame.idea))
-            .scaleEffect(0.92 + 0.12 * frame.idea)
-            .offset(x: anchor.x, y: anchor.y - size * 0.01 * frame.idea)
+            Image(systemName: "lightbulb.fill")
+                .foregroundStyle(Color(red: 1, green: 0.86, blue: 0.22))
+                .overlay {
+                    Image(systemName: "lightbulb")
+                        .foregroundStyle(Color(red: 0.70, green: 0.53, blue: 0.10))
+                }
+                .font(.system(size: cueSize * 0.27, weight: .semibold))
+                .rotationEffect(.degrees(-8 + 12 * frame.idea))
+                .scaleEffect(0.92 + 0.12 * frame.idea)
+                .offset(x: anchor.x, y: anchor.y - size * 0.01 * frame.idea)
         case .waiting:
             let anchor = cueAnchor(.topRight)
             BotActivityCueBubble(symbol: "questionmark", size: cueSize)
