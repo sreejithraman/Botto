@@ -11,7 +11,7 @@ describe("the T3 client's boundaries", () => {
   test("imports neither Electron nor the UI", () => {
     for (const name of sources) {
       for (const source of imports(name)) {
-        expect(source, name).not.toMatch(/^electron|react|\/renderer\/|\/main\//u);
+        expect(source, name).not.toMatch(/^electron|react|^open-bot-avatar|\/renderer\/|\/ui\/|\/main\//u);
       }
     }
   });

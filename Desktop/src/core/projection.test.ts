@@ -134,6 +134,17 @@ describe("a thread projection", () => {
     expect(projection.apply(completed, 13, true)).toBe(false);
   });
 
+  test("a live reaction stays until the next turn starts or a request appears, as the fake keeps it", () => {
+    const projection = new ThreadProjection(json(`{"thread":{"id":"thread"},"runs":[{"id":"run","status":"running","ordinal":1}]}`), 1, false);
+    projection.apply(event("run.updated", `{"id":"run","status":"completed","ordinal":1,"completedAt":"2026-11-24T12:01:00Z"}`), 2, true);
+    expect(projection.activity.reaction).toBe("succeeded");
+    projection.apply(event("thread.visited", `{"id":"thread","lastVisitedAt":"2026-11-24T12:02:00Z"}`), 3, true);
+    expect(projection.activity.reaction).toBe("succeeded");
+    projection.apply(event("run.updated", `{"id":"next","status":"running","ordinal":2,"startedAt":"2026-11-24T12:03:00Z"}`), 4, true);
+    expect(projection.activity.reaction).toBeUndefined();
+    expect(projection.activity.phase).toBeDefined();
+  });
+
   test("resolves deduped text-omitted messages", () => {
     const projection = new ThreadProjection(
       json(`{"thread":{"id":"thread"},"runs":[{"id":"run","status":"running","ordinal":1}],

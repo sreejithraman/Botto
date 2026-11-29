@@ -280,7 +280,10 @@ interface TimelineRow {
   readonly isLocal: boolean;
 }
 
-/** A live turn outcome the person should see once: it lasts for one published conversation. */
+/**
+ * A live turn outcome. It stays until the next turn starts or a request appears, as the fake service
+ * keeps it, so a window can hold the avatar's reaction. A projection opened later never replays one.
+ */
 type Reaction = NonNullable<ConversationActivity["reaction"]>;
 
 /**
@@ -563,11 +566,13 @@ export class ThreadProjection {
     if (sameRun && phase !== undefined && phase === this.activity.phase && this.activity.phaseStartedAt !== undefined) {
       phaseAt = Date.parse(this.activity.phaseStartedAt);
     }
+    // A new reaction always goes out once; an earlier one is held only while nothing runs or waits.
+    const held = reaction ?? (phase === undefined && this.pendingRequests.length === 0 ? this.activity.reaction : undefined);
     this.activity = {
       ...(phase !== undefined ? { phase } : {}),
       ...(startedAt !== undefined ? { workStartedAt: new Date(startedAt).toISOString() } : {}),
       ...(phase !== undefined && phaseAt !== undefined ? { phaseStartedAt: new Date(phaseAt).toISOString() } : {}),
-      ...(reaction !== undefined ? { reaction } : {}),
+      ...(held !== undefined ? { reaction: held } : {}),
     };
   }
 }
