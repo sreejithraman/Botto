@@ -65,6 +65,8 @@ export class EngineSupervisor {
   private tailscale: EngineCommand | undefined;
   /** Every command started and not yet fully stopped, the server's leftovers included. */
   private readonly commands = new Set<EngineCommand>();
+  /** Servers whose leader exited and whose groups may still be running. */
+  private readonly endedServers = new Set<EngineCommand>();
   private pendingOperations = 0;
   private closed = false;
   private startupLinks = new PairingOutput();
@@ -117,7 +119,12 @@ export class EngineSupervisor {
   }
 
   start(): Promise<void> {
-    return this.serialize(async () => this.launch());
+    return this.serialize(async () => {
+      if (this.server) return;
+      // A run that just died may still hold the port through its children.
+      await Promise.all([...this.endedServers].map((command) => this.end(command)));
+      this.launch();
+    });
   }
 
   stop(): Promise<void> {
@@ -279,6 +286,7 @@ export class EngineSupervisor {
       if (current) this.receive(stripColors(line), command);
     });
     void command.exited.then(async (status) => {
+      this.endedServers.add(command);
       if (this.server === command) {
         clearTimeout(this.startupTimer);
         this.server = undefined;
@@ -290,7 +298,8 @@ export class EngineSupervisor {
       // stop anything the leader left behind.
       await Promise.race([command.closed, delay(500)]);
       current = false;
-      void this.end(command);
+      await this.end(command);
+      this.endedServers.delete(command);
     });
   }
 

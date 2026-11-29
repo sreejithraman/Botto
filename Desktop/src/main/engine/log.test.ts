@@ -23,6 +23,8 @@ describe("server log", () => {
       "redirect=%3Ftoken%3DABC",
       "[23:59:00.540] INFO (#647): Pairing token: ABC",
       '{"token":"LAKEGEJJQXMT"}',
+      '{"token":"ABC"}',
+      "INFO: Token: abc",
       "double %2523token%253DABC",
       "Your pairing code: 1234",
       "  █▀▀▀▀▀█ █ ▀▀██▀  ",

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import type { NetworkInterfaceInfo } from "node:os";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -201,6 +201,29 @@ describe("EngineSupervisor", () => {
     await expect(engine.mintPairingLink()).rejects.toMatchObject({ code: "serverStopped" });
   });
 
+  it("waits for a dead run's leftovers before starting again", async () => {
+    executable(
+      join(bin, "t3"),
+      `#!/bin/sh
+if [ -e "$FAKE_DIR/child-pid" ]; then
+  kill -0 "$(cat "$FAKE_DIR/child-pid")" 2>/dev/null && echo "old group alive" > "$FAKE_DIR/overlap"
+  echo "Pairing URL: http://127.0.0.1:1/pair#token=x"
+  exec /bin/sleep 60
+fi
+( trap '' TERM; exec /bin/sleep 60 ) &
+echo "$!" > "$FAKE_DIR/child-pid"
+exit 4
+`,
+    );
+    const { engine } = supervisor({ timeouts: { stopGraceMs: 200 } });
+    await engine.start();
+    await until(() => engine.engine.state === "failed");
+    await engine.start();
+    await until(() => engine.engine.state === "running");
+    expect(existsSync(join(root, "overlap"))).toBe(false);
+    expect(running(Number(readFileSync(join(root, "child-pid"), "utf8")))).toBe(false);
+  });
+
   it("still stops when a listener throws", async () => {
     const { engine } = supervisor();
     await engine.start();
@@ -227,8 +250,8 @@ describe("EngineSupervisor", () => {
     await engine.start();
     await until(() => engine.engine.state === "failed");
     expect(engine.engine.reason).toBe("T3 exited with status 7.");
-    expect(engine.log).toContain("boom");
-    expect(engine.ownsProcesses).toBe(false);
+    await until(() => engine.log.includes("boom"));
+    await until(() => !engine.ownsProcesses);
   });
 
   it("fails and stops an engine that never prints a pairing URL", async () => {
@@ -236,6 +259,7 @@ describe("EngineSupervisor", () => {
     await engine.start();
     await until(() => engine.engine.state === "failed");
     expect(engine.engine.reason).toBe("T3 did not print a pairing URL within 1 second.");
+    await until(() => existsSync(join(root, "serve-pid")) && readFileSync(join(root, "serve-pid"), "utf8").trim() !== "");
     const pid = Number(readFileSync(join(root, "serve-pid"), "utf8"));
     await until(() => !running(pid));
     await until(() => !engine.ownsProcesses);

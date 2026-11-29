@@ -9,7 +9,7 @@ const credentials = [
   /^(?:pairing\s+)?token\s*:/i,
   /\bpairing\s+(?:token|code)\s*[:=]/i,
   // A token value, plain or in (escaped) JSON; "Unexpected token : in JSON" isn't one.
-  /\btoken\\?["']?\s*[:=]\s*\\?["']?[\w.~+/-]{6,}/i,
+  /\btoken(?:\\?["']\s*[:=]|\s*=|:)\s*\\?["']?[\w.~+/-]+/i,
   // A URL parameter or fragment.
   /[?&#]token=/i,
 ];
