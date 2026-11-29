@@ -19,8 +19,10 @@
     "test": "vitest run",
     "test:e2e": "electron-vite build && playwright test",
     "engine:stage": "../scripts/bundle-t3-engine.sh --embed resources",
+    "test:e2e:engine": "electron-vite build && BOTTO_E2E_ENGINE=1 playwright test tests/e2e/engineClient.spec.ts",
     "package": "electron-vite build && electron-builder --dir --publish never",
     "check": "npm run typecheck && npm test && npm run test:e2e",
+    "check:live": "vitest run --config vitest.live.config.ts",
     "sync:t3-contracts": "node scripts/sync-t3-contracts.mjs",
     "package:smoke": "scripts/smoke-package.sh",
     "package:engine-check": "python3 ../scripts/check-botto-desktop-sigterm.py dist/mac-arm64/Botto.app"

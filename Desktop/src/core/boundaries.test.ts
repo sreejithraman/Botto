@@ -1,0 +1,25 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, test } from "vitest";
+
+const core = import.meta.dirname;
+const sources = readdirSync(core).filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"));
+const imports = (name: string) =>
+  [...readFileSync(join(core, name), "utf8").matchAll(/^import[^"]*"([^"]+)"/gmu)].map((match) => match[1] ?? "");
+
+describe("the T3 client's boundaries", () => {
+  test("imports neither Electron nor the UI", () => {
+    for (const name of sources) {
+      for (const source of imports(name)) {
+        expect(source, name).not.toMatch(/^electron|react|^open-bot-avatar|\/renderer\/|\/ui\/|\/main\//u);
+      }
+    }
+  });
+
+  test("only the wire module reaches T3's contracts", () => {
+    for (const name of sources) {
+      const reaches = imports(name).some((source) => source.includes("vendor/t3-contracts") || source.startsWith("effect"));
+      expect(reaches, name).toBe(name === "wire.ts");
+    }
+  });
+});

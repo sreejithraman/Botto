@@ -1,0 +1,884 @@
+// The engine service at the BottoService boundary, against a scripted engine:
+// the rules a real engine can't be made to break on demand (ADR 0003, 0005).
+import { describe, expect, test } from "vitest";
+
+import type { Engine } from "../contract/model.ts";
+import type { BottoEvent } from "../contract/service.ts";
+import { type CredentialStore, EngineBottoService, type EngineHost } from "./engineService.ts";
+import { stableID } from "./identity.ts";
+import { Http, type JsonObject, type Socket, WireError } from "./wire.ts";
+
+const origin = "http://127.0.0.1:4100";
+const environmentId = "environment-test";
+const projectId = "project-test";
+const workspace = "/tmp/botto-test/workspace";
+
+type Answer = { value: unknown } | { fail: { _tag: string; message: string } } | "drop";
+
+/** Just enough of T3 for a connection, a Space list and one open Space. */
+class ScriptedEngine {
+  readonly commands: JsonObject[] = [];
+  readonly sockets: EngineSocket[] = [];
+  shells: JsonObject[] = [];
+  manifest: string | undefined = `{"displayName":"Pip","mainThreadID":"main"}`;
+  /** Thread projections by thread ID; an empty one otherwise. */
+  readonly projections = new Map<string, JsonObject>();
+  /** How the next dispatched commands are answered, in order; the rest succeed. */
+  readonly answers: Answer[] = [];
+  readonly assetRequests: JsonObject[] = [];
+  /** Pairing codes the engine refuses, as an expired or used one. */
+  readonly refusedCodes = new Set<string>();
+  /** Each pairing code offered for exchange, in order. */
+  readonly codes: string[] = [];
+  /** Each exchange's token, in order. */
+  readonly tokens: string[] = [];
+  /** Spaces whose stream fails at once. */
+  readonly failingThreads = new Set<string>();
+  /** End each Space stream right after it synchronizes, before anything else can run. */
+  failThreadsAtOnce = false;
+  readonly metadataRequests: string[][] = [];
+  /** The bot project's workspace in the engine's project list. */
+  projectRoot = workspace;
+  /** Thread IDs the engine has no row for. */
+  readonly missingThreads = new Set<string>();
+  /** Fail every Space stream right after it synchronizes. */
+  failThreads = false;
+  private sequence = 10;
+
+  http(): Http {
+    return new Http(async (url, init) => {
+      const path = new URL(url).pathname;
+      const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+      if (path === "/.well-known/t3/environment") {
+        return json({ environmentId, label: "Test Mac", serverVersion: "0.1.12", orchestrationProtocolVersion: 2 });
+      }
+      if (path === "/oauth/token") {
+        const code = new URLSearchParams(String(init.body)).get("subject_token") ?? "";
+        this.codes.push(code);
+        if (this.refusedCodes.has(code)) return new Response(JSON.stringify({ code: "auth_invalid" }), { status: 401 });
+        const token = `token-${this.tokens.length + 1}`;
+        this.tokens.push(token);
+        return json({ access_token: token, token_type: "Bearer" });
+      }
+      if (path === "/api/auth/websocket-ticket/rpc") return json({ ticket: "ticket", expiresAt: "2026-12-01T00:00:00Z" });
+      if (path === "/api/projects") return json({ projects: [{ id: projectId, workspaceRoot: this.projectRoot, deletedAt: null }] });
+      if (path.startsWith("/api/attachments/upload/")) return new Response(null, { status: 204 });
+      if (path.startsWith("/api/assets/")) return new Response(init.method === "GET" ? "file bytes" : null, { status: 200 });
+      return new Response("{}", { status: 404 });
+    });
+  }
+
+  /** The latest connection's open request for `tag` (and `threadId`). */
+  request(tag: string, threadId?: string): { socket: EngineSocket; id: unknown } {
+    const socket = this.sockets.at(-1)!;
+    const frame = socket.requests.findLast(
+      (request) => request["tag"] === tag && (threadId === undefined || (request["payload"] as JsonObject)["threadId"] === threadId),
+    )!;
+    return { socket, id: frame["id"] };
+  }
+
+  /** An item on the latest connection's Space-list stream. */
+  pushShell(item: JsonObject): void {
+    const { socket, id } = this.request("orchestration.subscribeShell");
+    socket.push({ _tag: "Chunk", requestId: id, values: [item] });
+  }
+
+  /** The engine ends one Space's stream on the latest connection. */
+  endThread(threadId: string): void {
+    const { socket, id } = this.request("orchestration.subscribeThread", threadId);
+    socket.push({ _tag: "Exit", requestId: id, exit: { _tag: "Failure", cause: [{ _tag: "Die", defect: "ended" }] } });
+  }
+
+  open = async (): Promise<Socket> => {
+    const socket = new EngineSocket(this);
+    this.sockets.push(socket);
+    return socket;
+  };
+
+  shell(id: string, title: string, extra: JsonObject = {}): JsonObject {
+    return { id, projectId, title, status: "idle", updatedAt: "2026-11-24T12:00:00Z", archivedAt: null, ...extra };
+  }
+
+  /** Runs before each request is answered. */
+  onRequest: ((tag: string, socket: EngineSocket) => void) | undefined;
+
+  answer(socket: EngineSocket, frame: JsonObject): void {
+    this.onRequest?.(String(frame["tag"]), socket);
+    if (socket.closed) return;
+    const id = frame["id"];
+    const payload = (frame["payload"] ?? {}) as JsonObject;
+    const success = (value: unknown) => socket.push({ _tag: "Exit", requestId: id, exit: { _tag: "Success", value } });
+    const chunk = (...values: unknown[]) => socket.push({ _tag: "Chunk", requestId: id, values });
+    switch (frame["tag"]) {
+      case "server.getConfig":
+        return success({ environment: { environmentId }, settings: { defaultModelSelection: { instanceId: "claudeAgent", model: "opus" } }, providers: [] });
+      case "orchestration.subscribeShell":
+        return chunk(
+          { kind: "snapshot", snapshot: { projects: [{ id: projectId, workspaceRoot: workspace }], threads: this.shells, archivedThreads: [] } },
+          { kind: "synchronized" },
+        );
+      case "orchestration.getArchivedShellSnapshot":
+        return success({ snapshotSequence: 1, threads: [] });
+      case "orchestration.getThreadLinkMetadata":
+        this.metadataRequests.push(payload["threadIds"] as string[]);
+        return success(
+          Object.fromEntries((payload["threadIds"] as string[]).filter((thread) => !this.missingThreads.has(thread)).map((thread) => [thread, { projectId }])),
+        );
+      case "projects.readFile":
+        return success(this.manifest === undefined ? { exists: false } : { exists: true, contents: this.manifest });
+      case "projects.writeFile":
+        this.manifest = String(payload["contents"]);
+        return success({ relativePath: payload["relativePath"] });
+      case "orchestration.subscribeThread":
+        if (this.failingThreads.has(String(payload["threadId"]))) {
+          return socket.push({ _tag: "Exit", requestId: id, exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: { _tag: "ThreadNotFound", message: "gone" } }] } });
+        }
+        chunk(
+          {
+            kind: "snapshot",
+            snapshotSequence: 1,
+            projection: {
+              thread: { id: payload["threadId"] },
+              runs: [],
+              messages: [],
+              runtimeRequests: [],
+              turnItems: [],
+              visibleTurnItems: [],
+              ...this.projections.get(String(payload["threadId"])),
+            },
+          },
+          { kind: "synchronized" },
+        );
+        if (this.failThreadsAtOnce) {
+          return socket.push({ _tag: "Exit", requestId: id, exit: { _tag: "Failure", cause: [{ _tag: "Die", defect: "ended" }] } });
+        }
+        if (this.failThreads) {
+          setTimeout(() => socket.push({ _tag: "Exit", requestId: id, exit: { _tag: "Failure", cause: [{ _tag: "Die", defect: "boom" }] } }), 1);
+        }
+        return;
+      case "attachments.createUploadUrl":
+        return success({ attachmentId: "upload-1", relativeUrl: "/api/attachments/upload/signed" });
+      case "assets.createUrl":
+        this.assetRequests.push(payload["resource"] as JsonObject);
+        return success({ relativeUrl: "/api/assets/signed" });
+      case "orchestration.dispatchCommand": {
+        this.commands.push(payload);
+        const answer = this.answers.shift();
+        if (answer === "drop") return socket.drop();
+        if (answer && "fail" in answer) {
+          return socket.push({ _tag: "Exit", requestId: id, exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: answer.fail }] } });
+        }
+        this.sequence += 1;
+        return success(answer ? answer.value : { sequence: this.sequence });
+      }
+      default:
+        return;
+    }
+  }
+}
+
+class EngineSocket implements Socket {
+  onMessage: ((text: string) => void) | null = null;
+  onClose: (() => void) | null = null;
+  closed = false;
+  constructor(private readonly engine: ScriptedEngine) {}
+  readonly requests: JsonObject[] = [];
+  send(text: string) {
+    const frame = JSON.parse(text) as JsonObject;
+    if (frame["_tag"] !== "Request") return;
+    this.requests.push(frame);
+    queueMicrotask(() => this.engine.answer(this, frame));
+  }
+  close() {
+    this.closed = true;
+  }
+  push(frame: object) {
+    if (!this.closed) this.onMessage?.(JSON.stringify(frame));
+  }
+  /** The connection drops before the reply arrives. */
+  drop() {
+    this.closed = true;
+    this.onClose?.();
+  }
+}
+
+/** The supervisor's side of the service: its state, events and operations. */
+class ScriptedHost implements EngineHost {
+  engine: Engine = { state: "starting", executableOverride: "", routes: {} };
+  readonly calls: string[] = [];
+  private readonly listeners = new Set<(event: { type: "engine"; engine: Engine }) => void>();
+  set(engine: Engine) {
+    this.engine = engine;
+    for (const listener of this.listeners) listener({ type: "engine", engine });
+  }
+  subscribe(listener: (event: { type: "engine"; engine: Engine }) => void) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  startEngine = async () => void this.calls.push("startEngine");
+  stopEngine = async () => void this.calls.push("stopEngine");
+  restartEngine = async () => void this.calls.push("restartEngine");
+  setEngineExecutable = async () => void this.calls.push("setEngineExecutable");
+  refreshEngineRoutes = async () => ({});
+  engineLog = async () => [];
+}
+
+class MemoryCredentials implements CredentialStore {
+  value: string | undefined;
+  async load() {
+    return this.value;
+  }
+  async save(value: string) {
+    this.value = value;
+  }
+  async clear() {
+    this.value = undefined;
+  }
+}
+
+async function connected(engine = new ScriptedEngine(), reconnectDelaysMs: number[] = [], credentials: CredentialStore = new MemoryCredentials()) {
+  if (engine.shells.length === 0) engine.shells = [engine.shell("main", "Pip"), engine.shell("lisbon", "Lisbon trip"), engine.shell("garden", "Garden plan")];
+  const events: BottoEvent[] = [];
+  const service = new EngineBottoService({
+    access: { origin, pair: async () => `${origin}/pair#token=code` },
+    credentials,
+    workspaceRoot: workspace,
+    http: engine.http(),
+    openSocket: engine.open,
+    reconnectDelaysMs,
+  });
+  service.subscribe((event) => events.push(event));
+  await service.connect();
+  return { engine, service, events };
+}
+
+describe("the engine service", () => {
+  test("connects, adopts the Main Space from bot.json and lists Spaces in shelf order", async () => {
+    const { service, events } = await connected();
+    const snapshot = await service.snapshot();
+    expect(snapshot.connection).toEqual({ state: "connected" });
+    expect(snapshot.bot).toMatchObject({ id: projectId, name: "Pip", mainSpaceId: "main" });
+    expect(snapshot.spaces.map((space) => [space.id, space.isMain])).toEqual([
+      ["main", true],
+      ["garden", false],
+      ["lisbon", false],
+    ]);
+    expect(events.map((event) => event.type)).toContain("spaces");
+    expect(events.at(-1)).toEqual({ type: "connection", connection: { state: "connected" } });
+  });
+
+  test("a lost reply makes a send uncertain, and nothing replays it (ADR 0005)", async () => {
+    const { engine, service } = await connected(undefined, [10]);
+    await service.selectSpace("lisbon");
+    const visits = engine.commands.length;
+    engine.answers.push("drop");
+    await expect(service.send({ spaceId: "lisbon", text: "Book the 8:12", attachments: [] })).rejects.toMatchObject({ code: "uncertain" });
+    // The service reconnects and reopens the Space, but never sends the message again.
+    await waitFor(async () => expect((await service.snapshot()).selectedSpaceId).toBe("lisbon"));
+    const sends = engine.commands.slice(visits).filter((command) => command["type"] === "message.dispatch");
+    expect(sends.map((command) => command["text"])).toEqual(["Book the 8:12"]);
+    await service.disconnect();
+  });
+
+  test("an engine's refusal is a plain failure, not an uncertain one", async () => {
+    const { engine, service } = await connected();
+    engine.answers.push({ fail: { _tag: "OrchestrationV2DispatchCommandError", message: "Thread is archived." } });
+    await expect(service.renameSpace("lisbon", "Porto")).rejects.toMatchObject({ code: "failed", message: "Thread is archived." });
+    engine.answers.push({ value: { sequence: null } });
+    await expect(service.setSpacePinned("lisbon", true)).rejects.toMatchObject({ code: "uncertain" });
+  });
+
+  test("conversation actions need the current selection of the current connection (ADR 0003)", async () => {
+    const engine = new ScriptedEngine();
+    engine.projections.set("lisbon", {
+      visibleTurnItems: [
+        {
+          position: 0,
+          visibility: "local",
+          item: {
+            id: "sent",
+            type: "user_message",
+            text: "Here",
+            attachments: [{ type: "file", id: "shown-1", name: "shown.txt", mimeType: "text/plain", sizeBytes: 10 }],
+          },
+        },
+      ],
+    });
+    const { service } = await connected(engine);
+    await expect(service.send({ spaceId: "lisbon", text: "hi", attachments: [] })).rejects.toMatchObject({ code: "invalid" });
+    await service.selectSpace("lisbon");
+    const attachment = await service.uploadAttachment({ spaceId: "lisbon", name: "a.txt", mimeType: "text/plain", data: new Uint8Array([1]) });
+    await service.selectSpace("garden");
+    await expect(service.send({ spaceId: "lisbon", text: "late", attachments: [] })).rejects.toMatchObject({ code: "invalid" });
+    await service.selectSpace("lisbon");
+    // Selecting the same Space again doesn't revive what the earlier selection held.
+    await expect(service.send({ spaceId: "lisbon", text: "with file", attachments: [attachment] })).rejects.toMatchObject({ code: "invalid" });
+    // A download belongs to the conversation that shows it.
+    const shown = (await service.snapshot()).conversation?.messages[0]?.attachments[0];
+    expect(shown?.name).toBe("shown.txt");
+    await expect(service.downloadAttachment(attachment)).rejects.toMatchObject({ code: "invalid" });
+    // A file a reply names resolves in the open Space, as BottoCore resolves it.
+    await expect(service.downloadAttachment({ name: "report.pdf", path: "./outputs/report.pdf", mimeType: "application/pdf" })).resolves.toMatchObject({
+      name: "report.pdf",
+    });
+    expect(engine.assetRequests.at(-1)).toEqual({ _tag: "workspace-file", threadId: "lisbon", path: "./outputs/report.pdf" });
+    await service.selectSpace("garden");
+    await expect(service.downloadAttachment(shown!)).rejects.toMatchObject({ code: "invalid" });
+    await service.selectSpace("lisbon");
+    await expect(service.downloadAttachment(shown!)).resolves.toMatchObject({ name: "shown.txt", data: new TextEncoder().encode("file bytes") });
+  });
+
+  test("a window told to close a Space gets its conversation again when it reopens", async () => {
+    const { service, events } = await connected();
+    await service.selectSpace("lisbon");
+    await service.selectSpace(null);
+    const before = events.length;
+    await service.selectSpace("lisbon");
+    expect(events.slice(before).map((event) => event.type)).toEqual(["selection", "conversation"]);
+  });
+
+  test("a Space stream the engine ends with an error reopens that Space on the same connection", async () => {
+    const { engine, service } = await connected(undefined, [10]);
+    await service.selectSpace("lisbon");
+    const thread = engine.sockets.at(-1)!;
+    const request = thread.requests.find((frame) => frame["tag"] === "orchestration.subscribeThread")!;
+    thread.push({ _tag: "Exit", requestId: request["id"], exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: { _tag: "ThreadNotFound", message: "gone" } }] } });
+    const opens = () => thread.requests.filter((frame) => frame["tag"] === "orchestration.subscribeThread").length;
+    await waitFor(async () => expect(opens()).toBe(2));
+    await waitFor(async () => expect((await service.snapshot()).conversation?.spaceId).toBe("lisbon"));
+    expect((await service.snapshot()).selectedSpaceId).toBe("lisbon");
+    expect((await service.snapshot()).connection.state).toBe("connected");
+    expect(engine.sockets).toHaveLength(1);
+    await service.disconnect();
+  });
+
+  test("a connection lost while its pairing is saved isn't announced as connected", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip")];
+    const credentials = new MemoryCredentials();
+    let drops = 1;
+    credentials.save = async (value: string) => {
+      credentials.value = value;
+      if (drops-- > 0) engine.sockets.at(-1)?.drop();
+    };
+    const service = new EngineBottoService({
+      access: { origin, pair: async () => `${origin}/pair#token=code` },
+      credentials,
+      workspaceRoot: workspace,
+      http: engine.http(),
+      openSocket: engine.open,
+      reconnectDelaysMs: [10],
+    });
+    await expect(service.connect()).rejects.toMatchObject({ code: "disconnected" });
+    expect((await service.snapshot()).connection.state).not.toBe("connected");
+    // The reconnect that follows connects for real.
+    await waitFor(async () => expect((await service.snapshot()).connection.state).toBe("connected"));
+    expect(engine.sockets.at(-1)?.closed).toBe(false);
+    await service.disconnect();
+  });
+
+  test("a Space stream the engine keeps ending closes that Space, not the connection", async () => {
+    const engine = new ScriptedEngine();
+    const { service, events } = await connected(engine, [5, 5, 5]);
+    await service.selectSpace("lisbon");
+    engine.failThreads = true;
+    engine.endThread("lisbon");
+    await waitFor(async () => expect((await service.snapshot()).selectedSpaceId).toBeUndefined());
+    await new Promise((done) => setTimeout(done, 50));
+    expect(engine.sockets).toHaveLength(1);
+    expect((await service.snapshot()).connection.state).toBe("connected");
+    expect(events.filter((event) => event.type === "selection").at(-1)).toEqual({ type: "selection", spaceId: null });
+    // Other Spaces still open, and a reconnect after a disconnect doesn't reopen Lisbon.
+    engine.failThreads = false;
+    await service.selectSpace("garden");
+    await service.disconnect();
+    await service.connect();
+    expect((await service.snapshot()).selectedSpaceId).toBeUndefined();
+    await service.disconnect();
+  });
+
+  test("a dropped connection still reopens the Space that was open", async () => {
+    const engine = new ScriptedEngine();
+    const { service } = await connected(engine, [5]);
+    await service.selectSpace("lisbon");
+    engine.sockets.at(-1)!.drop();
+    await waitFor(async () => expect((await service.snapshot()).connection.state).toBe("connected"));
+    expect((await service.snapshot()).selectedSpaceId).toBe("lisbon");
+    await service.disconnect();
+  });
+
+  test("another Botto's replacement Main Space is adopted, and can't be archived here", async () => {
+    const engine = new ScriptedEngine();
+    const { service } = await connected(engine);
+    engine.manifest = `{"displayName":"Pip","mainThreadID":"main2"}`;
+    engine.pushShell({ kind: "thread.updated", thread: engine.shell("main2", "Pip") });
+    engine.pushShell({ kind: "thread.removed", threadId: "main", location: "active" });
+    await waitFor(async () => expect((await service.snapshot()).bot?.mainSpaceId).toBe("main2"));
+    const commands = engine.commands.length;
+    await expect(service.setSpaceArchived("main2", true)).rejects.toMatchObject({ code: "invalid" });
+    expect(engine.commands).toHaveLength(commands);
+    await service.disconnect();
+  });
+
+  test("the archive guard reads bot.json fresh", async () => {
+    const engine = new ScriptedEngine();
+    const { service } = await connected(engine);
+    // bot.json changes with no list event to prompt a re-read.
+    engine.manifest = `{"displayName":"Pip","mainThreadID":"garden"}`;
+    await expect(service.setSpaceArchived("garden", true)).rejects.toMatchObject({ code: "invalid" });
+    await service.disconnect();
+  });
+
+  test("pairing again drops the saved pairing first, even when the new one fails", async () => {
+    const engine = new ScriptedEngine();
+    const { service } = await connected(engine, [10]);
+    const credentials = (service as unknown as { options: { credentials: MemoryCredentials } }).options.credentials;
+    expect(credentials.value).toBeDefined();
+    let pairs = 0;
+    (service as unknown as { options: { access: { pair: () => Promise<string> } } }).options.access.pair = async () => {
+      pairs += 1;
+      throw new Error("no pairing today");
+    };
+    await expect(service.connect({ pairAgain: true })).rejects.toBeDefined();
+    expect(credentials.value).toBeUndefined();
+    expect(pairs).toBe(1);
+    await service.disconnect();
+  });
+
+  test("a spent startup pairing link falls back to a fresh t3 pair", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip")];
+    engine.refusedCodes.add("expired");
+    const pairs: string[] = [];
+    const service = new EngineBottoService({
+      access: {
+        origin,
+        startupPairing: () => `${origin}/pair#token=expired`,
+        pair: async () => {
+          pairs.push("t3 pair");
+          return `${origin}/pair#token=fresh`;
+        },
+      },
+      credentials: new MemoryCredentials(),
+      workspaceRoot: workspace,
+      http: engine.http(),
+      openSocket: engine.open,
+      reconnectDelaysMs: [],
+    });
+    await service.connect();
+    expect(engine.codes).toEqual(["expired", "fresh"]);
+    expect(pairs).toEqual(["t3 pair"]);
+    expect((await service.snapshot()).connection.state).toBe("connected");
+    await service.disconnect();
+  });
+
+  test("a superseded connection's credential save never overwrites a newer pairing", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip")];
+    const credentials = new MemoryCredentials();
+    let release: () => void = () => {};
+    const firstSave = new Promise<void>((done) => (release = done));
+    let saves = 0;
+    credentials.save = async (value: string) => {
+      saves += 1;
+      if (saves === 1) await firstSave;
+      credentials.value = value;
+    };
+    const service = new EngineBottoService({
+      access: { origin, pair: async () => `${origin}/pair#token=code` },
+      credentials,
+      workspaceRoot: workspace,
+      http: engine.http(),
+      openSocket: engine.open,
+      reconnectDelaysMs: [],
+    });
+    const first = service.connect().catch((error: unknown) => error);
+    await waitFor(async () => expect(saves).toBe(1));
+    // Not connected while its pairing is still being saved.
+    expect((await service.snapshot()).connection.state).toBe("connecting");
+    const second = service.connect({ pairAgain: true });
+    setTimeout(release, 20);
+    await second;
+    await first;
+    expect(engine.tokens).toEqual(["token-1", "token-2"]);
+    expect(JSON.parse(credentials.value ?? "{}").accessToken).toBe("token-2");
+    await service.disconnect();
+  });
+
+  test("a failed switch tells windows nothing is open, and a reconnect doesn't retry it", async () => {
+    const engine = new ScriptedEngine();
+    const { service, events } = await connected(engine, [5]);
+    await service.selectSpace("lisbon");
+    engine.failingThreads.add("garden");
+    const before = events.length;
+    await expect(service.selectSpace("garden")).rejects.toMatchObject({ code: "failed" });
+    expect(events.slice(before)).toContainEqual({ type: "selection", spaceId: null });
+    expect((await service.snapshot()).selectedSpaceId).toBeUndefined();
+    // Garden works again, but a reconnect doesn't reopen the Space that failed.
+    engine.failingThreads.clear();
+    const sockets = engine.sockets.length;
+    engine.sockets.at(-1)!.drop();
+    await waitFor(async () => expect(engine.sockets.length > sockets && (await service.snapshot()).connection.state === "connected").toBe(true));
+    expect((await service.snapshot()).selectedSpaceId).toBeUndefined();
+    await service.disconnect();
+  });
+
+  test("callers waiting on a failed connection all join the one retry", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip")];
+    let fail = true;
+    const http = engine.http();
+    const environment = http.environment.bind(http);
+    http.environment = async (origin) => {
+      if (fail) {
+        fail = false;
+        throw new WireError({ kind: "transport", sent: false });
+      }
+      return environment(origin);
+    };
+    const service = new EngineBottoService({
+      access: { origin, pair: async () => `${origin}/pair#token=code` },
+      credentials: new MemoryCredentials(),
+      workspaceRoot: workspace,
+      http,
+      openSocket: engine.open,
+      reconnectDelaysMs: [],
+    });
+    const first = service.connect().catch((error: unknown) => error);
+    const waiters = [service.connect(), service.connect()];
+    await expect(Promise.all(waiters)).resolves.toEqual([undefined, undefined]);
+    await first;
+    expect((await service.snapshot()).connection.state).toBe("connected");
+    await service.disconnect();
+  });
+
+  test("callers waiting on a connection that keeps failing share one retry", async () => {
+    const engine = new ScriptedEngine();
+    const http = engine.http();
+    let attempts = 0;
+    http.environment = async () => {
+      attempts += 1;
+      throw new WireError({ kind: "transport", sent: false });
+    };
+    const service = new EngineBottoService({
+      access: { origin, pair: async () => `${origin}/pair#token=code` },
+      credentials: new MemoryCredentials(),
+      workspaceRoot: workspace,
+      http,
+      openSocket: engine.open,
+      reconnectDelaysMs: [],
+    });
+    const first = service.connect().catch((error: unknown) => error);
+    const waiters = [1, 2, 3].map(() => service.connect().catch((error: unknown) => error));
+    await Promise.all([first, ...waiters]);
+    expect(attempts).toBe(2);
+  });
+
+  test("a connection dropped while it reopens the open Space still reopens it next time", async () => {
+    const engine = new ScriptedEngine();
+    const { service } = await connected(engine, [5, 5]);
+    await service.selectSpace("lisbon");
+    const first = engine.sockets.at(-1)!;
+    engine.onRequest = (tag, socket) => {
+      if (tag === "orchestration.subscribeThread" && socket !== first && engine.sockets.length === 2) socket.drop();
+    };
+    first.drop();
+    await waitFor(async () => expect(engine.sockets.length).toBeGreaterThanOrEqual(3));
+    await waitFor(async () => expect((await service.snapshot()).connection.state).toBe("connected"));
+    expect((await service.snapshot()).selectedSpaceId).toBe("lisbon");
+    await service.disconnect();
+  });
+
+  test("a connection dropped before it reopens the open Space still reopens it next time", async () => {
+    const engine = new ScriptedEngine();
+    const { service } = await connected(engine, [5, 5]);
+    await service.selectSpace("lisbon");
+    const first = engine.sockets.at(-1)!;
+    engine.onRequest = (tag, socket) => {
+      if (tag === "orchestration.getArchivedShellSnapshot" && socket !== first && engine.sockets.length === 2) socket.drop();
+    };
+    first.drop();
+    await waitFor(async () => expect(engine.sockets.length).toBeGreaterThanOrEqual(3));
+    await waitFor(async () => expect((await service.snapshot()).connection.state).toBe("connected"));
+    expect((await service.snapshot()).selectedSpaceId).toBe("lisbon");
+    await service.disconnect();
+  });
+
+  test("a connection whose project goes away while it starts doesn't save its pairing", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip")];
+    const credentials = new MemoryCredentials();
+    engine.onRequest = (tag) => {
+      if (tag === "projects.readFile") engine.pushShell({ kind: "project.removed", projectId });
+    };
+    const service = new EngineBottoService({
+      access: { origin, pair: async () => `${origin}/pair#token=code` },
+      credentials,
+      workspaceRoot: workspace,
+      http: engine.http(),
+      openSocket: engine.open,
+      reconnectDelaysMs: [],
+    });
+    await expect(service.connect()).rejects.toBeDefined();
+    expect(credentials.value).toBeUndefined();
+  });
+
+  test("a saved workspace that changed stops reconnecting", async () => {
+    const engine = new ScriptedEngine();
+    const credentials = new MemoryCredentials();
+    const { service } = await connected(engine, [5, 5], credentials);
+    await service.disconnect();
+    engine.projectRoot = "/tmp/elsewhere";
+    const sockets = engine.sockets.length;
+    await expect(service.connect()).rejects.toMatchObject({ code: "failed" });
+    await new Promise((done) => setTimeout(done, 40));
+    expect(engine.sockets.length - sockets).toBeLessThanOrEqual(1);
+    expect((await service.snapshot()).connection).toMatchObject({ state: "disconnected", reason: expect.stringContaining("Pair again") });
+  });
+
+  test("a Space stream that ends while reconnecting is retired, and the connection still opens", async () => {
+    const engine = new ScriptedEngine();
+    const { service, events } = await connected(engine, [5, 5]);
+    await service.selectSpace("lisbon");
+    engine.failThreadsAtOnce = true;
+    engine.sockets.at(-1)!.drop();
+    await waitFor(async () => expect((await service.snapshot()).connection.state).toBe("connected"));
+    expect((await service.snapshot()).selectedSpaceId).toBeUndefined();
+    expect(events.filter((event) => event.type === "selection").at(-1)).toEqual({ type: "selection", spaceId: null });
+    await expect(service.send({ spaceId: "lisbon", text: "hi", attachments: [] })).rejects.toBeDefined();
+    await service.disconnect();
+  });
+
+  describe("while a reconnect saves its pairing", () => {
+    // Reconnects with Lisbon open, and holds the pairing save so `act` lands before the service is ready.
+    async function reconnecting(act: (engine: ScriptedEngine) => void) {
+      const engine = new ScriptedEngine();
+      const credentials = new MemoryCredentials();
+      const { service, events } = await connected(engine, [5, 5], credentials);
+      await service.selectSpace("lisbon");
+      let release: () => void = () => {};
+      const held = new Promise<void>((done) => (release = done));
+      let saving = false;
+      credentials.save = async (value: string) => {
+        saving = true;
+        await held;
+        credentials.value = value;
+      };
+      const sockets = engine.sockets.length;
+      engine.sockets.at(-1)!.drop();
+      await waitFor(async () => expect(saving && engine.sockets.length > sockets).toBe(true));
+      act(engine);
+      await new Promise((done) => setTimeout(done, 10));
+      release();
+      await waitFor(async () => expect((await service.snapshot()).connection.state).toBe("connected"));
+      return { service, events };
+    }
+
+    test("a Space removed from the list isn't published as open", async () => {
+      const { service, events } = await reconnecting((engine) => engine.pushShell({ kind: "thread.removed", threadId: "lisbon", location: "active" }));
+      const snapshot = await service.snapshot();
+      expect(snapshot.spaces.map((space) => space.id)).not.toContain("lisbon");
+      expect(snapshot.selectedSpaceId).toBeUndefined();
+      expect(events.filter((event) => event.type === "selection").at(-1)).toEqual({ type: "selection", spaceId: null });
+      await service.disconnect();
+    });
+
+    test("a Space stream that ends retires that Space and keeps the connection", async () => {
+      const { service } = await reconnecting((engine) => engine.endThread("lisbon"));
+      await new Promise((done) => setTimeout(done, 30));
+      const snapshot = await service.snapshot();
+      expect(snapshot.connection.state).toBe("connected");
+      expect(snapshot.selectedSpaceId).toBeUndefined();
+      await service.disconnect();
+    });
+  });
+
+  test("a re-pair cancelled while it waits for the credential store leaves the pairing saved", async () => {
+    const engine = new ScriptedEngine();
+    const credentials = new MemoryCredentials();
+    const { service } = await connected(engine, [], credentials);
+    const pairing = credentials.value;
+    await service.disconnect();
+    let release: () => void = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    const load = credentials.load.bind(credentials);
+    credentials.load = async () => {
+      await held;
+      return load();
+    };
+    const first = service.connect().catch((error: unknown) => error);
+    const second = service.connect({ pairAgain: true }).catch((error: unknown) => error);
+    await service.disconnect();
+    release();
+    await Promise.all([first, second]);
+    expect(credentials.value).toBe(pairing);
+  });
+
+  test("a Main Space replacement ID the engine already reserved is looked up, not just retried", async () => {
+    const engine = new ScriptedEngine();
+    engine.manifest = `{"displayName":"Pip","mainThreadID":"gone"}`;
+    engine.shells = [engine.shell("other", "Other")];
+    engine.missingThreads.add("gone");
+    const replacement = stableID(`botto-main:${projectId}:replacement:gone`);
+    engine.answers.push({ fail: { _tag: "OrchestrationV2DispatchCommandError", message: `Thread ${replacement} already exists. Use a new thread id.` } });
+    const { service } = await connected(engine);
+    expect(engine.metadataRequests).toContainEqual([replacement]);
+    expect((await service.snapshot()).connection.state).toBe("connected");
+    await service.disconnect();
+  });
+
+  test("sends carry their staged uploads, a title seed for an untitled Space, and the turn's model", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip"), engine.shell("fresh", "New thread")];
+    const { service } = await connected(engine);
+    await service.selectSpace("fresh");
+    const attachment = await service.uploadAttachment({ spaceId: "fresh", name: "notes.txt", mimeType: "text/plain", data: new Uint8Array([1, 2]) });
+    await service.send({
+      spaceId: "fresh",
+      text: "  Plan the\nKyoto trip ",
+      attachments: [attachment],
+      model: { id: "m", providerInstanceId: "codex", providerName: "Codex", modelId: "gpt", label: "GPT" },
+    });
+    expect(engine.commands.at(-1)).toMatchObject({
+      type: "message.dispatch",
+      threadId: "fresh",
+      text: "Plan the\nKyoto trip",
+      titleSeed: "Plan the Kyoto trip",
+      dispatchMode: { type: "start_immediately" },
+      attachments: [{ type: "file", id: "upload-1", name: "notes.txt", mimeType: "text/plain", sizeBytes: 2 }],
+      modelSelection: { instanceId: "codex", model: "gpt" },
+    });
+    // A sent upload is spent.
+    await expect(service.send({ spaceId: "fresh", text: "again", attachments: [attachment] })).rejects.toMatchObject({ code: "invalid" });
+  });
+
+  test("the Main Space can't be archived, and limits are checked before anything is sent", async () => {
+    const { engine, service } = await connected();
+    const before = engine.commands.length;
+    await expect(service.setSpaceArchived("main", true)).rejects.toMatchObject({ code: "invalid" });
+    await service.selectSpace("lisbon");
+    await expect(
+      service.uploadAttachment({ spaceId: "lisbon", name: "big.png", mimeType: "image/png", data: new Uint8Array(10 * 1024 * 1024 + 1) }),
+    ).rejects.toMatchObject({ code: "invalid" });
+    await expect(service.renameSpace("lisbon", "   ")).rejects.toMatchObject({ code: "invalid" });
+    await expect(service.renameSpace("gone", "Name")).rejects.toMatchObject({ code: "notFound" });
+    expect(engine.commands.slice(before).map((command) => command["type"])).toEqual(["thread.visit"]);
+  });
+
+  test("a new bot gets its manifest and a Main Space named after it", async () => {
+    const engine = new ScriptedEngine();
+    engine.manifest = undefined;
+    engine.shells = [engine.shell("other", "Other")];
+    const { service } = await connected(engine);
+    const create = engine.commands.find((command) => command["type"] === "thread.create");
+    expect(create).toMatchObject({ title: "Botto", titleRenamed: true, projectId, modelSelection: { instanceId: "claudeAgent", model: "opus" } });
+    expect(JSON.parse(engine.manifest ?? "{}")).toMatchObject({ displayName: "Botto", mainThreadID: create?.["threadId"] });
+    expect((await service.snapshot()).bot?.mainSpaceId).toBe(create?.["threadId"]);
+  });
+
+  test("answers approvals with a decision and questions with their answers", async () => {
+    const engine = new ScriptedEngine();
+    engine.projections.set("lisbon", {
+      runs: [{ id: "run", status: "waiting", ordinal: 1 }],
+      runtimeRequests: [
+        { id: "approval", kind: "command", status: "pending" },
+        { id: "question", kind: "user_input", status: "pending" },
+      ],
+      turnItems: [
+        { id: "a", type: "approval_request", requestId: "approval", options: [{ decision: "acceptForSession", label: "Always" }] },
+        { id: "q", type: "user_input_request", requestId: "question", questions: [{ id: "day", options: [{ label: "Friday", value: "fri" }] }] },
+      ],
+    });
+    const { service } = await connected(engine);
+    const opened = await service.selectSpace("lisbon");
+    expect(opened?.pendingRequests.map((request) => request.kind)).toEqual(["approval", "question"]);
+    expect(opened?.isWorking).toBe(true);
+    await expect(
+      service.respondToRequest({ spaceId: "lisbon", requestId: "approval", response: { kind: "choice", choiceId: "accept" } }),
+    ).rejects.toMatchObject({ code: "invalid" });
+    await service.respondToRequest({ spaceId: "lisbon", requestId: "approval", response: { kind: "choice", choiceId: "acceptForSession" } });
+    await service.respondToRequest({ spaceId: "lisbon", requestId: "question", response: { kind: "text", text: "Friday" } });
+    await expect(
+      service.respondToRequest({ spaceId: "lisbon", requestId: "gone", response: { kind: "text", text: "x" } }),
+    ).rejects.toMatchObject({ code: "notFound" });
+    expect(engine.commands.filter((command) => command["type"] === "runtime-request.respond")).toMatchObject([
+      { threadId: "lisbon", requestId: "approval", decision: "acceptForSession" },
+      { threadId: "lisbon", requestId: "question", answers: { day: "fri" } },
+    ]);
+    await service.stop("lisbon");
+    expect(engine.commands.at(-1)).toMatchObject({ type: "run.interrupt", threadId: "lisbon", runId: "run" });
+  });
+
+  test("follows the engine host: connects when it runs, and stops trying while it is down", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip")];
+    const host = new ScriptedHost();
+    const events: BottoEvent[] = [];
+    const service = new EngineBottoService({
+      access: { origin, pair: async () => `${origin}/pair#token=code` },
+      engine: host,
+      credentials: new MemoryCredentials(),
+      workspaceRoot: workspace,
+      http: engine.http(),
+      openSocket: engine.open,
+      reconnectDelaysMs: [10, 10, 10],
+    });
+    service.subscribe((event) => events.push(event));
+    expect((await service.snapshot()).engine).toEqual(host.engine);
+    await expect(service.connect()).rejects.toMatchObject({ code: "disconnected" });
+    expect(engine.sockets).toHaveLength(0);
+
+    host.set({ state: "running", executableOverride: "", routes: {} });
+    expect(events.at(0)).toEqual({ type: "engine", engine: host.engine });
+    await waitFor(async () => expect((await service.snapshot()).connection.state).toBe("connected"));
+
+    // A stop: the socket drops and the engine says so. Nothing reconnects until it runs again.
+    engine.sockets.at(-1)!.drop();
+    host.set({ state: "stopped", executableOverride: "", routes: {} });
+    const sockets = engine.sockets.length;
+    await new Promise((done) => setTimeout(done, 60));
+    expect(engine.sockets).toHaveLength(sockets);
+    const stopped = await service.snapshot();
+    expect(stopped.connection).toEqual({ state: "disconnected", reason: "Botto's engine stopped." });
+    expect(stopped.spaces.map((space) => space.id)).toEqual(["main"]);
+
+    host.set({ state: "starting", executableOverride: "", routes: {} });
+    host.set({ state: "running", executableOverride: "", routes: {} });
+    await waitFor(async () => expect((await service.snapshot()).connection.state).toBe("connected"));
+
+    await service.restartEngine();
+    expect(host.calls).toEqual(["restartEngine"]);
+    await service.disconnect();
+    // Routes and settings arrive as `running` too; they don't undo a disconnect.
+    const after = engine.sockets.length;
+    host.set({ state: "running", executableOverride: "", routes: { lan: "http://192.168.1.2:3774" } });
+    await new Promise((done) => setTimeout(done, 30));
+    expect(engine.sockets).toHaveLength(after);
+    expect((await service.snapshot()).connection.state).toBe("disconnected");
+  });
+
+  test("without an engine host, the engine is taken as running and can't be controlled", async () => {
+    const { service } = await connected();
+    expect((await service.snapshot()).engine.state).toBe("running");
+    await expect(service.startEngine()).rejects.toMatchObject({ code: "unavailable" });
+  });
+
+  test("bot workspace operations wait for W4", async () => {
+    const { service } = await connected();
+    await expect(service.loadBrain()).rejects.toMatchObject({ code: "unavailable" });
+    expect(await service.listWorkflowRoutines()).toEqual([]);
+  });
+});
+
+async function waitFor(check: () => Promise<void>, timeoutMs = 2_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      await check();
+      return;
+    } catch (error) {
+      if (Date.now() > deadline) throw error;
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  }
+}

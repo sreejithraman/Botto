@@ -3,12 +3,18 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "types": ["node"],
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    // The T3 client (src/core) is checked here with T3's vendored contracts, so the two
+    // options T3's own sources don't follow are off. src/core/boundaries.test.ts keeps
+    // Electron and the DOM out of the client.
+    "noPropertyAccessFromIndexSignature": false,
+    "noImplicitReturns": false
   },
   "include": [
     "src/contract/**/*.ts",
     "src/fake/**/*.ts",
     "src/main/**/*.ts",
+    "src/core/**/*.ts",
     "src/platform/**/*.ts",
     "src/preload/**/*.ts",
     // DOM-free avatar logic and its tests.

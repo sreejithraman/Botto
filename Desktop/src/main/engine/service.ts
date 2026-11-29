@@ -1,20 +1,6 @@
-import type { ServiceSnapshot } from "../../contract/model.ts";
-import {
-  type BottoEvent,
-  type BottoService,
-  BottoServiceError,
-  type BottoServiceMethod,
-  bottoServiceMethods,
-} from "../../contract/service.ts";
+import { type BottoService, BottoServiceError } from "../../contract/service.ts";
+import type { EngineAccess, EngineHost, EngineMethod } from "../../core/engineService.ts";
 import type { EngineSupervisor } from "./supervisor.ts";
-
-export type EngineMethod =
-  | "startEngine"
-  | "stopEngine"
-  | "restartEngine"
-  | "setEngineExecutable"
-  | "refreshEngineRoutes"
-  | "engineLog";
 
 /** The contract's engine operations, answered by the supervisor. The T3 client spreads these into its service. */
 export function engineOperations(supervisor: EngineSupervisor): Pick<BottoService, EngineMethod> {
@@ -31,26 +17,22 @@ export function engineOperations(supervisor: EngineSupervisor): Pick<BottoServic
   };
 }
 
-/**
- * The service for `BOTTO_DESKTOP_SERVICE=engine` until the T3 client exists:
- * the engine runs, and every bot operation reports that Botto isn't connected.
- */
-export function engineOnlyService(supervisor: EngineSupervisor): BottoService {
-  const disconnected = async () => {
-    throw new BottoServiceError({ code: "disconnected", message: "Botto can't talk to the engine yet." });
-  };
-  const operations = Object.fromEntries(bottoServiceMethods.map((method) => [method, disconnected])) as Record<
-    BottoServiceMethod,
-    () => Promise<never>
-  >;
+/** The supervised engine as the T3 client follows and controls it. */
+export function supervisedEngine(supervisor: EngineSupervisor): EngineHost {
   return {
-    ...operations,
     ...engineOperations(supervisor),
-    snapshot: async (): Promise<ServiceSnapshot> => ({
-      engine: supervisor.engine,
-      connection: { state: "disconnected" },
-      spaces: [],
-    }),
-    subscribe: (listener: (event: BottoEvent) => void) => supervisor.subscribe(listener),
+    get engine() {
+      return supervisor.engine;
+    },
+    subscribe: (listener) => supervisor.subscribe(listener),
+  };
+}
+
+/** The engine's loopback route, paired with the link `t3 serve` printed, else a fresh `t3 pair`. */
+export function supervisedAccess(supervisor: EngineSupervisor): EngineAccess {
+  return {
+    origin: supervisor.loopbackOrigin,
+    startupPairing: () => supervisor.takeStartupPairingLink(),
+    pair: () => supervisor.mintPairingLink(),
   };
 }
