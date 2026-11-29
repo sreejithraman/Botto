@@ -21,6 +21,7 @@
     "engine:stage": "../scripts/bundle-t3-engine.sh --embed resources",
     "package": "electron-vite build && electron-builder --dir --publish never",
     "check": "npm run typecheck && npm test && npm run test:e2e",
+    "sync:t3-contracts": "node scripts/sync-t3-contracts.mjs",
     "package:smoke": "scripts/smoke-package.sh",
     "package:engine-check": "python3 ../scripts/check-botto-desktop-sigterm.py dist/mac-arm64/Botto.app"
   },
@@ -30,6 +31,7 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
+    "effect": "4.1.5",
     "electron": "45.3.2",
     "electron-builder": "26.18.0",
     "electron-vite": "6.0.0",
