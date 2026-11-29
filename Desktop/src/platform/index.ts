@@ -18,6 +18,8 @@ export interface DesktopPlatform {
   applicationMenu(appName: string): MenuItemConstructorOptions[];
   /** Opens the system terminal app. */
   openTerminal(): Promise<void>;
+  /** Marks a file Botto wrote as downloaded, so the system and the apps that open it treat it as untrusted. */
+  markDownloaded(path: string): Promise<void>;
 }
 
 export function currentPlatform(os: NodeJS.Platform = process.platform): DesktopPlatform {

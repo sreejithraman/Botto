@@ -20,9 +20,10 @@ export interface BridgeHost {
 const externalProtocols = new Set(["https:", "http:", "mailto:"]);
 
 /**
- * Kinds a bot file may open in its default app: documents, images and media
- * that don't run code or load the web when opened. HTML and SVG preview only in
- * the isolated preview (ADR 0004); scripts, apps, archives and installers never open.
+ * Kinds a bot file may open in its default app: documents, images and media.
+ * None is a web page, script, app, archive or installer, though a document's
+ * own app may still follow links inside it; that app sees the file marked as
+ * downloaded. HTML and SVG render only in the isolated preview (ADR 0004).
  */
 const openableExtensions = new Set([
   ".pdf", ".txt", ".md", ".csv", ".tsv", ".json", ".rtf", ".log",
@@ -76,6 +77,7 @@ export function exposeBridge(host: BridgeHost): () => void {
     const folder = await mkdtemp(join(app.getPath("temp"), "botto-open-"));
     const path = join(folder, name);
     await writeFile(path, file.data, { mode: 0o600 });
+    await host.platform.markDownloaded(path);
     const failure = await shell.openPath(path);
     if (failure) throw new Error(failure);
   });

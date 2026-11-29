@@ -135,13 +135,16 @@ export class FakeBottoService implements BottoService, FakeControls {
   async connect(_options?: { readonly pairAgain?: boolean }): Promise<void> {
     this.take("connect");
     this.setConnection({ state: "connected" });
+    // Catch the window up on what the host did while it was away.
     this.emit({ type: "bot", bot: this.bot ?? null });
     this.emit({ type: "spaces", spaces: this.spaces });
+    const conversation = this.selectedSpaceId ? this.conversations.get(this.selectedSpaceId) : undefined;
+    if (conversation) this.emit({ type: "conversation", conversation });
   }
 
   async disconnect(): Promise<void> {
     this.take("disconnect");
-    this.cancelReplies();
+    // Like a real engine, running turns finish on the host; the window hears nothing until it reconnects.
     this.setConnection({ state: "disconnected" });
   }
 
@@ -164,9 +167,13 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   async createSpace(options?: { readonly title?: string }): Promise<Space> {
     this.begin("createSpace");
+    return clone(this.addSpace(options?.title));
+  }
+
+  private addSpace(title: string | undefined): Space {
     const created: Space = {
       id: this.makeID("thread"),
-      title: options?.title?.trim() || "New thread",
+      title: title?.trim() || "New thread",
       isMain: false,
       isPinned: false,
       isArchived: false,
@@ -186,7 +193,7 @@ export class FakeBottoService implements BottoService, FakeControls {
       isWorking: false,
     });
     this.emitSpaces();
-    return clone(created);
+    return created;
   }
 
   async renameSpace(spaceId: string, title: string): Promise<void> {
@@ -422,7 +429,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     if (!input.prompt.trim()) throw invalid("A routine needs a prompt.");
     const name = input.name.trim() || "Routine";
     // A routine without a Space gets its own, named after it.
-    const space = await this.createSpace({ title: name });
+    const space = this.addSpace(name);
     const routine: Routine = {
       id: this.makeID("routine"),
       name,
@@ -595,7 +602,11 @@ export class FakeBottoService implements BottoService, FakeControls {
     });
     const space = this.space(spaceId);
     // T3 names an untitled thread from its first message.
-    const title = space.title === "New thread" && text ? { title: text.split("\n")[0]!.slice(0, 40) } : {};
+    const firstLine = text.split("\n")[0] ?? "";
+    const title =
+      space.title === "New thread" && !space.hasMessages && firstLine
+        ? { title: Array.from(firstLine).slice(0, 40).join("") }
+        : {};
     this.updateSpace(spaceId, { ...title, status: "working", hasMessages: true, preview: text, updatedAt: timestamp });
     this.replies.set(
       spaceId,
@@ -725,6 +736,8 @@ export class FakeBottoService implements BottoService, FakeControls {
   }
 
   private emit(event: BottoEvent): void {
+    // A dropped connection delivers nothing but its own change.
+    if (this.connection.state !== "connected" && event.type !== "connection") return;
     const delivered = clone(event);
     for (const listener of this.listeners) listener(delivered);
   }

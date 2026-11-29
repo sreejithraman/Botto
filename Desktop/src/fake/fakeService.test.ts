@@ -133,25 +133,47 @@ describe("FakeBottoService", () => {
     expect(error.code).toBe("invalid");
   });
 
-  it("names an untitled Space from its first message", async () => {
+  it("names an untitled Space from its first message, whole characters only", async () => {
     const service = new FakeBottoService({ now });
     const created = await service.createSpace();
     await service.send({ spaceId: created.id, text: "Plan a picnic\nfor Saturday", attachments: [] });
     expect((await service.snapshot()).spaces.find((space) => space.id === created.id)?.title).toBe("Plan a picnic");
+
+    const emoji = await service.createSpace();
+    await service.send({ spaceId: emoji.id, text: "🌱".repeat(45), attachments: [] });
+    expect((await service.snapshot()).spaces.find((space) => space.id === emoji.id)?.title).toBe("🌱".repeat(40));
   });
 
-  it("drops pending replies when the connection ends", async () => {
+  it("finishes a turn on the host while disconnected and catches up on reconnect", async () => {
     vi.useFakeTimers();
     try {
       const service = new FakeBottoService({ now, replyDelayMs: 100 });
+      await service.selectSpace(mainSpaceId);
       await service.send({ spaceId: mainSpaceId, text: "Hi", attachments: [] });
       await service.disconnect();
       const events = record(service);
       await vi.advanceTimersByTimeAsync(100);
       expect(events).toEqual([]);
+
+      await service.connect();
+      expect(events.map((event) => event.type)).toEqual(["connection", "bot", "spaces", "conversation"]);
+      const last = events.at(-1);
+      expect(last?.type === "conversation" && last.conversation).toMatchObject({ isWorking: false });
+      await service.send({ spaceId: mainSpaceId, text: "Again", attachments: [] });
+      await vi.advanceTimersByTimeAsync(100);
+      const { conversation } = await service.snapshot();
+      expect(conversation?.queuedMessages).toEqual([]);
+      expect(conversation?.messages.at(-1)?.text).toBe("You said: Again");
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("creates a routine's Space without using up a createSpace failure", async () => {
+    const service = new FakeBottoService({ now });
+    service.failNext("createSpace", { code: "failed", message: "Planned." });
+    await service.createRoutine({ name: "Plants", prompt: "Water", schedule: { hour: 8, minute: 0, days: [1] } });
+    expect((await rejection(service.createSpace())).message).toBe("Planned.");
   });
 
   it("marks a reply unread in a Space that isn't open", async () => {

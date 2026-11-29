@@ -1,4 +1,6 @@
 import { shell } from "electron";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 
 import type { DesktopPlatform } from "./index.ts";
 
@@ -27,6 +29,11 @@ export const darwinPlatform: DesktopPlatform = {
     { role: "viewMenu" },
     { role: "windowMenu" },
   ],
+  markDownloaded: async (path) => {
+    // The quarantine flag makes Gatekeeper and apps such as Office open the file as a download.
+    const stamp = Math.floor(Date.now() / 1000).toString(16);
+    await promisify(execFile)("/usr/bin/xattr", ["-w", "com.apple.quarantine", `0083;${stamp};Botto;`, path]);
+  },
   openTerminal: async () => {
     const failure = await shell.openPath("/System/Applications/Utilities/Terminal.app");
     if (failure) throw new Error(failure);
