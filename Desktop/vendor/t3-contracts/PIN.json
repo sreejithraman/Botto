@@ -1,0 +1,7 @@
+{
+  "repository": "https://github.com/pingdotgg/t3code",
+  "ref": "refs/tags/v0.1.12",
+  "commit": "ca81b7b97a1c4b91e5ac25768d0f6629f37732fd",
+  "path": "packages/contracts",
+  "note": "Synced by Desktop/scripts/sync-t3-contracts.mjs. Never edit these files; bump the engine pin and sync again."
+}

@@ -25,6 +25,7 @@ Run these in `Desktop/` with Node 22.12 or later.
 | `npm run package:engine-check` | Check that Quit and SIGTERM stop the packaged app's engine, and only its engine. |
 | `npm run engine:stage` | Stage the pinned engine in `resources/`, for running the engine from the repo. |
 | `npm run check` | Typecheck, Vitest and Playwright, as CI runs them. |
+| `npm run sync:t3-contracts` | Copy T3's contracts from the engine pin into `vendor/`; `-- --check` compares instead. |
 
 CI runs all of these in the `desktop` job of `.github/workflows/ios.yml`, which
 the required `verify` check waits on.
@@ -39,6 +40,7 @@ the required `verify` check waits on.
 | `src/preload` | Exposes the bridge as `window.botto`. | `contract`, Electron's renderer APIs |
 | `src/platform` | The only code that may differ by operating system. | Electron |
 | `src/renderer` | The React UI. No Node. | `contract`, browser APIs |
+| `vendor/t3-contracts` | `@t3tools/contracts` from the engine pin, unmodified. Never edit it. | `effect` (types only) |
 
 The T3 client goes in `src/core` (no Electron or DOM imports), and the design
 system in `src/ui`.
