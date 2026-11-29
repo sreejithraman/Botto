@@ -89,8 +89,10 @@ struct MacBotAvatarView: View {
             }
         }
         .task(id: look) {
-            resolved = await (look ?? BotLook.fallback).resolve(availableTextures: ["flat"])
-            let geometry = geometry
+            let drawn = await (look ?? BotLook.fallback).resolve(availableTextures: ["flat"])
+            guard !Task.isCancelled else { return }
+            resolved = drawn
+            let geometry = drawn.definition
             guard BotAvatarEngine.bundledAsset(for: geometry) == nil else { return }
             if let drawing = try? await BotAvatarEngine.shared.prepare(geometry), !Task.isCancelled {
                 prepared = drawing

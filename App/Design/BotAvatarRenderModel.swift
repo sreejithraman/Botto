@@ -162,7 +162,7 @@ enum BotAvatarActivityStyle {
         // W25 removes this mapping when the native painter can draw thinking marks.
         case .thinking, .working, .tools, .replying, .waiting: motion = .idle
         case .finished where elapsed < 1.85: motion = .happy
-        default: motion = BotAvatarExpression.resolve(profile.look?.mood).motion
+        default: motion = profile.look?.mood == "happy" ? .happy : .idle
         }
         let time = still ? 0 : date.timeIntervalSinceReferenceDate + phase(for: profile.id)
         return .init(time: time, motion: motion, reducedMotion: still,
@@ -170,7 +170,7 @@ enum BotAvatarActivityStyle {
     }
 
     static func eyes(profile: BotProfile, activity: BotMotionActivity) -> BotAvatarEyeTreatment {
-        if activity.isSleeping || profile.look?.mood == "sleepy" { return .sleeping }
+        if activity.isSleeping { return .sleeping }
         return activity == .failed ? .surprised : .normal
     }
 
