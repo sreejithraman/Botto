@@ -6,6 +6,17 @@ import BottoCore
 
 @Suite(.serialized) @MainActor
 struct CustomAvatarLayoutTests {
+    @Test func workingActivityKeepsAVisibleNativeFace() async throws {
+        let profile = BotProfile(id: "active", name: "Active")
+        let geometry = try BotAvatarGeometry(json: Self.definitions[0])
+        let asset = try await BotAvatarRenderCache.shared.prepare(geometry)
+        let options = BotAvatarActivityStyle.options(profile: profile, presentation: .init(activity: .working, enteredAt: .now),
+                                                     at: .now, still: false)
+        let frame = try await BotAvatarEngine.shared.frame(geometry, options: options)
+        let pixels = try render(BotAvatarCanvas(asset: asset, frame: frame, color: "#22c55e"), size: 64)
+        #expect(stride(from: 3, to: pixels.bytes.count, by: 4).contains { pixels.bytes[$0] > 128 })
+    }
+
     @Test(.timeLimit(.minutes(1))) func transientRendererFailureResumesFramesAndReleasesEachInstance() async throws {
         let profile = BotProfile(id: "recover-frame", name: "Recover", appearance: BotAppearance(shape: .circle))
         let geometry = BotAvatarCatalog.geometry(for: .circle)
@@ -26,7 +37,7 @@ struct CustomAvatarLayoutTests {
         let firstID = try #require(failure.requests.first?.instanceID)
         let resumedID = try #require(failure.requests.dropFirst().first?.instanceID)
         #expect(firstID != resumedID)
-        #expect(failure.requests.dropFirst().first?.motion == .thinking)
+        #expect(failure.requests.dropFirst().first?.motion == .idle)
         #expect(failure.releases == [firstID], "The failed instance retires before replacement playback.")
         playback.cancel()
         await playback.value
@@ -237,7 +248,7 @@ struct CustomAvatarLayoutTests {
         gate.complete(turned)
         await gate.nextRequest()
         #expect(gate.lastOptions?.instanceID == runtimeID)
-        #expect(gate.lastOptions?.motion == .thinking)
+        #expect(gate.lastOptions?.motion == .idle)
         changing.cancel()
         gate.complete(turned)
         await changing.value; await clock.value
@@ -255,7 +266,7 @@ struct CustomAvatarLayoutTests {
         let all = BotAvatarShape.allCases.map { BotAvatarCatalog.geometry(for: $0) } + custom
         for geometry in all {
             let asset = try await BotAvatarRenderCache.shared.prepare(geometry)
-            for motion in [BotAvatarFrameOptions.Motion.idle, .thinking, .happy] {
+            for motion in [BotAvatarFrameOptions.Motion.idle, .happy] {
                 let frame = try await BotAvatarEngine.shared.frame(geometry,
                     options: .init(time: 1.2, motion: motion, view: .init(yaw: 0.3, pitch: -0.14)))
                 for size: CGFloat in [30, 56, 120] {
@@ -298,7 +309,7 @@ struct CustomAvatarLayoutTests {
         #expect(!fallbackAsset.source.isRestingPreview)
         for yaw in [-1.2, -0.6, 0.6, 1.2] {
             let moving = try await BotAvatarEngine.shared.frame(fallbackAsset.source.geometry,
-                options: .init(time: 2.4, motion: .thinking, view: .init(yaw: yaw, pitch: 0.3)))
+                options: .init(time: 2.4, motion: .idle, view: .init(yaw: yaw, pitch: 0.3)))
             for shape in moving.shapes {
                 if case .slice(_, let path, _) = shape {
                     #expect(fallbackAsset.paths[path] != nil,

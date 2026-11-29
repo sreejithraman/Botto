@@ -159,7 +159,8 @@ enum BotAvatarActivityStyle {
         let elapsed = max(0, date.timeIntervalSince(presentation.enteredAt))
         let motion: BotAvatarFrameOptions.Motion
         switch presentation.activity {
-        case .thinking, .working, .tools, .replying, .waiting: motion = .thinking
+        // W25 removes this mapping when the native painter can draw thinking marks.
+        case .thinking, .working, .tools, .replying, .waiting: motion = .idle
         case .finished where elapsed < 1.85: motion = .happy
         default: motion = BotAvatarExpression.resolve(profile.appearance?.expression).motion
         }
