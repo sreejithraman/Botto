@@ -20,8 +20,14 @@ export const texturePolicy = {
 
 /** Animating textured faces, in the order they asked. */
 const claims: object[] = [];
-/** Faces rendered in this task that haven't claimed yet, in render order; their layout effects claim in the same order. */
-const pending: object[] = [];
+/**
+ * Faces rendered but not yet committed, in render order, with when they first
+ * rendered; their layout effects claim in the same order. A render React
+ * spreads over several tasks keeps its place here until it commits; one that
+ * never commits ages out. Leftovers only make a face draw flat, never over the cap.
+ */
+const pending = new Map<object, number>();
+const pendingLifetimeMs = 2000;
 const listeners = new Set<() => void>();
 let version = 0;
 
@@ -41,11 +47,10 @@ const ignore = () => () => {};
 function place(token: object): number {
   const claimed = claims.indexOf(token);
   if (claimed >= 0) return claimed;
-  if (!pending.includes(token)) {
-    if (pending.length === 0) queueMicrotask(() => (pending.length = 0));
-    pending.push(token);
-  }
-  return claims.length + pending.filter((other) => !claims.includes(other)).indexOf(token);
+  const now = performance.now();
+  for (const [other, at] of pending) if (now - at > pendingLifetimeMs) pending.delete(other);
+  if (!pending.has(token)) pending.set(token, now);
+  return claims.length + [...pending.keys()].indexOf(token);
 }
 
 /** The finish a face draws: its own, or flat when the policy says so. */
@@ -56,6 +61,7 @@ export function useTexture(material: MaterialName, size: number, animated: boole
   // Claim before paint, so no face shows a texture it doesn't keep.
   useLayoutEffect(() => {
     if (!competes) return;
+    pending.delete(token);
     claims.push(token);
     changed();
     return () => {
@@ -63,7 +69,7 @@ export function useTexture(material: MaterialName, size: number, animated: boole
       changed();
     };
   }, [competes, token]);
-  useSyncExternalStore(competes ? subscribe : ignore, () => version);
+  useSyncExternalStore(competes ? subscribe : ignore, competes ? () => version : () => 0);
   if (!wants) return "flat";
   if (!animated) return material;
   return place(token) < texturePolicy.maxLive ? material : "flat";

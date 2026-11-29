@@ -105,7 +105,7 @@ test.describe("bot avatar", () => {
       for (const activity of covering) {
         await page.goto(`${gallery}?mode=compare&material=${material}&activity=${activity}&size=72`);
         const reference = await settled(page.locator('[data-grid="reference"]'));
-        // Mount the component only now, so a Turn reaction is still playing when it's captured.
+        // Mount the component only now; its activity begins then, so a Turn reaction is still playing when it's captured.
         await page.getByRole("button", { name: "Show BotAvatar" }).click();
         const looks = await page.locator('[data-grid="reference"] .cell').count();
         const cells = page.locator('[data-grid="component"] .botto-avatar');

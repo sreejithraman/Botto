@@ -105,6 +105,7 @@ describe("reactionPlays", () => {
   it("plays a reaction whose start time says it's fresh, even from a clock running ahead", () => {
     expect(reactionPlays({ next: "succeeded", since: now - 1000, now })).toBe(true);
     expect(reactionPlays({ previous: "idle", next: "succeeded", since: now + 5000, now })).toBe(true);
+    expect(reactionPlays({ previous: "idle", next: "succeeded", since: now + 60_000, now })).toBe(false);
   });
 
   it("has nothing to play for looks without a time limit", () => {

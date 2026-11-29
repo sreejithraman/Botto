@@ -114,7 +114,8 @@ function ContactSheet(): ReactNode {
  */
 function Compare(): ReactNode {
   const shown = avatarLook(activity, 0);
-  const [showComponent, setShowComponent] = useState(false);
+  // The activity begins as the grid appears, so a Turn reaction plays while it's captured.
+  const [shownAt, setShownAt] = useState<number | undefined>(undefined);
   return (
     <main className="gallery-compare">
       <div className="grid" data-grid="reference" aria-label="Engine still output">
@@ -122,14 +123,14 @@ function Compare(): ReactNode {
           <EngineStill key={look.id} definition={look.definition as AvatarDefinition} color={look.color} state={shown.state} mood={shown.mood} />
         ))}
       </div>
-      <button type="button" onClick={() => setShowComponent(true)}>
+      <button type="button" onClick={() => setShownAt(Date.now())}>
         Show BotAvatar
       </button>
-      {showComponent && (
+      {shownAt !== undefined && (
         <div className="grid" data-grid="component" aria-label="BotAvatar">
           {catalog.map((look) => (
             <div className="cell" key={look.id}>
-              <BotAvatar look={{ definition: look.id, material }} activity={activity} activitySince={openedAt} size={size} reducedMotion />
+              <BotAvatar look={{ definition: look.id, material }} activity={activity} activitySince={shownAt} size={size} reducedMotion />
             </div>
           ))}
         </div>
@@ -193,8 +194,9 @@ function Many(): ReactNode {
 }
 
 /**
- * One avatar whose activity changes by button, as a screen would change it,
- * with no start times given: the component's own clock decides.
+ * One avatar whose activity changes by button, as a screen would change it.
+ * Only "Another turn succeeded" gives a start time; otherwise the component's
+ * own clock decides.
  */
 function Lifecycle(): ReactNode {
   const [current, setCurrent] = useState<BotActivity>(activity);

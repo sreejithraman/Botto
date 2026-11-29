@@ -76,6 +76,8 @@ export function avatarLook(activity: BotActivity, elapsed: number): AvatarLook {
   }
 }
 
+const aheadToleranceMs = 10_000;
+
 const workPhases: ReadonlySet<BotActivity> = new Set(["working", "thinking", "tools", "replying", "needsYou"]);
 
 /**
@@ -97,7 +99,8 @@ export function reactionPlays(input: {
   const until = avatarLook(next, 0).until;
   if (until === undefined) return false;
   const turnEnded = previous !== undefined && workPhases.has(previous);
-  const recent = since !== undefined && (now - since) / 1000 < until;
+  // A start time from a clock running a little ahead counts; one far ahead is not trusted.
+  const recent = since !== undefined && (now - since) / 1000 < until && since - now < aheadToleranceMs;
   return turnEnded || recent;
 }
 
