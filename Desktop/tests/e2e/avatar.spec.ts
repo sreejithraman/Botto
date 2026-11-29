@@ -174,21 +174,36 @@ test.describe("bot avatar", () => {
   const countFrameRequests = (page: Page) =>
     page.addInitScript(() => {
       const original = window.requestAnimationFrame.bind(window);
-      const stats = { requests: 0 };
+      // How many frame callbacks are asked for, and how long each one runs: the engine's per-frame work.
+      const stats = { requests: 0, work: [] as number[] };
       (window as unknown as { avatarFrameStats: typeof stats }).avatarFrameStats = stats;
       window.requestAnimationFrame = (callback) => {
         stats.requests++;
-        return original(callback);
+        // The measuring loop marks its own callback, so only the avatars' work is timed.
+        if ((callback as { measuring?: boolean }).measuring) return original(callback);
+        return original((time) => {
+          const started = performance.now();
+          try {
+            callback(time);
+          } finally {
+            stats.work.push(performance.now() - started);
+          }
+        });
       };
     });
 
-  /** Frame intervals over three seconds, and animation-frame requests per frame. */
+  /**
+   * Over three seconds: frame intervals, animation-frame requests per frame, and
+   * how long frame callbacks run. Callback time is the avatars' own cost; frame
+   * intervals also carry the machine's scheduling, which is noisy on shared CI.
+   */
   async function frameStats(page: Page) {
     await page.waitForTimeout(1000);
     return page.evaluate(async () => {
-      const stats = (window as unknown as { avatarFrameStats: { requests: number } }).avatarFrameStats;
+      const stats = (window as unknown as { avatarFrameStats: { requests: number; work: number[] } }).avatarFrameStats;
       const intervals: number[] = [];
       const before = stats.requests;
+      const workBefore = stats.work.length;
       let last = performance.now();
       const started = last;
       // Our own measuring loop adds one request a frame.
@@ -199,17 +214,32 @@ test.describe("bot avatar", () => {
           if (now - started < 3000) requestAnimationFrame(step);
           else done();
         };
+        (step as { measuring?: boolean }).measuring = true;
         requestAnimationFrame(step);
       });
       const frames = intervals.length;
-      intervals.sort((a, b) => a - b);
+      const work = stats.work.slice(workBefore);
+      const at = (values: number[], share: number) => [...values].sort((a, b) => a - b)[Math.floor(values.length * share)]!;
       return {
         frames,
         requestsPerFrame: (stats.requests - before) / frames,
-        median: intervals[Math.floor(frames / 2)]!,
-        p95: intervals[Math.floor(frames * 0.95)]!,
+        median: at(intervals, 0.5),
+        p95: at(intervals, 0.95),
+        workMedian: at(work, 0.5),
+        workP95: at(work, 0.95),
+        workMax: Math.max(...work),
       };
     });
+  }
+
+  /**
+   * The avatars' frame work fits inside a 60 Hz frame (16.7 ms) with room to
+   * spare, and the window keeps its refresh rate with no gross stalls.
+   */
+  function expectResponsive(result: Awaited<ReturnType<typeof frameStats>>) {
+    expect(result.workP95, JSON.stringify(result)).toBeLessThan(12);
+    expect(result.median, JSON.stringify(result)).toBeLessThan(20);
+    expect(result.p95, JSON.stringify(result)).toBeLessThan(100);
   }
 
   async function allOnScreen(page: Page, count: number) {
@@ -230,9 +260,7 @@ test.describe("bot avatar", () => {
     // The engine's loop and ours: about two requests a frame however many avatars there are.
     expect(result.requestsPerFrame).toBeGreaterThan(1.5);
     expect(result.requestsPerFrame).toBeLessThan(2.5);
-    // 120 live avatars keep the window near its refresh rate.
-    expect(result.median).toBeLessThan(20);
-    expect(result.p95).toBeLessThan(40);
+    expectResponsive(result);
   });
 
   test("textures only faces of 44 px or more, at most 12 animating at once, and stays responsive", async ({ page }, testInfo) => {
@@ -267,8 +295,7 @@ test.describe("bot avatar", () => {
     await keep(testInfo, "many-textured-avatars.png", await page.screenshot());
     expect(result.requestsPerFrame).toBeGreaterThan(1.5);
     expect(result.requestsPerFrame).toBeLessThan(2.5);
-    expect(result.median).toBeLessThan(20);
-    expect(result.p95).toBeLessThan(40);
+    expectResponsive(result);
   });
 
   test("changes look as the activity changes, celebrates a turn once and never replays an old one", async ({ page }) => {
