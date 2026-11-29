@@ -201,8 +201,6 @@ class Session {
 class Selection {
   projection: ThreadProjection | undefined;
   synchronized = false;
-  /** Set when the stream ends before the connection is ready to report it. */
-  failure: Error | undefined;
   subscription: Subscription<Reply<"orchestration.subscribeThread">> | undefined;
   constructor(
     readonly spaceId: string,
@@ -754,11 +752,6 @@ export class EngineBottoService implements BottoService {
       this.check(attempt);
       if (this.session !== session) throw session.failure ?? new WireError({ kind: "closed" });
       if (session.failure) throw session.failure;
-      // A Space that ended while connecting is retired, not retried; the connection itself is fine.
-      if (session.selection?.failure) {
-        this.closeSelection(session);
-        this.wantedSpaceId = undefined;
-      }
       // Ready and connected together, after the last step that can wait.
       session.ready = true;
       this.clearReconnect();
@@ -926,10 +919,8 @@ export class EngineBottoService implements BottoService {
     }
     const open = session.selection;
     // ADR 0015: a Space missing from the directory loses its live access, while connecting too.
-    if (open && !this.listed(session, open.spaceId)) {
-      this.closeSelection(session);
-      this.wantedSpaceId = open.spaceId;
-    }
+    // It stays wanted, so it reopens if it comes back by the next connection.
+    if (open && !this.listed(session, open.spaceId)) this.retire(session, open, { keep: true });
     if (session.ready) this.sync();
   }
 
@@ -1057,16 +1048,13 @@ export class EngineBottoService implements BottoService {
     this.wantedSpaceId = spaceId;
     try {
       await this.subscribeThread(session, selection);
-      if (this.session !== session || session.selection !== selection || this.openAttempt !== attempt) throw stale();
-      if (selection.failure) throw selection.failure;
+      if (this.session !== session || this.openAttempt !== attempt) throw stale();
+      // The engine ended it right after it synchronized, and `streamEnded` has dealt with it.
+      if (session.selection !== selection) throw failure("failed", "Botto's engine closed that Space.");
       return selection;
     } catch (error) {
-      if (session.selection === selection) {
-        // The Space shown before was retired when this one began opening; windows hear that nothing is open.
-        session.selection = undefined;
-        if (this.wantedSpaceId === spaceId) this.wantedSpaceId = undefined;
-        if (session.ready) this.sync();
-      }
+      // The Space shown before was retired when this one began opening, so windows hear that nothing is open.
+      this.retire(session, selection);
       selection.subscription?.close();
       if (this.openAttempt !== attempt || this.session !== session) throw stale();
       throw this.serviceError(error);
@@ -1074,22 +1062,28 @@ export class EngineBottoService implements BottoService {
   }
 
   /**
-   * The engine ended the open Space's stream. It reopens once in place; if the reopened stream also ends
-   * soon after, the Space is retired: windows hear that nothing is open, and no reconnect reopens it.
+   * The engine ended the open Space's stream after it synchronized. Once the service is ready it reopens
+   * once in place; otherwise, or if the reopened stream also ends soon after, the Space is retired.
    */
   private streamEnded(session: Session, selection: Selection): void {
-    if (session.selection !== selection) return;
     const now = this.now().getTime();
-    if (selection.reopenedAt === undefined || now - selection.reopenedAt >= steadyConnectionMs) {
-      // A failed reopen clears the selection and tells windows, in attach.
-      void this.attach(session, selection.spaceId, ++this.openAttempt, now)
-        .then(() => this.sync())
-        .catch(() => {});
-      return;
-    }
+    const reopen = session.ready && (selection.reopenedAt === undefined || now - selection.reopenedAt >= steadyConnectionMs);
+    if (!reopen) return this.retire(session, selection);
+    void this.attach(session, selection.spaceId, ++this.openAttempt, now)
+      .then(() => this.sync())
+      .catch(() => {});
+  }
+
+  /**
+   * The one way an open Space closes on its own. Unless `keep`, it is forgotten, so no reconnect reopens it.
+   * Windows hear that nothing is open once the service is ready.
+   */
+  private retire(session: Session, selection: Selection, options?: { readonly keep?: boolean }): void {
+    if (session.selection !== selection) return;
     this.closeSelection(session);
-    if (this.wantedSpaceId === selection.spaceId) this.wantedSpaceId = undefined;
-    this.sync();
+    if (options?.keep) this.wantedSpaceId = selection.spaceId;
+    else if (this.wantedSpaceId === selection.spaceId) this.wantedSpaceId = undefined;
+    if (session.ready) this.sync();
   }
 
   private closeSelection(session: Session): void {
@@ -1149,9 +1143,9 @@ export class EngineBottoService implements BottoService {
         // Closing locally clears ownership first, so anything that gets here ended on the engine's side.
         if (this.session !== session || session.selection !== selection) return;
         // A lost socket has already ended the session (its close listeners run before any stream's catch),
-        // so this is the engine ending this one Space. The connection stays up either way.
-        if (session.ready && selection.synchronized) this.streamEnded(session, selection);
-        else selection.failure = error instanceof Error ? error : new Error(String(error));
+        // so this is the engine ending this one Space, and the connection stays up. Before it synchronized,
+        // the rejection above reaches `attach`, which retires it.
+        if (selection.synchronized) this.streamEnded(session, selection);
       }
     })();
     await this.within(synchronized.promise);
