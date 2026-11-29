@@ -1223,13 +1223,13 @@ struct T3FaceEditor: View {
     let store: AppStore
     let destination: AppStore.AvatarDestination
     @Environment(\.dismiss) private var dismiss
-    @State private var selection: BotAvatarChoice?
+    @State private var selection: BotLook?
     @State private var saving = false
     @State private var error: String?
 
     private var preview: BotProfile {
         var bot = destination.profile
-        if let selection { bot.appearance = selection.applying(to: bot.appearance ?? BotAppearance()) }
+        if let selection { bot.look = selection }
         return bot
     }
 
@@ -1241,15 +1241,17 @@ struct T3FaceEditor: View {
                     .accessibilityLabel("Preview of \(preview.name)’s look")
                 if store.isDemo {
                     Button {
-                        let appearance = preview.appearance
-                        let color = appearance?.color.map(BotAvatarEdit.Color.value) ?? .automatic
-                        selection = .geometry(DemoBotService.sampleCharacter, color: color)
+                        var look = preview.look ?? BotLook.fallback
+                        look.shape = "custom"
+                        look.definition = DemoBotService.sampleCharacter
+                        look.origin = "chosen"
+                        selection = look
                     } label: {
                         Text("Preview sample character").frame(minHeight: 44)
                     }
                     .disabled(saving)
                 }
-                BotAvatarPicker(profileID: preview.id, current: destination.profile.appearance ?? BotAppearance(),
+                BotAvatarPicker(profileID: preview.id, current: destination.profile.look ?? BotLook.fallback,
                                 selection: $selection)
                 if !store.isConnected { ConnectionStatusView(store: store) }
                 if let error { InlineNotice(message: error) }

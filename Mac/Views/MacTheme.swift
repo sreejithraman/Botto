@@ -97,7 +97,7 @@ struct MacChevron: View {
 /// A friendly full-pane state: the bot's face, a short line of copy and an action.
 struct MacMoodState<Actions: View>: View {
     let profileID: String
-    let appearance: BotAppearance?
+    let look: BotLook?
     let activity: MacAvatarActivity
     let title: String
     let message: String
@@ -105,7 +105,7 @@ struct MacMoodState<Actions: View>: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            MacBotAvatarView(profileID: profileID, appearance: appearance, activity: activity)
+            MacBotAvatarView(profileID: profileID, look: look, activity: activity)
                 .frame(width: 104, height: 104)
                 .padding(.bottom, 6)
             Text(title)
@@ -127,8 +127,8 @@ struct MacMoodState<Actions: View>: View {
 }
 
 extension MacMoodState where Actions == EmptyView {
-    init(profileID: String, appearance: BotAppearance?, activity: MacAvatarActivity, title: String, message: String) {
-        self.init(profileID: profileID, appearance: appearance, activity: activity, title: title, message: message) {
+    init(profileID: String, look: BotLook?, activity: MacAvatarActivity, title: String, message: String) {
+        self.init(profileID: profileID, look: look, activity: activity, title: title, message: message) {
             EmptyView()
         }
     }

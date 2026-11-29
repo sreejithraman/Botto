@@ -48,7 +48,7 @@ struct MacProviderGuide: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(spacing: 0) {
-                    MacBotAvatarView(profileID: store.bot?.id ?? "main", appearance: store.bot?.appearance, activity: .sleeping)
+                    MacBotAvatarView(profileID: store.bot?.id ?? "main", look: store.bot?.look, activity: .sleeping)
                         .frame(width: 104, height: 104)
                     Text("\(name) needs a brain")
                         .font(MacTheme.rounded(.title, weight: .heavy))

@@ -11,7 +11,7 @@ import BottoCore
         let configuration = ConnectionConfiguration(serverURL: URL(string: "https://avatar-cache.example")!)
         defer { LocalHistory.remove(for: configuration.id) }
         let bot = BotProfile(id: "milo", name: "Milo",
-            appearance: BotAvatarChoice.geometry(geometry).applying(to: .init(color: "#14b3a5")))
+            look: BotLook(shape: "custom", definition: geometry, color: "#14b3a5", origin: "chosen"))
         var history = LocalHistory()
         history.bots = [bot]
         try history.save(for: configuration.id)
@@ -21,8 +21,8 @@ import BottoCore
         await store.start()
         #expect(!store.isConnected)
         let restored = try #require(store.bots.first)
-        #expect(restored.appearance?.rawShape == geometry.recipe)
-        #expect(restored.appearance?.geometry == geometry)
-        #expect(restored.appearance?.color == "#14b3a5")
+        #expect(restored.look?.shape == "custom")
+        #expect(restored.look?.definition == geometry)
+        #expect(restored.look?.color == "#14b3a5")
     }
 }

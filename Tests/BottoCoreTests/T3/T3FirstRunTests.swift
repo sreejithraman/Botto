@@ -17,7 +17,7 @@ struct T3FirstRunTests {
         #expect(T3FirstRun.needsBotSetup(fresh, spaces: [space("Miso"), space("Kyoto", main: false)]))
 
         #expect(!T3FirstRun.needsBotSetup(BotProfile(id: "bot", name: "Miso"), spaces: []))
-        #expect(!T3FirstRun.needsBotSetup(BotProfile(id: "bot", name: "Botto", appearance: BotAppearance(shape: .drop)), spaces: []))
+        #expect(!T3FirstRun.needsBotSetup(BotProfile(id: "bot", name: "Botto", look: BotLook(shape: "flame", color: "#ff6a1a", origin: "chosen")), spaces: []))
         // Someone has already been talking.
         #expect(!T3FirstRun.needsBotSetup(fresh, spaces: [space("Botto", preview: "Hello")]))
         #expect(!T3FirstRun.needsBotSetup(fresh, spaces: [space("Botto", status: .working)]))

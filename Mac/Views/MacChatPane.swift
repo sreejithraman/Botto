@@ -217,7 +217,7 @@ struct MacChatPane: View {
     private var header: some View {
         HStack(spacing: 10) {
             Button { store.showsInspector.toggle() } label: {
-                MacBotAvatarView(profileID: store.bot?.id ?? "main", appearance: store.bot?.appearance, activity: activity)
+                MacBotAvatarView(profileID: store.bot?.id ?? "main", look: store.bot?.look, activity: activity)
                     .frame(width: 34, height: 34)
             }
             .buttonStyle(.plain)

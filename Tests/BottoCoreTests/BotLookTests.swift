@@ -1,0 +1,84 @@
+import Foundation
+import Testing
+@testable import BottoCore
+
+struct BotLookTests {
+    private func fixtures() throws -> JSONValue {
+        let url = Bundle.module.url(forResource: "look-v2-fixtures", withExtension: "json", subdirectory: "Fixtures")!
+        return try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: url))
+    }
+    @Test func sharedMigrationCases() async throws {
+        for row in try fixtures()["migrate"].list! {
+            let avatar = try row["avatar"].fields.map { _ in try JSONDecoder().decode(BotAppearance.self, from: JSONEncoder().encode(row["avatar"])) }
+            let result = await BotLook.migrate(avatar)
+            let expected = row["expect"]
+            if expected["random"].flag == true { #expect(result == nil, Comment(rawValue: row["name"].text!)); continue }
+            let look = try #require(result)
+            #expect(look.shape == expected["shape"].text)
+            #expect(look.definition?.id == expected["definitionId"].text)
+            #expect(look.color == expected["color"].text, Comment(rawValue: row["name"].text!))
+            #expect(look.texture == expected["texture"].text)
+            #expect(look.mood == expected["mood"].text)
+            #expect(look.origin == expected["origin"].text)
+        }
+    }
+    @Test func sharedResolveCases() async throws {
+        for row in try fixtures()["resolve"].list! {
+            let look = try JSONDecoder().decode(BotLook.self, from: JSONEncoder().encode(row["look"]))
+            let result = await look.resolve()
+            let expected = row["expect"]
+            #expect(result.definition.id == expected["definitionId"].text, Comment(rawValue: row["name"].text!))
+            #expect(result.color == expected["color"].text)
+            #expect(result.texture == expected["texture"].text)
+            #expect(result.mood == expected["mood"].text)
+        }
+    }
+    @Test func sharedMirrorCases() async throws {
+        for row in try fixtures()["mirror"].list! {
+            let look = try JSONDecoder().decode(BotLook.self, from: JSONEncoder().encode(row["look"]))
+            let mirror = await look.mirrorV1()
+            #expect(BotLook.decodeRecipe(mirror.rawShape!)?.id == row["expect"]["recipeDecodesTo"].text)
+            #expect(mirror.color == row["expect"]["color"].text)
+            #expect(mirror.custom)
+            #expect(mirror.imageKind == "shape")
+        }
+    }
+    @Test func rollsUseCatalogAndWeights() throws {
+        var generator = Seeded()
+        var counts: [String: Int] = [:]
+        var current = BotLook.roll(using: &generator)
+        for _ in 0..<10_000 {
+            let next = BotLook.roll(using: &generator, current: current)
+            let entry = try #require(BotLook.catalog.first { $0.id == next.shape })
+            #expect(next.shape != current.shape)
+            #expect(next.definition == entry.definition)
+            #expect(entry.colors.contains { id in BotLook.palette.contains { $0.id == id && $0.hex == next.color } })
+            #expect(next.origin == "random")
+            #expect(next.color != current.color)
+            counts[next.texture!, default: 0] += 1
+            let kept = BotLook.roll(using: &generator, current: next, locks: .init(shape: true, color: true, texture: true))
+            #expect(kept.shape == next.shape && kept.color == next.color && kept.texture == next.texture)
+            current = next
+        }
+        for (texture, fraction) in zip(BotLook.textures, [0.3, 0.3, 0.2, 0.1, 0.1]) {
+            #expect(abs(Double(counts[texture, default: 0]) / 10_000 - fraction) < 0.02)
+        }
+    }
+    @Test func unknownFieldsSurvive() throws {
+        let source = Data(#"{"v":3,"shape":"cat","future":{"value":true}}"#.utf8)
+        let look = try #require(BotLook.decode(source))
+        let next = BotLook.roll().mergingUnknownFields(from: look)
+        let value = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(next))
+        #expect(value["future"]["value"].flag == true)
+    }
+    private struct Seeded: RandomNumberGenerator {
+        var state: UInt64 = 42
+        mutating func next() -> UInt64 {
+            state &+= 0x9e3779b97f4a7c15
+            var value = state
+            value = (value ^ (value >> 30)) &* 0xbf58476d1ce4e5b9
+            value = (value ^ (value >> 27)) &* 0x94d049bb133111eb
+            return value ^ (value >> 31)
+        }
+    }
+}

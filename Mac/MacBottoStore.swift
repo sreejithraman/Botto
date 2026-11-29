@@ -515,10 +515,10 @@ final class MacBottoStore {
     }
 
     /// The first-run page: names the bot and its main space and keeps the face.
-    func setUpBot(name: String, face: BotFace) async throws {
+    func setUpBot(name: String, look: BotLook) async throws {
         settingUpBot = true
         let refreshed = try await live { () -> BotProfile? in
-            try await service.setUpBot(name: name, face: face)
+            try await service.setUpBot(name: name, look: look)
             return try await service.bots().first
         }
         if let refreshed { bot = refreshed }
@@ -528,9 +528,9 @@ final class MacBottoStore {
         await openInitialSpace()
     }
 
-    func setLook(_ choice: BotAvatarChoice) async throws {
+    func setLook(_ look: BotLook) async throws {
         guard let bot else { throw T3ServiceError.disconnected }
-        self.bot = try await live { try await service.setAvatar(choice, for: bot) }
+        self.bot = try await live { try await service.setLook(look, for: bot) }
     }
 
     /// Nil is "Automatic": the host's default model.

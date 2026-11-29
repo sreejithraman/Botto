@@ -120,13 +120,13 @@ import BottoCore
         defer { store.forgetConnection(); LocalHistory.remove(for: connection.id) }
         #expect(!store.isConnected)
         let destination = try #require(store.avatarDestination(for: store.bots[0]))
-        await #expect(throws: ConversationServiceError.disconnected) { try await store.saveAvatar(.automatic, to: destination) }
+        await #expect(throws: ConversationServiceError.disconnected) { try await store.saveAvatar(.fallback, to: destination) }
         #expect(service.saves == 0)
         #expect(await store.connect(connection))
         #expect(service.saves == 0)
-        try await store.saveAvatar(.face(.init(shape: .drop, color: "#22c55e")), to: destination)
+        try await store.saveAvatar(testLook(shape: "flame", color: "#22c55e"), to: destination)
         #expect(service.saves == 1)
-        #expect(store.bots[0].face == BotFace(shape: .drop, color: "hsl(120 68% 58%)"))
+        #expect(store.bots[0].look == testLook(shape: "flame", color: "#22c55e"))
     }
 
     @Test(arguments: ["background", "transport", "reconnect"])
@@ -148,7 +148,7 @@ import BottoCore
         }
         #expect(destination.isCurrent(in: store))
         #expect(service.saves == 0)
-        try await store.saveAvatar(.automatic, to: destination)
+        try await store.saveAvatar(.fallback, to: destination)
         #expect(service.saves == 1)
     }
 
@@ -170,7 +170,7 @@ import BottoCore
         else { #expect(await store.connect(connection)) }
         #expect(destination.isCurrent(in: store))
         #expect(service.saves == 0)
-        try await store.saveAvatar(.automatic, to: destination)
+        try await store.saveAvatar(.fallback, to: destination)
         #expect(service.saves == 1)
     }
 
@@ -182,14 +182,14 @@ import BottoCore
         #expect(await store.connect(connection))
         let destination = try #require(store.avatarDestination(for: store.bots[0]))
         service.saveError = T3RPCError.timeout
-        await #expect(throws: T3RPCError.timeout) { try await store.saveAvatar(.automatic, to: destination) }
+        await #expect(throws: T3RPCError.timeout) { try await store.saveAvatar(.fallback, to: destination) }
         #expect(service.saves == 1)
         service.saveError = nil
         #expect(await store.connect(connection))
         await store.refresh()
         let reloaded = try #require(store.avatarDestination(for: store.bots[0]))
         #expect(service.saves == 1)
-        try await store.saveAvatar(.automatic, to: reloaded)
+        try await store.saveAvatar(.fallback, to: reloaded)
         #expect(service.saves == 2)
     }
 
@@ -200,15 +200,15 @@ import BottoCore
         defer { store.forgetConnection(); LocalHistory.remove(for: connection.id) }
         #expect(await store.connect(connection))
         let destination = try #require(store.avatarDestination(for: store.bots[0]))
-        service.profiles[0].appearance = BotAppearance(shape: .hexagon, color: "#ec4899")
+        service.profiles[0].look = testLook(shape: "toast", color: "#ec4899")
         let fresh = service.profiles
         await store.refresh()
-        await #expect(throws: ConversationServiceError.avatarConflict) { try await store.saveAvatar(.automatic, to: destination) }
+        await #expect(throws: ConversationServiceError.avatarConflict) { try await store.saveAvatar(.fallback, to: destination) }
         #expect(service.saves == 1 && service.mutations == 0)
         #expect(service.profiles == fresh)
         await store.refresh()
         let reloaded = try #require(store.avatarDestination(for: store.bots[0]))
-        try await store.saveAvatar(.automatic, to: reloaded)
+        try await store.saveAvatar(.fallback, to: reloaded)
         #expect(service.saves == 2 && service.mutations == 1)
     }
 
@@ -222,16 +222,16 @@ import BottoCore
         let visible = store.bots
         service.failRoster = true
         await #expect(throws: ConversationServiceError.avatarRefresh) {
-            try await store.saveAvatar(.face(.init(shape: .drop, color: "#22c55e")), to: destination)
+            try await store.saveAvatar(testLook(shape: "flame", color: "#22c55e"), to: destination)
         }
         #expect(service.saves == 1 && service.mutations == 1)
-        #expect(service.profiles[0].face == BotFace(shape: .drop, color: "hsl(120 68% 58%)"))
+        #expect(service.profiles[0].look == testLook(shape: "flame", color: "#22c55e"))
         #expect(store.bots == visible)
         service.failRoster = false
         #expect(await store.connect(connection))
         await store.refresh()
         #expect(service.saves == 1 && service.mutations == 1)
-        #expect(store.bots[0].face == BotFace(shape: .drop, color: "hsl(120 68% 58%)"))
+        #expect(store.bots[0].look == testLook(shape: "flame", color: "#22c55e"))
     }
 
     @Test func duplicateAvatarSaveCannotWriteWhileFirstSaveAwaitsRosterPublication() async throws {
@@ -242,15 +242,15 @@ import BottoCore
         #expect(await store.connect(connection))
         let destination = try #require(store.avatarDestination(for: store.bots[0]))
         service.holdRoster = true
-        let save = Task { try await store.saveAvatar(.face(.init(shape: .drop, color: "#22c55e")), to: destination) }
+        let save = Task { try await store.saveAvatar(testLook(shape: "flame", color: "#22c55e"), to: destination) }
         try await avatarEventually { !service.pendingRosters.isEmpty }
         await #expect(throws: ConversationServiceError.avatarConflict) {
-            try await store.saveAvatar(.automatic, to: destination)
+            try await store.saveAvatar(.fallback, to: destination)
         }
         #expect(service.saves == 1 && service.mutations == 1)
         service.holdRoster = false; service.releaseRosters()
         try await save.value
-        #expect(store.bots[0].face == BotFace(shape: .drop, color: "hsl(120 68% 58%)"))
+        #expect(store.bots[0].look == testLook(shape: "flame", color: "#22c55e"))
         #expect(service.saves == 1 && service.mutations == 1)
     }
 
@@ -263,7 +263,7 @@ import BottoCore
         let destination = try #require(store.avatarDestination(for: store.bots[0]))
         let original = service.profiles
         service.targetReadError = T3RPCError.timeout
-        await #expect(throws: T3RPCError.timeout) { try await store.saveAvatar(.automatic, to: destination) }
+        await #expect(throws: T3RPCError.timeout) { try await store.saveAvatar(.fallback, to: destination) }
         #expect(service.saves == 1 && service.mutations == 0)
         #expect(service.profiles == original)
         service.targetReadError = nil
@@ -271,7 +271,7 @@ import BottoCore
         await store.refresh()
         let reloaded = try #require(store.avatarDestination(for: store.bots[0]))
         #expect(service.saves == 1 && service.mutations == 0)
-        try await store.saveAvatar(.automatic, to: reloaded)
+        try await store.saveAvatar(.fallback, to: reloaded)
         #expect(service.saves == 2 && service.mutations == 1)
     }
 
@@ -284,7 +284,7 @@ import BottoCore
         let destination = try #require(store.avatarDestination(for: store.bots[0]))
         let original = service.profiles
         service.holdTargetRead = true
-        let save = Task { try await store.saveAvatar(.automatic, to: destination) }
+        let save = Task { try await store.saveAvatar(.fallback, to: destination) }
         try await avatarEventually { service.pendingTargetRead != nil }
         await store.setActive(false)
         service.holdTargetRead = false
@@ -295,7 +295,7 @@ import BottoCore
         #expect(service.profiles == original)
         #expect(destination.isCurrent(in: store))
         if !reconnect { #expect(await store.connect(connection)) }
-        try await store.saveAvatar(.automatic, to: destination)
+        try await store.saveAvatar(.fallback, to: destination)
         #expect(service.saves == 2 && service.mutations == 1)
     }
 
@@ -323,14 +323,14 @@ import BottoCore
             #expect(await store.connect(connection))
         }
         #expect(!destination.isCurrent(in: store))
-        await #expect(throws: ConversationServiceError.disconnected) { try await store.saveAvatar(.automatic, to: destination) }
+        await #expect(throws: ConversationServiceError.disconnected) { try await store.saveAvatar(.fallback, to: destination) }
         #expect(service.saves == 0)
         #expect(await store.connect(original))
         #expect(!destination.isCurrent(in: store))
-        await #expect(throws: ConversationServiceError.disconnected) { try await store.saveAvatar(.automatic, to: destination) }
+        await #expect(throws: ConversationServiceError.disconnected) { try await store.saveAvatar(.fallback, to: destination) }
         #expect(service.saves == 0)
         let reopened = try #require(store.avatarDestination(for: store.bots[0]))
-        try await store.saveAvatar(.automatic, to: reopened)
+        try await store.saveAvatar(.fallback, to: reopened)
         #expect(service.saves == 1)
     }
 
@@ -356,10 +356,10 @@ import BottoCore
         #expect(!destination.isCurrent(in: store))
         service.onEvent?(.configuration(original))
         #expect(!destination.isCurrent(in: store))
-        await #expect(throws: ConversationServiceError.disconnected) { try await store.saveAvatar(.automatic, to: destination) }
+        await #expect(throws: ConversationServiceError.disconnected) { try await store.saveAvatar(.fallback, to: destination) }
         #expect(service.saves == 0)
         let reopened = try #require(store.avatarDestination(for: store.bots[0]))
-        try await store.saveAvatar(.automatic, to: reopened)
+        try await store.saveAvatar(.fallback, to: reopened)
         #expect(service.saves == 1)
     }
 
@@ -377,7 +377,7 @@ import BottoCore
         #expect(service.saves == 0)
         service.connectError = nil
         #expect(await store.connect(original))
-        try await store.saveAvatar(.automatic, to: destination)
+        try await store.saveAvatar(.fallback, to: destination)
         #expect(service.saves == 1)
     }
 
@@ -388,18 +388,18 @@ import BottoCore
         defer { store.forgetConnection(); LocalHistory.remove(for: connection.id) }
         #expect(await store.connect(connection))
         let destination = try #require(store.avatarDestination(for: store.bots[0]))
-        try await store.saveAvatar(.face(.init(shape: .drop, color: "#22c55e")), to: destination)
-        #expect(store.bots[0].face == BotFace(shape: .drop, color: "hsl(120 68% 58%)"))
+        try await store.saveAvatar(testLook(shape: "flame", color: "#22c55e"), to: destination)
+        #expect(store.bots[0].look == testLook(shape: "flame", color: "#22c55e"))
         #expect(service.saves == 1 && store.notice == nil)
         let character = try #require(store.avatarDestination(for: store.bots[0]))
-        try await store.saveAvatar(.geometry(DemoBotService.sampleCharacter, color: .value("#22c55e")), to: character)
-        #expect(store.bots[0].appearance?.rawShape == DemoBotService.sampleCharacter.recipe)
-        #expect(store.bots[0].appearance?.geometry == DemoBotService.sampleCharacter)
-        #expect(store.bots[0].appearance?.color == "hsl(120 68% 58%)")
-        #expect(service.profiles[0].appearance == store.bots[0].appearance && service.saves == 2)
+        try await store.saveAvatar(BotLook(shape: "custom", definition: DemoBotService.sampleCharacter, color: "#22c55e", origin: "chosen"), to: character)
+        #expect(store.bots[0].look?.shape == "custom")
+        #expect(store.bots[0].look?.definition == DemoBotService.sampleCharacter)
+        #expect(store.bots[0].look?.color == "#22c55e")
+        #expect(service.profiles[0].look == store.bots[0].look && service.saves == 2)
         await store.setActive(false)
         await #expect(throws: ConversationServiceError.disconnected) {
-            try await store.saveAvatar(.automatic, to: character)
+            try await store.saveAvatar(.fallback, to: character)
         }
         #expect(service.saves == 2)
     }
@@ -414,7 +414,7 @@ import BottoCore
         #expect(await store.connect(first))
         let destination = try #require(store.avatarDestination(for: store.bots[0]))
         service.holdSave = true
-        let save = Task { try await store.saveAvatar(.face(.init(shape: .hexagon, color: "#ec4899")), to: destination) }
+        let save = Task { try await store.saveAvatar(testLook(shape: "toast", color: "#ec4899"), to: destination) }
         try await avatarEventually { service.pendingSave != nil }
         switch retirement {
         case "cancel": save.cancel()
@@ -447,7 +447,7 @@ import BottoCore
         #expect(await store.connect(connection))
         let destination = try #require(store.avatarDestination(for: store.bots[0]))
         service.failRosterAfterSave = true
-        await #expect(throws: ConversationServiceError.avatarRefresh) { try await store.saveAvatar(.automatic, to: destination) }
+        await #expect(throws: ConversationServiceError.avatarRefresh) { try await store.saveAvatar(.fallback, to: destination) }
         #expect(service.saves == 1)
     }
 }
@@ -489,7 +489,7 @@ import BottoCore
     func downloadArtifact(_ attachment: ChatAttachment, access: ConversationAccess) async throws -> DownloadedArtifact { throw T3ServiceError.unsupported }
 
     var onEvent: ((BotServiceEvent) -> Void)?
-    var profiles = [BotProfile(id: "shared", name: "Shared", appearance: BotAppearance(), hasAvatar: false, lookRevision: 1)]
+    var profiles = [BotProfile(id: "shared", name: "Shared", look: testLook(), hasAvatar: false, lookRevision: 1)]
     var holdRoster = false
     var failRoster = false
     var failRosterAfterSave = false
@@ -522,7 +522,7 @@ import BottoCore
         if let description = edit.description { profiles[index].description = description }
         return profiles[index]
     }
-    func setAvatar(_ choice: BotAvatarChoice, for bot: BotProfile) async throws -> BotProfile {
+    func setLook(_ choice: BotLook, for bot: BotProfile) async throws -> BotProfile {
         saves += 1
         // Mirror the real service's fresh target read and prewrite connection fence.
         let owner = connectionGeneration
@@ -532,12 +532,12 @@ import BottoCore
         let matches = profiles.indices.filter { profiles[$0].id == bot.id }
         guard matches.count == 1, let index = matches.first else { throw ConversationServiceError.profileUnavailable }
         let fresh = profiles[index]
-        guard (fresh.appearance ?? BotAppearance()) == (bot.appearance ?? BotAppearance()) else {
+        guard (fresh.look ?? testLook()) == (bot.look ?? testLook()) else {
             throw ConversationServiceError.avatarConflict
         }
         if let saveError { throw saveError }
         mutations += 1
-        profiles[index].appearance = choice.applying(to: fresh.appearance ?? BotAppearance())
+        profiles[index].look = choice
         profiles[index].lookRevision = (fresh.lookRevision ?? 0) + 1
         if failRosterAfterSave { failRoster = true }
         let saved = profiles[index]

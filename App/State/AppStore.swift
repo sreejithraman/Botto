@@ -664,9 +664,9 @@ import BottoCore
     private var settingUpT3Bot: UUID?
 
     /// The first-run page: names the bot and its main space and keeps the face.
-    func setUpT3Bot(name: String, face: BotFace) async throws {
+    func setUpT3Bot(name: String, look: BotLook) async throws {
         settingUpT3Bot = configuration?.id
-        try await withT3Service { try await $0.setUpBot(name: name, face: face) }
+        try await withT3Service { try await $0.setUpBot(name: name, look: look) }
         _ = await refreshBots()
         settingUpT3Bot = nil
     }
@@ -773,7 +773,7 @@ import BottoCore
                                  installID: configuration.installID.map { Data($0.utf8) }, demo: isDemo)
     }
 
-    func saveAvatar(_ choice: BotAvatarChoice, to destination: AvatarDestination) async throws {
+    func saveAvatar(_ choice: BotLook, to destination: AvatarDestination) async throws {
         let owner = generation, recovery = attachmentRecoveryGeneration
         try validateAvatarDestination(destination, connection: owner, recovery: recovery)
         let id = destination.profile.id
@@ -782,7 +782,7 @@ import BottoCore
         avatarSaves[id] = attempt
         defer { if avatarSaves[id] == attempt { avatarSaves[id] = nil } }
         // The service revalidates the original avatar metadata before making one mutation.
-        _ = try await service.setAvatar(choice, for: destination.profile)
+        _ = try await service.setLook(choice, for: destination.profile)
         try validateAvatarDestination(destination, connection: owner, recovery: recovery)
         // Use the existing publication fence: an older inbox read cannot erase a saved face.
         let published = await refreshBots()

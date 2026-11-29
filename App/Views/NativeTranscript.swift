@@ -52,10 +52,10 @@ struct NativeTranscriptEmptyDisplay: Equatable {
         func bytes(_ value: String?) -> Data? { value.map { Data($0.utf8) } }
         return lhs.opening == rhs.opening && lhs.connected == rhs.connected &&
             lhs.presentation == rhs.presentation && a == b &&
-            [a.id, a.name, a.emoji, a.description, a.preview, a.model, a.appearance?.rawShape,
-             a.appearance?.color, a.appearance?.expression].map(bytes) ==
-            [b.id, b.name, b.emoji, b.description, b.preview, b.model, b.appearance?.rawShape,
-             b.appearance?.color, b.appearance?.expression].map(bytes)
+            [a.id, a.name, a.emoji, a.description, a.preview, a.model, a.look?.shape,
+             a.look?.color, a.look?.mood].map(bytes) ==
+            [b.id, b.name, b.emoji, b.description, b.preview, b.model, b.look?.shape,
+             b.look?.color, b.look?.mood].map(bytes)
     }
 }
 struct NativeTranscriptContext: Equatable {

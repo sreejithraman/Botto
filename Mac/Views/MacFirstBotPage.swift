@@ -4,7 +4,7 @@ import SwiftUI
 /// What someone has picked on the first-run page so far. The window owns it, so a dropped connection keeps it.
 struct MacFirstBotDraft: Equatable {
     var name = ""
-    var face: BotFace?
+    var look: BotLook? = BotLook.roll()
 }
 
 /// First run: the bot gets a name, which its main space shares, and a face.
@@ -21,14 +21,17 @@ struct MacFirstBotPage: View {
         let typed = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
         return typed.isEmpty ? bot.name : typed
     }
-    private var face: BotFace { draft.face ?? (bot.appearance ?? BotAppearance()).face(for: bot.id) }
-    private var appearance: BotAppearance { BotAvatarChoice.face(face).appearance }
+    private var look: BotLook { draft.look ?? bot.look ?? BotLook.fallback }
+    private var shapesForPicker: [BotLook.CatalogEntry] {
+        ["egg", "jelly", "bot", "popsicle", "witch-hat", "toast", "cloud", "flame"].compactMap { id in BotLook.catalog.first { $0.id == id } }
+    }
+
 
     var body: some View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(spacing: 0) {
-                    MacBotAvatarView(profileID: bot.id, appearance: appearance, activity: saving ? .thinking : .idle)
+                    MacBotAvatarView(profileID: bot.id, look: look, activity: saving ? .thinking : .idle)
                         .frame(width: 124, height: 124)
                     Text("Meet your new bot")
                         .font(MacTheme.rounded(.largeTitle, weight: .heavy))
@@ -86,28 +89,28 @@ struct MacFirstBotPage: View {
 
     private var shapes: some View {
         HStack(spacing: 6) {
-            ForEach(BotAvatarShape.pickerCases) { shape in
-                let selected = face.shape == shape
-                Button { draft.face = BotFace(shape: shape, color: face.color) } label: {
-                    MacBotAvatarView(profileID: bot.id, appearance: BotAppearance(shape: shape, color: face.color), animated: false)
+            ForEach(shapesForPicker, id: \.id) { shape in
+                let selected = look.shape == shape.id
+                Button { draft.look = look.choosing(shape: shape) } label: {
+                    MacBotAvatarView(profileID: bot.id, look: look.choosing(shape: shape), animated: false)
                         .frame(width: 40, height: 40)
                         .padding(6)
                         .background(selected ? MacTheme.selection : .clear, in: .rect(cornerRadius: 14))
                         .contentShape(.rect(cornerRadius: 14))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(shape.rawValue.capitalized) face")
+                .accessibilityLabel("\(shape.name) face")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
     }
 
     private var colors: some View {
-        let current = BotAvatarColors.preset(for: face.color)?.id
+        let current = look.color
         return HStack(spacing: 11) {
-            ForEach(BotAvatarColors.presets) { preset in
-                let selected = current == preset.id
-                Button { draft.face = BotFace(shape: face.shape, color: preset.hex) } label: {
+            ForEach(BotLook.palette, id: \.id) { preset in
+                let selected = current == preset.hex
+                Button { draft.look = look.choosing(color: preset.hex) } label: {
                     Circle()
                         .fill(Color(hex: preset.hex))
                         .frame(width: 24, height: 24)
@@ -128,7 +131,7 @@ struct MacFirstBotPage: View {
         Task {
             defer { saving = false }
             do {
-                try await store.setUpBot(name: name, face: face)
+                try await store.setUpBot(name: name, look: look)
                 draft = MacFirstBotDraft()
             } catch { self.error = T3FirstRun.message(for: error) }
         }

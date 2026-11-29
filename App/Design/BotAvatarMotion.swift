@@ -43,16 +43,16 @@ struct BotAvatarMotion: View {
     @State private var model = BotAvatarRenderModel()
 
     var body: some View {
-        let geometry = profile.appearance?.geometry ?? BotAvatarCatalog.geometry(for: profile.face.shape)
+        let geometry = (profile.look ?? .fallback).displayDefinition
         let drawing = model.drawing(for: geometry)
         let reaction = BotCharacterFrame.resolve(elapsed: still ? .infinity : max(0, model.date.timeIntervalSince(presentation.enteredAt)),
                                                  activity: presentation.activity, still: still)
         Group {
             if let (asset, frame) = drawing {
-                BotAvatarCanvas(asset: asset, frame: frame, color: profile.face.color,
+                BotAvatarCanvas(asset: asset, frame: frame, color: (profile.look ?? .fallback).displayColor,
                                 eyes: BotAvatarActivityStyle.eyes(profile: profile, activity: presentation.activity))
                     .overlay {
-                        BotAvatarActivityCue(shape: profile.face.shape, size: size, activity: presentation.activity,
+                        BotAvatarActivityCue(shape: (profile.look ?? .fallback).shape, size: size, activity: presentation.activity,
                             frame: reaction, minimumCueTop: minimumCueTop,
                             placement: BotAvatarContourPlacement(asset: asset, frame: frame))
                     }
@@ -81,23 +81,23 @@ struct BotAvatarMotion: View {
 struct BotAvatarPlayback: Equatable {
     let profileID: String
     let geometry: BotAvatarGeometry
-    let fallback: BotAvatarShape
+    let fallback: String
     let expression: String?
     let staticPresentation: BotAvatarPresentation?
     let still: Bool
 
     init(profile: BotProfile, presentation: BotAvatarPresentation, still: Bool) {
         profileID = profile.id
-        geometry = profile.appearance?.geometry ?? BotAvatarCatalog.geometry(for: profile.face.shape)
-        fallback = profile.face.shape
-        expression = profile.appearance?.expression
+        geometry = (profile.look ?? .fallback).displayDefinition
+        fallback = (profile.look ?? .fallback).shape
+        expression = profile.look?.mood
         staticPresentation = still ? presentation : nil
         self.still = still
     }
 }
 
 struct BotAvatarActivityCue: View {
-    let shape: BotAvatarShape
+    let shape: String
     let size: CGFloat
     let activity: BotMotionActivity
     var frame = BotCharacterFrame()
@@ -267,8 +267,8 @@ enum BotActivityCueCorner {
 struct BotAvatarContourPlacement {
     private let paths: [(Path, Bool)]
     private let center: CGPoint
-    @MainActor init(shape: BotAvatarShape) {
-        if let asset = BotAvatarRenderCache.shared.asset(for: BotAvatarCatalog.geometry(for: shape)) {
+    @MainActor init(shape: String) {
+        if let asset = BotAvatarRenderCache.shared.asset(for: BotLook.catalog.first { $0.id == shape }?.definition ?? BotLook.signature.definition) {
             self.init(asset: asset, frame: asset.source.restingFrame)
         } else {
             self.init(paths: [])

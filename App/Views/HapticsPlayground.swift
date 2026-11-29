@@ -9,7 +9,7 @@ struct HapticsPlayground: View {
     @State private var presentation = BotAvatarPresentation.idle
     @State private var showsSheet = false
     private let bot = BotProfile(id: "haptics-milo", name: "Milo",
-                                appearance: BotAppearance(shape: .squircle, color: "#8b5cf6"))
+                                look: BotLook(shape: "bot", color: "#8b5cf6"))
 
     var body: some View {
         NavigationStack {

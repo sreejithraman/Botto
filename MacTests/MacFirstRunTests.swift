@@ -70,7 +70,7 @@ import Testing
         // A failed rename keeps the page up to try again, through a reconnection too. The choices are already safe.
         host.failsRename = true
         await #expect(throws: ConversationServiceError.uncertain) {
-            try await store.setUpBot(name: "Miso", face: BotFace(shape: .drop, color: "#38bdf8"))
+            try await store.setUpBot(name: "Miso", look: BotLook(shape: "flame", definition: BotLook.catalog.first { $0.id == "flame" }!.definition, color: "#38bdf8", origin: "chosen"))
         }
         #expect(host.manifest.displayName == "Miso")
         #expect(store.needsBotSetup)
@@ -80,16 +80,17 @@ import Testing
         #expect(store.needsBotSetup)
 
         host.failsRename = false
-        try await store.setUpBot(name: "  Miso ", face: BotFace(shape: .drop, color: "#38bdf8"))
+        try await store.setUpBot(name: "  Miso ", look: BotLook(shape: "flame", definition: BotLook.catalog.first { $0.id == "flame" }!.definition, color: "#38bdf8", origin: "chosen"))
         #expect(!store.needsBotSetup)
         #expect(store.bot?.name == "Miso")
-        #expect(store.bot?.appearance?.shape == .drop)
+        #expect(store.bot?.look?.shape == "flame")
         #expect(store.channels.first(where: \.isMain)?.displayTitle == "Miso")
         // What bot.json holds.
         let saved = try JSONDecoder().decode(T3BotManifest.self, from: Data(T3BotBootstrap.manifestJSON(host.manifest).utf8))
         #expect(saved.displayName == "Miso")
-        #expect(saved.avatar?.shape == .drop)
-        #expect(saved.avatar?.color == BotAvatarColors.preset(for: "#38bdf8")?.shared)
+        #expect(saved.look?.shape == "flame")
+        #expect(saved.avatar?.color == "#38bdf8")
+        #expect(saved.avatar?.rawShape == BotLook.catalog.first { $0.id == "flame" }!.definition.recipe)
         #expect(saved.mainThreadID == "main-space")
 
         // Launching again finds it all done.
@@ -103,7 +104,10 @@ import Testing
     @Test func keepingTheOfferedNameStillFinishesSetup() async throws {
         let host = FirstRunHost()
         let store = try await connected(to: host)
-        try await store.setUpBot(name: "Botto", face: BotFace(shape: .circle, color: "#22c55e"))
+        let proposed = BotLook.roll()
+        try await store.setUpBot(name: "Botto", look: proposed)
+        #expect(host.manifest.look == proposed)
+        #expect(host.manifest.look?.origin == "random")
         // The rename, even to the same title, is what tells other connected devices.
         #expect(host.renames == ["main-space": "Botto"])
         #expect(!store.needsBotSetup)
@@ -114,7 +118,7 @@ import Testing
         let store = try await connected(to: host)
         #expect(store.needsBotSetup)
         #expect(store.selectedChannelID == nil)
-        try await store.setUpBot(name: "Miso", face: BotFace(shape: .drop, color: "#38bdf8"))
+        try await store.setUpBot(name: "Miso", look: BotLook(shape: "flame", definition: BotLook.catalog.first { $0.id == "flame" }!.definition, color: "#38bdf8", origin: "chosen"))
         #expect(store.selectedChannelID == "main-space")
         #expect(store.selectedChannel?.displayTitle == "Miso")
     }
@@ -130,7 +134,7 @@ import Testing
         #expect(!store.canStartSpace)
         // The bot can be named before anything can answer.
         #expect(store.needsBotSetup)
-        try await store.setUpBot(name: "Miso", face: BotFace(shape: .drop, color: "#38bdf8"))
+        try await store.setUpBot(name: "Miso", look: BotLook(shape: "flame", definition: BotLook.catalog.first { $0.id == "flame" }!.definition, color: "#38bdf8", origin: "chosen"))
         #expect(!store.needsBotSetup)
         #expect(store.channels.isEmpty)
 
@@ -454,7 +458,7 @@ private actor StartupPairingAttempts {
     func connect(configuration: ConnectionConfiguration) async throws -> ServerInfo { .init(version: "fixture", installID: "mac") }
     func disconnect() {}
     func bots() async throws -> [BotProfile] {
-        [.init(id: profile.text, name: manifest.displayName, appearance: manifest.avatar)]
+        [.init(id: profile.text, name: manifest.displayName, appearance: manifest.avatar, look: manifest.look)]
     }
     func loadBotBrain() async throws -> T3BotBrainSnapshot {
         .init(manifest: manifest, soulMarkdown: "", memoryMarkdown: "", skills: [], workspaceRoot: "/host/.botto/bots/main")
@@ -528,7 +532,7 @@ private actor StartupPairingAttempts {
     func downloadArtifact(_ attachment: ChatAttachment, access: ConversationAccess) async throws -> DownloadedArtifact {
         throw T3ServiceError.unsupported
     }
-    func setAvatar(_ choice: BotAvatarChoice, for bot: BotProfile) async throws -> BotProfile { throw T3ServiceError.unsupported }
+    func setLook(_ look: BotLook, for bot: BotProfile) async throws -> BotProfile { throw T3ServiceError.unsupported }
     func recentConversationHistory(_ identity: SessionIdentity) async throws -> ConversationHistoryWindow? { nil }
     func replaceQueuedMessage(_ message: QueuedMessage, text: String, access: ConversationAccess,
                               operationID: UUID) async throws -> MutationReceipt { throw T3ServiceError.unsupported }

@@ -179,7 +179,7 @@ private struct MacBottoHero: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            MacBotAvatarView(profileID: store.bot?.id ?? "main", appearance: store.bot?.appearance,
+            MacBotAvatarView(profileID: store.bot?.id ?? "main", look: store.bot?.look,
                              activity: MacAvatarActivity(status: store.botStatus))
                 .frame(width: 104, height: 104)
             TextField("Name", text: $name)
@@ -265,38 +265,36 @@ private struct MacLookEditor: View {
     @State private var error: String?
     @State private var saving = false
 
-    private var face: BotFace? {
-        store.bot.map { ($0.appearance ?? BotAppearance()).face(for: $0.id) }
-    }
+    private var look: BotLook { store.bot?.look ?? BotLook.fallback }
+
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                MacBotAvatarView(profileID: store.bot?.id ?? "main", appearance: store.bot?.appearance)
+                MacBotAvatarView(profileID: store.bot?.id ?? "main", look: store.bot?.look)
                     .frame(width: 110, height: 110)
                     .frame(maxWidth: .infinity)
                 Text("Shape").font(.body.weight(.semibold))
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 56), spacing: 10)], spacing: 10) {
-                    ForEach(BotAvatarShape.pickerCases) { shape in
-                        Button { choose(.edit(BotAvatarEdit(shape: shape))) } label: {
+                    ForEach(BotLook.catalog, id: \.id) { shape in
+                        Button { choose(look.choosing(shape: shape)) } label: {
                             MacBotAvatarView(profileID: store.bot?.id ?? "main",
-                                             appearance: BotAvatarChoice.edit(BotAvatarEdit(shape: shape))
-                                                .applying(to: store.bot?.appearance ?? BotAppearance()),
+                                             look: look.choosing(shape: shape),
                                              animated: false)
                                 .frame(width: 44, height: 44)
                                 .padding(6)
-                                .background(face?.shape == shape ? MacTheme.selection : .clear, in: .rect(cornerRadius: 14))
+                                .background(look.shape == shape.id ? MacTheme.selection : .clear, in: .rect(cornerRadius: 14))
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(shape.rawValue.capitalized)
-                        .accessibilityAddTraits(face?.shape == shape ? .isSelected : [])
+                        .accessibilityLabel(shape.name)
+                        .accessibilityAddTraits(look.shape == shape.id ? .isSelected : [])
                     }
                 }
                 Text("Color").font(.body.weight(.semibold))
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 30), spacing: 10)], spacing: 10) {
-                    ForEach(BotAvatarColors.presets) { preset in
-                        let selected = face.map { BotAvatarColors.preset(for: $0.color)?.id == preset.id } ?? false
-                        Button { choose(.edit(BotAvatarEdit(shape: face?.shape, color: .value(preset.shared)))) } label: {
+                    ForEach(BotLook.palette, id: \.id) { preset in
+                        let selected = look.color == preset.hex
+                        Button { choose(look.choosing(color: preset.hex)) } label: {
                             Circle()
                                 .fill(Color(hex: preset.hex))
                                 .frame(width: 26, height: 26)
@@ -315,13 +313,13 @@ private struct MacLookEditor: View {
         .navigationTitle("Look")
     }
 
-    private func choose(_ choice: BotAvatarChoice) {
+    private func choose(_ look: BotLook) {
         guard !saving else { return }
         saving = true
         error = nil
         Task {
             defer { saving = false }
-            do { try await store.setLook(choice) } catch { self.error = error.localizedDescription }
+            do { try await store.setLook(look) } catch { self.error = error.localizedDescription }
         }
     }
 }

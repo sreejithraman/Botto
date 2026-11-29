@@ -124,43 +124,6 @@ import BottoCore
     }
 
     @Test(arguments: [
-        (0.0, "hsl(0 68% 58%)"), (14.99, "hsl(0 68% 58%)"), (15, "hsl(30 68% 58%)"),
-        (44.9, "hsl(30 68% 58%)"), (45, "hsl(60 68% 58%)"), (344.9, "hsl(330 68% 58%)"),
-        (345, "hsl(0 68% 58%)"), (360, "hsl(0 68% 58%)"), (-30, "hsl(330 68% 58%)"),
-        (-735, "hsl(0 68% 58%)"), (750, "hsl(30 68% 58%)"),
-        (Double.nan, "hsl(0 68% 58%)"), (Double.infinity, "hsl(0 68% 58%)"),
-        (-Double.infinity, "hsl(0 68% 58%)")
-    ])
-    func generatedHSLHuesChooseNearestSharedPreset(hue: Double, expected: String) {
-        #expect(BotAvatarColors.presetColor(hue: hue) == expected)
-    }
-
-    @Test(arguments: [
-        (0.0, "hsl(330 68% 58%)"), (30, "hsl(0 68% 58%)"),
-        (60, "hsl(30 68% 58%)"), (90, "hsl(60 68% 58%)"),
-        (120, "hsl(60 68% 58%)"), (150, "hsl(120 68% 58%)"),
-        (180, "hsl(180 68% 58%)"), (210, "hsl(180 68% 58%)"),
-        (240, "hsl(210 68% 58%)"), (270, "hsl(240 68% 58%)"),
-        (300, "hsl(270 68% 58%)"), (330, "hsl(300 68% 58%)"),
-        (-30, "hsl(300 68% 58%)"), (390, "hsl(0 68% 58%)")
-    ])
-    func blobatarHuesUseVisibleSRGBFamily(hue: Double, expected: String) {
-        // Reference: Blobatar 2.0.0 toHex({l:.7,c:.12,h}) gives #da7d9b at 0,
-        // #d58b4b at 60, #09b2c7 at 210, #aa8dde at 300; their HSL families differ.
-        #expect(BotAvatarColors.blobatarColor(hue: hue) == expected)
-    }
-
-    @Test func generatedColorsHandleExtremeInputsWithoutTraps() {
-        for hue in [Double.greatestFiniteMagnitude, -Double.greatestFiniteMagnitude] {
-            #expect(BotAvatarColors.presets.map(\.shared).contains(BotAvatarColors.presetColor(hue: hue)))
-            #expect(BotAvatarColors.presets.map(\.shared).contains(BotAvatarColors.blobatarColor(hue: hue)))
-        }
-        for hue in [Double.nan, Double.infinity, -Double.infinity] {
-            #expect(BotAvatarColors.blobatarColor(hue: hue) == "hsl(0 68% 58%)")
-        }
-    }
-
-    @Test(arguments: [
         ("black", "#000000"), ("silver", "#c0c0c0"), ("gray", "#808080"), ("grey", "#808080"),
         ("white", "#ffffff"), ("maroon", "#800000"), ("red", "#ff0000"), ("purple", "#800080"),
         ("fuchsia", "#ff00ff"), ("magenta", "#ff00ff"), ("green", "#008000"), ("lime", "#00ff00"),

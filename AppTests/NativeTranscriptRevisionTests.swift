@@ -113,7 +113,7 @@ import BottoCore
         let controller = try #require(revisionController(fixture.host))
         let old = try #require((controller.collection.cellForItem(at: IndexPath(item: 0, section: 0)) as? NativeTranscriptCell)?.exposure)
         service.profile.name = "Renamed Milo"
-        service.profile.appearance = .init(shape: .triangle, color: "#ef4444", expression: "happy")
+        service.profile.look = .init(shape: "witch-hat", color: "#ef4444", mood: "happy")
         service.profile.lookRevision = 2
         await store.refresh()
         fixture.profile.bot = try #require(store.selectedBot)
@@ -125,7 +125,7 @@ import BottoCore
         let renamed = try #require((controller.collection.cellForItem(at: IndexPath(item: 0, section: 0)) as? NativeTranscriptCell)?.exposure)
         // Appearance-only refresh has no visible text change to accidentally
         // force reconfiguration. It must still replace the empty row payload.
-        service.profile.appearance = .init(shape: .cloud, color: "#22c55e", expression: "focused")
+        service.profile.look = .init(shape: "cloud", color: "#22c55e", mood: "focused")
         await store.refresh()
         fixture.profile.bot = try #require(store.selectedBot)
         try await revisionWait("same-name appearance refresh replaces its native hosted payload") { !renamed.isCurrent }
@@ -138,7 +138,7 @@ import BottoCore
         let streaming = NativeTranscriptRowValue.message(message, working: true, streaming: true)
         let formerTail = NativeTranscriptRowValue.message(message, working: true, streaming: false)
         #expect(streaming != formerTail && streaming.canContinueForeground(with: formerTail))
-        var profile = BotProfile(id: "same", name: "é", appearance: .init(shape: .circle, color: "#ef4444"))
+        var profile = BotProfile(id: "same", name: "é", look: .init(shape: "egg", color: "#ef4444"))
         let original = NativeTranscriptEmptyDisplay(profile: profile, opening: false, connected: true)
         profile.name = "e\u{301}"
         #expect(original != .init(profile: profile, opening: false, connected: true))

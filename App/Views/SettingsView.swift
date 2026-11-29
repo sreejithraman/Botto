@@ -182,9 +182,6 @@ private struct OpenSourceLicensesView: View {
                     Text("Bloub · MIT License").font(.title2.weight(.bold))
                     Text(resource("Bloub", fileExtension: "txt", subdirectory: "LICENSES")).font(.subheadline).textSelection(.enabled)
                     Divider()
-                    Text("Blobatar · MIT License").font(.title2.weight(.bold))
-                    Text(resource("Blobatar", fileExtension: "txt", subdirectory: "LICENSES")).font(.subheadline).textSelection(.enabled)
-                    Divider()
                     Text("Diagram rendering").font(.title2.weight(.bold))
                     NavigationLink("Pele · MIT and ISC licenses") {
                         ScrollView {

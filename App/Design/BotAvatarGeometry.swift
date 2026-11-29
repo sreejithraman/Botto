@@ -5,9 +5,9 @@ import BottoCore
     let size: CGFloat
     let bodyBounds: CGRect
 
-    init(shape: BotAvatarShape, size: CGFloat, geometry: BotAvatarGeometry? = nil) {
+    init(shape: String, size: CGFloat, geometry: BotAvatarGeometry? = nil) {
         self.size = size
-        let fallback = BotAvatarCatalog.geometry(for: shape)
+        let fallback = BotLook.catalog.first { $0.id == shape }?.definition ?? BotLook.signature.definition
         let asset = BotAvatarRenderCache.shared.asset(for: geometry ?? fallback)
             ?? BotAvatarRenderCache.shared.asset(for: fallback)
         bodyBounds = (asset?.restingBounds ?? CGRect(x: 8, y: 8, width: 84, height: 84))
@@ -36,8 +36,8 @@ enum BotAvatarExpression: String, CaseIterable, Identifiable, Sendable {
 /// Static masks use the same projected resting slices as the live native painter.
 struct BotAvatarBody: Shape {
     private let canonicalPath: Path
-    @MainActor init(shape: BotAvatarShape, geometry: BotAvatarGeometry? = nil) {
-        let fallback = BotAvatarCatalog.geometry(for: shape)
+    @MainActor init(shape: String, geometry: BotAvatarGeometry? = nil) {
+        let fallback = BotLook.catalog.first { $0.id == shape }?.definition ?? BotLook.signature.definition
         let asset = BotAvatarRenderCache.shared.asset(for: geometry ?? fallback)
             ?? BotAvatarRenderCache.shared.asset(for: fallback)
         canonicalPath = asset.map { $0.bodyPath(in: $0.source.restingFrame) } ?? Path()

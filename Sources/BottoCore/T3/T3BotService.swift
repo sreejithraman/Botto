@@ -194,6 +194,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
             try await subscribeToShell(connected)
             try await bootstrap(connected)
             try? await refreshArchive(connected)
+            try await ensureLook(connected)
             // A host that can't hold a main space yet (no model, a refused command) still connects.
             try? await ensureMain(connected)
             try checkAttempt(attempt)
@@ -286,7 +287,11 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
         }
     }
 
-    public func bots() async throws -> [BotProfile] { [profile(try requireSession())] }
+    public func bots() async throws -> [BotProfile] {
+        let session = try requireSession()
+        try await ensureLook(session)
+        return [profile(session)]
+    }
 
 
     public func updateProfile(_ edit: BotProfileEdit, for bot: BotProfile) async throws -> BotProfile {
@@ -298,11 +303,10 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
         return profile(session)
     }
 
-    public func setAvatar(_ choice: BotAvatarChoice, for bot: BotProfile) async throws -> BotProfile {
+    public func setLook(_ look: BotLook, for bot: BotProfile) async throws -> BotProfile {
         let session = try requireSession(profile: ExactID(bot.id))
         try await editManifest(session) { manifest in
-            try choice.validate(current: manifest.avatar)
-            manifest.avatar = choice.applying(to: manifest.avatar ?? BotAppearance())
+            try await manifest.setValidatedLook(look)
         }
         return profile(session)
     }
@@ -333,11 +337,16 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
     }
 
     public func saveManifest(_ manifest: T3BotManifest) async throws {
-        try await editManifest(requireSession()) { current in
-            // The service owns the main space; an edit started before it existed must not drop it.
-            let main = current.mainThreadID
-            current = manifest
-            current.mainThreadID = main
+        let session = try requireSession()
+        let observed = session.manifest
+        try await editManifest(session) { current in
+            if current.displayName == observed.displayName { current.displayName = manifest.displayName }
+            if current.description == observed.description { current.description = manifest.description }
+            if manifest.look != observed.look, current.look == observed.look, let look = manifest.look {
+                try await current.setValidatedLook(look)
+            }
+            if current.providerInstanceID == observed.providerInstanceID { current.providerInstanceID = manifest.providerInstanceID }
+            if current.model == observed.model { current.model = manifest.model }
         }
     }
 
@@ -1025,16 +1034,37 @@ private extension T3BotService {
         }
     }
 
+    func ensureLook(_ session: Session) async throws {
+        func needsLook(_ manifest: T3BotManifest) throws -> Bool {
+            guard manifest.look == nil else { return false }
+            if manifest.avatar != nil || manifest.displayName != T3BotBootstrap.defaultManifest.displayName { return true }
+            return try directory(session).channels.contains(where: \.hasMessages)
+        }
+
+        guard try needsLook(session.manifest) else { return }
+        do {
+            try await editManifest(session) { manifest in
+                guard try needsLook(manifest) else { return }
+                let look = await BotLook.migrate(manifest.avatar) ?? BotLook.roll()
+                manifest.setLook(look, mirror: await look.mirrorV1())
+            }
+        } catch {
+            // A read-only workspace shows the signature look until a writer saves.
+            try check(session)
+            session.manifest = try await readManifest(session)
+        }
+    }
+
     func readManifest(_ session: Session) async throws -> T3BotManifest {
         guard let json = try await readFile("bot.json", in: session) else { throw T3ServiceError.invalidResponse }
         return try JSONDecoder().decode(T3BotManifest.self, from: Data(json.utf8))
     }
 
-    func editManifest(_ session: Session, update: @escaping @MainActor (inout T3BotManifest) throws -> Void) async throws {
+    func editManifest(_ session: Session, update: @escaping @MainActor (inout T3BotManifest) async throws -> Void) async throws {
         try await queueManifest(session) { service in
             var manifest = try await service.readManifest(session)
             let previous = manifest
-            try update(&manifest)
+            try await update(&manifest)
             manifest.displayName = try Self.name(manifest.displayName)
             // Looks, models and spaces never touch the prompt; only what it actually says about the bot does.
             // bot.json comes last, so a retry still sees what changed and writes the prompts again.
@@ -1044,7 +1074,11 @@ private extension T3BotService {
                 try await service.writeFile("AGENTS.md", contents: T3BotBootstrap.agentsMarkdown(manifest), in: session)
                 try await service.writeFile("CLAUDE.md", contents: T3BotBootstrap.claudeMarkdown(manifest), in: session)
             }
-            try await service.persistManifest(manifest, in: session)
+            if manifest != previous || service.unsettledPrompts.contains(session.profile) {
+                try await service.persistManifest(manifest, in: session)
+            } else {
+                session.manifest = manifest
+            }
             service.unsettledPrompts.remove(session.profile)
         }
     }
@@ -1262,7 +1296,7 @@ private extension T3BotService {
         return BotProfile(id: session.profile.text, name: session.manifest.displayName, description: session.manifest.description,
                           preview: latest?.preview ?? "", updatedAt: latest?.updatedAt, status: status,
                           isPinned: session.project["pinnedAt"] != .null, model: session.configuration.t3?.model,
-                          appearance: session.manifest.avatar, hasAvatar: false)
+                          appearance: session.manifest.avatar, look: session.manifest.look, hasAvatar: false)
     }
 
     func directory(_ session: Session) throws -> (directory: ConversationDirectory, channels: [T3ChannelSummary]) {

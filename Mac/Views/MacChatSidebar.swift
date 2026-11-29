@@ -221,7 +221,7 @@ struct MacSidebarFace: View {
     var body: some View {
         VStack(spacing: 6) {
             Button { if store.isConnected { store.showsInspector.toggle() } } label: {
-                MacBotAvatarView(profileID: store.bot?.id ?? "main", appearance: store.bot?.appearance, activity: activity)
+                MacBotAvatarView(profileID: store.bot?.id ?? "main", look: store.bot?.look, activity: activity)
                     .frame(width: 62, height: 62)
                     .contentShape(.circle)
             }
@@ -273,7 +273,7 @@ struct MacChatRow: View {
         Button(action: select) {
             HStack(alignment: isMain ? .center : .firstTextBaseline, spacing: 8) {
                 if let face {
-                    MacBotAvatarView(profileID: face.id, appearance: face.appearance, activity: MacAvatarActivity(status: chat.status))
+                    MacBotAvatarView(profileID: face.id, look: face.look, activity: MacAvatarActivity(status: chat.status))
                         .frame(width: 28, height: 28)
                         .accessibilityHidden(true)
                 }
