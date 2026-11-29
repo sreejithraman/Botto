@@ -10,10 +10,11 @@ extension BotAvatarVectorPath {
     var native: Path { Path(cgPath) }
 }
 
-nonisolated struct BotAvatarNativeAsset: Sendable {
+nonisolated final class BotAvatarNativeAsset: Sendable {
     let source: BotAvatarDrawingAsset
     let paths: [String: Path]
     let restingBounds: CGRect
+    @MainActor private lazy var restingBodyPath = mergedBodyPath(in: source.restingFrame)
 
     init(_ asset: BotAvatarDrawingAsset) {
         source = asset
@@ -31,9 +32,15 @@ nonisolated struct BotAvatarNativeAsset: Sendable {
         }
     }
 
-    func bodyPath(in frame: BotAvatarRenderFrame) -> Path {
+    @MainActor func bodyPath(in frame: BotAvatarRenderFrame) -> Path {
+        frame == source.restingFrame ? restingBodyPath : mergedBodyPath(in: frame)
+    }
+
+    private func mergedBodyPath(in frame: BotAvatarRenderFrame) -> Path {
         var path = Path()
-        for item in bodyPaths(in: frame) { path.addPath(item.path) }
+        for item in bodyPaths(in: frame) {
+            path = path.union(item.path.normalized(eoFill: item.evenOdd))
+        }
         return path
     }
 }
