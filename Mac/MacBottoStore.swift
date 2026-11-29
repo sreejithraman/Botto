@@ -12,8 +12,8 @@ final class MacBottoStore {
     private(set) var selectedChannelID: String?
     private(set) var openedConversation: OpenedConversation?
     private(set) var brain: T3BotBrainSnapshot?
-    private(set) var soulDraft: MacAutosaver?
-    private(set) var memoryDraft: MacAutosaver?
+    private(set) var soulDraft: ProseAutosaver?
+    private(set) var memoryDraft: ProseAutosaver?
     private var proseWorkspace: ProseWorkspace?
     var drafts: [String: String] = [:]
     let fresh = MacFreshDraft()
@@ -418,11 +418,11 @@ final class MacBottoStore {
                 memoryDraft?.refresh(snapshot.memoryMarkdown, revision: memoryRevision)
             } else {
                 proseWorkspace = scope
-                soulDraft = MacAutosaver(initial: snapshot.soulMarkdown) { [weak self] value, expected in
+                soulDraft = ProseAutosaver(initial: snapshot.soulMarkdown) { [weak self] value, expected in
                     guard let self, self.ownsProse(scope) else { throw T3ServiceError.disconnected }
                     try await self.saveSoul(value, replacing: expected)
                 }
-                memoryDraft = MacAutosaver(initial: snapshot.memoryMarkdown) { [weak self] value, expected in
+                memoryDraft = ProseAutosaver(initial: snapshot.memoryMarkdown) { [weak self] value, expected in
                     guard let self, self.ownsProse(scope) else { throw T3ServiceError.disconnected }
                     try await self.saveMemory(value, replacing: expected)
                 }

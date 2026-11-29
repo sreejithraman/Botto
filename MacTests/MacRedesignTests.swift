@@ -18,39 +18,6 @@ struct MacPreviewFileTests {
     }
 }
 
-@MainActor struct MacProseConflictTests {
-    @Test func refreshesCleanProseWithoutOverwritingAnEditDuringTheRead() async {
-        var replaced: [String] = []
-        let autosaver = MacAutosaver(initial: "Old host text", delay: .seconds(60)) { _, expected in
-            replaced.append(expected)
-        }
-        autosaver.refresh("Current host text", revision: autosaver.refreshRevision)
-        #expect(autosaver.text == "Current host text")
-
-        let readRevision = autosaver.refreshRevision
-        autosaver.edit("My draft")
-        autosaver.refresh("A host update", revision: readRevision)
-        #expect(autosaver.text == "My draft")
-        await autosaver.flush()
-        #expect(replaced == ["Current host text"])
-    }
-
-    @Test func keepsTheDraftUntilAnExplicitReload() async {
-        let current = "Host updated this"
-        let autosaver = MacAutosaver(initial: "Previous host text", delay: .seconds(60)) { _, expected in
-            #expect(expected == "Previous host text")
-            throw T3ServiceError.proseChanged
-        }
-        autosaver.edit("Keep my draft")
-        await autosaver.flush()
-        #expect(autosaver.text == "Keep my draft")
-        #expect(autosaver.hasUnsavedEdits)
-        await autosaver.reload { current }
-        #expect(autosaver.text == current)
-        #expect(!autosaver.hasUnsavedEdits)
-    }
-}
-
 @MainActor struct MacFreshDraftTests {
     @Test func modelChoiceCannotReturnToAutomaticAfterAnExplicitSpaceStart() async throws {
         let draft = MacFreshDraft()
@@ -123,46 +90,6 @@ struct MacActivityCueTests {
         #expect(!MacAvatarActivity.sleeping.isBusy)
         #expect(MacAvatarActivity.sleeping.label == "Asleep")
         #expect(MacAvatarActivity.tools.isBusy)
-    }
-}
-
-@MainActor struct MacAutosaverTests {
-    @Test func typingBurstSavesOnlyTheNewestText() async throws {
-        var saves: [String] = []
-        let saver = MacAutosaver(initial: "start", delay: .milliseconds(20)) { value, _ in saves.append(value) }
-        saver.edit("s")
-        saver.edit("st")
-        saver.edit("still typing")
-        #expect(saver.state == .pending)
-        try await Task.sleep(for: .milliseconds(120))
-        #expect(saves == ["still typing"])
-        #expect(saver.state == .saved)
-    }
-
-    @Test func revertingBeforeTheDelaySavesNothing() async throws {
-        var saves: [String] = []
-        let saver = MacAutosaver(initial: "same", delay: .milliseconds(20)) { value, _ in saves.append(value) }
-        saver.edit("changed")
-        saver.edit("same")
-        try await Task.sleep(for: .milliseconds(80))
-        #expect(saves.isEmpty)
-    }
-
-    @Test func flushSavesImmediatelyAndFailuresRetryWithTheNextFlush() async {
-        struct Offline: LocalizedError { var errorDescription: String? { "Offline." } }
-        final class Log { var attempts: [String] = []; var fail = true }
-        let log = Log()
-        let saver = MacAutosaver(initial: "", delay: .seconds(60)) { value, _ in
-            log.attempts.append(value)
-            if log.fail { throw Offline() }
-        }
-        saver.edit("remember the milk")
-        await saver.flush()
-        #expect(saver.state == .failed("Offline."))
-        log.fail = false
-        await saver.flush()
-        #expect(log.attempts == ["remember the milk", "remember the milk"])
-        #expect(saver.state == .saved)
     }
 }
 

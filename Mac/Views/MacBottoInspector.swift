@@ -219,7 +219,7 @@ private struct MacBottoHero: View {
 struct MacProseEditor: View {
     let title: String
     let blurb: String
-    let autosaver: MacAutosaver
+    let autosaver: ProseAutosaver
     let reload: @MainActor () async throws -> String
 
     var body: some View {

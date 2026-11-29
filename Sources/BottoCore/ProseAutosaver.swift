@@ -1,15 +1,19 @@
 import Foundation
 import Observation
 
-/// Saves an edited value a moment after typing stops, one save at a time, keeping only the newest text.
+/// Saves an edited value a pause after typing stops, one save at a time, keeping only the newest text.
 /// Saves run outside the caller's task, so a newer keystroke never cancels a write already underway.
+/// A failed save keeps its text, so the next edit, retry or close tries it again.
 @MainActor @Observable
-final class MacAutosaver {
-    enum State: Equatable { case idle, pending, saving, saved, failed(String) }
+public final class ProseAutosaver {
+    public enum State: Equatable, Sendable { case idle, pending, saving, saved, failed(String) }
 
-    private(set) var state: State = .idle
-    private(set) var text: String
-    var hasUnsavedEdits: Bool { pending != nil || inFlight != nil }
+    /// Each save waits this long after the last keystroke, including an edit typed while a save is underway.
+    public static let pause: Duration = .milliseconds(800)
+
+    public private(set) var state: State = .idle
+    public private(set) var text: String
+    public var hasUnsavedEdits: Bool { pending != nil || inFlight != nil }
     private var revision = UUID()
     private let delay: Duration
     private let save: @MainActor (String, String) async throws -> Void
@@ -18,14 +22,14 @@ final class MacAutosaver {
     private var timer: Task<Void, Never>?
     private var inFlight: Task<Void, Never>?
 
-    init(initial: String, delay: Duration = .milliseconds(800), save: @escaping @MainActor (String, String) async throws -> Void) {
+    public init(initial: String, delay: Duration = ProseAutosaver.pause, save: @escaping @MainActor (String, String) async throws -> Void) {
         saved = initial
         text = initial
         self.delay = delay
         self.save = save
     }
 
-    func edit(_ value: String) {
+    public func edit(_ value: String) {
         text = value
         revision = UUID()
         timer?.cancel()
@@ -39,31 +43,31 @@ final class MacAutosaver {
         timer = Task { [weak self, delay] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
-            await self?.commit()
+            await self?.commit(afterPause: true)
         }
     }
 
     /// Saves any waiting edit now, for example when the editor closes.
-    func flush() async {
+    public func flush() async {
         timer?.cancel()
         timer = nil
         await commit()
     }
 
-    var refreshRevision: UUID? { hasUnsavedEdits ? nil : revision }
+    public var refreshRevision: UUID? { hasUnsavedEdits ? nil : revision }
 
-    func refresh(_ loaded: String, revision observed: UUID?) {
+    public func refresh(_ loaded: String, revision observed: UUID?) {
         guard let observed, observed == refreshRevision else { return }
         accept(loaded)
     }
 
-    func reload(using read: @MainActor () async throws -> String) async {
+    public func reload(using read: @MainActor () async throws -> String) async {
         let observed = revision
         do {
             let loaded = try await read()
             guard !Task.isCancelled, observed == revision, inFlight == nil else { return }
             accept(loaded)
-        } catch where !Task.isCancelled && observed == revision {
+        } catch where !Task.isCancelled && observed == revision && inFlight == nil {
             state = .failed(error.localizedDescription)
         } catch { }
     }
@@ -77,13 +81,17 @@ final class MacAutosaver {
         state = .idle
     }
 
-    private func commit() async {
+    private func commit(afterPause: Bool = false) async {
         while let writing = inFlight {
             await writing.value
             if inFlight == writing { inFlight = nil }
         }
+        // A keystroke typed while this pause waited for a save started a new pause.
+        if afterPause, Task.isCancelled { return }
         guard let value = pending else { return }
         pending = nil
+        // A read that started before this save cannot replace what it writes.
+        revision = UUID()
         state = .saving
         let save = save
         let expected = saved
@@ -106,7 +114,7 @@ final class MacAutosaver {
     }
 }
 
-private extension MacAutosaver.State {
+private extension ProseAutosaver.State {
     var isFailure: Bool {
         if case .failed = self { return true }
         return false
