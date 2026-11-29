@@ -1,0 +1,373 @@
+import type { Locator, Page, TestInfo } from "@playwright/test";
+import { writeFile } from "node:fs/promises";
+
+import { avatarLook, botActivities, type BotActivity } from "../../src/ui/avatar/activity.ts";
+import { expect, test } from "./fixtures.ts";
+
+const gallery = "botto-app://app/avatar-gallery.html";
+const materialNames = ["flat", "fluffy", "glass"] as const;
+
+/** Screenshots until two in a row match, so material stills that paint one a frame have all landed. */
+async function settled(target: Locator, tries = 40): Promise<Buffer> {
+  let last = await target.screenshot({ animations: "allow" });
+  for (let i = 0; i < tries; i++) {
+    await target.page().waitForTimeout(150);
+    const next = await target.screenshot({ animations: "allow" });
+    if (next.equals(last)) return next;
+    last = next;
+  }
+  throw new Error("The avatars never held still.");
+}
+
+interface Difference {
+  readonly width: number;
+  readonly height: number;
+  /** Pixels that aren't plain page background in either image. */
+  readonly drawn: number;
+  /** Pixels whose color differs from the same pixel by more than the channel tolerance. */
+  readonly strict: number;
+  /** Pixels with no match within `reach` device pixels either way, so edges a pixel apart still match. */
+  readonly mismatched: number;
+}
+
+/** Compares two PNGs in the window, which can decode them without a PNG library. */
+async function compare(page: Page, a: Buffer, b: Buffer, reach = 2, tolerance = 40): Promise<Difference> {
+  return page.evaluate(
+    async ([first, second, radius, channel]) => {
+      const pixels = async (base64: string) => {
+        const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const context = canvas.getContext("2d")!;
+        context.drawImage(bitmap, 0, 0);
+        return context.getImageData(0, 0, bitmap.width, bitmap.height);
+      };
+      const [x, y] = await Promise.all([pixels(first), pixels(second)]);
+      if (x.width !== y.width || x.height !== y.height) throw new Error(`Sizes differ: ${x.width}x${x.height} vs ${y.width}x${y.height}`);
+      const { width, height } = x;
+      const same = (i: number, j: number) =>
+        Math.abs(x.data[i]! - y.data[j]!) <= channel &&
+        Math.abs(x.data[i + 1]! - y.data[j + 1]!) <= channel &&
+        Math.abs(x.data[i + 2]! - y.data[j + 2]!) <= channel;
+      const near = (i: number, px: number, py: number, swap: boolean) => {
+        for (let dy = -radius; dy <= radius; dy++) {
+          for (let dx = -radius; dx <= radius; dx++) {
+            const qx = px + dx, qy = py + dy;
+            if (qx < 0 || qy < 0 || qx >= width || qy >= height) continue;
+            const j = 4 * (qy * width + qx);
+            if (swap ? same(j, i) : same(i, j)) return true;
+          }
+        }
+        return false;
+      };
+      let drawn = 0, strict = 0, mismatched = 0;
+      for (let py = 0; py < height; py++) {
+        for (let px = 0; px < width; px++) {
+          const i = 4 * (py * width + px);
+          const background = (d: Uint8ClampedArray) => d[i]! > 250 && d[i + 1]! > 250 && d[i + 2]! > 250;
+          if (!background(x.data) || !background(y.data)) drawn++;
+          if (same(i, i)) continue;
+          strict++;
+          if (!near(i, px, py, false) || !near(i, px, py, true)) mismatched++;
+        }
+      }
+      return { width, height, drawn, strict, mismatched };
+    },
+    [a.toString("base64"), b.toString("base64"), reach, tolerance] as const,
+  );
+}
+
+/** Writes evidence into the test's output folder and attaches it to the report. */
+async function keep(testInfo: TestInfo, name: string, body: Buffer | string): Promise<void> {
+  const path = testInfo.outputPath(name);
+  await writeFile(path, body);
+  await testInfo.attach(name, { path });
+}
+
+/** Each face's `state/mood`, read in one go. */
+function looksOf(faces: Locator): Promise<string[]> {
+  return faces.evaluateAll((elements) => elements.map((element) => `${element.getAttribute("data-state")}/${element.getAttribute("data-mood")}`));
+}
+
+async function webgl2(page: Page): Promise<boolean> {
+  return page.evaluate(() => document.createElement("canvas").getContext("webgl2") !== null);
+}
+
+test.describe("bot avatar", () => {
+  for (const material of materialNames) {
+    test(`draws every catalog look ${material} like the engine's own still output, in each state`, async ({ page }, testInfo) => {
+      test.setTimeout(120_000);
+      await page.goto(gallery);
+      if (material !== "flat") expect(await webgl2(page), "materials need WebGL2 to be tested").toBe(true);
+      // Activities that together cover idle and all six engine states.
+      const covering: readonly BotActivity[] = ["idle", "thinking", "working", "needsYou", "failed", "succeeded", "replying"];
+      const results: Record<string, Difference & { readonly share: number }> = {};
+      for (const activity of covering) {
+        await page.goto(`${gallery}?mode=compare&material=${material}&activity=${activity}&size=72`);
+        const reference = await settled(page.locator('[data-grid="reference"]'));
+        // Mount the component only now; its activity begins then, so a Turn reaction is still playing when it's captured.
+        await page.getByRole("button", { name: "Show BotAvatar" }).click();
+        const looks = await page.locator('[data-grid="reference"] .cell').count();
+        const cells = page.locator('[data-grid="component"] .botto-avatar');
+        await expect(cells).toHaveCount(looks);
+        const component = await settled(page.locator('[data-grid="component"]'));
+        // Read once, right after the capture: every face still showed the activity's look.
+        const expected = avatarLook(activity, 0);
+        expect(await looksOf(cells)).toEqual(Array(looks).fill(`${expected.state}/${expected.mood}`));
+        await keep(testInfo, `${material}-${activity}-reference.png`, reference);
+        await keep(testInfo, `${material}-${activity}-component.png`, component);
+        const difference = await compare(page, reference, component);
+        const share = difference.mismatched / difference.drawn;
+        results[activity] = { ...difference, share };
+        // Something was drawn (thinking's three dots are the least), and under 1% of the drawn pixels
+        // lack a match within one CSS pixel: canvas and SVG antialias edges differently.
+        expect(difference.drawn, `${material} ${activity} drew avatars`).toBeGreaterThan(difference.width * difference.height * 0.01);
+        expect(share, `${material} ${activity}: ${JSON.stringify(difference)}`).toBeLessThan(0.01);
+      }
+      await keep(testInfo, `${material}-comparison.json`, JSON.stringify(results, null, 2));
+    });
+  }
+
+  test("materials change the finish", async ({ page }) => {
+    await page.goto(gallery);
+    expect(await webgl2(page)).toBe(true);
+    const shots: Record<string, Buffer> = {};
+    for (const material of materialNames) {
+      await page.goto(`${gallery}?mode=compare&material=${material}&activity=idle&size=72`);
+      await page.getByRole("button", { name: "Show BotAvatar" }).click();
+      shots[material] = await settled(page.locator('[data-grid="component"]'));
+    }
+    for (const material of ["fluffy", "glass"] as const) {
+      const difference = await compare(page, shots["flat"]!, shots[material]!);
+      expect(difference.strict / difference.drawn, `${material} differs from flat`).toBeGreaterThan(0.2);
+    }
+  });
+
+  test("holds still under the system's Reduce Motion and moves without it", async ({ page }) => {
+    const avatar = page.getByRole("img", { name: "Test bot" });
+    const frames = async () => {
+      const first = await avatar.screenshot();
+      await page.waitForTimeout(500);
+      const second = await avatar.screenshot();
+      await page.waitForTimeout(500);
+      return [first, second, await avatar.screenshot()];
+    };
+    for (const activity of ["idle", "working", "succeeded"] as const) {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(`${gallery}?mode=single&activity=${activity}&reduced=system&size=160`);
+      await expect(avatar).toBeVisible();
+      await page.waitForTimeout(600); // Let the easing into the state settle.
+      const still = await frames();
+      expect(still[1]!.equals(still[0]!) && still[2]!.equals(still[1]!), `${activity} holds still under Reduce Motion`).toBe(true);
+      // The frames were all of the state under test, not of the rest after a celebration.
+      expect(await looksOf(page.locator(".botto-avatar"))).toEqual([`${avatarLook(activity, 0).state}/${avatarLook(activity, 0).mood}`]);
+
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.goto(`${gallery}?mode=single&activity=${activity}&reduced=system&size=160`);
+      await expect(avatar).toBeVisible();
+      const moving = await frames();
+      expect(moving[1]!.equals(moving[0]!) && moving[2]!.equals(moving[1]!), `${activity} moves without Reduce Motion`).toBe(false);
+    }
+  });
+
+  // Count and time animation-frame callbacks, before the page's scripts run.
+  const instrumentFrames = (page: Page) =>
+    page.addInitScript(() => {
+      const original = window.requestAnimationFrame.bind(window);
+      // How many frame callbacks are asked for, and how long each one's JavaScript runs.
+      const stats = { requests: 0, work: [] as number[] };
+      (window as unknown as { avatarFrameStats: typeof stats }).avatarFrameStats = stats;
+      window.requestAnimationFrame = (callback) => {
+        stats.requests++;
+        // The measuring loop marks its own callback, so only the avatars' work is timed.
+        if ((callback as { measuring?: boolean }).measuring) return original(callback);
+        return original((time) => {
+          const started = performance.now();
+          try {
+            callback(time);
+          } finally {
+            stats.work.push(performance.now() - started);
+          }
+        });
+      };
+    });
+
+  /** Engine work below this, in milliseconds, is a tick that only checked the time. */
+  const drawingTickMs = 0.2;
+
+  /**
+   * Over three seconds: frame intervals, animation-frame requests per frame, and
+   * how long the engine's frame JavaScript runs on ticks that draw. Faces under
+   * 128 px draw at 30 fps while the loop ticks at the display's rate, so ticks
+   * that only check the time are left out of the work figures. Frame intervals
+   * also carry layout, paint and the machine's scheduling, which is noisy on
+   * shared CI.
+   */
+  async function frameStats(page: Page) {
+    await page.waitForTimeout(1000);
+    return page.evaluate(async (drawingTickMs) => {
+      const stats = (window as unknown as { avatarFrameStats: { requests: number; work: number[] } }).avatarFrameStats;
+      const intervals: number[] = [];
+      const before = stats.requests;
+      const workBefore = stats.work.length;
+      let last = performance.now();
+      const started = last;
+      // Our own measuring loop adds one request a frame.
+      await new Promise<void>((done) => {
+        const step = (now: number) => {
+          intervals.push(now - last);
+          last = now;
+          if (now - started < 3000) requestAnimationFrame(step);
+          else done();
+        };
+        (step as { measuring?: boolean }).measuring = true;
+        requestAnimationFrame(step);
+      });
+      const frames = intervals.length;
+      const work = stats.work.slice(workBefore).filter((ms) => ms > drawingTickMs);
+      // Undefined when nothing drew, which fails any limit rather than passing it.
+      const at = (values: number[], share: number) => [...values].sort((a, b) => a - b)[Math.floor(values.length * share)]!;
+      return {
+        frames,
+        requestsPerFrame: (stats.requests - before) / frames,
+        drawingTicks: work.length,
+        median: at(intervals, 0.5),
+        p95: at(intervals, 0.95),
+        workMedian: at(work, 0.5),
+        workP95: at(work, 0.95),
+        workMax: Math.max(...work),
+      };
+    }, drawingTickMs);
+  }
+
+  /**
+   * On real hardware, the engine's JavaScript on ticks that draw stays under one
+   * 60 Hz frame (16.7 ms) at the 95th percentile, the median frame takes under
+   * 20 ms, and fewer than 1 in 20 frames takes over 40 ms (a 120 Hz Mac measures
+   * about 5, 8 and 10 ms). Shared CI runners are several times slower and swing
+   * widely between runs, so CI records these numbers and checks only what
+   * doesn't depend on the machine: one frame loop and the texture cap.
+   */
+  function expectResponsive(result: Awaited<ReturnType<typeof frameStats>>) {
+    if (process.env["CI"]) return;
+    expect(result.workP95, JSON.stringify(result)).toBeLessThan(1000 / 60);
+    expect(result.median, JSON.stringify(result)).toBeLessThan(20);
+    expect(result.p95, JSON.stringify(result)).toBeLessThan(40);
+  }
+
+  async function allOnScreen(page: Page, count: number) {
+    await expect(page.locator(".botto-avatar")).toHaveCount(count);
+    // None is paused for being out of view.
+    const height = await page.evaluate(() => innerHeight);
+    const lastBox = await page.locator(".botto-avatar").last().boundingBox();
+    expect(lastBox!.y + lastBox!.height).toBeLessThan(height);
+  }
+
+  test("many live avatars share one frame loop and keep the window responsive", async ({ page }, testInfo) => {
+    await instrumentFrames(page);
+    await page.goto(`${gallery}?mode=many&count=120&size=32`);
+    await allOnScreen(page, 120);
+    const result = await frameStats(page);
+    await keep(testInfo, "many-avatars.json", JSON.stringify(result, null, 2));
+    await keep(testInfo, "many-avatars.png", await page.screenshot());
+    // The engine's loop and ours: about two requests a frame however many avatars there are.
+    expect(result.requestsPerFrame).toBeGreaterThan(1.5);
+    expect(result.requestsPerFrame).toBeLessThan(2.5);
+    expectResponsive(result);
+  });
+
+  test("textures only faces of 44 px or more, at most 12 animating at once, and stays responsive", async ({ page }, testInfo) => {
+    await page.goto(gallery);
+    expect(await webgl2(page), "textures need WebGL2 to be measured").toBe(true);
+    // Small faces draw flat whatever their finish.
+    await page.goto(`${gallery}?mode=many&count=24&size=32&material=glass`);
+    await allOnScreen(page, 24);
+    await expect(page.locator('.botto-avatar[data-finish="flat"]')).toHaveCount(24);
+
+    await instrumentFrames(page);
+    // The most animating textured faces ever in the page, even for one frame.
+    await page.addInitScript(() => {
+      const seen = { most: 0 };
+      (window as unknown as { texturedPeak: typeof seen }).texturedPeak = seen;
+      new MutationObserver(() => {
+        const now = document.querySelectorAll('.botto-avatar:not([data-still])[data-finish="fluffy"]').length;
+        seen.most = Math.max(seen.most, now);
+      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-finish", "data-still"] });
+    });
+    await page.goto(`${gallery}?mode=many&count=60&size=48&material=fluffy`);
+    await allOnScreen(page, 60);
+    // Still faces (offline, every ninth row) paint once, keep their finish and don't count toward the cap.
+    const stillFaces = page.locator(".botto-avatar[data-still]");
+    await expect(stillFaces).toHaveCount(6);
+    await expect(page.locator('.botto-avatar[data-still][data-finish="fluffy"]')).toHaveCount(6);
+    await expect(page.locator('.botto-avatar:not([data-still])[data-finish="fluffy"]')).toHaveCount(12);
+    await expect(page.locator('.botto-avatar:not([data-still])[data-finish="flat"]')).toHaveCount(42);
+    expect(await page.evaluate(() => (window as unknown as { texturedPeak: { most: number } }).texturedPeak.most)).toBe(12);
+    const result = await frameStats(page);
+    await keep(testInfo, "many-textured-avatars.json", JSON.stringify(result, null, 2));
+    await keep(testInfo, "many-textured-avatars.png", await page.screenshot());
+    expect(result.requestsPerFrame).toBeGreaterThan(1.5);
+    expect(result.requestsPerFrame).toBeLessThan(2.5);
+    expectResponsive(result);
+  });
+
+  test("changes look as the activity changes, celebrates a turn once and never replays an old one", async ({ page }) => {
+    const avatar = page.locator(".botto-avatar");
+    const choose = (name: string) => page.getByRole("group", { name: "Activity" }).getByRole("button", { name, exact: true }).click();
+
+    /** Reads the look a few times over a second: a replayed celebration would show done. */
+    const staysIdle = async () => {
+      for (let i = 0; i < 5; i++) {
+        expect(await looksOf(avatar)).toEqual(["idle/neutral"]);
+        await page.waitForTimeout(250);
+      }
+    };
+    // Still faces, so a screenshot shows only what the activity changed.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+
+    // A reaction already there when the avatar appears is an old one.
+    await page.goto(`${gallery}?mode=lifecycle&activity=succeeded&size=120`);
+    await expect(avatar).toBeVisible();
+    await staysIdle();
+
+    // Changes reach the engine: thinking replaces the body with three dots.
+    const before = await settled(avatar);
+    await choose("thinking");
+    await expect(avatar).toHaveAttribute("data-state", "thinking");
+    const thinking = await settled(avatar);
+    expect((await compare(page, before, thinking)).strict).toBeGreaterThan(1000);
+
+    // A turn that ends celebrates once, then rests.
+    await choose("succeeded");
+    expect(await looksOf(avatar)).toEqual(["done/happy"]);
+    await expect(avatar).toHaveAttribute("data-state", "idle", { timeout: 6_000 });
+
+    // The same reaction for a newer turn celebrates again.
+    await page.getByRole("button", { name: "Another turn succeeded" }).click();
+    expect(await looksOf(avatar)).toEqual(["done/happy"]);
+    await expect(avatar).toHaveAttribute("data-state", "idle", { timeout: 6_000 });
+
+    // Reaching a reaction without a turn ending (opening a Space, reconnecting) doesn't replay it.
+    await choose("offline");
+    await expect(avatar).toHaveAttribute("data-still", "");
+    await choose("succeeded");
+    await expect(avatar).not.toHaveAttribute("data-still", "");
+    await staysIdle();
+
+    // A failed turn holds its mark, across a remount too.
+    await choose("working");
+    await choose("failed");
+    await expect(avatar).toHaveAttribute("data-state", "blocked");
+    await page.getByRole("button", { name: "Remount" }).click();
+    await expect(avatar).toHaveAttribute("data-state", "blocked");
+  });
+
+  test("contact sheet of every look, material and activity", async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    await page.goto(gallery);
+    await expect(page.locator(".botto-avatar")).toHaveCount(23 * 3 + 4 * 3 * botActivities.length);
+    const sheet = page.locator("main");
+    await settled(sheet);
+    await sheet.screenshot({ path: testInfo.outputPath("avatar-contact-sheet.png") });
+  });
+});

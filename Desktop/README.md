@@ -93,6 +93,25 @@ Checks and side-by-side runs never touch your own engine:
 - `BOTTO_DESKTOP_FAKE_REPLY_MS`: how long the fake bot takes to reply.
 - `BOTTO_DESKTOP_USER_DATA`: a settings folder, so runs don't share state.
 
+## Bot avatars
+
+`src/ui/avatar` draws bots with [Open Bot Avatar](https://github.com/DominikScholz/open-bot-avatar)
+0.5.2 from npm. `<BotAvatar look={{ definition: "cat", material: "fluffy" }} activity="thinking" />`
+mounts the engine's live renderer; every avatar shares its one frame loop, and
+`reducedMotion` defaults to the system setting.
+
+| File | Holds |
+| --- | --- |
+| `activity.ts` | `BotActivity` (Work phases, needs you, Turn reactions, offline), `activityOf` from service state, and `avatarLook`, the one mapping onto the engine's states and moods. |
+| `catalog.json` | The looks a bot can wear. Placeholder: the engine's examples and its gallery. |
+| `catalog.ts` | Reads and validates the catalog; `resolveLook` falls back to the first look for an unknown or invalid one. |
+| `materials.ts` | Maps the stored names `flat`, `fluffy` and `glass` to the engine's materials. |
+| `texture.ts` | `texturePolicy`: fluffy and glass only on faces of 44 px or more, and at most 12 animating textured faces at once; the rest draw flat. |
+
+`avatar-gallery.html` in the built app is a contact sheet of every look,
+material and activity, plus the layouts `tests/e2e/avatar.spec.ts` compares
+against the engine's own still output.
+
 ## Writing Playwright tests
 
 Import `test` and `expect` from `tests/e2e/fixtures.ts`. The `page` fixture is

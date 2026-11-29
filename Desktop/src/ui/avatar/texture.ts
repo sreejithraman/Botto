@@ -1,0 +1,92 @@
+import { useLayoutEffect, useState, useSyncExternalStore } from "react";
+
+import type { MaterialName } from "./catalog.ts";
+
+/**
+ * When a face gets its fluffy or glass texture. The engine shares one WebGL2
+ * context per material, but repaints every animating textured face each frame,
+ * so small faces (list rows) and faces past the cap draw flat instead.
+ */
+export const texturePolicy = {
+  /** Smallest face, in CSS pixels, that draws a texture. */
+  minSize: 44,
+  /**
+   * Most animating textured faces at once; later ones draw flat until one
+   * leaves. Still faces, and faces held still by Reduce Motion, paint once and
+   * don't count. Offscreen faces keep their place.
+   */
+  maxLive: 12,
+};
+
+/** Animating textured faces, in the order they asked. */
+const claims: object[] = [];
+/**
+ * Faces rendered but not yet committed, in render order, with when they first
+ * rendered; their layout effects claim in the same order. A render React
+ * spreads over several tasks keeps its place here until it commits. A render
+ * that never commits leaves an entry that ages out; until then it only makes a
+ * face's first frame flat, since a committed face re-renders from its claim.
+ * The lifetime is far longer than any one render pass, because ageing out a
+ * pass still in progress could hand its places out twice.
+ */
+const pending = new Map<object, number>();
+const pendingLifetimeMs = 60_000;
+const listeners = new Set<() => void>();
+let version = 0;
+
+function changed(): void {
+  version++;
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+const ignore = () => () => {};
+
+/** A face's place in line. Faces mounting together each count the ones rendered before them. */
+function place(token: object): number {
+  const claimed = claims.indexOf(token);
+  if (claimed >= 0) return claimed;
+  const now = performance.now();
+  for (const [other, at] of pending) if (now - at > pendingLifetimeMs) pending.delete(other);
+  if (!pending.has(token)) pending.set(token, now);
+  return claims.length + [...pending.keys()].indexOf(token);
+}
+
+/** The finish a face draws: its own, or flat when the policy says so. */
+export function useTexture(material: MaterialName, size: number, animated: boolean): MaterialName {
+  const [token] = useState(() => ({}));
+  const wants = material !== "flat" && size >= texturePolicy.minSize;
+  const competes = wants && animated;
+  // Claim before paint, so no face shows a texture it doesn't keep.
+  useLayoutEffect(() => {
+    if (!competes) return;
+    pending.delete(token);
+    claims.push(token);
+    changed();
+    return () => {
+      claims.splice(claims.indexOf(token), 1);
+      changed();
+    };
+  }, [competes, token]);
+  useSyncExternalStore(competes ? subscribe : ignore, competes ? () => version : () => 0);
+  if (!wants) return "flat";
+  if (!animated) return material;
+  return place(token) < texturePolicy.maxLive ? material : "flat";
+}
+
+const reduceQuery = "(prefers-reduced-motion: reduce)";
+
+function subscribeReducedMotion(listener: () => void): () => void {
+  const query = matchMedia(reduceQuery);
+  query.addEventListener("change", listener);
+  return () => query.removeEventListener("change", listener);
+}
+
+/** The person's Reduce Motion setting, live. */
+export function usePrefersReducedMotion(): boolean {
+  return useSyncExternalStore(subscribeReducedMotion, () => matchMedia(reduceQuery).matches);
+}
