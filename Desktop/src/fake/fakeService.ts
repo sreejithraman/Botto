@@ -1,0 +1,768 @@
+import type {
+  Attachment,
+  Bot,
+  BotBrain,
+  BotFace,
+  Connection,
+  Conversation,
+  DownloadedFile,
+  LookChoice,
+  Message,
+  ModelOption,
+  OutputFile,
+  ProviderStatus,
+  RequestResponse,
+  Routine,
+  RoutineSchedule,
+  ServiceSnapshot,
+  Space,
+  WorkflowRoutine,
+  WorkflowRoutineActivity,
+  WorkflowRoutineProposal,
+  WorkflowRoutineQuestion,
+} from "../contract/model.ts";
+import {
+  type BottoEvent,
+  type BottoService,
+  BottoServiceError,
+  type BottoServiceErrorInfo,
+  type BottoServiceMethod,
+} from "../contract/service.ts";
+import { type FakeSeedName, fakeSeeds } from "./seed.ts";
+
+const imageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+const imageBytes = 10 * 1024 * 1024;
+const fileBytes = 25 * 1024 * 1024;
+
+export interface FakeOptions {
+  readonly seed?: FakeSeedName;
+  /** How long the fake bot takes to reply. */
+  readonly replyDelayMs?: number;
+  /** Start connected, as if the engine were already running. */
+  readonly connected?: boolean;
+  /** The clock; tests pass a fixed one. */
+  readonly now?: () => Date;
+}
+
+/**
+ * Test hooks beyond the contract. Playwright reaches them in the main process
+ * as `globalThis.bottoFake` when the app runs on the fake.
+ */
+export interface FakeControls {
+  /** The next call to `method` rejects with `error` instead of running. */
+  failNext(method: BottoServiceMethod, error: BottoServiceErrorInfo): void;
+  /** Replaces the whole world with a seed. */
+  reset(seed?: FakeSeedName): void;
+  /** Drops or restores the connection, as the engine stopping would. */
+  setConnection(connection: Connection): void;
+  /** The bot says something in a Space, as a reply or a routine would. */
+  receiveReply(spaceId: string, text: string): void;
+}
+
+/** An in-memory `BottoService` that drives every screen without an engine. */
+export class FakeBottoService implements BottoService, FakeControls {
+  private readonly listeners = new Set<(event: BottoEvent) => void>();
+  private readonly failures = new Map<BottoServiceMethod, BottoServiceErrorInfo[]>();
+  private readonly replyDelayMs: number;
+  private readonly startsConnected: boolean;
+  private readonly now: () => Date;
+  private nextID = 1;
+
+  private connection: Connection = { state: "disconnected" };
+  private bot: Bot | undefined;
+  private spaces: Space[] = [];
+  private conversations = new Map<string, Conversation>();
+  private selectedSpaceId: string | undefined;
+  private brain!: BotBrain;
+  private skills = new Map<string, string>();
+  private files = new Map<string, DownloadedFile>();
+  private outputs: OutputFile[] = [];
+  private routines: Routine[] = [];
+  private workflowRoutines: WorkflowRoutine[] = [];
+  private workflowActivity = new Map<string, WorkflowRoutineActivity[]>();
+  private providers: ProviderStatus[] = [];
+  private models: ModelOption[] = [];
+  /** The running turn's pending reply, per Space. */
+  private replies = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Attachments of queued messages, by queued message ID. */
+  private queuedAttachments = new Map<string, readonly Attachment[]>();
+  /**
+   * What the windows were last told, per event type, as JSON. `sync` sends only
+   * what differs, so the windows match the host whenever the fake is connected.
+   */
+  private readonly delivered = new Map<BottoEvent["type"], string>();
+
+  constructor(options: FakeOptions = {}) {
+    this.replyDelayMs = options.replyDelayMs ?? 400;
+    this.startsConnected = options.connected ?? true;
+    this.now = options.now ?? (() => new Date());
+    this.load(options.seed ?? "default");
+    this.sync();
+  }
+
+  // Test controls
+
+  failNext(method: BottoServiceMethod, error: BottoServiceErrorInfo): void {
+    const queued = this.failures.get(method) ?? [];
+    queued.push(error);
+    this.failures.set(method, queued);
+  }
+
+  reset(seed: FakeSeedName = "default"): void {
+    this.load(seed);
+    // A new world: windows may hold any earlier state, so tell them everything.
+    this.delivered.clear();
+    this.sync();
+  }
+
+  setConnection(connection: Connection): void {
+    this.connection = connection;
+    this.sync();
+  }
+
+  receiveReply(spaceId: string, text: string): void {
+    this.reply(spaceId, text);
+  }
+
+  // Connection
+
+  async snapshot(): Promise<ServiceSnapshot> {
+    const conversation = this.selectedSpaceId ? this.conversations.get(this.selectedSpaceId) : undefined;
+    return clone({
+      connection: this.connection,
+      spaces: this.spaces,
+      ...(this.bot ? { bot: this.bot } : {}),
+      ...(this.selectedSpaceId ? { selectedSpaceId: this.selectedSpaceId } : {}),
+      ...(conversation ? { conversation } : {}),
+    });
+  }
+
+  async connect(_options?: { readonly pairAgain?: boolean }): Promise<void> {
+    this.take("connect");
+    this.setConnection({ state: "connected" });
+  }
+
+  async disconnect(): Promise<void> {
+    this.take("disconnect");
+    // Like a real engine, running turns finish on the host; the window hears nothing until it reconnects.
+    this.setConnection({ state: "disconnected" });
+  }
+
+  // Spaces
+
+  async selectSpace(spaceId: string | null): Promise<Conversation | null> {
+    this.begin("selectSpace");
+    const conversation = spaceId === null ? null : this.conversation(spaceId);
+    this.selectedSpaceId = spaceId ?? undefined;
+    this.sync();
+    return clone(conversation);
+  }
+
+  async createSpace(options?: { readonly title?: string }): Promise<Space> {
+    this.begin("createSpace");
+    return clone(this.addSpace(options?.title));
+  }
+
+  private addSpace(title: string | undefined): Space {
+    const created: Space = {
+      id: this.makeID("thread"),
+      title: title?.trim() || "New thread",
+      isMain: false,
+      isPinned: false,
+      isArchived: false,
+      isUnread: false,
+      status: "idle",
+      preview: "",
+      updatedAt: this.now().toISOString(),
+      hasMessages: false,
+    };
+    this.spaces = [created, ...this.spaces];
+    this.conversations.set(created.id, {
+      spaceId: created.id,
+      messages: [],
+      hasEarlierMessages: false,
+      pendingRequests: [],
+      queuedMessages: [],
+      isWorking: false,
+    });
+    this.sync();
+    return created;
+  }
+
+  async renameSpace(spaceId: string, title: string): Promise<void> {
+    this.begin("renameSpace");
+    const trimmed = title.trim();
+    if (!trimmed) throw invalid("A Space needs a name.");
+    this.updateSpace(spaceId, { title: trimmed });
+  }
+
+  async setSpacePinned(spaceId: string, pinned: boolean): Promise<void> {
+    this.begin("setSpacePinned");
+    this.updateSpace(spaceId, { isPinned: pinned });
+  }
+
+  async setSpaceArchived(spaceId: string, archived: boolean): Promise<void> {
+    this.begin("setSpaceArchived");
+    if (this.space(spaceId).isMain && archived) throw invalid("The Main Space can't be archived.");
+    this.updateSpace(spaceId, { isArchived: archived });
+  }
+
+  async markSpaceRead(spaceId: string): Promise<void> {
+    this.begin("markSpaceRead");
+    this.updateSpace(spaceId, { isUnread: false });
+  }
+
+  async setSpaceModel(spaceId: string, model: ModelOption): Promise<void> {
+    this.begin("setSpaceModel");
+    this.updateSpace(spaceId, { model: { providerInstanceId: model.providerInstanceId, model: model.modelId } });
+  }
+
+  // Conversation
+
+  async send(input: {
+    readonly spaceId: string;
+    readonly text: string;
+    readonly attachments: readonly Attachment[];
+    readonly model?: ModelOption;
+  }): Promise<void> {
+    this.begin("send");
+    const text = input.text.trim();
+    if (!text && input.attachments.length === 0) throw invalid("Write a message or attach a file.");
+    if (this.space(input.spaceId).isArchived) throw invalid("Unarchive this Space to send.");
+    const conversation = this.conversation(input.spaceId);
+    if (conversation.isWorking) {
+      // Like T3's queue delivery: the message waits for the running turn.
+      const id = this.makeID("queued");
+      this.queuedAttachments.set(id, input.attachments);
+      this.setConversation({
+        ...conversation,
+        queuedMessages: [...conversation.queuedMessages, { id, text, canEdit: true, isSteering: false }],
+      });
+      return;
+    }
+    this.startTurn(input.spaceId, text, input.attachments);
+  }
+
+  async stop(spaceId: string): Promise<void> {
+    this.begin("stop");
+    const conversation = this.conversation(spaceId);
+    if (!conversation.isWorking) return;
+    clearTimeout(this.replies.get(spaceId));
+    this.replies.delete(spaceId);
+    this.setConversation({ ...conversation, isWorking: false, activity: { reaction: "failed" } });
+    this.updateSpace(spaceId, { status: "idle" });
+    this.startQueuedTurn(spaceId);
+  }
+
+  async uploadAttachment(input: {
+    readonly spaceId: string;
+    readonly name: string;
+    readonly mimeType: string;
+    readonly data: Uint8Array;
+  }): Promise<Attachment> {
+    this.begin("uploadAttachment");
+    this.space(input.spaceId);
+    const limit = imageTypes.has(input.mimeType.toLowerCase()) ? imageBytes : fileBytes;
+    if (input.data.byteLength > limit) throw invalid(`${input.name} is too large to attach.`);
+    const path = `uploads/${this.makeID("file")}/${input.name}`;
+    this.files.set(path, { name: input.name, mimeType: input.mimeType, data: input.data.slice() });
+    return { name: input.name, path, mimeType: input.mimeType, byteCount: input.data.byteLength };
+  }
+
+  async downloadAttachment(attachment: Attachment): Promise<DownloadedFile> {
+    this.begin("downloadAttachment");
+    return clone(this.file(attachment.path));
+  }
+
+  async respondToRequest(input: {
+    readonly spaceId: string;
+    readonly requestId: string;
+    readonly response: RequestResponse;
+  }): Promise<void> {
+    this.begin("respondToRequest");
+    const conversation = this.conversation(input.spaceId);
+    const request = conversation.pendingRequests.find((candidate) => candidate.id === input.requestId);
+    if (!request) throw notFound("That request was already answered.");
+    if (input.response.kind === "choice") {
+      const { choiceId } = input.response;
+      if (!request.choices.some((choice) => choice.id === choiceId)) throw invalid("That choice isn't offered.");
+    }
+    const pendingRequests = conversation.pendingRequests.filter((candidate) => candidate.id !== input.requestId);
+    this.setConversation({ ...conversation, pendingRequests });
+    if (pendingRequests.length === 0) this.updateSpace(input.spaceId, { status: "idle" });
+  }
+
+  // Bot setup, name and look
+
+  async setUpBot(input: { readonly name: string; readonly face: BotFace }): Promise<Bot> {
+    this.begin("setUpBot");
+    const name = input.name.trim();
+    if (!name) throw invalid("Your bot needs a name.");
+    const mainSpace: Space = {
+      id: this.makeID("thread-main"),
+      title: name,
+      isMain: true,
+      isPinned: false,
+      isArchived: false,
+      isUnread: false,
+      status: "idle",
+      preview: "",
+      updatedAt: this.now().toISOString(),
+      hasMessages: false,
+    };
+    this.bot = {
+      id: this.bot?.id ?? this.makeID("project"),
+      name,
+      description: this.bot?.description ?? "",
+      status: "idle",
+      appearance: { shape: input.face.shape, color: input.face.color, custom: true, imageKind: "shape" },
+      lookRevision: (this.bot?.lookRevision ?? 0) + 1,
+      mainSpaceId: this.bot?.mainSpaceId ?? mainSpace.id,
+    };
+    if (!this.spaces.some((space) => space.isMain)) {
+      this.spaces = [mainSpace, ...this.spaces];
+      this.conversations.set(mainSpace.id, {
+        spaceId: mainSpace.id,
+        messages: [],
+        hasEarlierMessages: false,
+        pendingRequests: [],
+        queuedMessages: [],
+        isWorking: false,
+      });
+    }
+    return this.botResult();
+  }
+
+  async renameBot(name: string): Promise<Bot> {
+    this.begin("renameBot");
+    const trimmed = name.trim();
+    if (!trimmed) throw invalid("Your bot needs a name.");
+    this.bot = { ...this.requireBot(), name: trimmed };
+    return this.botResult();
+  }
+
+  async setLook(choice: LookChoice): Promise<Bot> {
+    this.begin("setLook");
+    const bot = this.requireBot();
+    const expression = bot.appearance?.expression;
+    const keep = expression === undefined ? {} : { expression };
+    let appearance: Bot["appearance"];
+    switch (choice.kind) {
+      case "automatic":
+        appearance = { custom: false, ...keep };
+        break;
+      case "shape":
+        appearance = { shape: choice.shape, custom: true, imageKind: "shape", ...keep };
+        break;
+      case "face":
+        appearance = { shape: choice.face.shape, color: choice.face.color, custom: true, imageKind: "shape", ...keep };
+        break;
+      case "recipe": {
+        const color = choice.color === undefined ? bot.appearance?.color : (choice.color ?? undefined);
+        appearance = { shape: choice.recipe, custom: true, imageKind: "shape", ...keep, ...(color ? { color } : {}) };
+        break;
+      }
+    }
+    this.bot = { ...bot, appearance, lookRevision: (bot.lookRevision ?? 0) + 1 };
+    return this.botResult();
+  }
+
+  // Bot brain
+
+  async loadBrain(): Promise<BotBrain> {
+    this.begin("loadBrain");
+    return clone(this.brain);
+  }
+
+  async saveSoul(markdown: string, options?: { readonly expected?: string }): Promise<void> {
+    this.begin("saveSoul");
+    this.checkExpected(this.brain.soulMarkdown, options?.expected);
+    this.brain = { ...this.brain, soulMarkdown: markdown };
+  }
+
+  async saveMemory(markdown: string, options?: { readonly expected?: string }): Promise<void> {
+    this.begin("saveMemory");
+    this.checkExpected(this.brain.memoryMarkdown, options?.expected);
+    this.brain = { ...this.brain, memoryMarkdown: markdown };
+  }
+
+  async readSkill(relativePath: string): Promise<string> {
+    this.begin("readSkill");
+    const skill = this.skills.get(relativePath);
+    if (skill === undefined) throw notFound("That skill is gone.");
+    return skill;
+  }
+
+  // Outputs
+
+  async listOutputs(): Promise<readonly OutputFile[]> {
+    this.begin("listOutputs");
+    return clone(this.outputs);
+  }
+
+  async downloadOutput(relativePath: string): Promise<DownloadedFile> {
+    this.begin("downloadOutput");
+    return clone(this.file(relativePath));
+  }
+
+  // Routines
+
+  async listRoutines(): Promise<readonly Routine[]> {
+    this.begin("listRoutines");
+    return clone(this.routines);
+  }
+
+  async createRoutine(input: {
+    readonly name: string;
+    readonly prompt: string;
+    readonly schedule: RoutineSchedule;
+  }): Promise<Routine> {
+    this.begin("createRoutine");
+    if (!input.prompt.trim()) throw invalid("A routine needs a prompt.");
+    const name = input.name.trim() || "Routine";
+    // A routine without a Space gets its own, named after it.
+    const space = this.addSpace(name);
+    const routine: Routine = {
+      id: this.makeID("routine"),
+      name,
+      prompt: input.prompt.trim(),
+      schedule: input.schedule,
+      enabled: true,
+      spaceId: space.id,
+    };
+    this.routines = [...this.routines, routine];
+    return clone(routine);
+  }
+
+  async setRoutineEnabled(routineId: string, enabled: boolean): Promise<void> {
+    this.begin("setRoutineEnabled");
+    this.routine(routineId);
+    this.routines = this.routines.map((routine) => (routine.id === routineId ? { ...routine, enabled } : routine));
+  }
+
+  async deleteRoutine(routineId: string): Promise<void> {
+    this.begin("deleteRoutine");
+    this.routine(routineId);
+    this.routines = this.routines.filter((routine) => routine.id !== routineId);
+  }
+
+  // Workflow routines
+
+  async listWorkflowRoutines(): Promise<readonly WorkflowRoutine[]> {
+    this.begin("listWorkflowRoutines");
+    return clone(this.workflowRoutines);
+  }
+
+  async proposeWorkflowRoutine(input: {
+    readonly name: string;
+    readonly prompt: string;
+    readonly schedule: RoutineSchedule;
+    readonly spaceId: string;
+  }): Promise<WorkflowRoutineProposal> {
+    this.begin("proposeWorkflowRoutine");
+    this.space(input.spaceId);
+    if (!input.prompt.trim()) throw invalid("A routine needs a prompt.");
+    return {
+      id: this.makeID("workflow"),
+      name: input.name.trim() || "Routine",
+      prompt: input.prompt.trim(),
+      schedule: input.schedule,
+      spaceId: input.spaceId,
+    };
+  }
+
+  async turnOnWorkflowRoutine(proposal: WorkflowRoutineProposal): Promise<WorkflowRoutine> {
+    this.begin("turnOnWorkflowRoutine");
+    this.space(proposal.spaceId);
+    const routine: WorkflowRoutine = { id: proposal.id, proposal, enabled: true };
+    this.workflowRoutines = [...this.workflowRoutines.filter((existing) => existing.id !== proposal.id), routine];
+    return clone(routine);
+  }
+
+  async setWorkflowRoutineEnabled(routineId: string, enabled: boolean): Promise<WorkflowRoutine> {
+    this.begin("setWorkflowRoutineEnabled");
+    const routine = { ...this.workflowRoutine(routineId), enabled };
+    this.workflowRoutines = this.workflowRoutines.map((existing) => (existing.id === routineId ? routine : existing));
+    return clone(routine);
+  }
+
+  async deleteWorkflowRoutine(routineId: string): Promise<void> {
+    this.begin("deleteWorkflowRoutine");
+    this.workflowRoutine(routineId);
+    this.workflowRoutines = this.workflowRoutines.filter((routine) => routine.id !== routineId);
+  }
+
+  async listWorkflowRoutineActivity(spaceId: string): Promise<readonly WorkflowRoutineActivity[]> {
+    this.begin("listWorkflowRoutineActivity");
+    this.space(spaceId);
+    return clone(this.workflowActivity.get(spaceId) ?? []);
+  }
+
+  async answerWorkflowRoutineQuestion(
+    question: WorkflowRoutineQuestion,
+    choice: string,
+  ): Promise<void> {
+    this.begin("answerWorkflowRoutineQuestion");
+    for (const [spaceId, activity] of this.workflowActivity) {
+      const run = activity.find((entry) => entry.id === question.runId);
+      if (!run?.question) continue;
+      if (!run.question.choices.includes(choice)) throw invalid("That choice isn't offered.");
+      const answered: WorkflowRoutineActivity = { id: run.id, routineName: run.routineName, result: choice };
+      const next = activity.map((entry) => (entry.id === run.id ? answered : entry));
+      this.workflowActivity.set(spaceId, next);
+      this.sync();
+      return;
+    }
+    throw notFound("That question was already answered.");
+  }
+
+  // Providers and models
+
+  async checkProviders(): Promise<readonly ProviderStatus[]> {
+    this.begin("checkProviders");
+    return clone(this.providers);
+  }
+
+  async listModels(): Promise<readonly ModelOption[]> {
+    this.begin("listModels");
+    return clone(this.models);
+  }
+
+  async setDefaultModel(model: ModelOption | null): Promise<Bot> {
+    this.begin("setDefaultModel");
+    const { defaultModel: _previous, ...bot } = this.requireBot();
+    this.bot = model ? { ...bot, defaultModel: { providerInstanceId: model.providerInstanceId, model: model.modelId } } : bot;
+    return this.botResult();
+  }
+
+  subscribe(listener: (event: BottoEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  // Internals
+
+  private load(seedName: FakeSeedName): void {
+    this.cancelReplies();
+    this.queuedAttachments.clear();
+    this.failures.clear();
+    const seed = clone(fakeSeeds[seedName]);
+    this.connection = { state: this.startsConnected ? "connected" : "disconnected" };
+    this.bot = seed.bot;
+    this.spaces = [...seed.spaces];
+    this.conversations = new Map(seed.conversations.map((conversation) => [conversation.spaceId, conversation]));
+    this.selectedSpaceId = undefined;
+    this.brain = seed.brain;
+    this.skills = new Map(Object.entries(seed.skills));
+    this.outputs = seed.outputs.map(({ text: _text, ...output }) => output);
+    this.files = new Map(
+      seed.outputs.map((output) => [
+        output.relativePath,
+        { name: output.name, mimeType: output.mimeType, data: new TextEncoder().encode(output.text) },
+      ]),
+    );
+    this.routines = [...seed.routines];
+    this.workflowRoutines = [];
+    this.workflowActivity = new Map();
+    this.providers = [...seed.providers];
+    this.models = [...seed.models];
+  }
+
+  /** Runs the shared checks every operation but connection ones starts with. */
+  private begin(method: BottoServiceMethod): void {
+    this.take(method);
+    if (this.connection.state !== "connected") {
+      throw new BottoServiceError({ code: "disconnected", message: "Botto isn't connected." });
+    }
+  }
+
+  private take(method: BottoServiceMethod): void {
+    const failure = this.failures.get(method)?.shift();
+    if (failure) throw new BottoServiceError(failure);
+  }
+
+  /** Adds the person's message, starts a turn and schedules the bot's reply. */
+  private startTurn(spaceId: string, text: string, attachments: readonly Attachment[]): void {
+    const conversation = this.conversation(spaceId);
+    const timestamp = this.now().toISOString();
+    const message: Message = { id: this.makeID("message"), role: "user", text, timestamp, attachments };
+    this.setConversation({
+      ...conversation,
+      messages: [...conversation.messages, message],
+      isWorking: true,
+      activity: { phase: "thinking", workStartedAt: timestamp, phaseStartedAt: timestamp },
+    });
+    const space = this.space(spaceId);
+    // T3 names an untitled thread from its first message.
+    const firstLine = text.split("\n")[0] ?? "";
+    const title =
+      space.title === "New thread" && !space.hasMessages && firstLine
+        ? { title: Array.from(firstLine).slice(0, 40).join("") }
+        : {};
+    this.updateSpace(spaceId, { ...title, status: "working", hasMessages: true, preview: text, updatedAt: timestamp });
+    this.replies.set(
+      spaceId,
+      setTimeout(() => {
+        this.replies.delete(spaceId);
+        this.reply(spaceId, text ? `You said: ${text}` : "Thanks, I have your file.");
+      }, this.replyDelayMs),
+    );
+  }
+
+  /** Starts the next queued message once a turn ends. */
+  private startQueuedTurn(spaceId: string): void {
+    const conversation = this.conversation(spaceId);
+    const [next, ...rest] = conversation.queuedMessages;
+    if (!next) return;
+    const attachments = this.queuedAttachments.get(next.id) ?? [];
+    this.queuedAttachments.delete(next.id);
+    this.setConversation({ ...conversation, queuedMessages: rest });
+    this.startTurn(spaceId, next.text, attachments);
+  }
+
+  private cancelReplies(): void {
+    for (const timer of this.replies.values()) clearTimeout(timer);
+    this.replies.clear();
+  }
+
+  private reply(spaceId: string, text: string): void {
+    const conversation = this.conversations.get(spaceId);
+    if (!conversation) return;
+    if (this.replies.has(spaceId)) {
+      // A reply from elsewhere, such as a routine, while a turn runs: add it without ending the turn.
+      const timestamp = this.now().toISOString();
+      this.setConversation({
+        ...conversation,
+        messages: [...conversation.messages, { id: this.makeID("message"), role: "assistant", text, timestamp, attachments: [] }],
+      });
+      this.updateSpace(spaceId, { preview: text, updatedAt: timestamp, hasMessages: true, isUnread: spaceId !== this.selectedSpaceId });
+      return;
+    }
+    const timestamp = this.now().toISOString();
+    this.setConversation({
+      ...conversation,
+      messages: [
+        ...conversation.messages,
+        { id: this.makeID("message"), role: "assistant", text, timestamp, attachments: [] },
+      ],
+      isWorking: false,
+      activity: { reaction: "succeeded" },
+    });
+    this.updateSpace(spaceId, {
+      status: conversation.pendingRequests.length > 0 ? "waiting" : "idle",
+      preview: text,
+      updatedAt: timestamp,
+      hasMessages: true,
+      isUnread: spaceId !== this.selectedSpaceId,
+    });
+    this.startQueuedTurn(spaceId);
+  }
+
+  private checkExpected(current: string, expected: string | undefined): void {
+    if (expected !== undefined && expected !== current) {
+      throw new BottoServiceError({
+        code: "conflict",
+        message: "This changed somewhere else since you opened it.",
+        currentText: current,
+      });
+    }
+  }
+
+  private space(spaceId: string): Space {
+    const found = this.spaces.find((space) => space.id === spaceId);
+    if (!found) throw notFound("That Space is gone.");
+    return found;
+  }
+
+  private conversation(spaceId: string): Conversation {
+    this.space(spaceId);
+    const found = this.conversations.get(spaceId);
+    if (!found) throw notFound("That Space is gone.");
+    return found;
+  }
+
+  private file(path: string): DownloadedFile {
+    const found = this.files.get(path);
+    if (!found) throw notFound("That file is gone.");
+    return found;
+  }
+
+  private routine(routineId: string): Routine {
+    const found = this.routines.find((routine) => routine.id === routineId);
+    if (!found) throw notFound("That routine is gone.");
+    return found;
+  }
+
+  private workflowRoutine(routineId: string): WorkflowRoutine {
+    const found = this.workflowRoutines.find((routine) => routine.id === routineId);
+    if (!found) throw notFound("That routine is gone.");
+    return found;
+  }
+
+  private requireBot(): Bot {
+    if (!this.bot) throw new BottoServiceError({ code: "unavailable", message: "Set up your bot first." });
+    return this.bot;
+  }
+
+  private updateSpace(spaceId: string, fields: Partial<Space>): void {
+    const updated = { ...this.space(spaceId), ...fields };
+    this.spaces = this.spaces.map((space) => (space.id === spaceId ? updated : space));
+    this.sync();
+  }
+
+  private setConversation(conversation: Conversation): void {
+    this.conversations.set(conversation.spaceId, conversation);
+    this.sync();
+  }
+
+  private botResult(): Bot {
+    this.sync();
+    return clone(this.requireBot());
+  }
+
+  /**
+   * Tells the windows whatever changed since they were last told. A dropped
+   * connection tells them nothing but that; reconnecting catches them up.
+   */
+  private sync(): void {
+    this.deliver({ type: "connection", connection: this.connection });
+    if (this.connection.state !== "connected") return;
+    const spaceId = this.selectedSpaceId ?? null;
+    this.deliver({ type: "bot", bot: this.bot ?? null });
+    this.deliver({ type: "spaces", spaces: this.spaces });
+    if (this.deliver({ type: "selection", spaceId })) {
+      // A window drops the open conversation when the selection changes; send it again.
+      this.delivered.delete("conversation");
+      this.delivered.delete("workflowRoutineActivity");
+    }
+    const conversation = spaceId === null ? undefined : this.conversations.get(spaceId);
+    if (conversation) this.deliver({ type: "conversation", conversation });
+    if (spaceId !== null) {
+      this.deliver({ type: "workflowRoutineActivity", spaceId, activity: this.workflowActivity.get(spaceId) ?? [] });
+    }
+  }
+
+  private deliver(event: BottoEvent): boolean {
+    const key = JSON.stringify(event);
+    if (this.delivered.get(event.type) === key) return false;
+    this.delivered.set(event.type, key);
+    for (const listener of this.listeners) listener(clone(event));
+    return true;
+  }
+
+  private makeID(prefix: string): string {
+    return `${prefix}-fake-${this.nextID++}`;
+  }
+}
+
+function clone<T>(value: T): T {
+  return structuredClone(value);
+}
+
+function invalid(message: string): BottoServiceError {
+  return new BottoServiceError({ code: "invalid", message });
+}
+
+function notFound(message: string): BottoServiceError {
+  return new BottoServiceError({ code: "notFound", message });
+}

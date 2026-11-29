@@ -1,0 +1,413 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { applyEvent } from "../contract/snapshot.ts";
+import type { BottoEvent } from "../contract/service.ts";
+import { BottoServiceError } from "../contract/service.ts";
+import { FakeBottoService } from "./fakeService.ts";
+import { mainSpaceId } from "./seed.ts";
+
+const now = () => new Date("2026-11-29T12:00:00.000Z");
+
+function record(service: FakeBottoService): BottoEvent[] {
+  const events: BottoEvent[] = [];
+  service.subscribe((event) => events.push(event));
+  return events;
+}
+
+async function rejection(promise: Promise<unknown>): Promise<BottoServiceError> {
+  const error = await promise.then(
+    () => undefined,
+    (reason: unknown) => reason,
+  );
+  if (!(error instanceof BottoServiceError)) throw new Error(`Expected a BottoServiceError, got ${String(error)}`);
+  return error;
+}
+
+describe("FakeBottoService", () => {
+  it("starts with a set-up bot, its Main Space and a few Spaces", async () => {
+    const snapshot = await new FakeBottoService({ now }).snapshot();
+    expect(snapshot.connection.state).toBe("connected");
+    expect(snapshot.bot?.name).toBe("Pip");
+    expect(snapshot.spaces.filter((space) => space.isMain).map((space) => space.id)).toEqual([mainSpaceId]);
+    expect(snapshot.spaces.filter((space) => !space.isMain && !space.isArchived).length).toBeGreaterThanOrEqual(3);
+    expect(snapshot.selectedSpaceId).toBeUndefined();
+  });
+
+  it("starts a fresh install with no bot and no Spaces", async () => {
+    const service = new FakeBottoService({ seed: "fresh", now });
+    const snapshot = await service.snapshot();
+    expect(snapshot.bot).toBeUndefined();
+    expect(snapshot.spaces).toEqual([]);
+    const providers = await service.checkProviders();
+    expect(providers.every((provider) => provider.state !== "ready")).toBe(true);
+  });
+
+  it("sets up a bot with a Main Space", async () => {
+    const service = new FakeBottoService({ seed: "fresh", now });
+    const events = record(service);
+    const bot = await service.setUpBot({ name: " Juno ", face: { shape: "cloud", color: "coral" } });
+    expect(bot.name).toBe("Juno");
+    expect(bot.appearance).toMatchObject({ shape: "cloud", color: "coral", custom: true });
+    const { spaces } = await service.snapshot();
+    expect(spaces).toHaveLength(1);
+    expect(spaces[0]).toMatchObject({ isMain: true, title: "Juno" });
+    expect(events.map((event) => event.type).sort()).toEqual(["bot", "spaces"]);
+  });
+
+  it("opens a Space and delivers its conversation", async () => {
+    const service = new FakeBottoService({ now });
+    const events = record(service);
+    const conversation = await service.selectSpace("thread-garden");
+    expect(conversation?.pendingRequests.map((request) => request.id)).toEqual(["request-trays"]);
+    expect(events.map((event) => event.type)).toEqual(["selection", "conversation", "workflowRoutineActivity"]);
+    expect((await service.snapshot()).selectedSpaceId).toBe("thread-garden");
+  });
+
+  it("sends, then the bot replies and the turn ends", async () => {
+    vi.useFakeTimers();
+    try {
+      const service = new FakeBottoService({ now, replyDelayMs: 100 });
+      await service.selectSpace(mainSpaceId);
+      const events = record(service);
+      await service.send({ spaceId: mainSpaceId, text: "Hi there", attachments: [] });
+      let { conversation, spaces } = await service.snapshot();
+      expect(conversation?.isWorking).toBe(true);
+      expect(conversation?.messages.at(-1)).toMatchObject({ role: "user", text: "Hi there" });
+      expect(spaces.find((space) => space.id === mainSpaceId)?.status).toBe("working");
+
+      await vi.advanceTimersByTimeAsync(100);
+      ({ conversation, spaces } = await service.snapshot());
+      expect(conversation?.isWorking).toBe(false);
+      expect(conversation?.activity?.reaction).toBe("succeeded");
+      expect(conversation?.messages.at(-1)).toMatchObject({ role: "assistant", text: "You said: Hi there" });
+      expect(spaces.find((space) => space.id === mainSpaceId)).toMatchObject({ status: "idle", isUnread: false });
+      expect(events.filter((event) => event.type === "conversation")).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops only the Space it is asked to stop", async () => {
+    vi.useFakeTimers();
+    try {
+      const service = new FakeBottoService({ now, replyDelayMs: 100 });
+      await service.send({ spaceId: "thread-lisbon", text: "More ideas?", attachments: [] });
+      await service.send({ spaceId: "thread-taxes", text: "Any refunds?", attachments: [] });
+      await service.stop("thread-taxes");
+      await vi.advanceTimersByTimeAsync(100);
+      const { spaces } = await service.snapshot();
+      expect(spaces.find((space) => space.id === "thread-lisbon")).toMatchObject({ status: "idle", preview: "You said: More ideas?" });
+      expect(spaces.find((space) => space.id === "thread-taxes")).toMatchObject({ status: "idle", preview: "Any refunds?" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("queues a message sent while a turn runs, then answers it", async () => {
+    vi.useFakeTimers();
+    try {
+      const service = new FakeBottoService({ now, replyDelayMs: 100 });
+      await service.selectSpace(mainSpaceId);
+      await service.send({ spaceId: mainSpaceId, text: "First", attachments: [] });
+      await service.send({ spaceId: mainSpaceId, text: "Second", attachments: [] });
+      let { conversation } = await service.snapshot();
+      expect(conversation?.queuedMessages.map((message) => message.text)).toEqual(["Second"]);
+
+      await vi.advanceTimersByTimeAsync(100);
+      ({ conversation } = await service.snapshot());
+      expect(conversation?.isWorking).toBe(true);
+      expect(conversation?.queuedMessages).toEqual([]);
+      expect(conversation?.messages.slice(-2).map((message) => message.text)).toEqual(["You said: First", "Second"]);
+
+      await vi.advanceTimersByTimeAsync(100);
+      ({ conversation } = await service.snapshot());
+      expect(conversation?.isWorking).toBe(false);
+      expect(conversation?.messages.at(-1)?.text).toBe("You said: Second");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("refuses to send to an archived Space", async () => {
+    const service = new FakeBottoService({ now });
+    const error = await rejection(service.send({ spaceId: "thread-old", text: "Hello?", attachments: [] }));
+    expect(error.code).toBe("invalid");
+  });
+
+  it("names an untitled Space from its first message, whole characters only", async () => {
+    const service = new FakeBottoService({ now });
+    const created = await service.createSpace();
+    await service.send({ spaceId: created.id, text: "Plan a picnic\nfor Saturday", attachments: [] });
+    expect((await service.snapshot()).spaces.find((space) => space.id === created.id)?.title).toBe("Plan a picnic");
+
+    const emoji = await service.createSpace();
+    await service.send({ spaceId: emoji.id, text: "🌱".repeat(45), attachments: [] });
+    expect((await service.snapshot()).spaces.find((space) => space.id === emoji.id)?.title).toBe("🌱".repeat(40));
+  });
+
+  it("finishes a turn on the host while disconnected and catches up on reconnect", async () => {
+    vi.useFakeTimers();
+    try {
+      const service = new FakeBottoService({ now, replyDelayMs: 100 });
+      await service.selectSpace(mainSpaceId);
+      await service.send({ spaceId: mainSpaceId, text: "Hi", attachments: [] });
+      await service.disconnect();
+      const events = record(service);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(events).toEqual([]);
+
+      await service.connect();
+      // Only what changed while away comes through: the reply in the open Space and its Space row.
+      expect(events.map((event) => event.type)).toEqual(["connection", "spaces", "conversation"]);
+      const last = events.at(-1);
+      expect(last?.type === "conversation" && last.conversation).toMatchObject({ isWorking: false });
+      await service.send({ spaceId: mainSpaceId, text: "Again", attachments: [] });
+      await vi.advanceTimersByTimeAsync(100);
+      const { conversation } = await service.snapshot();
+      expect(conversation?.queuedMessages).toEqual([]);
+      expect(conversation?.messages.at(-1)?.text).toBe("You said: Again");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("catches a window up when a test control restores the connection", async () => {
+    vi.useFakeTimers();
+    try {
+      const service = new FakeBottoService({ now, replyDelayMs: 100 });
+      await service.selectSpace(mainSpaceId);
+      await service.send({ spaceId: mainSpaceId, text: "Hi", attachments: [] });
+      let window = await service.snapshot();
+      service.subscribe((event) => {
+        window = applyEvent(window, event);
+      });
+      service.setConnection({ state: "disconnected" });
+      await vi.advanceTimersByTimeAsync(100);
+      service.setConnection({ state: "connected" });
+      expect(window).toEqual(await service.snapshot());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("resets a disconnected fake without leaving a stale selection behind", async () => {
+    const service = new FakeBottoService({ now, connected: false });
+    await service.connect();
+    await service.selectSpace("thread-lisbon");
+    let window = await service.snapshot();
+    service.subscribe((event) => {
+      window = applyEvent(window, event);
+    });
+    service.reset();
+    await service.connect();
+    expect(window).toEqual(await service.snapshot());
+  });
+
+  it("keeps every window equal to the host through any sequence of changes", async () => {
+    vi.useFakeTimers();
+    try {
+      for (let run = 0; run < 40; run++) {
+        const random = seededRandom(run + 1);
+        const pick = <T,>(items: readonly T[]): T => items[Math.floor(random() * items.length)]!;
+        const service = new FakeBottoService({ now, replyDelayMs: 50 });
+        let window = await service.snapshot();
+        service.subscribe((event) => {
+          window = applyEvent(window, event);
+        });
+        const steps: string[] = [];
+        for (let step = 0; step < 60; step++) {
+          const spaceIds = (await service.snapshot()).spaces.map((space) => space.id);
+          const spaceId = pick([...spaceIds, "thread-missing"]);
+          const actions: Record<string, () => unknown> = {
+            select: () => service.selectSpace(pick([spaceId, null])),
+            send: () => service.send({ spaceId, text: pick(["Hi", "Again", ""]), attachments: [] }),
+            stop: () => service.stop(spaceId),
+            archive: () => service.setSpaceArchived(spaceId, pick([true, false])),
+            rename: () => service.renameSpace(spaceId, pick(["A", "B"])),
+            read: () => service.markSpaceRead(spaceId),
+            create: () => service.createSpace(),
+            routine: () => service.createRoutine({ name: "R", prompt: "P", schedule: { hour: 1, minute: 0, days: [1] } }),
+            reply: () => service.receiveReply(spaceId, "Ping"),
+            answer: () =>
+              service.respondToRequest({ spaceId, requestId: "request-trays", response: { kind: "choice", choiceId: "accept" } }),
+            disconnect: () => service.disconnect(),
+            connect: () => service.connect(),
+            control: () => service.setConnection({ state: pick(["connected", "disconnected", "connecting"] as const) }),
+            reset: () => service.reset(),
+            wait: () => vi.advanceTimersByTimeAsync(pick([10, 50, 120])),
+          };
+          const name = pick(Object.keys(actions));
+          steps.push(`${name}(${spaceId})`);
+          await Promise.resolve(actions[name]!()).catch((error: unknown) => {
+            if (!(error instanceof BottoServiceError)) throw error;
+          });
+          const host = await service.snapshot();
+          if (host.connection.state === "connected") {
+            expect(window, `run ${run + 1}: ${steps.join(", ")}`).toEqual(host);
+          } else {
+            expect(window.connection).toEqual(host.connection);
+          }
+        }
+        vi.clearAllTimers();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("resets windows that loaded while disconnected", async () => {
+    const service = new FakeBottoService({ now });
+    await service.disconnect();
+    service.receiveReply(mainSpaceId, "While away");
+    let window = await service.snapshot();
+    service.subscribe((event) => {
+      window = applyEvent(window, event);
+    });
+    service.reset();
+    expect(window).toEqual(await service.snapshot());
+  });
+
+  it("creates a routine's Space without using up a createSpace failure", async () => {
+    const service = new FakeBottoService({ now });
+    service.failNext("createSpace", { code: "failed", message: "Planned." });
+    await service.createRoutine({ name: "Plants", prompt: "Water", schedule: { hour: 8, minute: 0, days: [1] } });
+    expect((await rejection(service.createSpace())).message).toBe("Planned.");
+  });
+
+  it("marks a reply unread in a Space that isn't open", async () => {
+    const service = new FakeBottoService({ now });
+    service.receiveReply("thread-taxes", "Your refund arrived.");
+    const space = (await service.snapshot()).spaces.find((candidate) => candidate.id === "thread-taxes");
+    expect(space).toMatchObject({ isUnread: true, preview: "Your refund arrived." });
+    await service.markSpaceRead("thread-taxes");
+    expect((await service.snapshot()).spaces.find((candidate) => candidate.id === "thread-taxes")?.isUnread).toBe(false);
+  });
+
+  it("creates, renames, pins and archives Spaces", async () => {
+    const service = new FakeBottoService({ now });
+    const created = await service.createSpace();
+    expect(created).toMatchObject({ title: "New thread", hasMessages: false, isMain: false });
+    await service.renameSpace(created.id, "Recipes");
+    await service.setSpacePinned(created.id, true);
+    await service.setSpaceArchived(created.id, true);
+    const space = (await service.snapshot()).spaces.find((candidate) => candidate.id === created.id);
+    expect(space).toMatchObject({ title: "Recipes", isPinned: true, isArchived: true });
+    expect((await rejection(service.setSpaceArchived(mainSpaceId, true))).code).toBe("invalid");
+    expect((await rejection(service.renameSpace("missing", "x"))).code).toBe("notFound");
+  });
+
+  it("answers a pending request once", async () => {
+    const service = new FakeBottoService({ now });
+    const input = { spaceId: "thread-garden", requestId: "request-trays", response: { kind: "choice", choiceId: "accept" } } as const;
+    await service.respondToRequest(input);
+    const { spaces } = await service.snapshot();
+    expect(spaces.find((space) => space.id === "thread-garden")?.status).toBe("idle");
+    expect((await rejection(service.respondToRequest(input))).code).toBe("notFound");
+  });
+
+  it("uploads within limits and downloads what it stored", async () => {
+    const service = new FakeBottoService({ now });
+    const data = new TextEncoder().encode("hello");
+    const attachment = await service.uploadAttachment({ spaceId: mainSpaceId, name: "a.txt", mimeType: "text/plain", data });
+    expect(attachment).toMatchObject({ name: "a.txt", byteCount: 5 });
+    const downloaded = await service.downloadAttachment(attachment);
+    expect(new TextDecoder().decode(downloaded.data)).toBe("hello");
+    const large = new Uint8Array(10 * 1024 * 1024 + 1);
+    const error = await rejection(service.uploadAttachment({ spaceId: mainSpaceId, name: "big.png", mimeType: "image/png", data: large }));
+    expect(error.code).toBe("invalid");
+  });
+
+  it("saves prose only while the host holds the expected text", async () => {
+    const service = new FakeBottoService({ now });
+    const { soulMarkdown } = await service.loadBrain();
+    await service.saveSoul("# Calm", { expected: soulMarkdown });
+    const conflict = await rejection(service.saveSoul("# Loud", { expected: soulMarkdown }));
+    expect(conflict.code).toBe("conflict");
+    expect(conflict.currentText).toBe("# Calm");
+    await service.saveMemory("- New memory");
+    expect(await service.loadBrain()).toMatchObject({ soulMarkdown: "# Calm", memoryMarkdown: "- New memory" });
+  });
+
+  it("reads skills and outputs", async () => {
+    const service = new FakeBottoService({ now });
+    const { skills } = await service.loadBrain();
+    expect(await service.readSkill(skills[0] ?? "")).toContain("Trip planner");
+    const outputs = await service.listOutputs();
+    const html = outputs.find((output) => output.mimeType === "text/html");
+    expect(new TextDecoder().decode((await service.downloadOutput(html?.relativePath ?? "")).data)).toContain("Rainfall");
+  });
+
+  it("manages routines and workflow routines", async () => {
+    const service = new FakeBottoService({ now });
+    const routine = await service.createRoutine({ name: "Plants", prompt: "Water reminder", schedule: { hour: 8, minute: 0, days: [1] } });
+    // A routine without a Space gets its own, named after it.
+    expect((await service.snapshot()).spaces.find((space) => space.id === routine.spaceId)?.title).toBe("Plants");
+    await service.setRoutineEnabled(routine.id, false);
+    expect((await service.listRoutines()).find((candidate) => candidate.id === routine.id)?.enabled).toBe(false);
+    await service.deleteRoutine(routine.id);
+    expect((await service.listRoutines()).some((candidate) => candidate.id === routine.id)).toBe(false);
+
+    const proposal = await service.proposeWorkflowRoutine({
+      name: "Digest",
+      prompt: "Summarize news",
+      schedule: { hour: 7, minute: 30, days: [1, 2, 3, 4, 5] },
+      spaceId: mainSpaceId,
+    });
+    const turnedOn = await service.turnOnWorkflowRoutine(proposal);
+    expect(turnedOn.enabled).toBe(true);
+    expect((await service.setWorkflowRoutineEnabled(turnedOn.id, false)).enabled).toBe(false);
+    await service.deleteWorkflowRoutine(turnedOn.id);
+    expect(await service.listWorkflowRoutines()).toEqual([]);
+    expect(await service.listWorkflowRoutineActivity(mainSpaceId)).toEqual([]);
+  });
+
+  it("changes the bot's name, look and default model", async () => {
+    const service = new FakeBottoService({ now });
+    const [model] = await service.listModels();
+    if (!model) throw new Error("The seed has models");
+    expect((await service.renameBot("Pippa")).name).toBe("Pippa");
+    expect((await service.setLook({ kind: "shape", shape: "hexagon" })).appearance?.shape).toBe("hexagon");
+    expect((await service.setDefaultModel(model)).defaultModel).toEqual({ providerInstanceId: model.providerInstanceId, model: model.modelId });
+    expect((await service.setDefaultModel(null)).defaultModel).toBeUndefined();
+    await service.setSpaceModel(mainSpaceId, model);
+    expect((await service.snapshot()).spaces.find((space) => space.id === mainSpaceId)?.model?.model).toBe(model.modelId);
+  });
+
+  it("refuses work while disconnected and reconnects", async () => {
+    const service = new FakeBottoService({ now });
+    const events = record(service);
+    await service.disconnect();
+    expect((await rejection(service.selectSpace(mainSpaceId))).code).toBe("disconnected");
+    await service.connect();
+    expect(events.map((event) => event.type)).toEqual(["connection", "connection"]);
+    expect(await service.selectSpace(mainSpaceId)).not.toBeNull();
+  });
+
+  it("fails the next call on request, as an uncertain send would", async () => {
+    const service = new FakeBottoService({ now });
+    service.failNext("send", { code: "uncertain", message: "The send may have gone through." });
+    const error = await rejection(service.send({ spaceId: mainSpaceId, text: "Hi", attachments: [] }));
+    expect(error.code).toBe("uncertain");
+    const conversation = await service.selectSpace(mainSpaceId);
+    expect(conversation?.messages.some((message) => message.text === "Hi")).toBe(false);
+    await service.send({ spaceId: mainSpaceId, text: "Hi", attachments: [] });
+  });
+
+  it("never lets a caller change its state through a returned value", async () => {
+    const service = new FakeBottoService({ now });
+    const snapshot = await service.snapshot();
+    (snapshot.spaces[0] as { title: string }).title = "Changed";
+    expect((await service.snapshot()).spaces[0]?.title).not.toBe("Changed");
+  });
+});
+
+/** A small deterministic generator, so a failing sequence replays exactly. */
+function seededRandom(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let value = Math.imul(state ^ (state >>> 15), 1 | state);
+    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+}

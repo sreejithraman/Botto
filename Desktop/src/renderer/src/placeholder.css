@@ -1,0 +1,44 @@
+/* Placeholder only. The design system replaces this. */
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+}
+body {
+  margin: 0;
+}
+.placeholder {
+  display: grid;
+  grid-template-columns: 16rem 1fr;
+  grid-template-rows: auto 1fr;
+  min-height: 100vh;
+}
+.placeholder header {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 1rem;
+  align-items: baseline;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+}
+.placeholder nav {
+  padding: 0.5rem 1rem;
+  border-right: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+}
+.placeholder nav ul,
+.placeholder main ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.placeholder nav button {
+  display: block;
+  width: 100%;
+  margin: 0.125rem 0;
+  text-align: start;
+}
+.placeholder main {
+  padding: 0.5rem 1rem;
+}
+.placeholder main li[data-role="user"] {
+  font-weight: 600;
+}

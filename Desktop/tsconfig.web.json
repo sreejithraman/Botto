@@ -1,0 +1,11 @@
+{
+  // The renderer: DOM and React, and no Node types, because it has no Node.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": ["vite/client"]
+  },
+  "include": ["src/renderer/src/**/*.ts", "src/renderer/src/**/*.tsx", "src/contract/**/*.ts"],
+  "exclude": ["src/**/*.test.ts"]
+}
