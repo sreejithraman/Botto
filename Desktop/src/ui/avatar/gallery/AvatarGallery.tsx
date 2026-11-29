@@ -22,6 +22,8 @@ const number = (name: string, fallback: number) => {
 const material = (params.get("material") ?? "flat") as MaterialName;
 const activity = (params.get("activity") ?? "idle") as BotActivity;
 const size = number("size", 72);
+/** When the page opened: the start time of every activity it shows from the outset. */
+const openedAt = Date.now();
 
 export function AvatarGallery(): ReactNode {
   switch (params.get("mode")) {
@@ -92,7 +94,7 @@ function ContactSheet(): ReactNode {
                 </th>
                 {botActivities.map((cue) => (
                   <td key={cue}>
-                    <BotAvatar look={{ definition: look.id, material: name }} activity={cue} activitySince={Date.now()} size={64} reducedMotion />
+                    <BotAvatar look={{ definition: look.id, material: name }} activity={cue} activitySince={openedAt} size={64} reducedMotion />
                   </td>
                 ))}
               </tr>
@@ -127,7 +129,7 @@ function Compare(): ReactNode {
         <div className="grid" data-grid="component" aria-label="BotAvatar">
           {catalog.map((look) => (
             <div className="cell" key={look.id}>
-              <BotAvatar look={{ definition: look.id, material }} activity={activity} activitySince={Date.now()} size={size} reducedMotion />
+              <BotAvatar look={{ definition: look.id, material }} activity={activity} activitySince={openedAt} size={size} reducedMotion />
             </div>
           ))}
         </div>
@@ -196,16 +198,33 @@ function Many(): ReactNode {
  */
 function Lifecycle(): ReactNode {
   const [current, setCurrent] = useState<BotActivity>(activity);
+  const [since, setSince] = useState<number | undefined>(undefined);
   const [mount, setMount] = useState(0);
   return (
     <main className="gallery-lifecycle">
-      <BotAvatar key={mount} look={{ definition: params.get("look") ?? "chat", material }} activity={current} size={size} label="Lifecycle bot" />
+      <BotAvatar
+        key={mount}
+        look={{ definition: params.get("look") ?? "chat", material }}
+        activity={current}
+        activitySince={since}
+        size={size}
+        label="Lifecycle bot"
+      />
       <div role="group" aria-label="Activity">
         {botActivities.map((name) => (
           <button type="button" key={name} aria-pressed={name === current} onClick={() => setCurrent(name)}>
             {name}
           </button>
         ))}
+        <button
+          type="button"
+          onClick={() => {
+            setCurrent("succeeded");
+            setSince(Date.now());
+          }}
+        >
+          Another turn succeeded
+        </button>
         <button type="button" onClick={() => setMount((n) => n + 1)}>
           Remount
         </button>
@@ -222,7 +241,7 @@ function Single(): ReactNode {
       <BotAvatar
         look={{ definition: params.get("look") ?? "chat", material }}
         activity={activity}
-        activitySince={Date.now()}
+        activitySince={openedAt}
         size={size}
         reducedMotion={reduced === "true" ? true : reduced === "false" ? false : "system"}
         label="Test bot"

@@ -84,6 +84,11 @@ async function keep(testInfo: TestInfo, name: string, body: Buffer | string): Pr
   await testInfo.attach(name, { path });
 }
 
+/** Each face's `state/mood`, read in one go. */
+function looksOf(faces: Locator): Promise<string[]> {
+  return faces.evaluateAll((elements) => elements.map((element) => `${element.getAttribute("data-state")}/${element.getAttribute("data-mood")}`));
+}
+
 async function webgl2(page: Page): Promise<boolean> {
   return page.evaluate(() => document.createElement("canvas").getContext("webgl2") !== null);
 }
@@ -102,14 +107,13 @@ test.describe("bot avatar", () => {
         const reference = await settled(page.locator('[data-grid="reference"]'));
         // Mount the component only now, so a Turn reaction is still playing when it's captured.
         await page.getByRole("button", { name: "Show BotAvatar" }).click();
+        const looks = await page.locator('[data-grid="reference"] .cell').count();
         const cells = page.locator('[data-grid="component"] .botto-avatar');
-        await expect(cells).toHaveCount(23);
+        await expect(cells).toHaveCount(looks);
         const component = await settled(page.locator('[data-grid="component"]'));
+        // Read once, right after the capture: every face still showed the activity's look.
         const expected = avatarLook(activity, 0);
-        for (const cell of await cells.all()) {
-          await expect(cell).toHaveAttribute("data-state", expected.state, { timeout: 0 });
-          await expect(cell).toHaveAttribute("data-mood", expected.mood, { timeout: 0 });
-        }
+        expect(await looksOf(cells)).toEqual(Array(looks).fill(`${expected.state}/${expected.mood}`));
         await keep(testInfo, `${material}-${activity}-reference.png`, reference);
         await keep(testInfo, `${material}-${activity}-component.png`, component);
         const difference = await compare(page, reference, component);
@@ -156,7 +160,7 @@ test.describe("bot avatar", () => {
       const still = await frames();
       expect(still[1]!.equals(still[0]!) && still[2]!.equals(still[1]!), `${activity} holds still under Reduce Motion`).toBe(true);
       // The frames were all of the state under test, not of the rest after a celebration.
-      await expect(page.locator(".botto-avatar")).toHaveAttribute("data-state", avatarLook(activity, 0).state, { timeout: 0 });
+      expect(await looksOf(page.locator(".botto-avatar"))).toEqual([`${avatarLook(activity, 0).state}/${avatarLook(activity, 0).mood}`]);
 
       await page.emulateMedia({ reducedMotion: "no-preference" });
       await page.goto(`${gallery}?mode=single&activity=${activity}&reduced=system&size=160`);
@@ -232,12 +236,23 @@ test.describe("bot avatar", () => {
   });
 
   test("textures only faces of 44 px or more, at most 12 animating at once, and stays responsive", async ({ page }, testInfo) => {
+    await page.goto(gallery);
+    expect(await webgl2(page), "textures need WebGL2 to be measured").toBe(true);
     // Small faces draw flat whatever their finish.
     await page.goto(`${gallery}?mode=many&count=24&size=32&material=glass`);
     await allOnScreen(page, 24);
     await expect(page.locator('.botto-avatar[data-finish="flat"]')).toHaveCount(24);
 
     await countFrameRequests(page);
+    // The most animating textured faces ever in the page, even for one frame.
+    await page.addInitScript(() => {
+      const seen = { most: 0 };
+      (window as unknown as { texturedPeak: typeof seen }).texturedPeak = seen;
+      new MutationObserver(() => {
+        const now = document.querySelectorAll('.botto-avatar:not([data-still])[data-finish="fluffy"]').length;
+        seen.most = Math.max(seen.most, now);
+      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-finish", "data-still"] });
+    });
     await page.goto(`${gallery}?mode=many&count=60&size=48&material=fluffy`);
     await allOnScreen(page, 60);
     // Still faces (offline, every ninth row) paint once, keep their finish and don't count toward the cap.
@@ -246,6 +261,7 @@ test.describe("bot avatar", () => {
     await expect(page.locator('.botto-avatar[data-still][data-finish="fluffy"]')).toHaveCount(6);
     await expect(page.locator('.botto-avatar:not([data-still])[data-finish="fluffy"]')).toHaveCount(12);
     await expect(page.locator('.botto-avatar:not([data-still])[data-finish="flat"]')).toHaveCount(42);
+    expect(await page.evaluate(() => (window as unknown as { texturedPeak: { most: number } }).texturedPeak.most)).toBe(12);
     const result = await frameStats(page);
     await keep(testInfo, "many-textured-avatars.json", JSON.stringify(result, null, 2));
     await keep(testInfo, "many-textured-avatars.png", await page.screenshot());
@@ -259,29 +275,44 @@ test.describe("bot avatar", () => {
     const avatar = page.locator(".botto-avatar");
     const choose = (name: string) => page.getByRole("group", { name: "Activity" }).getByRole("button", { name, exact: true }).click();
 
+    /** Reads the look a few times over a second: a replayed celebration would show done. */
+    const staysIdle = async () => {
+      for (let i = 0; i < 5; i++) {
+        expect(await looksOf(avatar)).toEqual(["idle/neutral"]);
+        await page.waitForTimeout(250);
+      }
+    };
+    // Still faces, so a screenshot shows only what the activity changed.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+
     // A reaction already there when the avatar appears is an old one.
     await page.goto(`${gallery}?mode=lifecycle&activity=succeeded&size=120`);
-    await expect(avatar).toHaveAttribute("data-state", "idle");
+    await expect(avatar).toBeVisible();
+    await staysIdle();
 
     // Changes reach the engine: thinking replaces the body with three dots.
-    const before = await avatar.screenshot();
+    const before = await settled(avatar);
     await choose("thinking");
     await expect(avatar).toHaveAttribute("data-state", "thinking");
-    await page.waitForTimeout(600);
-    expect((await avatar.screenshot()).equals(before)).toBe(false);
+    const thinking = await settled(avatar);
+    expect((await compare(page, before, thinking)).strict).toBeGreaterThan(1000);
 
     // A turn that ends celebrates once, then rests.
     await choose("succeeded");
-    await expect(avatar).toHaveAttribute("data-state", "done", { timeout: 0 });
-    await expect(avatar).toHaveAttribute("data-mood", "happy", { timeout: 0 });
+    expect(await looksOf(avatar)).toEqual(["done/happy"]);
+    await expect(avatar).toHaveAttribute("data-state", "idle", { timeout: 6_000 });
+
+    // The same reaction for a newer turn celebrates again.
+    await page.getByRole("button", { name: "Another turn succeeded" }).click();
+    expect(await looksOf(avatar)).toEqual(["done/happy"]);
     await expect(avatar).toHaveAttribute("data-state", "idle", { timeout: 6_000 });
 
     // Reaching a reaction without a turn ending (opening a Space, reconnecting) doesn't replay it.
     await choose("offline");
     await expect(avatar).toHaveAttribute("data-still", "");
     await choose("succeeded");
-    await expect(avatar).toHaveAttribute("data-state", "idle");
     await expect(avatar).not.toHaveAttribute("data-still", "");
+    await staysIdle();
 
     // A failed turn holds its mark, across a remount too.
     await choose("working");

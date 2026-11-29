@@ -1,21 +1,22 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { mountAvatar, type AvatarOptions, type MountedAvatar } from "open-bot-avatar/dom";
 
-import { activityStart, avatarLook, type BotActivity } from "./activity.ts";
+import { avatarLook, reactionPlays, type BotActivity } from "./activity.ts";
 import { resolveLook, type BotLook } from "./catalog.ts";
 import { engineMaterials } from "./materials.ts";
-import { useTexture } from "./texture.ts";
+import { usePrefersReducedMotion, useTexture } from "./texture.ts";
 import "./avatar.css";
 
 export interface BotAvatarProps {
   readonly look: BotLook;
   readonly activity?: BotActivity;
   /**
-   * When `activity` began, in milliseconds since the epoch, if known. A Turn
-   * reaction plays only while it is fresh; without this, only when the avatar
-   * sees the turn end. See `activityStart`.
+   * When `activity` began, in milliseconds since the epoch, if known. Pass the
+   * same value on every render. A Turn reaction plays when the avatar sees the
+   * turn end, or while this says it is fresh; a newer value replays it for a
+   * new turn. See `reactionPlays`.
    */
-  readonly activitySince?: number;
+  readonly activitySince?: number | undefined;
   /** Width and height in CSS pixels. */
   readonly size?: number;
   /** One fixed pose, for thumbnails. */
@@ -39,11 +40,12 @@ export function BotAvatar(props: BotAvatarProps): ReactNode {
   const [tick, redraw] = useReducer((n: number) => n + 1, 0);
 
   const began = useActivityStart(activity, props.activitySince);
-  const elapsed = Math.max(0, (Date.now() - began) / 1000);
+  const elapsed = Math.max(0, (performance.now() - began) / 1000);
   const shown = avatarLook(activity, elapsed);
   const resolved = resolveLook(look);
   const fixed = still || shown.still;
-  const finish = useTexture(resolved.material, size, !fixed && reducedMotion !== true);
+  const systemReduced = usePrefersReducedMotion();
+  const finish = useTexture(resolved.material, size, !fixed && !(reducedMotion === true || (reducedMotion === "system" && systemReduced)));
   const options: AvatarOptions = {
     definition: resolved.definition,
     color: resolved.color,
@@ -79,7 +81,7 @@ export function BotAvatar(props: BotAvatarProps): ReactNode {
   const until = shown.until;
   useEffect(() => {
     if (until === undefined) return;
-    const remaining = until - (Date.now() - began) / 1000;
+    const remaining = until - (performance.now() - began) / 1000;
     const timer = setTimeout(redraw, Math.max(0, remaining * 1000) + 16);
     return () => clearTimeout(timer);
   }, [until, began, activity, tick]);
@@ -112,11 +114,21 @@ function sameOptions(a: AvatarOptions, b: AvatarOptions): boolean {
   );
 }
 
-/** When this avatar started showing `activity`; kept as state so a discarded render changes nothing. */
+/**
+ * When this avatar started showing `activity`, on the `performance.now()`
+ * clock, or `-Infinity` for a Turn reaction that isn't played. Kept as state,
+ * so a discarded render changes nothing.
+ */
 function useActivityStart(activity: BotActivity, since: number | undefined): number {
-  const [seen, setSeen] = useState(() => ({ activity, at: activityStart({ next: activity, since, now: Date.now() }) }));
-  if (seen.activity === activity) return seen.at;
-  const next = { activity, at: activityStart({ previous: seen.activity, next: activity, since, now: Date.now() }) };
-  setSeen(next);
-  return next.at;
+  const start = (previous: BotActivity | undefined) =>
+    avatarLook(activity, 0).until === undefined || reactionPlays({ previous, next: activity, since, now: Date.now() })
+      ? performance.now()
+      : -Infinity;
+  const [seen, setSeen] = useState(() => ({ activity, since, at: start(undefined) }));
+  const newer = since !== undefined && (seen.since === undefined || since > seen.since);
+  if (seen.activity === activity && !newer) return seen.at;
+  // A new activity, or the same reaction again for a newer turn.
+  const at = seen.activity === activity ? (reactionPlays({ next: activity, since, now: Date.now() }) ? performance.now() : seen.at) : start(seen.activity);
+  setSeen({ activity, since, at });
+  return at;
 }

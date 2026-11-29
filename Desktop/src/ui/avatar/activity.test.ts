@@ -2,7 +2,7 @@ import { DONE_TURN_S, STATES } from "open-bot-avatar";
 import { describe, expect, it } from "vitest";
 
 import type { Conversation, Space } from "../../contract/model.ts";
-import { activityOf, activityStart, avatarLook, botActivities } from "./activity.ts";
+import { activityOf, avatarLook, botActivities, reactionPlays } from "./activity.ts";
 
 const connected = { state: "connected" } as const;
 const space = (status: Space["status"]): Space => ({
@@ -85,32 +85,30 @@ describe("activityOf", () => {
   });
 });
 
-describe("activityStart", () => {
+describe("reactionPlays", () => {
   const now = 1_000_000;
 
-  it("plays a Turn reaction when the avatar sees a turn end", () => {
+  it("plays a Turn reaction when the avatar sees a turn end, however late the news", () => {
     for (const previous of ["working", "thinking", "tools", "replying", "needsYou"] as const) {
-      expect(activityStart({ previous, next: "succeeded", now })).toBe(now);
+      expect(reactionPlays({ previous, next: "succeeded", now })).toBe(true);
     }
+    expect(reactionPlays({ previous: "working", next: "succeeded", since: now - 60_000, now })).toBe(true);
   });
 
   it("doesn't replay a reaction seen on mount, on reconnecting or on opening a Space", () => {
-    expect(activityStart({ next: "succeeded", now })).toBe(-Infinity);
-    expect(activityStart({ previous: "offline", next: "succeeded", now })).toBe(-Infinity);
-    expect(activityStart({ previous: "idle", next: "succeeded", now })).toBe(-Infinity);
-    expect(avatarLook("succeeded", (now - activityStart({ previous: "idle", next: "succeeded", now })) / 1000).state).toBe("idle");
+    expect(reactionPlays({ next: "succeeded", now })).toBe(false);
+    expect(reactionPlays({ previous: "offline", next: "succeeded", now })).toBe(false);
+    expect(reactionPlays({ previous: "idle", next: "succeeded", now })).toBe(false);
+    expect(reactionPlays({ previous: "idle", next: "succeeded", since: now - DONE_TURN_S * 1000, now })).toBe(false);
   });
 
-  it("trusts a known start time while the reaction is fresh, and starts the look's clock now", () => {
-    expect(activityStart({ next: "succeeded", since: now - 1000, now })).toBe(now);
-    expect(activityStart({ previous: "idle", next: "succeeded", since: now - DONE_TURN_S * 1000, now })).toBe(-Infinity);
-    // A start time from a clock running ahead still counts as fresh.
-    expect(activityStart({ next: "succeeded", since: now + 5000, now })).toBe(now);
-    expect(activityStart({ previous: "working", next: "succeeded", since: now - 60_000, now })).toBe(-Infinity);
+  it("plays a reaction whose start time says it's fresh, even from a clock running ahead", () => {
+    expect(reactionPlays({ next: "succeeded", since: now - 1000, now })).toBe(true);
+    expect(reactionPlays({ previous: "idle", next: "succeeded", since: now + 5000, now })).toBe(true);
   });
 
-  it("starts looks without a time limit now", () => {
-    expect(activityStart({ next: "failed", now })).toBe(now);
-    expect(activityStart({ previous: "idle", next: "thinking", now })).toBe(now);
+  it("has nothing to play for looks without a time limit", () => {
+    expect(reactionPlays({ previous: "working", next: "failed", now })).toBe(false);
+    expect(reactionPlays({ previous: "idle", next: "thinking", now })).toBe(false);
   });
 });
