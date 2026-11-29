@@ -355,8 +355,9 @@ describe("FakeBottoService", () => {
     });
     const turnedOn = await service.turnOnWorkflowRoutine(proposal);
     expect(turnedOn.enabled).toBe(true);
-    expect((await service.setWorkflowRoutineEnabled(turnedOn.id, false)).enabled).toBe(false);
-    await service.deleteWorkflowRoutine(turnedOn.id);
+    const paused = await service.setWorkflowRoutineEnabled(turnedOn, false);
+    expect(paused.enabled).toBe(false);
+    await service.deleteWorkflowRoutine(paused);
     expect(await service.listWorkflowRoutines()).toEqual([]);
     expect(await service.listWorkflowRoutineActivity(mainSpaceId)).toEqual([]);
   });

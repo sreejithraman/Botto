@@ -1,0 +1,404 @@
+import { afterEach, expect, test } from "vitest";
+
+import type { BottoEvent, BottoService } from "../contract/service.ts";
+import { EngineBottoService } from "./engineService.ts";
+import { Http, type JsonObject, type Socket } from "./wire.ts";
+
+const origin = "http://127.0.0.1:4100";
+const environmentId = "workspace-test";
+const projectId = "bot-project";
+const workspaceRoot = "/tmp/botto-workspace-test";
+const main = { id: "main", projectId, title: "Botto", status: "idle", archivedAt: null };
+const codex = { id: "codex-gpt-5", providerInstanceId: "codex", providerName: "Codex", modelId: "gpt-5", label: "GPT-5" };
+const manifest = { displayName: "Botto", description: "", mainThreadID: "main" };
+const services: BottoService[] = [];
+const rpcFailure = Symbol("RPC failure");
+
+afterEach(async () => {
+  await Promise.all(services.splice(0).map((service) => service.disconnect()));
+});
+
+async function connected(options: {
+  fresh?: boolean;
+  workflowsEnabled?: () => boolean;
+  respond?: (method: string, payload: JsonObject) => unknown;
+} = {}) {
+  let pushShell: (item: JsonObject) => void = () => { throw new Error("No active Shell stream."); };
+  const files = new Map<string, string>();
+  if (!options.fresh) files.set("bot.json", JSON.stringify(manifest));
+  const requests: { method: string; payload: JsonObject }[] = [];
+  const http = new Http(async (url) => {
+    const path = new URL(url).pathname;
+    if (path === "/api/assets/test") return new Response("output bytes");
+    const replies: Record<string, unknown> = {
+      "/.well-known/t3/environment": { environmentId, orchestrationProtocolVersion: 2 },
+      "/api/auth/websocket-ticket/rpc": { ticket: "test" },
+      "/api/projects": { projects: [{ id: projectId, workspaceRoot, deletedAt: null }] },
+    };
+    return Response.json(replies[path] ?? {}, { status: path in replies ? 200 : 404 });
+  });
+  const openSocket = async (): Promise<Socket> => {
+    const socket: Socket = {
+      onMessage: null,
+      onClose: null,
+      close() {},
+      send(raw) {
+        const { _tag, id, tag: method, payload } = JSON.parse(raw);
+        if (_tag !== "Request") return;
+        requests.push({ method, payload });
+        const push = (result: object) => queueMicrotask(() => socket.onMessage?.(JSON.stringify({ requestId: id, ...result })));
+        const success = (value: unknown) => push({ _tag: "Exit", exit: { _tag: "Success", value } });
+        const stream = (...values: unknown[]) => push({ _tag: "Chunk", values });
+        const reply = options.respond?.(method, payload);
+        if (reply === rpcFailure) {
+          return push({ _tag: "Exit", exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: { _tag: "WriteFailed", message: "Could not write the file." } }] } });
+        }
+        if (reply !== undefined) {
+          if (method.endsWith(".subscribe")) stream(reply);
+          else success(reply);
+          return;
+        }
+        const path = String(payload.relativePath);
+        switch (method) {
+          case "server.getConfig":
+            return success({ environment: { environmentId }, settings: { workflowsEnabled: options.workflowsEnabled?.() ?? true, defaultModelSelection: { instanceId: "codex", model: "gpt-5" } }, providers: [] });
+          case "orchestration.subscribeShell":
+            pushShell = (item) => stream(item);
+            return stream(
+              { kind: "snapshot", snapshot: { projects: [{ id: projectId, workspaceRoot }], threads: options.fresh ? [] : [main] } },
+              { kind: "synchronized" },
+            );
+          case "orchestration.subscribeThread":
+            return stream(
+              { kind: "snapshot", snapshotSequence: 1, projection: { thread: { id: payload["threadId"] }, messages: [] } },
+              { kind: "synchronized" },
+            );
+          case "orchestration.getArchivedShellSnapshot":
+            return success({ snapshotSequence: 1, threads: [] });
+          case "orchestration.getThreadLinkMetadata":
+            return success({ main: { projectId } });
+          case "orchestration.dispatchCommand":
+            return success({ sequence: 2 });
+          case "projects.readFile":
+            return success(files.has(path) ? { exists: true, contents: files.get(path) } : { exists: false });
+          case "projects.writeFile":
+            files.set(path, String(payload.contents));
+            return success({ relativePath: path });
+          case "projects.listEntries":
+            return success({ entries: [] });
+          default:
+            throw new Error(`Unexpected RPC: ${method}`);
+        }
+      },
+    };
+    return socket;
+  };
+  const service: BottoService = new EngineBottoService({
+    access: { origin, pair: async () => { throw new Error("Pairing should be saved"); } },
+    credentials: {
+      load: async () => JSON.stringify({ environmentID: environmentId, accessToken: "token", projectID: projectId, workspaceRoot }),
+      async save() {},
+      async clear() {},
+    },
+    http,
+    openSocket,
+    reconnectDelaysMs: [],
+  });
+  services.push(service);
+  await service.connect();
+  return { service, files, requests, pushShell: (item: JsonObject) => pushShell(item) };
+}
+
+test("bootstraps a fresh workspace with Botto's personality, memory, and host instructions", async () => {
+  const { service, files } = await connected({ fresh: true });
+  expect((await service.snapshot()).bot?.name).toBe("Botto");
+  expect(files.get("SOUL.md")).toBe("# Soul\n\nBe a thoughtful, clear collaborator.\n");
+  expect(files.get("MEMORY.md")).toBe("# Memory\n\nKeep durable decisions and useful context here.\n");
+  expect(files.get("AGENTS.md")).toContain("You are Botto, one person's companion.");
+  expect(files.get("CLAUDE.md")).toBe(files.get("AGENTS.md"));
+});
+
+test("reads the brain and a skill through the bot workspace", async () => {
+  const { service, files } = await connected({
+    respond(method, payload) {
+      if (method === "projects.listEntries") {
+        return {
+          entries: payload["directoryPath"] === "skills"
+            ? [{ path: "skills/zebra.md", kind: "file" }, { path: "skills/garden", kind: "directory" }]
+            : [{ path: "skills", kind: "directory" }],
+        };
+      }
+    },
+  });
+  files.set("SOUL.md", "A curious collaborator");
+  files.set("MEMORY.md", "Garden decisions");
+  files.set("skills/zebra.md", "Check the notes first");
+  expect(await service.loadBrain()).toEqual({
+    workspaceRoot,
+    soulMarkdown: "A curious collaborator",
+    memoryMarkdown: "Garden decisions",
+    skills: ["skills/garden", "skills/zebra.md"],
+  });
+  expect(await service.readSkill("skills/zebra.md")).toBe("Check the notes first");
+});
+
+test.each([
+  ["personality", "saveSoul", "SOUL.md"],
+  ["memory", "saveMemory", "MEMORY.md"],
+] as const)("saves %s and reports the host text when it has changed", async (_, save, path) => {
+  const { service, files } = await connected();
+  files.set(path, "Previous");
+  await service[save]("Edited", { expected: "Previous" });
+  expect(files.get(path)).toBe("Edited");
+
+  files.set(path, "Changed on the host");
+  await expect(service[save]("Another edit", { expected: "Edited" })).rejects.toMatchObject({
+    code: "conflict",
+    currentText: "Changed on the host",
+  });
+  expect(files.get(path)).toBe("Changed on the host");
+});
+
+test("sets up the bot and Main Space together, and later renames only the bot", async () => {
+  const { service, files, requests } = await connected();
+  expect(await service.setUpBot({ name: " Pip ", face: { shape: "circle", color: "#14b8a6" } })).toMatchObject({
+    name: "Pip", appearance: { shape: "circle", color: "hsl(180 68% 58%)", custom: true, imageKind: "shape" },
+  });
+  expect(files.get("AGENTS.md")).toContain("You are Pip, one person's companion.");
+  expect(files.get("CLAUDE.md")).toBe(files.get("AGENTS.md"));
+  expect(JSON.parse(files.get("bot.json")!)).toMatchObject({
+    displayName: "Pip", mainThreadID: "main", avatar: { shape: "circle", color: "hsl(180 68% 58%)" },
+  });
+
+  expect(await service.renameBot("Pippa")).toMatchObject({ name: "Pippa" });
+  expect(files.get("AGENTS.md")).toContain("You are Pippa, one person's companion.");
+  expect(requests.filter(({ payload }) => payload["type"] === "thread.metadata.update")).toMatchObject([
+    { payload: { threadId: "main", title: "Pip" } },
+  ]);
+});
+
+test("picks up another client's setup when its first Space update contains a message", async () => {
+  const { service, files, pushShell } = await connected();
+  const avatar = { shape: "circle", color: "hsl(180 68% 58%)", custom: true, imageKind: "shape" };
+  files.set("bot.json", JSON.stringify({ ...manifest, displayName: "Pip", avatar }));
+  pushShell({
+    kind: "thread.updated",
+    thread: { ...main, title: "Pip", latestUserMessageAt: "2026-12-01T08:00:00.000Z" },
+  });
+  await expect.poll(async () => (await service.snapshot()).bot).toMatchObject({ name: "Pip", appearance: avatar });
+});
+
+test("refreshes providers and reports a missing installation", async () => {
+  const { service, requests } = await connected({
+    respond(method) {
+      if (method === "server.refreshProviders") {
+        return { providers: [{ instanceId: "codex", driver: "codex", enabled: true, installed: false, models: [] }] };
+      }
+    },
+  });
+  expect(await service.checkProviders()).toEqual([{ id: "codex", driver: "codex", state: "notInstalled" }]);
+  expect(requests.some(({ method }) => method === "server.refreshProviders")).toBe(true);
+});
+
+test("persists the bot's default model in bot.json and restores automatic", async () => {
+  const { service, files } = await connected();
+  const ref = { providerInstanceId: "codex", model: "gpt-5" };
+  expect((await service.setDefaultModel(codex)).defaultModel).toEqual(ref);
+  expect((await service.snapshot()).bot?.defaultModel).toEqual(ref);
+  expect(JSON.parse(files.get("bot.json")!)).toEqual({ ...manifest, providerInstanceID: "codex", model: "gpt-5" });
+  expect((await service.setDefaultModel(null)).defaultModel).toBeUndefined();
+  expect(JSON.parse(files.get("bot.json")!)).toEqual(manifest);
+});
+
+test("repairs both provider instructions after a rename only wrote one", async () => {
+  let failClaudeWrite = false;
+  const { service, files } = await connected({
+    respond(method, payload) {
+      if (failClaudeWrite && method === "projects.writeFile" && payload["relativePath"] === "CLAUDE.md") {
+        failClaudeWrite = false;
+        return rpcFailure;
+      }
+    },
+  });
+  const original = files.get("AGENTS.md");
+  failClaudeWrite = true;
+  await expect(service.renameBot("Pip")).rejects.toMatchObject({ code: "failed" });
+  expect(files.get("AGENTS.md")).toContain("You are Pip");
+  expect(files.get("CLAUDE.md")).toBe(original);
+  expect(JSON.parse(files.get("bot.json")!)).toEqual(manifest);
+
+  await service.setDefaultModel(codex);
+  expect(files.get("AGENTS.md")).toBe(original);
+  expect(files.get("CLAUDE.md")).toBe(original);
+});
+
+test("lists nested outputs and downloads the selected file as a workspace asset", async () => {
+  const output = { name: "notes.md", relativePath: "outputs/trip/notes.md", mimeType: "text/markdown" };
+  const { service, requests } = await connected({
+    respond(method, payload) {
+      if (method === "assets.createUrl") return { relativeUrl: "/api/assets/test" };
+      if (method !== "projects.listEntries") return;
+      switch (payload["directoryPath"]) {
+        case "outputs/trip": return { entries: [{ path: output.relativePath, kind: "file" }] };
+        case "outputs": return { entries: [{ path: "outputs/trip", kind: "directory" }] };
+        default: return { entries: [{ path: "outputs", kind: "directory" }] };
+      }
+    },
+  });
+  expect(await service.listOutputs()).toEqual([output]);
+  expect(await service.downloadOutput(output.relativePath)).toEqual({
+    name: output.name,
+    mimeType: output.mimeType,
+    data: new TextEncoder().encode("output bytes"),
+  });
+  expect(requests.find(({ method }) => method === "assets.createUrl")?.payload["resource"]).toEqual({
+    _tag: "draft-workspace-file", cwd: workspaceRoot, path: output.relativePath, disposition: "attachment",
+  });
+});
+
+test("creates a scheduled routine in its own Space, disables it, enables it, and deletes it", async () => {
+  let task: JsonObject | undefined;
+  const { service } = await connected({
+    respond(method, payload) {
+      switch (method) {
+        case "scheduledTasks.subscribe":
+          return {
+            tasks: [
+              { id: "other", projectId: "other-project" },
+              ...(task ? [{ ...task, schedule: { type: "fixed_time", timeOfDay: "8:00", weekdays: [1, 4] } }] : []),
+            ],
+          };
+        case "scheduledTasks.upsert":
+          task = { ...payload, id: "garden", nextRunAt: "2026-12-01T08:00:00.000Z", lastRunAt: null };
+          return { task };
+        case "scheduledTasks.setEnabled":
+          task = { ...task, enabled: payload["enabled"] };
+          return { task };
+        case "scheduledTasks.delete":
+          task = undefined;
+          return { id: payload["id"] };
+      }
+    },
+  });
+  const schedule = { hour: 8, minute: 0, days: [1, 4] };
+  const routine = await service.createRoutine({ name: "Garden", prompt: "Check the plants", schedule });
+  expect(routine).toMatchObject({
+    id: "garden", name: "Garden", prompt: "Check the plants", schedule, enabled: true, nextRunAt: "2026-12-01T08:00:00.000Z",
+  });
+  expect((await service.snapshot()).spaces.find((space) => space.id === routine.spaceId)?.title).toBe("Garden");
+  expect(await service.listRoutines()).toEqual([routine]);
+  await service.setRoutineEnabled(routine.id, false);
+  expect(await service.listRoutines()).toEqual([{ ...routine, enabled: false }]);
+  await service.setRoutineEnabled(routine.id, true);
+  expect(await service.listRoutines()).toEqual([routine]);
+  await service.deleteRoutine(routine.id);
+  expect(await service.listRoutines()).toEqual([]);
+});
+
+const workflowInput = {
+  name: "Read the plan",
+  prompt: "Read the garden notes.",
+  schedule: { hour: 9, minute: 15, days: [3] },
+  spaceId: "main",
+};
+
+async function workflowHost(workflowsEnabled?: () => boolean) {
+  const definitions = new Map<string, JsonObject>();
+  const runs: JsonObject[] = [];
+  const questions: JsonObject[] = [];
+  const connection = await connected({
+    ...(workflowsEnabled ? { workflowsEnabled } : {}),
+    respond(method, payload) {
+      switch (method) {
+        case "workflows.getDefinition":
+          return { single: false, files: [...definitions.values()] };
+        case "workflows.saveDefinition": {
+          const name = String(payload["name"]);
+          const source = String(payload["source"]);
+          const version = Number(/version <= (\d+)/.exec(source)?.[1]);
+          const workflows = Array.from({ length: version }, (_, index) => `${name.replace(/\.ts$/, "")}@${index + 1}`);
+          definitions.set(name, { name, source, workflows, problems: [] });
+          return { changed: true };
+        }
+        case "workflows.deleteDefinition":
+          return { changed: definitions.delete(String(payload["name"])) };
+        case "workflows.subscribe":
+          return { runs, questions };
+        case "workflows.answer":
+          questions.splice(0, 1);
+          return null;
+      }
+    },
+  });
+  return { ...connection, definitions, runs, questions };
+}
+
+test("proposes, turns on and deletes a workflow routine", async () => {
+  const { service, definitions } = await workflowHost();
+  const proposal = await service.proposeWorkflowRoutine(workflowInput);
+  expect(proposal).toMatchObject(workflowInput);
+  expect(await service.listWorkflowRoutines()).toEqual([]);
+  await service.disconnect();
+  await service.connect();
+  const active = await service.turnOnWorkflowRoutine(proposal);
+  expect(active).toEqual({ id: proposal.id, proposal, enabled: true, version: 1 });
+  expect(await service.listWorkflowRoutines()).toEqual([active]);
+  expect([...definitions.values()][0]?.["source"]).toContain('if (Option.isNone(answer) || answer.value.choice !== "Run") return "Skipped"');
+  await service.deleteWorkflowRoutine(active);
+  expect(await service.listWorkflowRoutines()).toEqual([]);
+});
+
+test("rejects deletion from the active snapshot once the workflow routine is paused", async () => {
+  const { service } = await workflowHost();
+  const active = await service.turnOnWorkflowRoutine(await service.proposeWorkflowRoutine(workflowInput));
+  const paused = await service.setWorkflowRoutineEnabled(active, false);
+  expect(paused).toEqual({ ...active, enabled: false, version: 2 });
+  expect(await service.setWorkflowRoutineEnabled(active, false)).toEqual(paused);
+  await expect(service.deleteWorkflowRoutine(active)).rejects.toMatchObject({ code: "failed" });
+  expect(await service.listWorkflowRoutines()).toEqual([paused]);
+  await service.deleteWorkflowRoutine(paused);
+  await service.deleteWorkflowRoutine(paused);
+  expect(await service.listWorkflowRoutines()).toEqual([]);
+});
+
+test("shows a workflow run asking in the selected Space and answers its current question", async () => {
+  let workflowsEnabled = true;
+  const { service, requests, runs, questions, pushShell } = await workflowHost(() => workflowsEnabled);
+  const { id } = await service.turnOnWorkflowRoutine(await service.proposeWorkflowRoutine(workflowInput));
+  runs.push({ runId: "run-1", workflow: `botto-routine-${id.toLowerCase()}`, version: 1 });
+  const title = "Run “Read the plan” in this Space?";
+  questions.push({ runId: "run-1", name: "run-routine", request: { title, choices: ["Run", "Skip"], data: { threadId: "main" } } });
+
+  const question = { routineId: id, runId: "run-1", title, choices: ["Run", "Skip"] };
+  const activity = [{ id: "run-1", routineName: workflowInput.name, question }];
+  const events: BottoEvent[] = [];
+  const unsubscribe = service.subscribe((event) => events.push(event));
+  try {
+    workflowsEnabled = false;
+    await service.listModels();
+    await service.selectSpace("main");
+    expect(requests.some(({ method }) => method === "workflows.subscribe")).toBe(false);
+    workflowsEnabled = true;
+    await service.listModels();
+    await expect.poll(() => events.find((event) => event.type === "workflowRoutineActivity")).toEqual({
+      type: "workflowRoutineActivity", spaceId: "main", activity,
+    });
+    expect(await service.listWorkflowRoutineActivity("main")).toEqual(activity);
+
+    pushShell({ kind: "thread.updated", thread: { ...main, archivedAt: "2026-12-01T08:00:00.000Z" } });
+    await expect.poll(() => events.at(-1)).toEqual({ type: "workflowRoutineActivity", spaceId: "main", activity: [] });
+    pushShell({ kind: "thread.updated", thread: main });
+    await expect.poll(() => events.at(-1)).toEqual({ type: "workflowRoutineActivity", spaceId: "main", activity });
+
+    await service.answerWorkflowRoutineQuestion(question, "Skip");
+    expect(requests.find(({ method }) => method === "workflows.answer")?.payload).toEqual({
+      runId: "run-1", name: "run-routine", choice: "Skip",
+    });
+    expect(await service.listWorkflowRoutineActivity("main")).toEqual([]);
+    workflowsEnabled = false;
+    await service.listModels();
+    expect(events.at(-1)).toEqual({ type: "workflowRoutineActivity", spaceId: "main", activity: [] });
+  } finally {
+    unsubscribe();
+  }
+});

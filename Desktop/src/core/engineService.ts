@@ -14,22 +14,31 @@
  * The engine itself is the main process's supervisor, passed in as an
  * `EngineHost`: its operations and events pass straight through, and the
  * service connects whenever it reports `running`, a restart included.
- *
- * The bot workspace (brain, skills, outputs, routines, providers, setup, look)
- * arrives with W4; those operations reject with `unavailable` until then.
  */
+import { isDeepStrictEqual } from "node:util";
+
 import type {
   Attachment,
   Bot,
+  BotBrain,
+  BotFace,
   BotStatus,
   Connection,
   Conversation,
   DownloadedFile,
   Engine,
   ModelOption,
+  OutputFile,
+  ProviderStatus,
   RequestResponse,
+  Routine,
+  RoutineSchedule,
   ServiceSnapshot,
   Space,
+  WorkflowRoutine,
+  WorkflowRoutineActivity,
+  WorkflowRoutineProposal,
+  WorkflowRoutineQuestion,
 } from "../contract/model.ts";
 import {
   type BottoEvent,
@@ -58,6 +67,7 @@ import {
   untitledWireTitle,
   uploadedAttachmentPrefix,
 } from "./projection.ts";
+import { agentsMarkdown, failure, providerStatuses, requireName as name, setupColor, Workspace } from "./workspace.ts";
 import {
   asObject,
   type Command,
@@ -178,6 +188,7 @@ class Session {
   readonly uploads = new Map<string, { readonly attachment: Attachment; readonly wire: WireAttachment; readonly selection: Selection }>();
   archiveSequence: number | undefined;
   manifest: Manifest = defaultManifest;
+  workspaceOperations: Workspace | undefined;
   shell: Subscription<Reply<"orchestration.subscribeShell">> | undefined;
   selection: Selection | undefined;
   ready = false;
@@ -202,6 +213,7 @@ class Selection {
   projection: ThreadProjection | undefined;
   synchronized = false;
   subscription: Subscription<Reply<"orchestration.subscribeThread">> | undefined;
+  stopWorkflowActivity: (() => void) | undefined;
   constructor(
     readonly spaceId: string,
     /** When this one reopened a Space whose stream ended, by the host's clock; it gets no second reopen soon after. */
@@ -237,6 +249,7 @@ export class EngineBottoService implements BottoService {
   private engineState: Engine["state"] | undefined;
   /** Credential reads and writes, one at a time, so a superseded attempt can't overwrite a newer pairing. */
   private credentialWork: Promise<unknown> = Promise.resolve();
+  private readonly unsettledPrompts = new Set<string>();
 
   constructor(private readonly options: EngineServiceOptions) {
     this.http = options.http ?? new Http();
@@ -578,76 +591,169 @@ export class EngineBottoService implements BottoService {
     const config = await this.call(session, "server.getConfig", {});
     session.config = config as unknown as JsonObject;
     if (!this.currentMain(session)) await this.ensureMain(session).catch(() => {});
+    this.checkSession(session);
+    this.syncWorkflowActivity();
     return modelOptions(session.config).map((entry) => entry.option);
   }
 
-  // Bot workspace: W4
+  async checkProviders(): Promise<readonly ProviderStatus[]> {
+    const session = this.requireSession();
+    const { providers } = await this.call(session, "server.refreshProviders", {});
+    session.config = { ...session.config, providers };
+    return providerStatuses(providers);
+  }
 
-  setUpBot(): Promise<Bot> {
-    return workspace();
+  async setDefaultModel(model: ModelOption | null): Promise<Bot> {
+    const session = this.requireSession();
+    return this.editManifest(session, ({ providerInstanceID: _provider, model: _model, ...manifest }) => (
+      model ? { ...manifest, providerInstanceID: model.providerInstanceId, model: model.modelId } : manifest
+    ));
   }
-  renameBot(): Promise<Bot> {
-    return workspace();
+
+  // Bot workspace
+
+  async setUpBot(input: { readonly name: string; readonly face: BotFace }): Promise<Bot> {
+    const session = this.requireSession();
+    const displayName = name(input.name);
+    const known = session.manifest;
+    return this.editManifest(session, (manifest) => {
+      if (known.displayName !== manifest.displayName || !isDeepStrictEqual(known.raw["avatar"], manifest.raw["avatar"])) {
+        return manifest;
+      }
+      const expression = appearance(manifest)?.expression;
+      const avatar = {
+        shape: input.face.shape,
+        color: setupColor(input.face.color),
+        custom: true,
+        imageKind: "shape",
+        ...(expression !== undefined ? { expression } : {}),
+      };
+      return { ...manifest, displayName, raw: { ...manifest.raw, avatar } };
+    }, async (manifest) => {
+      const main = this.currentMain(session);
+      if (main) {
+        await this.dispatch(session, main, { type: "thread.metadata.update", title: manifest.displayName });
+      }
+    });
   }
-  setLook(): Promise<Bot> {
-    return workspace();
+
+  async renameBot(value: string): Promise<Bot> {
+    const session = this.requireSession();
+    const displayName = name(value);
+    return this.editManifest(session, (manifest) => ({ ...manifest, displayName }));
   }
-  loadBrain(): Promise<never> {
-    return workspace();
+  async setLook(): Promise<Bot> {
+    throw failure("unavailable", "Botto can't change its look on this engine yet.");
   }
-  saveSoul(): Promise<void> {
-    return workspace();
+  async loadBrain(): Promise<BotBrain> {
+    return this.workspaceFor().loadBrain();
   }
-  saveMemory(): Promise<void> {
-    return workspace();
+  async saveSoul(markdown: string, options?: { readonly expected?: string }): Promise<void> {
+    return this.workspaceFor().save("SOUL.md", markdown, options?.expected);
   }
-  readSkill(): Promise<string> {
-    return workspace();
+  async saveMemory(markdown: string, options?: { readonly expected?: string }): Promise<void> {
+    return this.workspaceFor().save("MEMORY.md", markdown, options?.expected);
   }
-  listOutputs(): Promise<never> {
-    return workspace();
+  async readSkill(relativePath: string): Promise<string> {
+    return this.workspaceFor().readSkill(relativePath);
   }
-  downloadOutput(): Promise<DownloadedFile> {
-    return workspace();
+
+  async listOutputs(): Promise<readonly OutputFile[]> {
+    return this.workspaceFor().listOutputs();
   }
-  listRoutines(): Promise<never> {
-    return workspace();
+  async downloadOutput(relativePath: string): Promise<DownloadedFile> {
+    return this.workspaceFor().downloadOutput(relativePath);
   }
-  createRoutine(): Promise<never> {
-    return workspace();
+  async listRoutines(): Promise<readonly Routine[]> {
+    return this.workspaceFor().listRoutines();
   }
-  setRoutineEnabled(): Promise<void> {
-    return workspace();
+  async createRoutine(input: { readonly name: string; readonly prompt: string; readonly schedule: RoutineSchedule }): Promise<Routine> {
+    const session = this.requireSession();
+    const model = modelSelection(session);
+    if (!model) throw failure("unavailable", "Set up a model before creating a routine.");
+    return this.workspaceFor(session).createRoutine(input, model, runtimeMode(session), (title) => this.createThread(session, title));
   }
-  deleteRoutine(): Promise<void> {
-    return workspace();
+  async setRoutineEnabled(routineId: string, enabled: boolean): Promise<void> {
+    return this.workspaceFor().setRoutineEnabled(routineId, enabled);
   }
-  async listWorkflowRoutines(): Promise<readonly never[]> {
-    return [];
+  async deleteRoutine(routineId: string): Promise<void> {
+    return this.workspaceFor().deleteRoutine(routineId);
   }
-  proposeWorkflowRoutine(): Promise<never> {
-    return workspace();
+  async listWorkflowRoutines(): Promise<readonly WorkflowRoutine[]> {
+    const session = this.session;
+    return session?.ready ? this.workspaceFor(session).listWorkflowRoutines() : [];
   }
-  turnOnWorkflowRoutine(): Promise<never> {
-    return workspace();
+  async proposeWorkflowRoutine(input: Omit<WorkflowRoutineProposal, "id">): Promise<WorkflowRoutineProposal> {
+    return this.workspaceFor().proposeWorkflowRoutine(input);
   }
-  setWorkflowRoutineEnabled(): Promise<never> {
-    return workspace();
+  async turnOnWorkflowRoutine(proposal: WorkflowRoutineProposal): Promise<WorkflowRoutine> {
+    return this.workspaceFor().turnOnWorkflowRoutine(proposal);
   }
-  deleteWorkflowRoutine(): Promise<void> {
-    return workspace();
+  async setWorkflowRoutineEnabled(routine: WorkflowRoutine, enabled: boolean): Promise<WorkflowRoutine> {
+    return this.workspaceFor().setWorkflowRoutineEnabled(routine, enabled);
   }
-  async listWorkflowRoutineActivity(): Promise<readonly never[]> {
-    return [];
+  async deleteWorkflowRoutine(routine: WorkflowRoutine): Promise<void> {
+    return this.workspaceFor().deleteWorkflowRoutine(routine);
   }
-  answerWorkflowRoutineQuestion(): Promise<void> {
-    return workspace();
+  async listWorkflowRoutineActivity(spaceId: string): Promise<readonly WorkflowRoutineActivity[]> {
+    const session = this.session;
+    return session?.ready ? this.workspaceFor(session).listWorkflowRoutineActivity(spaceId) : [];
   }
-  checkProviders(): Promise<never> {
-    return workspace();
+  async answerWorkflowRoutineQuestion(question: WorkflowRoutineQuestion, choice: string): Promise<void> {
+    const open = this.requireSession().selection;
+    if (!open) throw stale();
+    const { session, selection } = this.requireSelection(open.spaceId, open);
+    await this.workspaceFor(session).answerWorkflowRoutineQuestion(selection.spaceId, question, choice, () => {
+      this.requireSelection(selection.spaceId, selection);
+    });
   }
-  setDefaultModel(): Promise<Bot> {
-    return workspace();
+
+  private workspaceFor(session = this.requireSession()): Workspace {
+    return session.workspaceOperations ??= new Workspace({
+      root: session.workspace,
+      projectId: session.projectID,
+      environmentId: session.pairing.environmentID,
+      hasActiveSpace: (spaceId) => session.shells.has(spaceId),
+      workflowsEnabled: () => asObject(session.config["settings"])?.["workflowsEnabled"] === true,
+      subscribe: (method, payload) => session.rpc.subscribe(method, payload),
+      call: (method, payload) => this.call(session, method, payload),
+      mutate: (method, payload) => this.mutate(session, method, payload),
+      first: (method, payload) => this.firstStreamValue(session, method, payload),
+      read: (path, allowMissing = false) => this.readFile(session, path, allowMissing),
+      write: (path, contents) => this.writeFile(session, path, contents),
+      asset: async (signedPath) => {
+        const data = await this.wire(() => this.http.asset(session.origin, signedPath));
+        this.checkSession(session);
+        return data;
+      },
+    });
+  }
+
+  private async editManifest(
+    session: Session,
+    update: (manifest: Manifest) => Manifest,
+    afterSave?: (manifest: Manifest) => Promise<void>,
+  ): Promise<Bot> {
+    await this.queueManifest(session, async () => {
+      const previous = await this.readManifestFile(session);
+      const next = update(previous);
+      const instructions = agentsMarkdown(next);
+      const workspace = JSON.stringify([session.pairing.environmentID, session.projectID]);
+      // A later edit also repairs an interrupted pair of provider instruction writes.
+      if (instructions !== agentsMarkdown(previous) || this.unsettledPrompts.has(workspace)) {
+        this.unsettledPrompts.add(workspace);
+        await this.writeFile(session, "AGENTS.md", instructions);
+        await this.writeFile(session, "CLAUDE.md", instructions);
+      }
+      await this.writeFile(session, manifestPath, encodeManifest(next));
+      this.checkSession(session);
+      this.unsettledPrompts.delete(workspace);
+      session.manifest = next;
+      this.sync();
+      await afterSave?.(next);
+    });
+    this.checkSession(session);
+    return this.bot(session);
   }
 
   subscribe(listener: (event: BottoEvent) => void): () => void {
@@ -817,10 +923,10 @@ export class EngineBottoService implements BottoService {
     const source = await this.readFile(session, manifestPath, true);
     if (source === undefined) {
       await this.writeFile(session, manifestPath, encodeManifest(defaultManifest));
-      session.manifest = defaultManifest;
-      return;
+    } else {
+      session.manifest = readManifest(source) ?? failureOf("failed", "The bot's bot.json can't be read.");
     }
-    session.manifest = readManifest(source) ?? failureOf("failed", "The bot's bot.json can't be read.");
+    await this.workspaceFor(session).bootstrapBrain(session.manifest);
   }
 
   private async subscribeShell(session: Session): Promise<void> {
@@ -853,6 +959,7 @@ export class EngineBottoService implements BottoService {
 
   private applyShell(session: Session, item: JsonObject): void {
     let changed = false;
+    let waitingForSetup = false;
     switch (item["kind"]) {
       case "snapshot": {
         const snapshot = asObject(item["snapshot"]) ?? {};
@@ -876,13 +983,15 @@ export class EngineBottoService implements BottoService {
         if (!shell || !id || shell["projectId"] !== session.projectID) return;
         if (isWorkflowStep(shell)) {
           changed = session.shells.delete(id) || session.archived.delete(id);
-        } else if (shell["archivedAt"] == null) {
-          session.shells.set(id, shell);
-          session.archived.delete(id);
-          changed = true;
         } else {
-          session.archived.set(id, shell);
-          session.shells.delete(id);
+          waitingForSetup = session.ready && !session.manifestRefresh && this.needsBotSetup(session);
+          if (shell["archivedAt"] == null) {
+            session.shells.set(id, shell);
+            session.archived.delete(id);
+          } else {
+            session.archived.set(id, shell);
+            session.shells.delete(id);
+          }
           changed = true;
         }
         break;
@@ -916,8 +1025,8 @@ export class EngineBottoService implements BottoService {
         return;
     }
     if (!changed) return;
-    // When the Main Space leaves the list, another Botto may have replaced it in bot.json.
-    if (session.ready && !this.currentMain(session) && !session.manifestRefresh) {
+    // A Main Space change or first-run rename can be another Botto's edit to bot.json.
+    if (session.ready && !session.manifestRefresh && (!this.currentMain(session) || waitingForSetup)) {
       session.manifestRefresh = true;
       void this.refreshManifest(session)
         .catch(() => {})
@@ -943,6 +1052,11 @@ export class EngineBottoService implements BottoService {
   }
 
   // The Main Space
+
+  private needsBotSetup(session: Session): boolean {
+    return session.manifest.displayName === defaultManifest.displayName && appearance(session.manifest) === undefined
+      && !this.spaces(session).some((space) => space.hasMessages);
+  }
 
   private currentMain(session: Session): string | undefined {
     const id = session.manifest.mainThreadID;
@@ -1028,7 +1142,7 @@ export class EngineBottoService implements BottoService {
   private refreshManifest(session: Session): Promise<void> {
     return this.queueManifest(session, async () => {
       const manifest = await this.readManifestFile(session);
-      if (manifest.mainThreadID === session.manifest.mainThreadID && manifest.displayName === session.manifest.displayName) return;
+      if (isDeepStrictEqual(manifest, session.manifest)) return;
       session.manifest = manifest;
       if (session.ready) this.sync();
     });
@@ -1098,6 +1212,7 @@ export class EngineBottoService implements BottoService {
     if (!selection) return;
     session.selection = undefined;
     selection.subscription?.close();
+    selection.stopWorkflowActivity?.();
     for (const [path, upload] of session.uploads) if (upload.selection === selection) session.uploads.delete(path);
   }
 
@@ -1179,7 +1294,7 @@ export class EngineBottoService implements BottoService {
     const id = threadID ?? stableID(`botto-channel:${commandId}`);
     const model = modelSelection(session);
     if (model === undefined) throw failure("unavailable", "Set up a model before starting a Space.");
-    const runtime = text(asObject(session.config["settings"])?.["defaultRuntimeMode"]) ?? "approval-required";
+    const runtime = runtimeMode(session);
     await this.dispatch(
       session,
       id,
@@ -1191,7 +1306,7 @@ export class EngineBottoService implements BottoService {
         title: title ?? untitledWireTitle,
         titleRenamed: title !== undefined,
         modelSelection: model,
-        runtimeMode: runtime as Extract<Command, { type: "thread.create" }>["runtimeMode"],
+        runtimeMode: runtime,
         interactionMode: "default",
         branch: null,
         worktreePath: null,
@@ -1256,6 +1371,19 @@ export class EngineBottoService implements BottoService {
     return reply;
   }
 
+  private async firstStreamValue<M extends Method>(session: Session, method: M, payload: Payload<M>): Promise<Reply<M>> {
+    this.checkSession(session);
+    const stream = session.rpc.subscribe(method, payload);
+    try {
+      const first = await this.wire(() => this.within(stream[Symbol.asyncIterator]().next()));
+      this.checkSession(session);
+      if (first.done) throw failure("failed", "The engine closed the stream without a snapshot.");
+      return first.value;
+    } finally {
+      stream.close();
+    }
+  }
+
   private async readFile(session: Session, path: string, allowMissing: boolean): Promise<string | undefined> {
     const reply = asObject(
       await this.call(session, "projects.readFile", { cwd: session.workspace, relativePath: path, allowMissing }),
@@ -1315,8 +1443,7 @@ export class EngineBottoService implements BottoService {
     this.session = undefined;
     session.ready = false;
     if (session.selection) this.wantedSpaceId = session.selection.spaceId;
-    session.selection?.subscription?.close();
-    session.selection = undefined;
+    this.closeSelection(session);
     session.shell?.close();
     session.rpc.close();
   }
@@ -1370,6 +1497,36 @@ export class EngineBottoService implements BottoService {
       if (event.type === "selection") this.delivered.delete("conversation");
       for (const listener of this.listeners) listener(event);
     }
+    this.syncWorkflowActivity();
+  }
+
+  private syncWorkflowActivity(): void {
+    const session = this.session;
+    const selection = session?.selection;
+    if (!session?.ready || !selection?.synchronized) return;
+    const workspace = this.workspaceFor(session);
+    const publish = (activity: readonly WorkflowRoutineActivity[]) => {
+      const event: BottoEvent = { type: "workflowRoutineActivity", spaceId: selection.spaceId, activity };
+      for (const listener of this.listeners) listener(event);
+    };
+    if (!workspace.canWatchWorkflowRoutineActivity(selection.spaceId)) {
+      if (selection.stopWorkflowActivity) {
+        selection.stopWorkflowActivity();
+        selection.stopWorkflowActivity = undefined;
+        publish([]);
+      }
+      return;
+    }
+    if (selection.stopWorkflowActivity) return;
+
+    let last: string | undefined;
+    selection.stopWorkflowActivity = workspace.watchWorkflowRoutineActivity(selection.spaceId, (activity) => {
+      if (this.session !== session || session.selection !== selection) return;
+      const projected = JSON.stringify(activity);
+      if (projected === last) return;
+      last = projected;
+      publish(activity);
+    });
   }
 
   private spaces(session: Session): Space[] {
@@ -1556,10 +1713,6 @@ function reason(error: unknown): string {
   return error instanceof Error && error.message ? error.message : "Botto lost its connection to the engine.";
 }
 
-function failure(code: BottoServiceErrorCode, message: string): BottoServiceError {
-  return new BottoServiceError({ code, message });
-}
-
 function failureOf(code: BottoServiceErrorCode, message: string): never {
   throw failure(code, message);
 }
@@ -1570,16 +1723,6 @@ function uncertain(): BottoServiceError {
 
 function stale(): BottoServiceError {
   return failure("invalid", "Open this Space again to continue.");
-}
-
-function workspace(): Promise<never> {
-  return Promise.reject(failure("unavailable", "Botto can't do this on its engine yet."));
-}
-
-function name(value: string): string {
-  const trimmed = value.trim();
-  if (!trimmed) throw failure("invalid", "Enter a name.");
-  return trimmed;
 }
 
 function index(session: Session, target: Map<string, JsonObject>, rows: unknown): void {
@@ -1634,6 +1777,12 @@ export function modelOptions(config: JsonObject): ModelEntry[] {
 /** BottoCore's `T3ProviderStatus.isSignedOut`: installed, and its sign-in is known to be missing. */
 function isSignedOut(provider: JsonObject): boolean {
   return provider["installed"] === true && asObject(provider["auth"])?.["status"] === "unauthenticated";
+}
+
+function runtimeMode(session: Session): Extract<Command, { type: "thread.create" }>["runtimeMode"] {
+  return (text(asObject(session.config["settings"])?.["defaultRuntimeMode"]) ?? "approval-required") as Extract<
+    Command, { type: "thread.create" }
+  >["runtimeMode"];
 }
 
 /**
