@@ -255,6 +255,18 @@ describe("FakeBottoService", () => {
     }
   });
 
+  it("resets windows that loaded while disconnected", async () => {
+    const service = new FakeBottoService({ now });
+    await service.disconnect();
+    service.receiveReply(mainSpaceId, "While away");
+    let window = await service.snapshot();
+    service.subscribe((event) => {
+      window = applyEvent(window, event);
+    });
+    service.reset();
+    expect(window).toEqual(await service.snapshot());
+  });
+
   it("creates a routine's Space without using up a createSpace failure", async () => {
     const service = new FakeBottoService({ now });
     service.failNext("createSpace", { code: "failed", message: "Planned." });

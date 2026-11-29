@@ -110,6 +110,8 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   reset(seed: FakeSeedName = "default"): void {
     this.load(seed);
+    // A new world: windows may hold any earlier state, so tell them everything.
+    this.delivered.clear();
     this.sync();
   }
 
