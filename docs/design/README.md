@@ -175,8 +175,9 @@ starting or connecting with nothing to show, there's no bot yet (first run),
 and otherwise the routed place. While the connection is down the place stays
 readable under a floating banner, whose fix reconnects, or starts the engine
 when it has stopped. A window-wide problem covers the place without
-unmounting it, so drafts and open forms survive. App shortcuts stay quiet
-while a sheet or dialog is open.
+unmounting it, so what a screen holds, such as a draft, survives; a sheet or
+dialog open in that screen closes, so the problem's own buttons work. App
+shortcuts stay quiet while a sheet or dialog is open.
 
 ## Where desktop and iPhone differ, and why
 

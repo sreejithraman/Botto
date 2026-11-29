@@ -204,12 +204,13 @@ function ShellFrame(props: AppShellProps): ReactNode {
   const isBlocked = Boolean(blocking);
   // A window-wide problem closes any sheet or dialog in the screen it covers, so the
   // problem's own buttons work; when it clears, focus returns to the screen.
+  const routedMain = useRef<HTMLElement>(null);
   const coveredScreen = useRef(false);
   const shownOnce = useRef(false);
   useEffect(() => {
     if (isBlocked) {
       coveredScreen.current = shownOnce.current;
-      document.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach((dialog) => dialog.close());
+      routedMain.current?.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach((dialog) => dialog.close());
       return;
     }
     if (coveredScreen.current) main.current?.focus({ preventScroll: true });
@@ -273,7 +274,10 @@ function ShellFrame(props: AppShellProps): ReactNode {
         )}
         {routed && (
           <main
-            ref={blocking ? undefined : main}
+            ref={(element) => {
+              routedMain.current = element;
+              if (!blocking) main.current = element;
+            }}
             tabIndex={-1}
             hidden={isBlocked}
             inert={isBlocked}

@@ -121,6 +121,8 @@ test("answers a Needs-you card once, and keeps a typed answer that may not have 
     "Your answer may not have arrived. Open the Space to check before answering again.",
   );
   await expect(field).toHaveValue("Keep it under $20k");
+  // Focus returns to the field once it's enabled again.
+  await expect(field).toBeFocused();
 });
 
 test("keeps keyboard focus visible", async ({ page }) => {

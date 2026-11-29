@@ -32,21 +32,31 @@ export function NeedsYouCard(props: NeedsYouCardProps): ReactNode {
   const [pending, setPending] = useState<string>();
   // After an answer goes through, the card stays closed until the request leaves.
   const [answered, setAnswered] = useState(false);
+  const [failure, setFailure] = useState<string>();
+  const [answer, setAnswer] = useState("");
   // The answer buttons turn off once it's sent, so keyboard focus moves to the confirmation.
   const sent = useRef<HTMLParagraphElement>(null);
   const card = useRef<HTMLElement>(null);
-  const focusWasHere = useRef(false);
+  // What had focus in the card when the answer started: the button pressed or the field.
+  const pressed = useRef<HTMLElement | null>(null);
+  const focusIsFree = () => {
+    const active = document.activeElement;
+    return active === null || active === document.body || (card.current?.contains(active) ?? false);
+  };
   useEffect(() => {
-    if (answered && focusWasHere.current) sent.current?.focus();
+    if (answered && pressed.current && focusIsFree()) sent.current?.focus();
   }, [answered]);
-  const [failure, setFailure] = useState<string>();
-  const [answer, setAnswer] = useState("");
+  useEffect(() => {
+    // A failed answer gives focus back to what was pressed, once it's enabled again.
+    if (failure && !pending && pressed.current && focusIsFree()) pressed.current.focus();
+  }, [failure, pending]);
   const Heading = headingLevel === 2 ? "h2" : "h3";
 
   /** True when the answer went through. */
   const respond = async (key: string, response: RequestResponse): Promise<boolean> => {
     if (pending || answered) return false;
-    focusWasHere.current = card.current?.contains(document.activeElement) ?? false;
+    const active = document.activeElement;
+    pressed.current = active instanceof HTMLElement && card.current?.contains(active) ? active : null;
     setPending(key);
     setFailure(undefined);
     try {
