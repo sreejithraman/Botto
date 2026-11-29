@@ -1,0 +1,59 @@
+- region "The window":
+  - heading "The window" [level=2]
+  - paragraph: Toolbar, switcher slot, the open Space's face and title, and window-wide states.
+  - figure "Home":
+    - text: Home
+    - navigation "Places":
+      - button "Home"
+      - button "Spaces"
+    - main "Home":
+      - paragraph: Home’s screen (W9) goes here.
+    - status
+  - figure "A Space":
+    - text: A Space
+    - navigation "Places":
+      - button "Home 1 Space needs you"
+      - button "Spaces"
+    - heading "Kitchen renovation" [level=1]
+    - text: waiting on you
+    - main "Kitchen renovation":
+      - paragraph: The conversation (W10) goes here.
+    - status
+  - figure "A Space in the narrowest window":
+    - text: A Space in the narrowest window
+    - navigation "Places":
+      - button "Home 1 Space needs you"
+      - button "Spaces"
+    - heading "Kitchen renovation" [level=1]
+    - text: waiting on you
+    - main "Kitchen renovation":
+      - paragraph: The conversation (W10) goes here.
+    - status
+  - figure "Connection lost":
+    - text: Connection lost
+    - navigation "Places":
+      - button "Home 1 Space needs you"
+      - button "Spaces"
+    - heading "Kitchen renovation" [level=1]
+    - text: offline
+    - status:
+      - paragraph: Lost connection to Pip. Your draft is safe.
+      - button "Reconnect"
+    - main "Kitchen renovation":
+      - paragraph: The conversation (W10) goes here.
+    - status
+  - figure "Engine failed":
+    - text: Engine failed
+    - main "Pip":
+      - alert:
+        - heading "Pip couldn’t start" [level=1]
+        - paragraph: Another app is using port 3774.
+        - button "Try again"
+        - button "Show details"
+    - status
+  - figure "Opening":
+    - text: Opening
+    - main "Pip":
+      - status: Opening Botto…
+    - status
+  - paragraph: 6 sample Spaces; the switcher lists the live ones.

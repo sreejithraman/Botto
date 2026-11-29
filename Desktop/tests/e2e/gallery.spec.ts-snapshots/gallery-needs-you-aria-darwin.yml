@@ -1,0 +1,26 @@
+- region "Needs-you cards":
+  - heading "Needs-you cards" [level=2]
+  - paragraph: Answered right on the card. The last one fails, to show the kept answer.
+  - article "Run a script to compare the quotes?":
+    - paragraph: Needs you Kitchen renovation · 10m
+    - heading "Run a script to compare the quotes?" [level=3]
+    - code: python3 compare_quotes.py quotes/*.pdf
+    - group "Answers":
+      - button "Allow once"
+      - button "Always allow in this Space"
+      - button "Don’t allow"
+  - article "Which budget should I plan around?":
+    - paragraph: Needs you Kitchen renovation · 10m
+    - heading "Which budget should I plan around?" [level=3]
+    - group "Answers":
+      - button "Under $18k"
+      - button "$18–22k"
+      - button "Whatever looks best"
+      - 'textbox "Your answer to: Which budget should I plan around?"':
+        - /placeholder: Write your answer
+      - button "Send answer" [disabled]
+  - article "Fill in the contractor’s form?":
+    - paragraph: Needs you Kitchen renovation · 2h
+    - heading "Fill in the contractor’s form?" [level=3]
+    - paragraph: This request needs the full Space to answer.
+    - button "Answer in the Space"

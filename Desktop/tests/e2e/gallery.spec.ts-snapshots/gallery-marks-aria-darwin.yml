@@ -1,0 +1,11 @@
+- region "Marks and small controls":
+  - heading "Marks and small controls" [level=2]
+  - text: 2 requests need you Needs you Working Not confirmed Pinned
+  - img "unread"
+  - img "connected"
+  - text: ⌘K ⇧⌘H
+  - radiogroup "Where to start":
+    - radio "New space" [checked]
+    - radio "Ask in Main Space"
+  - text: Notifications
+  - switch "Notifications" [checked]

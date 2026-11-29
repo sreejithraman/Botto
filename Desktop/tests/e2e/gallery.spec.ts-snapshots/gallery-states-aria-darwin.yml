@@ -1,0 +1,14 @@
+- region "Empty, loading and error states":
+  - heading "Empty, loading and error states" [level=2]
+  - region "Nothing here yet":
+    - heading "Nothing here yet" [level=2]
+    - paragraph: Spaces you start show up here.
+    - button "Start a Space"
+  - region "No files yet":
+    - heading "No files yet" [level=3]
+    - paragraph: Files Pip makes or you share land here.
+  - status: Opening Kitchen renovation…
+  - alert:
+    - heading "That Space didn’t open" [level=2]
+    - paragraph: Pip couldn’t read its history. Your draft is safe.
+    - button "Try again"

@@ -1,0 +1,136 @@
+// The design system's gallery: every token and component, light and dark,
+// screenshotted, with its accessibility tree held to a checked-in snapshot.
+import type { Page } from "@playwright/test";
+
+import { expect, test } from "./fixtures.ts";
+
+const gallery = (theme: "light" | "dark") => `botto-app://app/ui-gallery.html?theme=${theme}`;
+
+async function open(page: Page, theme: "light" | "dark"): Promise<string[]> {
+  const problems: string[] = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") problems.push(message.text());
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(gallery(theme));
+  await expect(page.getByRole("heading", { level: 1, name: "Botto design system" })).toBeVisible();
+  // Let the faces' textures land before a picture is taken.
+  await page.waitForTimeout(800);
+  return problems;
+}
+
+for (const theme of ["light", "dark"] as const) {
+  test(`renders every component in ${theme}`, async ({ page }, testInfo) => {
+    const problems = await open(page, theme);
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(theme);
+    await page.screenshot({ path: testInfo.outputPath(`gallery-${theme}.png`), fullPage: true, animations: "disabled" });
+    for (const id of ["colors", "buttons", "fields", "marks", "faces", "needs-you", "lists", "problems", "states", "composer", "overlays", "windows"]) {
+      const section = page.locator(`#${id}`);
+      await section.scrollIntoViewIfNeeded();
+      await section.screenshot({ path: testInfo.outputPath(`${id}-${theme}.png`), animations: "disabled" });
+    }
+    for (const id of ["window-home", "window-space", "window-narrow", "window-offline", "window-engine"]) {
+      await page.locator(`#${id} .gallery__frame`).screenshot({ path: testInfo.outputPath(`${id}-${theme}.png`), animations: "disabled" });
+    }
+    expect(problems).toEqual([]);
+  });
+}
+
+test("holds its accessibility tree", async ({ page }) => {
+  await open(page, "light");
+  // Exact text snapshots; `npx playwright test --update-snapshots` rewrites them after a deliberate change.
+  for (const id of ["buttons", "fields", "marks", "faces", "needs-you", "lists", "problems", "states", "composer", "overlays", "windows"]) {
+    expect(await page.locator(`#${id}`).ariaSnapshot()).toMatchSnapshot(`gallery-${id}.aria.yml`);
+  }
+});
+
+test("opens menus, sheets and dialogs from the keyboard, and closes them with Escape", async ({ page }, testInfo) => {
+  await open(page, "light");
+  const overlays = page.locator("#overlays");
+
+  const more = overlays.getByRole("button", { name: "Actions for Japan trip" });
+  await more.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByRole("menu", { name: "Actions for Japan trip" }).getByRole("menuitem", { name: "Archive" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Enter");
+  const menu = page.getByRole("menu", { name: "Actions for Japan trip" });
+  await expect(menu.getByRole("menuitem")).toHaveText(["Rename", "Pin", "Mark as read", "Archive"]);
+  await expect(menu.getByRole("menuitem", { name: "Rename" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(menu.getByRole("menuitem", { name: "Archive" })).toBeFocused();
+  await overlays.screenshot({ path: testInfo.outputPath("menu-light.png") });
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(more).toBeFocused();
+
+  await overlays.getByRole("button", { name: "Open a sheet" }).click();
+  const sheet = page.getByRole("dialog", { name: "Rename Space" });
+  await expect(sheet).toBeVisible();
+  // App shortcuts stay quiet behind a modal: the gallery's Space window doesn't go Home.
+  const spaceWindow = page.locator("#window-space");
+  await page.keyboard.press("Meta+Shift+H");
+  await expect(spaceWindow.getByRole("heading", { level: 1, name: "Kitchen renovation" })).toBeAttached();
+  await expect(sheet.getByRole("textbox", { name: "Name" })).toHaveValue("Kitchen renovation");
+  await page.screenshot({ path: testInfo.outputPath("sheet-light.png"), animations: "disabled" });
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await page.keyboard.press("Meta+Shift+H");
+  await expect(spaceWindow.getByRole("heading", { level: 1, name: "Kitchen renovation" })).toHaveCount(0);
+
+  await overlays.getByRole("button", { name: "Open a dialog" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Archive Japan trip?" });
+  await expect(dialog).toContainText("You can bring it back from Archived.");
+  await page.screenshot({ path: testInfo.outputPath("dialog-light.png"), animations: "disabled" });
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+
+  // A toast with Undo stays until it's used or closed, so the keyboard can reach it.
+  await overlays.getByRole("button", { name: "Show a toast" }).click();
+  const live = page.getByRole("status").filter({ has: page.getByRole("button", { name: "Dismiss" }) });
+  await expect(live).toBeVisible();
+  await page.waitForTimeout(4_500);
+  await expect(live.getByRole("button", { name: "Undo" })).toBeVisible();
+  await live.getByRole("button", { name: "Dismiss" }).click();
+  await expect(live).toHaveCount(0);
+
+});
+
+test("answers a Needs-you card once, and keeps a typed answer that may not have arrived", async ({ page }) => {
+  await open(page, "light");
+  const cards = page.locator("#needs-you");
+  const approval = cards.getByRole("article", { name: "Run a script to compare the quotes?" });
+  const allow = approval.getByRole("button", { name: "Allow once" });
+  await allow.click();
+  // While the answer is on its way, no second answer can start.
+  await expect(allow).toHaveAttribute("aria-busy", "true");
+  await expect(approval.getByRole("button", { name: "Don’t allow" })).toBeDisabled();
+  // Once it goes through, the card stays closed: no second answer.
+  await expect(approval.getByRole("status")).toHaveText("Answer sent.");
+  await expect(approval.getByRole("status")).toBeFocused();
+  await expect(allow).not.toHaveAttribute("aria-busy");
+  await expect(approval.getByRole("button", { name: "Allow once" })).toBeDisabled();
+  await expect(approval.getByRole("button", { name: "Don’t allow" })).toBeDisabled();
+
+  const question = cards.getByRole("article", { name: "Which budget should I plan around?" });
+  const field = question.getByRole("textbox", { name: "Your answer to: Which budget should I plan around?" });
+  await field.fill("Keep it under $20k");
+  await field.press("Enter");
+  await expect(question.getByRole("alert")).toHaveText(
+    "Your answer may not have arrived. Open the Space to check before answering again.",
+  );
+  await expect(field).toHaveValue("Keep it under $20k");
+});
+
+test("keeps keyboard focus visible", async ({ page }) => {
+  await open(page, "light");
+  await page.locator("#buttons").getByRole("button", { name: "Try again" }).focus();
+  await page.keyboard.press("Tab");
+  const outline = await page.evaluate(() => {
+    const active = document.activeElement as HTMLElement;
+    const style = getComputedStyle(active);
+    return { style: style.outlineStyle, width: style.outlineWidth, name: active.textContent };
+  });
+  expect(outline).toEqual({ style: "solid", width: "2.5px", name: "Start" });
+});

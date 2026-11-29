@@ -26,6 +26,8 @@ export default defineConfig({
           index: resolve(import.meta.dirname, "src/renderer/index.html"),
           // The avatar gallery: a contact sheet and the layouts the avatar checks compare.
           "avatar-gallery": resolve(import.meta.dirname, "src/renderer/avatar-gallery.html"),
+          // The design system's gallery: every token and component, light and dark.
+          "ui-gallery": resolve(import.meta.dirname, "src/renderer/ui-gallery.html"),
         },
       },
     },

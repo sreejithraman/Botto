@@ -1,0 +1,43 @@
+/* A Space's starter room. */
+.room {
+  max-width: var(--layout-reading-column);
+  margin: 0 auto;
+  padding: 26px var(--space-8) var(--space-8);
+}
+.room__messages {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.room__message--user {
+  display: flex;
+  justify-content: flex-end;
+}
+.room__bubble {
+  max-width: 78%;
+  padding: 10px var(--space-4);
+  border-radius: 22px 22px 7px 22px;
+  background: var(--color-outgoing);
+  color: var(--color-on-outgoing);
+  font: var(--type-body);
+  white-space: pre-wrap;
+}
+.room__reply {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 14px;
+}
+.room__reply-body {
+  min-width: 0;
+  font: var(--type-body);
+}
+.room__reply-body p {
+  margin: 0 0 10px;
+}
+.room__request {
+  max-width: 560px;
+  margin: var(--space-5) 0 0 44px;
+}

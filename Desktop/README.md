@@ -4,9 +4,10 @@ The Electron app that will replace BottoMac. It is built in TypeScript (strict),
 React and Vite, with its own `package-lock.json`. Why, and how it is isolated:
 [ADR 0016](../docs/adr/0016-electron-desktop-with-typescript-t3-client.md).
 
-Today the window shows a plain placeholder. It runs on Botto's local engine,
-which the app starts, through the TypeScript T3 client in `src/core`, or on an
-in-memory fake. The real screens come next.
+The window is the design system's shell with Home and a Space as starter
+screens. It runs on Botto's local engine, which the app starts, through the
+TypeScript T3 client in `src/core`, or on an in-memory fake. The full screens
+come next.
 
 ## Commands
 
@@ -47,10 +48,26 @@ They start `t3` on a free loopback port with a temporary data folder, never
 | `src/main` | The main process: window, `botto-app:` scheme, CSP, hardening, IPC, service host, and the engine supervisor in `src/main/engine`. | `contract`, `core`, `fake`, `platform`, Electron, Node |
 | `src/preload` | Exposes the bridge as `window.botto`. | `contract`, Electron's renderer APIs |
 | `src/platform` | The only code that may differ by operating system. | Electron |
-| `src/renderer` | The React UI. No Node. | `contract`, browser APIs |
+| `src/renderer` | The window's entry, its route registry and its screens (`src/renderer/src/screens`). No Node. | `contract`, `ui`, browser APIs |
+| `src/ui` | The design system: tokens, components, the app shell, the avatar. No Node. | `contract`, browser APIs |
 | `vendor/t3-contracts` | `@t3tools/contracts` from the engine pin, unmodified. Never edit it. | `effect` (types only) |
 
-The design system goes in `src/ui`.
+## The design system
+
+`src/ui` holds Botto's design language as code; [docs/design](../docs/design/README.md)
+says how to use it and where desktop and iPhone differ.
+
+| Folder | Holds |
+| --- | --- |
+| `tokens` | `tokens.ts`, the one source for colour, type, spacing, radius, elevation and motion. `tokens.css` and `tokens.json` are generated from it: `npm test -- -u` rewrites them. |
+| `components` | Buttons, fields, cards, the Needs-you card, rows and tiles, sheets and dialogs, menus, the toast, the composer frame, the bot's face and speech, and the shared problem and state screens. |
+| `shell` | The window: toolbar, routes, the switcher slot, the current Space and its neighbours, and the window-wide states. |
+| `gallery` | `ui-gallery.html` in the built app: every token and component, light and dark (`?theme=dark`). |
+| `avatar` | W5's bot avatar. |
+
+A screen lives in its own folder under `src/renderer/src/screens/`, exports a
+`ScreenRoute`, and adds one line to `src/renderer/src/routes.tsx`. It reads the
+service, the snapshot and navigation from `useShell()`.
 
 ## The T3 client
 

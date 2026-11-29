@@ -1,0 +1,13 @@
+- region "Fields":
+  - heading "Fields" [level=2]
+  - text: Name
+  - textbox "Name": Pip
+  - paragraph: You can change this later.
+  - text: t3 executable
+  - textbox "t3 executable" [invalid]: /opt/t3
+  - paragraph: There’s no t3 there. Pick the file again.
+  - text: Personality
+  - textbox "Personality": Warm, brief and practical. Asks before doing anything irreversible.
+  - search:
+    - searchbox "Search Spaces and files"
+    - text: ⌘K

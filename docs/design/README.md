@@ -1,0 +1,196 @@
+# Botto's design language
+
+Botto Desktop and the iPhone and iPad app share one design language: the
+same flow, words, components and tokens. They differ only where a platform
+works differently, and each difference is named below. Mobile isn't the
+baseline; either platform changes when the other shows a better way.
+
+The direction is **A · Home** (program decision W6-D1): your bot is the home
+screen. Warm paper, action orange and SF Rounded. Both apps open on the bot's
+big live face with a greeting, what needs you, and every Space. Each Space is a
+focused room you return Home from. The W6 prototypes are the visual reference.
+
+| Where | What |
+| --- | --- |
+| [`Desktop/src/ui/tokens/tokens.ts`](../../Desktop/src/ui/tokens/tokens.ts) | The tokens: the one source. |
+| [`Desktop/src/ui/tokens/tokens.json`](../../Desktop/src/ui/tokens/tokens.json) | The same tokens as data, for the SwiftUI mirror. Generated. |
+| [`Desktop/src/ui/components`](../../Desktop/src/ui/components) | The components every screen uses. |
+| [`Desktop/src/ui/shell`](../../Desktop/src/ui/shell) | The window: toolbar, routes, the switcher slot, window-wide states. |
+| `ui-gallery.html` in the built app | Every token and component, light and dark. `?theme=dark` pins dark. |
+
+## Principles
+
+1. **The bot is the place.** Home is the bot's face, not a list. Problems,
+   guidance and greetings are the bot speaking, beside its face.
+2. **One main action.** Each place has at most one orange button. Everything
+   else is soft, ghost or a link.
+3. **Every problem has one fix.** The bot says what happened in plain words
+   and offers the fix. A second action, such as Show details, stays quiet.
+4. **Warm and quiet.** Paper, not white; surfaces, not borders. Peach is kept
+   for things that need the person, so it always means "you".
+5. **Keyboard and VoiceOver first.** Every control has a name, every place
+   has a landmark, focus is always visible, and the keyboard reaches
+   everything a pointer does.
+6. **Show waiting only when it blocks.** Follow
+   [UI behavior](../../App/Views/AGENTS.md): cached content stays usable,
+   drafts are kept, and nothing is retried or replayed without the person.
+
+## Tokens
+
+`tokens.ts` holds colour, type, spacing, radius, elevation, motion and
+layout sizes. Change a value there, then run `npm test -- -u` in `Desktop/` to
+rewrite `tokens.css` and `tokens.json`; a plain `npm test` fails while they
+differ. The same run checks every text pair below against its contrast
+target in light and dark, and checks that every colour naming an iOS asset
+still matches that asset.
+
+### Names across platforms
+
+A token's name is the same everywhere; only the spelling changes.
+
+| Token | CSS | SwiftUI |
+| --- | --- | --- |
+| `color.inkSecondary` | `var(--color-ink-secondary)` | `Color.bottoInkSecondary` |
+| `type.title3` | `var(--type-title3)` | `.font(.botto(.title3))` |
+| `space[4]` | `var(--space-4)` | `BottoSpace.s4` |
+| `radius.card` | `var(--radius-card)` | `BottoRadius.card` |
+| `elevation[2]` | `var(--elevation-2)` | `.bottoElevation(2)` |
+| `motion.duration.standard` | `var(--motion-standard)` | `BottoMotion.standard` |
+
+Colours that already exist as iOS assets keep the asset's name and values:
+`paper` is `BottoPaper`, `surface` is `BottoSurface`, `action` is
+`AccentColor`, `actionPressed` is `BottoPressedAction`, `onAction` is
+`BottoOnAction`, `selection` is `BottoSelection`, `outgoing` and
+`onOutgoing` are `BottoOutgoing` and `BottoOnOutgoing`, and `error` is
+`BottoError`. The rest are new on both platforms; W19 adds them as assets.
+
+### Colour roles
+
+| Role | Use |
+| --- | --- |
+| `paper` | The window and page ground. |
+| `surface`, `surfaceStrong` | Quiet fills (tiles, fields, chips) and their hover. |
+| `raised` | What floats: speech bubbles, the composer, menus, sheets, the Main Space tile. |
+| `ink`, `inkSecondary`, `inkTertiary` | Text, from primary to hints. Tertiary reaches 4.5:1 on paper and raised. |
+| `line`, `lineSubtle` | Field borders; hairlines. |
+| `action`, `actionPressed`, `onAction` | The one primary action, links, focus, counts. |
+| `selection`, `selectionLine`, `onSelection` | Peach: Needs-you cards and the bot speaking about a problem. |
+| `outgoing`, `onOutgoing` | The person's own messages. |
+| `error` | A fixable error on a field or action. |
+| `running` | Connected and working: the phone dot, a done check. |
+| `scrim`, `code`, `halo` | Behind dialogs, behind commands, behind the big face. |
+
+Dark is a full appearance, not an inversion: action orange lightens to
+`#FF8C70` and text on it turns black, as on iOS. Under Increase Contrast,
+`action` deepens in light and brightens in dark, and `error` brightens in
+dark, as the iOS assets do.
+
+### Type
+
+The styles are named after iOS text styles so iOS maps each onto Dynamic
+Type. Desktop uses fixed sizes in CSS pixels.
+
+| Style | Desktop | Family | Use |
+| --- | --- | --- | --- |
+| `largeTitle` | 34 / 800 | display | The greeting; a full-window problem. |
+| `title1` | 26 / 800 | display | Empty states; the Main Space tile. |
+| `title2` | 20 / 750 | display | Sheets and dialogs. |
+| `title3` | 17 / 750 | display | Sections; a Needs-you card's question. |
+| `headline` | 15 / 700 | display | Space titles; large buttons. |
+| `body` | 15 / 400 | text | Conversation prose. |
+| `callout` | 14 / 400 | text | The default for UI text. |
+| `subheadline` | 13 / 400 | text | Previews and descriptions. |
+| `footnote` | 12 / 600 | text | Kickers, tags, labels. |
+| `caption` | 11 / 500 | text | Times, keyboard hints. |
+| `code` | 12.5 / 400 | mono | Commands and paths. |
+
+`display` is SF Rounded on Apple platforms. Chromium ignores the
+`ui-rounded` keyword, so Botto Desktop draws SF Pro Rounded only on a Mac
+that has Apple's SF Pro fonts installed, and SF Pro at the same weights
+everywhere else. Apple's font licence doesn't allow bundling it.
+
+### Space, radius, elevation and motion
+
+- **Spacing** is a 4-point grid: `space[1]` is 4, `space[4]` is 16,
+  `space[10]` is 40.
+- **Radius** grows with size: `small` 8 (menu items), `medium` 12 (fields),
+  `large` 16 (answers, rows), `card` 22 (cards, tiles, bubbles), `sheet` 26
+  (the composer, sheets), `pill` for buttons and tags.
+- **Elevation** has three levels: 1 for resting raised controls, 2 for
+  floating content, 3 for menus, sheets and dialogs. Dark mode uses edges
+  instead of shadows.
+- **Motion** uses `quick` 150 ms for hover and press, `standard` 220 ms for
+  state changes, and `slow` 320 ms for things arriving. `arrive` overshoots
+  slightly; `leave` doesn't. Under Reduce Motion nothing moves, fades stay
+  short, and the bot's face holds still (W5).
+
+## Components
+
+| Component | Use |
+| --- | --- |
+| `Button` | `primary` for the one main action, `soft` for others, `ghost` for quiet ones, `answer` on a Needs-you card. `busy` holds the button and refuses a second press. |
+| `IconButton` | Icon-only actions; always has a `label`. `action` is the round send, `stop` stops a turn. |
+| `LinkButton` | A text action in a sentence. |
+| `TextField`, `TextArea`, `SearchField` | Labelled fields with a hint and an error that says how to fix it. |
+| `Count`, `Tag`, `Dot`, `Kbd`, `Switch`, `Segmented` | Small marks and controls. |
+| `BotFace` | W5's avatar with the halo and Botto's Activity cues (question mark, error mark, no signal). |
+| `BotSays` | The bot speaking: `large` fills a screen, `small` floats as one line, `inline` sits in a conversation. |
+| `NeedsYouCard` | An approval or question, answered on the card, on Home and in a Space. It closes once an answer goes through, keeps a typed answer when one fails, and never answers twice. |
+| `ListRow`, `Tile` | A Space, file or note as a row, or a Space as a card (`hero` for the Main Space). |
+| `Card`, `Section` | A card ground; a section with a heading and count. |
+| `Sheet`, `Dialog` | A focused task, or a short question, on the platform's modal dialog. |
+| `MenuButton` | Row actions and pickers. Arrow keys, Home, End, Escape. |
+| `Toast` | A short confirmation. One with Undo stays until used or closed, so the keyboard reaches it. Never for errors that need a fix. |
+| `ComposerFrame` | Where every message is written. The conversation fills its slots. |
+| `EngineProblem`, `ConnectionBanner`, `UncertainSendNotice` | The shared problems, each with one fix. |
+| `EmptyState`, `LoadingState`, `ErrorState` | A place with nothing yet, waiting that blocks, or a failure that blocks. |
+
+## The shell
+
+The window is a toolbar over one routed place.
+
+- **Toolbar.** Home (with the count of Spaces that need you), the switcher
+  slot, the open Space's face, title and status in the middle, and app-wide
+  items at the end. On macOS the window buttons sit in the toolbar.
+- **Places.** Home (`/`) and a Space (`/space/:spaceId`) are the two routes
+  every build has. Screens register more in
+  `Desktop/src/renderer/src/routes.tsx`, one line each, from their own folder
+  under `screens/`. A screen reads the service, the snapshot and navigation
+  from `useShell()`.
+- **The open Space** is the service's selection, so its conversation stays
+  live. Every visit selects it again, which marks it seen. A Space that's
+  gone says so and offers Home; one that fails to open says why and offers
+  Try again.
+- **Switching Spaces** goes through one slot. The shell hands the switcher
+  the live Spaces in order (Main, pinned, then the rest), the current one and
+  its neighbours either side. Layer 1 ships a plain Spaces menu; the switcher
+  the person picks in W6-D2 replaces it without touching the shell.
+- **Keyboard.** Tab reaches Home, the switcher and every control. ⇧⌘H goes
+  Home; ⌘[ and ⌘] go back and forward. Moving to a place puts focus at the
+  start of its content.
+
+Window-wide states take precedence in this order: the snapshot can't load,
+it's loading, the engine failed (or is stopped with nothing to show), it's
+starting or connecting with nothing to show, there's no bot yet (first run),
+and otherwise the routed place. While the connection is down the place stays
+readable under a floating banner, whose fix reconnects, or starts the engine
+when it has stopped. A window-wide problem covers the place without
+unmounting it, so drafts and open forms survive. App shortcuts stay quiet
+while a sheet or dialog is open.
+
+## Where desktop and iPhone differ, and why
+
+| Part | Desktop | iPhone | iPad | Why |
+| --- | --- | --- | --- | --- |
+| Home | Face and greeting beside each other; Needs you and While you were away side by side; Spaces as a tile grid. | One column: face, greeting, Needs you, then Spaces as a list. | The desktop layout. | Width. |
+| Leaving a Space | Home in the toolbar, ⇧⌘H, the switcher. | `‹ Home` in the navigation bar, and the edge swipe. | As iPhone, plus the keyboard. | Window chrome versus a navigation stack. |
+| Space actions | A menu button shown on hover and focus. | Touch and hold. | Both. | Pointer versus touch. |
+| Problems | The bot speaks in a bubble: full window, floating banner, or inline. | The same bubbles, with sheets for details. | As desktop. | Same pattern; sheets suit touch. |
+| Sheets and dialogs | Centred modal sheets. | Bottom sheets with detents. | Form sheets. | Platform convention. |
+| Type | Fixed sizes from the type table. | Dynamic Type by the same style names. | Dynamic Type. | iOS text sizing. |
+| Motion | Hover and press feedback, 150 ms. | Touch feedback and haptics. | Both. | Input. |
+| Shortcuts | ⇧⌘H, ⌘[, ⌘], plus the switcher's. | None. | With a keyboard, the desktop set. | Keyboard. |
+| Drag and drop | Files onto the composer. | The share sheet and the attach button. | Both. | Platform convention. |
+
+Everything else is the same: the words (GLOSSARY.md), the flow, the colours,
+the components, the bot's face and its Activity cues.
