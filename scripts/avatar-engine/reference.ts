@@ -1,27 +1,17 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-import { avatarFrame } from './upstream/render.ts';
-import { validateAvatar } from './upstream/validate.ts';
-import { parsePath } from './upstream/path.ts';
-import { examples } from './upstream/examples.ts';
+import { avatarFrame } from './upstream/render.js';
+import { validateAvatar } from './upstream/validate.js';
+import { parsePath } from './upstream/path.js';
+import { examples } from './upstream/examples.js';
 
 const directory = new URL('../../Tests/BottoCoreTests/Fixtures/OpenBotAvatar/', import.meta.url);
 writeFileSync(new URL('official-examples.json', directory), JSON.stringify(examples));
 const selected = ['cat', 'ghost', 'rocket', 'book'].map(id => JSON.parse(readFileSync(new URL(`${id}.json`, directory), 'utf8')));
 const cases = [];
 function referencePath(path: {d: string, evenOdd: boolean}) {
-  if (!path.evenOdd) return {commands: parsePath(path.d), evenOdd: false};
-  const tokens = path.d.match(/[MLZ]|[+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?/gi)!;
-  const commands = [];
-  let command = '';
-  for (let i = 0; i < tokens.length;) {
-    if (/^[MLZ]$/.test(tokens[i])) command = tokens[i++];
-    if (command === 'Z') { commands.push({c:'Z'}); command=''; continue; }
-    if (command !== 'M' && command !== 'L') throw new Error('Unexpected generated reference path');
-    commands.push({c:command,x:Number(tokens[i++]),y:Number(tokens[i++])});
-    command='L';
-  }
-  return {commands,evenOdd:true};
+  return { commands: parsePath(path.d, false), evenOdd: path.evenOdd };
 }
+
 for (const definition of selected) for (const options of [
   { time: 0, motion: 'idle', reducedMotion: true, depth: 6 },
   { time: 1.2, motion: 'thinking', reducedMotion: false, depth: 6 },
@@ -33,6 +23,7 @@ for (const definition of selected) for (const options of [
   const frame = avatarFrame(valid.value, options);
   const paths = Object.fromEntries(frame.paths.map(path => [path.id, referencePath(path)]));
   const shapes = frame.shapes.map(shape => {
+    if (shape.kind === 'eye' && shape.mark.shape === 'path') return { ...shape, mark: { shape: 'path', path: { commands: parsePath(shape.mark.d), evenOdd: false } } };
     if (shape.kind !== 'eye' || shape.mark.shape !== 'arc') return shape;
     const [move, curve] = parsePath(shape.mark.d);
     if (move.c !== 'M' || curve.c !== 'Q') throw new Error('Unexpected happy arc');

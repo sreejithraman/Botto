@@ -31,7 +31,7 @@ nonisolated private final class AvatarDemandCancellation: @unchecked Sendable {
 /// Owns playback leases and cancellable demand; only running cold jobs allocate VMs.
 public actor BotAvatarEngine {
     public static let shared = BotAvatarEngine()
-    public nonisolated static let revision = "3a5119877844165eebafe57d3100da475f67d0a8"
+    public nonisolated static let revision = "open-bot-avatar@0.5.2"
     nonisolated struct Key: Hashable, Sendable {
         let definition: String
         let depth: UInt64

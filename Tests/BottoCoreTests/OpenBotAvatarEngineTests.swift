@@ -18,6 +18,19 @@ import Darwin
         return try Data(contentsOf: url)
     }
 
+    @Test func sixStatesAndCustomStatesProduceNativeFrames() async throws {
+        let geometry = try BotAvatarGeometry(json: String(decoding: fixture("cat"), as: UTF8.self))
+        let engine = BotAvatarEngine()
+        for state in [BotAvatarFrameOptions.State.idle, .thinking, .working, .waiting, .blocked, .done, .asking, .sleeping, .replying] {
+            let frame = try await engine.frame(geometry, options: .init(time: 1.2, state: state, mood: .happy, stateAge: 0.7))
+            #expect(!frame.shapes.isEmpty)
+            #expect(frame.root.a.isFinite)
+            if state == .done {
+                #expect(frame.shapes.contains { if case .ribbon = $0 { true } else { false } })
+            }
+        }
+    }
+
     @Test func canonicalDefinitionsAcceptTheCompleteOfficialExamplesAndGallery() async throws {
         let engine = BotAvatarEngine()
         let examples = try JSONDecoder().decode([BotAvatarGeometry].self, from: fixture("official-examples"))
@@ -92,7 +105,7 @@ import Darwin
                 switch (received, expected) {
                 case let (.slice(key, path, matrix), .slice(expectedKey, expectedPath, expectedMatrix)):
                     #expect(key == expectedKey)
-                    #expect(asset.paths[path] == reference.paths[expectedPath])
+                    #expect((actual.paths?[path] ?? asset.paths[path]) == reference.paths[expectedPath])
                     assertMatrix(matrix, expectedMatrix)
                 case let (.eye(key, matrix, mark), .eye(expectedKey, expectedMatrix, expectedMark)):
                     #expect(key == expectedKey)

@@ -195,6 +195,7 @@ struct MacBotAvatarView: View {
                 for shape in asset.restingFrame.shapes {
                     var painter = layer
                     switch shape {
+                    case .ribbon: continue
                     case let .slice(_, id, matrix):
                         guard let vector = asset.paths[id] else { continue }
                         painter.concatenate(matrix.transform)
@@ -203,6 +204,7 @@ struct MacBotAvatarView: View {
                     case let .eye(_, matrix, mark):
                         painter.concatenate(matrix.transform)
                         switch mark {
+                        case .path: continue
                         case let .pill(x, y, width, height, radius):
                             let closed = max(0.12, 1 - blink)
                             let rect = CGRect(x: x, y: y + height * (1 - closed) / 2, width: width, height: height * closed)

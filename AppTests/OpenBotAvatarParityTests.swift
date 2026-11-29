@@ -7,6 +7,26 @@ import BottoCore
 
 @Suite(.serialized) @MainActor
 struct OpenBotAvatarParityTests {
+    @Test func nativeCanvasSkipsUnsupportedRibbons() async throws {
+        let geometry = try #require(try fixtures().cases.first?.definition)
+        let asset = try await BotAvatarEngine.shared.prepare(geometry)
+        let frame = try await BotAvatarEngine.shared.frame(geometry, options: .init(time: 1.2, state: .done, mood: .happy, stateAge: 0.7))
+        let data = try JSONEncoder().encode(frame)
+        var object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let shapes = try #require(object["shapes"] as? [[String: Any]])
+        let withoutRibbons = shapes.filter { $0["kind"] as? String != "ribbon" }
+        #expect(withoutRibbons.count < shapes.count)
+        object["shapes"] = withoutRibbons
+        let filtered = try JSONDecoder().decode(BotAvatarRenderFrame.self, from: JSONSerialization.data(withJSONObject: object))
+        func pixels(_ frame: BotAvatarRenderFrame) throws -> Raster {
+            let renderer = ImageRenderer(content: BotAvatarCanvas(asset: BotAvatarNativeAsset(asset), frame: frame,
+                color: "#b0c8e0").frame(width: 256, height: 256).background(.white))
+            renderer.scale = 1
+            return try Raster(try #require(renderer.uiImage))
+        }
+        #expect(try pixels(frame).bytes == pixels(filtered).bytes)
+    }
+
     @Test func nativeCanvasMatchesIndependentCanonicalSVGs() async throws {
         let fixtures = try fixtures()
         #expect(fixtures.cases.count == 16)
@@ -50,7 +70,7 @@ struct OpenBotAvatarParityTests {
     private func fixtures() throws -> Fixtures {
         let url = try #require(Bundle(for: FixtureBundle.self).url(forResource: "OpenBotAvatarParity", withExtension: "json"))
         let result = try JSONDecoder().decode(Fixtures.self, from: Data(contentsOf: url))
-        #expect(result.source == "3a5119877844165eebafe57d3100da475f67d0a8")
+        #expect(result.source == "open-bot-avatar@0.5.2")
         return result
     }
 

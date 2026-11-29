@@ -1,7 +1,8 @@
-import { validateAvatar } from './upstream/validate.ts';
-import { avatarFrame, preparedVolume } from './upstream/render.ts';
-import { parsePath, flattenPath } from './upstream/path.ts';
-import { createAnimator } from './upstream/animator.ts';
+import { stateOptions } from './states';
+import { validateAvatar } from './upstream/validate.js';
+import { avatarFrame, preparedVolume } from './upstream/render.js';
+import { parsePath, flattenPath } from './upstream/path.js';
+import { createAnimator } from './upstream/animator.js';
 
 // Only the pinned engine is executable. Definition strings are always parsed as data.
 const prepared = new Map<string, any>();
@@ -33,20 +34,14 @@ const answer = (work: () => unknown) => {
       errors: rejected ? error.errors : [String((error as Error).message ?? error)] });
   }
 };
-const pathValue = (d: string, evenOdd: boolean) => ({ commands: parsePath(d), evenOdd });
+const pathValue = (d: string, evenOdd: boolean) => ({ commands: parsePath(d, false), evenOdd });
 function sliceValue(slice: any) {
-  if (!slice.evenOdd) return pathValue(slice.d, false);
-  // Generated cross-sections are polylines. Transfer the engine's own loops
-  // with exactly loopsToPath's 0.1-unit rounding, outside input-parser bounds.
-  const round = (n: number) => Math.round(n * 10) / 10;
-  const commands = slice.loops.flatMap((loop: number[][]) => [
-    ...loop.map(([x, y], i) => ({ c: i === 0 ? 'M' : 'L', x: round(x), y: round(y) })), { c: 'Z' },
-  ]);
-  return { commands, evenOdd: true };
+  return pathValue(slice.d, slice.evenOdd);
 }
 
 function eye(mark: any) {
   if (mark.shape === 'pill') return mark;
+  if (mark.shape === 'path') return { shape: 'path', path: pathValue(mark.d, false) };
   // Canonical happyArc always writes M x y Q cx cy x y. No model text enters here.
   const values = mark.d.slice(1).split(/[ Q]/).filter(Boolean).map(Number);
   if (values.length !== 6 || values.some((v: number) => !Number.isFinite(v))) throw new Error('Invalid canonical happy arc');
@@ -54,13 +49,20 @@ function eye(mark: any) {
 }
 
 function hotFrame(entry: any, options: any) {
-  const canonical = avatarFrame(entry.def, options);
+  let canonical;
+  try { canonical = avatarFrame(entry.def, stateOptions(options)); }
+  catch (error) {
+    if (!['asking', 'sleeping', 'replying'].includes(options.state)) throw error;
+    canonical = avatarFrame(entry.def, stateOptions(options, false));
+  }
   const ids = new Map(canonical.paths.map((path) => [path.id, entry.ids.get(path.d)]));
   return {
     name: canonical.name, color: canonical.color, ink: canonical.ink, root: canonical.root,
+    paths: Object.fromEntries(canonical.paths.filter(path => !entry.ids.has(path.d)).map(path => [path.id, pathValue(path.d, path.evenOdd)])),
     shapes: canonical.shapes.map((shape) => {
+      if (shape.kind === 'ribbon') return { ...shape, path: pathValue(shape.d, false) };
       if (shape.kind === 'eye') return { ...shape, mark: eye(shape.mark) };
-      const path = ids.get(shape.path);
+      const path = ids.get(shape.path) ?? shape.path;
       if (path === undefined) throw new Error('Canonical frame requested an unprepared path');
       return { ...shape, path };
     }),
@@ -123,7 +125,7 @@ export const frame = (raw: string, input: string) => answer(() => {
     const instanceKey = `${instanceID}|${asset.key}`;
     let animator = animators.get(instanceKey);
     if (!animator) { animator = createAnimator(); bounded(animators, instanceKey, animator, 128); }
-    const step = animator.step({ now, motion: options.motion, target: options.gaze ?? null, reducedMotion: options.reducedMotion });
+    const step = animator.step({ now, ...stateOptions(options), target: options.gaze ?? null, reducedMotion: options.reducedMotion });
     Object.assign(renderOptions, step);
   }
   return hotFrame(entry, renderOptions);
