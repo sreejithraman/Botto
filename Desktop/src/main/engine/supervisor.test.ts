@@ -255,7 +255,7 @@ exit 4
   });
 
   it("fails and stops an engine that never prints a pairing URL", async () => {
-    const { engine } = supervisor({ env: { FAKE_SERVE: "silent" }, timeouts: { startupMs: 300, stopGraceMs: 200 } });
+    const { engine } = supervisor({ env: { FAKE_SERVE: "silent" }, timeouts: { startupMs: 1_400, stopGraceMs: 200 } });
     await engine.start();
     await until(() => engine.engine.state === "failed");
     expect(engine.engine.reason).toBe("T3 did not print a pairing URL within 1 second.");
