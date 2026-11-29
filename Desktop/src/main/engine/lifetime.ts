@@ -5,17 +5,18 @@ import type { EngineSupervisor } from "./supervisor.ts";
 /**
  * Stops the engine Botto started whenever the app ends: on Quit (after
  * anything that can refuse the quit has had its say) and on SIGTERM. Both
- * wait for the engine's whole process group to go before the app exits.
+ * hold the exit until every process group Botto started is gone, including
+ * one still stopping from an earlier Stop or Restart.
  */
 export function stopEngineWhenAppEnds(app: App, supervisor: EngineSupervisor): void {
   let exiting = false;
   const stopThenExit = () => {
     if (exiting) return;
     exiting = true;
-    void supervisor.stop().finally(() => app.exit(0));
+    // app.exit skips will-quit, so this runs once.
+    void supervisor.close().finally(() => app.exit(0));
   };
   app.on("will-quit", (event) => {
-    if (!exiting && !supervisor.ownsProcesses) return;
     event.preventDefault();
     stopThenExit();
   });

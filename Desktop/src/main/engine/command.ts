@@ -101,7 +101,8 @@ export class EngineCommand {
     const deadline = Date.now() + this.stopGraceMs;
     while (Date.now() < deadline && this.groupAlive()) await delay(20);
     if (this.groupAlive()) this.signalGroup("SIGKILL");
-    await this.exited;
+    // Bounded, so a system without process groups can't hold the quit forever.
+    await Promise.race([this.exited, delay(Math.max(1_000, this.stopGraceMs))]);
     this.child.stdout?.destroy();
     this.child.stderr?.destroy();
   }

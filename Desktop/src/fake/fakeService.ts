@@ -158,6 +158,8 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   async stopEngine(): Promise<void> {
     this.take("stopEngine");
+    // A stopped engine ends its running turns.
+    this.cancelReplies();
     this.setEngine("stopped");
   }
 
@@ -202,7 +204,7 @@ export class FakeBottoService implements BottoService, FakeControls {
   async connect(_options?: { readonly pairAgain?: boolean }): Promise<void> {
     this.take("connect");
     if (this.engine.state !== "running") {
-      throw new BottoServiceError({ code: "unavailable", message: "Start the engine first." });
+      throw new BottoServiceError({ code: "disconnected", message: "Start the engine first." });
     }
     this.setConnection({ state: "connected" });
   }

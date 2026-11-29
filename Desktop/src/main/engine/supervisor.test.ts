@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import type { NetworkInterfaceInfo } from "node:os";
 import { tmpdir } from "node:os";
@@ -19,7 +20,12 @@ serve)
   case "$FAKE_SERVE" in
     exit) echo "boom"; exit 7 ;;
     silent) exec /bin/sleep 60 ;;
+    resistant|orphan)
+      ( trap '' TERM; exec /bin/sleep 60 ) &
+      echo "$!" > "$FAKE_DIR/child-pid" ;;
   esac
+  if [ "$FAKE_SERVE" = orphan ]; then echo "Pairing URL: http://192.168.1.5:$3/pair#token=startup"; /bin/sleep 0.3; exit 0; fi
+  [ "$FAKE_SERVE" = resistant ] && trap '' TERM
   printf '\\033[32mINFO\\033[0m Listening\\n'
   echo "Token: SECRET"
   echo "Pairing URL: http://192.168.1.5:$3/pair#token=startup"
@@ -98,6 +104,15 @@ async function until(condition: () => boolean, timeoutMs = 5_000): Promise<void>
   while (!condition()) {
     if (Date.now() > deadline) throw new Error("Timed out");
     await delay(10);
+  }
+}
+
+/** Whether a process still runs: a zombie waiting to be reaped has stopped running. */
+function running(pid: number): boolean {
+  try {
+    return !execFileSync("/bin/ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).trim().startsWith("Z");
+  } catch {
+    return false;
   }
 }
 
@@ -197,8 +212,10 @@ describe("EngineSupervisor", () => {
     const { engine } = supervisor({ env: { FAKE_SERVE: "silent" }, timeouts: { startupMs: 300, stopGraceMs: 200 } });
     await engine.start();
     await until(() => engine.engine.state === "failed");
-    expect(engine.engine.reason).toBe("T3 did not print a pairing URL within 30 seconds.");
-    expect(alive(Number(readFileSync(join(root, "serve-pid"), "utf8")))).toBe(false);
+    expect(engine.engine.reason).toBe("T3 did not print a pairing URL within 1 second.");
+    const pid = Number(readFileSync(join(root, "serve-pid"), "utf8"));
+    await until(() => !running(pid));
+    await until(() => !engine.ownsProcesses);
   });
 
   it("says where to set t3 when there is none", async () => {
@@ -283,5 +300,55 @@ describe("EngineSupervisor", () => {
       await until(() => engine.engine.state === "running");
       await expect(engine.mintPairingLink()).rejects.toMatchObject({ code: "pairingFailed" });
     });
+  });
+
+  describe("when the app ends", () => {
+    const childPid = () => Number(readFileSync(join(root, "child-pid"), "utf8"));
+
+    it("waits for a stop that is still escalating", async () => {
+      const { engine } = supervisor({ env: { FAKE_SERVE: "resistant" }, timeouts: { stopGraceMs: 400 } });
+      await engine.start();
+      await until(() => engine.engine.state === "running");
+      const child = childPid();
+      const stopping = engine.stop();
+      expect(engine.ownsProcesses).toBe(true);
+      await engine.close();
+      expect(running(child)).toBe(false);
+      expect(running(Number(readFileSync(join(root, "serve-pid"), "utf8")))).toBe(false);
+      await stopping;
+    });
+
+    it("waits for the clean-up after an engine that exited on its own", async () => {
+      const { engine } = supervisor({ env: { FAKE_SERVE: "orphan" }, timeouts: { stopGraceMs: 400 } });
+      await engine.start();
+      await until(() => engine.engine.state === "failed");
+      const child = childPid();
+      expect(engine.ownsProcesses).toBe(true);
+      expect(running(child)).toBe(true);
+      await engine.close();
+      expect(running(child)).toBe(false);
+      expect(engine.ownsProcesses).toBe(false);
+    });
+
+    it("starts nothing once closed", async () => {
+      executable(join(bin, "tailscale"), `#!/bin/sh\ntouch "$FAKE_DIR/tailscale-ran"\necho 100.88.7.6\n`);
+      const { engine } = supervisor({ networkInterfaces: () => ({}) });
+      const queued = engine.start();
+      await engine.close();
+      await queued;
+      await engine.start();
+      await engine.refreshRoutes();
+      expect(engine.engine.state).toBe("stopped");
+      expect(engine.ownsProcesses).toBe(false);
+      expect(() => readFileSync(join(root, "tailscale-ran"))).toThrow();
+      await expect(engine.mintPairingLink()).rejects.toMatchObject({ code: "serverStopped" });
+    });
+  });
+
+  it("reports a startup timeout as failed without passing through stopped", async () => {
+    const { engine, states } = supervisor({ env: { FAKE_SERVE: "silent" }, timeouts: { startupMs: 300, stopGraceMs: 100 } });
+    await engine.start();
+    await until(() => engine.engine.state === "failed");
+    expect(states()).toEqual(["starting", "failed"]);
   });
 });

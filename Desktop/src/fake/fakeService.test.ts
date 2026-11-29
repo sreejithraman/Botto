@@ -425,7 +425,7 @@ describe("FakeBottoService engine", () => {
     const events = record(service);
     await service.stopEngine();
     expect((await service.snapshot()).connection.state).toBe("disconnected");
-    expect((await rejection(service.connect())).code).toBe("unavailable");
+    expect((await rejection(service.connect())).code).toBe("disconnected");
     await service.startEngine();
     const snapshot = await service.snapshot();
     expect(snapshot.engine.state).toBe("running");

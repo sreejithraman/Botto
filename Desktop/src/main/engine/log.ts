@@ -3,6 +3,8 @@ export const serverLogLines = 100;
 const lineLength = 1_000;
 const ansiEscape = /\u001B\[[0-9;]*m/g;
 const qrBlocks = /[▀▄█]/;
+/** A token in a URL's query or fragment, plain or percent-encoded. */
+const urlToken = /[?&#]token=|%(23|26|3f)token%3d/i;
 
 /** Removes terminal colors from one line of engine output. */
 export function stripColors(line: string): string {
@@ -20,8 +22,7 @@ export function isLoggable(line: string): boolean {
     !text.startsWith("token:") &&
     !text.startsWith("pairing token:") &&
     !text.startsWith("pairing code:") &&
-    !text.includes("#token=") &&
-    !text.includes("%23token%3d") &&
+    !urlToken.test(text) &&
     !qrBlocks.test(line)
   );
 }

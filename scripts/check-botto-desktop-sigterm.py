@@ -102,6 +102,18 @@ def launch(argv, home, extra_env=None, output=None):
             sink.close()
 
 
+def exit_status(app, directory, timeout=10):
+    started = time.monotonic()
+    try:
+        status = app.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        tree = "\n".join(f"{pid} {parent} {group} {command[:160]}" for pid, parent, group, command in processes()
+                         if parent == app.pid or pid == app.pid)
+        raise AssertionError(f"Botto did not exit within {timeout}s.\nProcesses:\n{tree}\nApp log:\n{app_log(directory)}")
+    print(f"Botto exited {time.monotonic() - started:.1f}s after the request", flush=True)
+    return status
+
+
 def exercise(app_executable, engine, quit_helper, directory, action, override=None):
     directory.mkdir()
     other_port = free_port()
@@ -172,9 +184,10 @@ def exercise(app_executable, engine, quit_helper, directory, action, override=No
                     assert still_running and reported, f"{action} was not reported:\n{app_log(directory)}"
                     assert independent_alive, f"{action} stopped the independent engine"
                     app.send_signal(signal.SIGTERM)
-                    assert app.wait(timeout=5) == 0
+                    status = exit_status(app, directory)
+                    assert status == 0, f"SIGTERM after {action} exited with status {status}"
                     return
-                status = app.wait(timeout=10)
+                status = exit_status(app, directory)
                 stopped = wait_for(owned_engine_stopped)
                 independent_alive = other.poll() is None and responds(other_port)
                 print(f"{action}: app exit={status}; owned process group and listener gone={stopped}; "

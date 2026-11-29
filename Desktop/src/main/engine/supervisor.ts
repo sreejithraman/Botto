@@ -45,6 +45,8 @@ export interface EngineSupervisorOptions {
  * whole group, so an engine launched outside Botto keeps running.
  *
  * Start, stop and restart run one at a time, in the order they were asked for.
+ * The supervisor tracks every command until its stop has finished, and
+ * `close` waits for all of them, so quitting mid-stop leaves nothing behind.
  */
 export class EngineSupervisor {
   readonly port: number;
@@ -60,6 +62,10 @@ export class EngineSupervisor {
   private server: EngineCommand | undefined;
   private pairing: EngineCommand | undefined;
   private tailscale: EngineCommand | undefined;
+  /** Every command started and not yet fully stopped, the server's leftovers included. */
+  private readonly commands = new Set<EngineCommand>();
+  private pendingOperations = 0;
+  private closed = false;
   private startupLinks = new PairingOutput();
   private startupTimer: ReturnType<typeof setTimeout> | undefined;
   private logTimer: ReturnType<typeof setTimeout> | undefined;
@@ -99,9 +105,9 @@ export class EngineSupervisor {
     return engineOrigin("127.0.0.1", this.port);
   }
 
-  /** Whether a process Botto started may still be running. */
+  /** Whether a process Botto started may still be running, or a start or stop is under way. */
   get ownsProcesses(): boolean {
-    return this.server !== undefined || this.pairing !== undefined || this.tailscale !== undefined;
+    return this.commands.size > 0 || this.pendingOperations > 0;
   }
 
   subscribe(listener: (event: EngineEvent) => void): () => void {
@@ -124,6 +130,16 @@ export class EngineSupervisor {
     });
   }
 
+  /**
+   * Stops for good, when the app ends: waits for every command Botto started,
+   * and their process groups, to be gone, and starts nothing afterwards.
+   */
+  async close(): Promise<void> {
+    this.closed = true;
+    await this.serialize(() => this.terminate());
+    await Promise.all([...this.commands].map((command) => this.end(command)));
+  }
+
   /** Saves the executable override. It applies from the next start, as in BottoMac. */
   setExecutableOverride(path: string): void {
     this.options.settings.setExecutableOverride(path.trim());
@@ -140,7 +156,7 @@ export class EngineSupervisor {
   /** Runs `t3 pair` for a new pairing URL. It names the engine's LAN address; `routePairingURL` moves it. */
   async mintPairingLink(): Promise<string> {
     const server = this.server;
-    if (this.state !== "running" || !server) throw new EngineError("serverStopped");
+    if (this.closed || this.state !== "running" || !server) throw new EngineError("serverStopped");
     if (this.pairing) throw new EngineError("pairingInProgress");
     let command: EngineCommand;
     try {
@@ -154,6 +170,7 @@ export class EngineSupervisor {
     } catch {
       throw new EngineError("pairingFailed");
     }
+    this.track(command);
     this.pairing = command;
     const links = new PairingOutput();
     let status: number | undefined;
@@ -161,6 +178,7 @@ export class EngineSupervisor {
       status = await command.collect(this.options.timeouts?.pairingMs ?? 12_000, (line) => links.consume(stripColors(line)));
     } finally {
       this.pairing = undefined;
+      await this.end(command);
     }
     if (this.server !== server || this.state !== "running") throw new EngineError("serverStopped");
     const link = links.pairingURL;
@@ -174,7 +192,7 @@ export class EngineSupervisor {
   async refreshRoutes(): Promise<EngineRoutes> {
     const interfaces = (this.options.networkInterfaces ?? networkInterfaces)();
     this.setRoutes(discoverRoutes(interfaces, this.port, this.options.platform));
-    if (this.routes.tailscale !== undefined || this.tailscale) return this.routes;
+    if (this.closed || this.routes.tailscale !== undefined || this.tailscale) return this.routes;
     const executable = findExecutable("tailscale", this.searchDirectories);
     if (executable === undefined) return this.routes;
     let command: EngineCommand;
@@ -183,6 +201,7 @@ export class EngineSupervisor {
     } catch {
       return this.routes;
     }
+    this.track(command);
     this.tailscale = command;
     const lines: string[] = [];
     try {
@@ -191,18 +210,29 @@ export class EngineSupervisor {
       if (address !== undefined) this.setRoutes({ ...this.routes, tailscale: engineOrigin(address, this.port) });
     } finally {
       this.tailscale = undefined;
+      await this.end(command);
     }
     return this.routes;
   }
 
   private serialize(operation: () => Promise<void>): Promise<void> {
-    const next = this.queue.then(operation);
+    this.pendingOperations++;
+    const next = this.queue.then(operation).finally(() => this.pendingOperations--);
     this.queue = next.catch(() => {});
     return next;
   }
 
+  private track(command: EngineCommand): void {
+    this.commands.add(command);
+  }
+
+  /** Stops a command's whole group, and forgets it once nothing of it runs. */
+  private end(command: EngineCommand): Promise<void> {
+    return command.stop().finally(() => this.commands.delete(command));
+  }
+
   private launch(): void {
-    if (this.server) return;
+    if (this.server || this.closed) return;
     this.startupLinks = new PairingOutput();
     this.serverLog.reset();
     this.setState("starting");
@@ -229,14 +259,16 @@ export class EngineSupervisor {
       this.setState("failed", error instanceof Error ? error.message : String(error));
       return;
     }
+    this.track(command);
     this.server = command;
+    const startupMs = this.options.timeouts?.startupMs ?? 30_000;
     this.startupTimer = setTimeout(() => {
       void this.serialize(async () => {
         if (this.server !== command || this.state !== "starting") return;
-        await this.terminate();
-        this.setState("failed", "T3 did not print a pairing URL within 30 seconds.");
+        const seconds = Math.max(1, Math.round(startupMs / 1_000));
+        await this.terminate("failed", `T3 did not print a pairing URL within ${seconds} second${seconds === 1 ? "" : "s"}.`);
       });
-    }, this.options.timeouts?.startupMs ?? 30_000);
+    }, startupMs);
     command.onLine((line) => {
       if (this.server === command) this.receive(stripColors(line));
     });
@@ -246,19 +278,19 @@ export class EngineSupervisor {
       this.server = undefined;
       this.startupLinks = new PairingOutput();
       // The leader is gone; stop anything it left behind, and any pairing in flight.
-      void command.stop();
-      void this.pairing?.stop();
+      void this.end(command);
+      if (this.pairing) void this.end(this.pairing);
       this.setState("failed", `T3 exited with status ${status}.`);
     });
   }
 
-  private async terminate(): Promise<void> {
+  /** Stops every command Botto started, the server's leftovers included. */
+  private async terminate(state: EngineState = "stopped", reason?: string): Promise<void> {
     clearTimeout(this.startupTimer);
-    const running = [this.server, this.pairing, this.tailscale];
     this.server = undefined;
     this.startupLinks = new PairingOutput();
-    this.setState("stopped");
-    await Promise.all(running.map((command) => command?.stop()));
+    this.setState(state, reason);
+    await Promise.all([...this.commands].map((command) => this.end(command)));
   }
 
   private receive(line: string): void {
