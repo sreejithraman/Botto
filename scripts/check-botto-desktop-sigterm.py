@@ -90,13 +90,21 @@ def launch(argv, home, extra_env=None, output=None):
             try:
                 yield process
             finally:
+                # The process leads its own session; end everything in it, children included,
+                # so nothing keeps writing into the temporary folders.
+                group = process.pid
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(group, signal.SIGTERM)
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    pass
+                if not wait_for(lambda: not any(row[2] == group for row in processes())):
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(group, signal.SIGKILL)
+                    wait_for(lambda: not any(row[2] == group for row in processes()))
                 if process.poll() is None:
-                    process.terminate()
-                    try:
-                        process.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        os.killpg(process.pid, signal.SIGKILL)
-                        process.wait(timeout=5)
+                    process.wait(timeout=5)
     finally:
         if output:
             sink.close()
