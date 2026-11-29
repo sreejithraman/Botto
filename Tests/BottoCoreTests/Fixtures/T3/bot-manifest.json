@@ -1,0 +1,14 @@
+{
+  "avatar" : {
+    "color" : "#FF8800",
+    "custom" : true,
+    "expression" : "happy",
+    "imageKind" : "shape",
+    "shape" : "blob"
+  },
+  "description" : "Plans trips and/or gardens.",
+  "displayName" : "Pip",
+  "mainThreadID" : "4A6F1C2B-0D3E-4F5A-8B9C-1D2E3F4A5B6C",
+  "model" : "claude-opus-5-5",
+  "providerInstanceID" : "claudeAgent"
+}

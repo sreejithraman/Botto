@@ -1,0 +1,26 @@
+[
+  {
+    "name": "botto-main-project:environment-fixture",
+    "id": "8B325DED-6624-C73E-E53E-8A9DCB672265"
+  },
+  {
+    "name": "botto-main-project-create:environment-fixture",
+    "id": "E079C246-CF83-62F4-8B66-9433FDD604F6"
+  },
+  {
+    "name": "botto-main:project-fixture:initial",
+    "id": "4C55ED9B-7EEA-4E28-030D-C7BD4DA77ACE"
+  },
+  {
+    "name": "botto-main:project-fixture:replacement:5E0D3B52-9E4A-4F0B-9B7E-2D8A5C1E7F10",
+    "id": "FBF09A1F-29C7-A489-72B8-19BFD7CC0C88"
+  },
+  {
+    "name": "botto-channel:0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9",
+    "id": "22E85837-6B8C-2E75-2B65-B62A6EB6B25A"
+  },
+  {
+    "name": "botto-main:Café ☕",
+    "id": "8B78F4DC-4A94-6720-B0EF-8991BF5F4C0F"
+  }
+]

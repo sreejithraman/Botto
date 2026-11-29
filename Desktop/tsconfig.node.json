@@ -3,12 +3,16 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "types": ["node"],
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    // Main reaches T3's vendored contracts through the T3 client; see tsconfig.core.json.
+    "noPropertyAccessFromIndexSignature": false,
+    "noImplicitReturns": false
   },
   "include": [
     "src/contract/**/*.ts",
     "src/fake/**/*.ts",
     "src/main/**/*.ts",
+    "src/core/**/*.ts",
     "src/platform/**/*.ts",
     "src/preload/**/*.ts",
     // DOM-free avatar logic and its tests.

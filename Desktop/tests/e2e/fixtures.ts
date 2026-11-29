@@ -1,8 +1,10 @@
 import { _electron as electron, type ElectronApplication, type Page, test as base } from "@playwright/test";
-import { dirname, resolve } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { FakeBottoService } from "../../src/fake/fakeService.ts";
+import { type EngineSandbox, engineSandbox, startDisposableEngine } from "../engine/disposableEngine.ts";
 import type { FakeSeedName } from "../../src/fake/seed.ts";
 import type { ServiceKind } from "../../src/main/serviceHost.ts";
 
@@ -13,6 +15,13 @@ export interface BottoFixtures {
   readonly service: ServiceKind;
   /** The fake's starting world. */
   readonly fakeSeed: FakeSeedName;
+  /**
+   * With `service: "engine"`, the pinned engine's free port, temporary data and
+   * clean-environment wrapper. The app's own supervisor runs it; otherwise undefined.
+   */
+  readonly engine: EngineSandbox | undefined;
+  /** Give the disposable engine a default model before the app connects, so the bot gets its Main Space. */
+  readonly engineModel: boolean;
   /** The built app (`npm run build`), with its own temporary settings folder. */
   readonly app: ElectronApplication;
   readonly page: Page;
@@ -21,11 +30,35 @@ export interface BottoFixtures {
 export const test = base.extend<BottoFixtures>({
   service: [(process.env["BOTTO_E2E_SERVICE"] as ServiceKind | undefined) ?? "fake", { option: true }],
   fakeSeed: ["default", { option: true }],
-  app: async ({ service, fakeSeed }, use, testInfo) => {
-    if (service === "engine") throw new Error("The engine fixture arrives with the TypeScript T3 client.");
+  engineModel: [true, { option: true }],
+  engine: async ({ service, engineModel }, use) => {
+    if (service !== "engine") return use(undefined);
+    const sandbox = await engineSandbox();
+    try {
+      if (engineModel) {
+        // T3 keeps its settings in the data folder, so the app's engine starts with them.
+        const seeding = await startDisposableEngine(sandbox);
+        try {
+          await seeding.setDefaultModel();
+        } finally {
+          await seeding.stop();
+        }
+      }
+      await use(sandbox);
+    } finally {
+      sandbox.remove();
+    }
+  },
+  app: async ({ service, fakeSeed, engine }, use, testInfo) => {
     const env: Record<string, string> = {};
     for (const [key, value] of Object.entries(process.env)) {
       if (value !== undefined && key !== "ELECTRON_RUN_AS_NODE" && key !== "ELECTRON_RENDERER_URL") env[key] = value;
+    }
+    const userData = testInfo.outputPath("user-data");
+    if (engine) {
+      // The engine runs through the wrapper, chosen as Settings would choose it.
+      mkdirSync(userData, { recursive: true });
+      writeFileSync(join(userData, "engine.json"), JSON.stringify({ executableOverride: engine.wrapper }));
     }
     const app = await electron.launch({
       args: [appRoot],
@@ -35,7 +68,14 @@ export const test = base.extend<BottoFixtures>({
         BOTTO_DESKTOP_SERVICE: service,
         BOTTO_DESKTOP_FAKE_SEED: fakeSeed,
         BOTTO_DESKTOP_FAKE_REPLY_MS: "50",
-        BOTTO_DESKTOP_USER_DATA: testInfo.outputPath("user-data"),
+        BOTTO_DESKTOP_USER_DATA: userData,
+        ...(engine
+          ? {
+              BOTTO_DESKTOP_ENGINE_PORT: String(engine.port),
+              BOTTO_DESKTOP_ENGINE_DATA: engine.baseDir,
+              BOTTO_DESKTOP_WORKSPACE_ROOT: engine.workspaceRoot,
+            }
+          : {}),
       },
     });
     await use(app);

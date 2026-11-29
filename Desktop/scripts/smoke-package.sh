@@ -5,7 +5,8 @@ app="$(ls -d dist/mac*/Botto.app | head -n 1)"
 codesign --verify --deep --strict "$app"
 data="$(mktemp -d)"
 trap 'rm -rf "$data"' EXIT
-BOTTO_DESKTOP_USER_DATA="$data" "$app/Contents/MacOS/Botto" &
+# On the fake: the engine service would reach for ~/.botto and port 3774.
+BOTTO_DESKTOP_SERVICE=fake BOTTO_DESKTOP_USER_DATA="$data" "$app/Contents/MacOS/Botto" &
 pid=$!
 sleep 8
 if ! kill -0 "$pid" 2>/dev/null; then

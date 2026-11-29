@@ -4,8 +4,9 @@ The Electron app that will replace BottoMac. It is built in TypeScript (strict),
 React and Vite, with its own `package-lock.json`. Why, and how it is isolated:
 [ADR 0016](../docs/adr/0016-electron-desktop-with-typescript-t3-client.md).
 
-Today the window shows a plain placeholder, on an in-memory fake or on the
-bundled T3 engine. The T3 client and the real screens come next.
+Today the window shows a plain placeholder. It runs on Botto's local engine,
+which the app starts, through the TypeScript T3 client in `src/core`, or on an
+in-memory fake. The real screens come next.
 
 ## Commands
 
@@ -25,25 +26,63 @@ Run these in `Desktop/` with Node 22.12 or later.
 | `npm run package:engine-check` | Check that Quit and SIGTERM stop the packaged app's engine, and only its engine. |
 | `npm run engine:stage` | Stage the pinned engine in `resources/`, for running the engine from the repo. |
 | `npm run check` | Typecheck, Vitest and Playwright, as CI runs them. |
+| `npm run check:live` | The T3 client against a disposable pinned engine (pair, Spaces, send, upload, download, reconnect). |
+| `npm run test:e2e:engine` | Build, then run the window's smoke on a disposable pinned engine. |
 | `npm run sync:t3-contracts` | Copy T3's contracts from the engine pin into `vendor/`; `-- --check` compares instead. |
 
-CI runs all of these in the `desktop` job of `.github/workflows/ios.yml`, which
-the required `verify` check waits on.
+CI runs the first group (through `package:smoke`) in the `desktop` job of
+`.github/workflows/ios.yml`, which the required `verify` check waits on. The
+engine checks download the pinned engine with `scripts/bundle-t3-engine.sh`,
+need an Apple Silicon Mac, and run locally, like `scripts/check-t3-live.py`.
+They start `t3` on a free loopback port with a temporary data folder, never
+`~/.botto` or ports 3774 and 3775, and no model turn runs.
 
 ## Layout
 
 | Folder | Holds | May import |
 | --- | --- | --- |
 | `src/contract` | `BottoService`, its events and values, the preload bridge type, and the transport. | Nothing but itself: no Node, DOM or Electron. |
+| `src/core` | The TypeScript T3 client: the engine-backed `BottoService` and the rules it shares with BottoCore. | `contract`, Node built-ins; T3's contracts only through `wire.ts` |
 | `src/fake` | The in-memory `BottoService` and its seeds. | `contract` |
-| `src/main` | The main process: window, `botto-app:` scheme, CSP, hardening, IPC, service host, and the engine supervisor in `src/main/engine`. | `contract`, `fake`, `platform`, Electron, Node |
+| `src/main` | The main process: window, `botto-app:` scheme, CSP, hardening, IPC, service host, and the engine supervisor in `src/main/engine`. | `contract`, `core`, `fake`, `platform`, Electron, Node |
 | `src/preload` | Exposes the bridge as `window.botto`. | `contract`, Electron's renderer APIs |
 | `src/platform` | The only code that may differ by operating system. | Electron |
 | `src/renderer` | The React UI. No Node. | `contract`, browser APIs |
 | `vendor/t3-contracts` | `@t3tools/contracts` from the engine pin, unmodified. Never edit it. | `effect` (types only) |
 
-The T3 client goes in `src/core` (no Electron or DOM imports), and the design
-system in `src/ui`.
+The design system goes in `src/ui`.
+
+## The T3 client
+
+`src/core/engineService.ts` is `BottoService` on a real engine. It runs on the
+engine supervisor (below): the engine operations and events pass through, and
+it connects whenever the supervisor reports the engine `running`, a restart
+included, and stops trying while the engine is down. It pairs with the link
+`t3 serve` printed at startup, else a fresh `t3 pair`, keeps that pairing
+encrypted with Electron `safeStorage`, and pairs again on its own when the
+engine refuses it. `BOTTO_DESKTOP_WORKSPACE_ROOT` sets the bot workspace a
+fresh pairing opens.
+It opens the bot's project, adopts or creates the Main Space (ADR 0014), and
+keeps the Space list and the open Space's conversation live. A lost connection
+reconnects with backoff and reopens the selected Space. A conversation action
+needs the current selection (ADR 0003), and a mutation whose reply was lost
+rejects with `uncertain` and is never replayed (ADR 0005). The bot workspace
+(brain, skills, outputs, routines, providers, setup and look) rejects with
+`unavailable` until it is built.
+
+T3's wire lives in one module, `src/core/wire.ts`: the RPC socket, the HTTP
+calls and the wire shapes, typed against the vendored contracts. To adopt a new
+T3 release, bump `scripts/t3-engine-pin.json`, run `npm run sync:t3-contracts`,
+and let typecheck show what changed. A Vitest check fails while the vendored
+commit and the pin differ. The contracts' sources are checked with two of their
+own compiler options (`tsconfig.core.json`), and `effect` is a dev dependency
+for their types only; nothing from T3 is bundled.
+
+`projection.ts` and `shelf.ts` port BottoCore's `T3ProjectionMapper`,
+`T3ThreadProjection` and `T3ChatShelf`. Rules both clients must agree on (the
+derived project and Main Space IDs, `bot.json`'s exact bytes, the saved pairing's
+shape) read the same fixtures as the Swift tests in
+`Tests/BottoCoreTests/Fixtures`.
 
 ## The service contract
 
@@ -76,8 +115,8 @@ The UI sees the engine's state, its LAN and Tailscale routes and its server
 log through `BottoService` (`startEngine`, `engineLog`, the `engine` and
 `engineLog` events, and so on). Main-process code reaches pairing through the
 supervisor: `takeStartupPairingLink` and `mintPairingLink` (`t3 pair`), with
-`routePairingURL` to move a link onto a route. Until the T3 client exists, the
-engine service answers every bot operation with `disconnected`.
+`routePairingURL` to move a link onto a route. `src/main/engine/service.ts`
+hands the supervisor to the T3 client.
 
 Checks and side-by-side runs never touch your own engine:
 
@@ -87,8 +126,8 @@ Checks and side-by-side runs never touch your own engine:
 
 ## Running on the fake
 
-`BOTTO_DESKTOP_SERVICE` picks the service: `fake` (the default for now) or
-`engine`. The fake simulates the engine too. For the fake:
+`BOTTO_DESKTOP_SERVICE` picks the service: `engine` (the default) or `fake`.
+The fake simulates the engine too. For the fake:
 
 - `BOTTO_DESKTOP_FAKE_SEED`: `default` (Pip, its Main Space and four Spaces) or
   `fresh` (no bot yet).
@@ -118,7 +157,13 @@ against the engine's own still output.
 
 Import `test` and `expect` from `tests/e2e/fixtures.ts`. The `page` fixture is
 the Botto window. `test.use({ service, fakeSeed })` sets the fixture flag, and
-`BOTTO_E2E_SERVICE` sets it for a whole run. `withFake(app, (fake) => ...)`
+`BOTTO_E2E_SERVICE` sets it for a whole run. With `service: "engine"`, the
+`engine` fixture gives the app's own supervisor the pinned engine on a free
+port with temporary data. It runs through a wrapper with a temporary HOME and
+no provider CLIs on PATH, so no model turn can run, and it gets a default model
+it can't start unless `engineModel: false`, so Spaces exist and sends are
+accepted. `tests/e2e/engineClient.spec.ts` shows how, including a second client
+standing in for a phone. `withFake(app, (fake) => ...)`
 reaches the fake's test controls in the main process: `failNext` to make the
 next call fail (for example with `uncertain`), `receiveReply`, `setConnection`,
 `setEngine` (for example `failed` with a reason), `appendEngineLog` and `reset`.

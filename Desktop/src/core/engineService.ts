@@ -1,0 +1,1555 @@
+/**
+ * `BottoService` on a real T3 engine: Botto's local pairing, its bot project,
+ * the Spaces directory, and the open Space's live conversation.
+ *
+ * Rules kept from BottoCore's `T3BotService`:
+ * - ADR 0003: a conversation mutation or download needs the current selection
+ *   of the current connection. Reconnecting or selecting again retires it.
+ * - ADR 0005: once a mutation may have reached the engine, a failure is
+ *   `uncertain` and nothing replays it.
+ * - ADR 0014: the bot has one Main Space, adopted from `bot.json` or created
+ *   once a model exists, restored if archived elsewhere, never archived here.
+ * - ADR 0015: a Space is a T3 thread and its thread ID is its identity.
+ *
+ * The engine itself is the main process's supervisor, passed in as an
+ * `EngineHost`: its operations and events pass straight through, and the
+ * service connects whenever it reports `running`, a restart included.
+ *
+ * The bot workspace (brain, skills, outputs, routines, providers, setup, look)
+ * arrives with W4; those operations reject with `unavailable` until then.
+ */
+import type {
+  Attachment,
+  Bot,
+  BotStatus,
+  Connection,
+  Conversation,
+  DownloadedFile,
+  Engine,
+  ModelOption,
+  RequestResponse,
+  ServiceSnapshot,
+  Space,
+} from "../contract/model.ts";
+import {
+  type BottoEvent,
+  type BottoService,
+  BottoServiceError,
+  type BottoServiceErrorCode,
+} from "../contract/service.ts";
+import { operationID, stableID } from "./identity.ts";
+import {
+  appearance,
+  defaultManifest,
+  defaultModel,
+  defaultWorkspaceRoot,
+  encodeManifest,
+  type Manifest,
+  manifestPath,
+  readManifest,
+} from "./manifest.ts";
+import {
+  chatAttachment,
+  compareSpaces,
+  isWorkflowStep,
+  mostRecent,
+  requestAnswers,
+  space as spaceFromShell,
+  ThreadProjection,
+  titleSeed,
+  untitledWireTitle,
+  uploadedAttachmentPrefix,
+} from "./projection.ts";
+import {
+  asObject,
+  type Command,
+  Http,
+  type JsonObject,
+  type Method,
+  type ModelSelection,
+  openSocket,
+  pairingCode,
+  type Payload,
+  type Reply,
+  RpcClient,
+  type Socket,
+  type Subscription,
+  text,
+  WireError,
+} from "./wire.ts";
+
+/** How the service reaches Botto's own engine. The engine's lifecycle is the host's (W2). */
+export interface EngineAccess {
+  /** The engine's loopback origin, for example `http://127.0.0.1:3774`. */
+  readonly origin: string;
+  /** Mints a one-time local pairing URL, as `t3 pair` prints it. */
+  pair(): Promise<string>;
+}
+
+/** Where the local pairing credential lives. The main process backs it with Electron `safeStorage`. */
+export interface CredentialStore {
+  load(): Promise<string | undefined>;
+  save(value: string): Promise<void>;
+  clear(): Promise<void>;
+}
+
+type EngineMethod = "startEngine" | "stopEngine" | "restartEngine" | "setEngineExecutable" | "refreshEngineRoutes" | "engineLog";
+
+/** The engine Botto runs: in the app, the main process's `EngineSupervisor`. */
+export interface EngineHost extends Pick<BottoService, EngineMethod> {
+  readonly engine: Engine;
+  subscribe(listener: (event: Extract<BottoEvent, { type: "engine" | "engineLog" }>) => void): () => void;
+}
+
+/** An engine started outside the service, as in the live check: always running, with nothing to control. */
+const externalEngine: Engine = { state: "running", executableOverride: "", routes: {} };
+
+export interface EngineServiceOptions {
+  readonly access: EngineAccess;
+  /** The engine to follow and control. Without one, the engine at `access.origin` is taken as running. */
+  readonly engine?: EngineHost;
+  readonly credentials: CredentialStore;
+  /** The bot workspace a fresh pairing creates or adopts. */
+  readonly workspaceRoot?: string;
+  readonly clientLabel?: string;
+  readonly http?: Http;
+  readonly openSocket?: (origin: string, ticket: string) => Promise<Socket>;
+  readonly reconnectDelaysMs?: readonly number[];
+  /** How long a stream may take to send its first snapshot. */
+  readonly subscribeTimeoutMs?: number;
+  readonly now?: () => Date;
+}
+
+/**
+ * The saved local pairing. Its shape is BottoCore's `T3Connection`, so the
+ * same JSON reads on every Botto client
+ * (`Tests/BottoCoreTests/Fixtures/Pairing/single-route-t3-connection.json`).
+ */
+export interface SavedPairing {
+  readonly environmentID: string;
+  readonly label?: string;
+  readonly accessToken: string;
+  readonly projectID?: string;
+  readonly workspaceRoot?: string;
+  readonly providerInstanceID?: string;
+  readonly model?: string;
+}
+
+export function readSavedPairing(source: string | undefined): SavedPairing | undefined {
+  if (!source) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(source);
+  } catch {
+    return undefined;
+  }
+  const object = asObject(parsed);
+  const environmentID = text(object?.["environmentID"]);
+  const accessToken = text(object?.["accessToken"]);
+  if (!object || environmentID === undefined || !accessToken) return undefined;
+  const optional = (key: string) => {
+    const value = text(object[key]);
+    return value ? { [key]: value } : {};
+  };
+  return {
+    environmentID,
+    accessToken,
+    ...optional("label"),
+    ...optional("projectID"),
+    ...optional("workspaceRoot"),
+    ...optional("providerInstanceID"),
+    ...optional("model"),
+  };
+}
+
+const defaultReconnectDelaysMs = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000];
+/** How long a connection stays up before a later loss starts the backoff over. */
+const steadyConnectionMs = 60_000;
+const imageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+const imageBytes = 10 * 1024 * 1024;
+/** BottoCore's `AttachmentLimits`. */
+const attachmentLimits = { count: 10, fileBytes: 25 * 1024 * 1024, totalBytes: 50 * 1024 * 1024 } as const;
+
+class Session {
+  readonly shells = new Map<string, JsonObject>();
+  readonly archived = new Map<string, JsonObject>();
+  readonly previews = new Map<string, string>();
+  readonly uploads = new Map<string, { readonly attachment: Attachment; readonly wire: WireAttachment; readonly selection: Selection }>();
+  archiveSequence: number | undefined;
+  manifest: Manifest = defaultManifest;
+  shell: Subscription<Reply<"orchestration.subscribeShell">> | undefined;
+  selection: Selection | undefined;
+  ready = false;
+  failure: Error | undefined;
+  /** Manifest edits apply one at a time, each to what the previous one saved. */
+  manifestTail: Promise<unknown> = Promise.resolve();
+
+  constructor(
+    readonly rpc: RpcClient,
+    readonly origin: string,
+    readonly pairing: SavedPairing,
+    readonly projectID: string,
+    readonly workspace: string,
+    public project: JsonObject,
+    public config: JsonObject,
+  ) {}
+}
+
+class Selection {
+  projection: ThreadProjection | undefined;
+  synchronized = false;
+  subscription: Subscription<Reply<"orchestration.subscribeThread">> | undefined;
+  constructor(readonly spaceId: string) {}
+}
+
+export class EngineBottoService implements BottoService {
+  private readonly listeners = new Set<(event: BottoEvent) => void>();
+  private readonly delivered = new Map<BottoEvent["type"], string>();
+  private readonly http: Http;
+  private readonly open: (origin: string, ticket: string) => Promise<Socket>;
+  private readonly reconnectDelaysMs: readonly number[];
+  private readonly subscribeTimeoutMs: number;
+  private readonly now: () => Date;
+  private session: Session | undefined;
+  private connection: Connection = { state: "disconnected" };
+  /** Bumped by every connect and disconnect; work for an older attempt stops. */
+  private attempt = 0;
+  private connecting: Promise<void> | undefined;
+  private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The backoff step that made the current connection, and when it came up. */
+  private reconnectStep = -1;
+  private connectedAt = 0;
+  /** The Space to reopen after a lost connection comes back. */
+  private wantedSpaceId: string | undefined;
+  private openAttempt = 0;
+  private lastBot: Bot | undefined;
+  private lastSpaces: Space[] = [];
+
+  constructor(private readonly options: EngineServiceOptions) {
+    this.http = options.http ?? new Http();
+    this.open = options.openSocket ?? openSocket;
+    this.reconnectDelaysMs = options.reconnectDelaysMs ?? defaultReconnectDelaysMs;
+    this.subscribeTimeoutMs = options.subscribeTimeoutMs ?? 30_000;
+    this.now = options.now ?? (() => new Date());
+    options.engine?.subscribe((event) => {
+      for (const listener of this.listeners) listener(event);
+      if (event.type === "engine") this.engineChanged(event.engine);
+    });
+  }
+
+  // Engine
+
+  async startEngine(): Promise<void> {
+    return this.host().startEngine();
+  }
+  async stopEngine(): Promise<void> {
+    return this.host().stopEngine();
+  }
+  async restartEngine(): Promise<void> {
+    return this.host().restartEngine();
+  }
+  async setEngineExecutable(path: string): Promise<void> {
+    return this.host().setEngineExecutable(path);
+  }
+  async refreshEngineRoutes(): ReturnType<BottoService["refreshEngineRoutes"]> {
+    return this.host().refreshEngineRoutes();
+  }
+  async engineLog(): Promise<readonly string[]> {
+    return this.host().engineLog();
+  }
+
+  private host(): EngineHost {
+    const host = this.options.engine;
+    if (!host) throw failure("unavailable", "Botto doesn't run this engine.");
+    return host;
+  }
+
+  /** Connects whenever the engine comes up, and stops trying while it is down. */
+  private engineChanged(engine: Engine): void {
+    if (engine.state === "running") {
+      if (!this.session?.ready) void this.connect().catch(() => {});
+      return;
+    }
+    if (engine.state === "starting") return;
+    this.attempt += 1;
+    this.connecting = undefined;
+    this.stopConnection();
+    this.setConnection({ state: "disconnected", reason: engine.reason ?? "Botto's engine stopped." });
+  }
+
+  // Connection
+
+  async snapshot(): Promise<ServiceSnapshot> {
+    return this.current();
+  }
+
+  connect(options?: { readonly pairAgain?: boolean }): Promise<void> {
+    if (this.session?.ready && !options?.pairAgain) return Promise.resolve();
+    const engine = this.options.engine?.engine;
+    if (engine && engine.state !== "running") {
+      // The engine's `running` event connects; until then there is nothing to reach.
+      return Promise.reject(failure("disconnected", engine.reason ?? "Botto's engine isn't running."));
+    }
+    // A background reconnect settles quietly; a caller waits for it, then tries once more if it failed.
+    if (this.connecting && !options?.pairAgain) {
+      return this.connecting.then(() => (this.session?.ready ? undefined : this.connect()));
+    }
+    this.stopConnection();
+    const attempt = ++this.attempt;
+    this.reconnectStep = -1;
+    this.setConnection({ state: "connecting" });
+    const connecting = this.establish(attempt, options?.pairAgain === true)
+      .catch((error: unknown) => {
+        if (this.attempt !== attempt) throw this.serviceError(error);
+        this.stopConnection();
+        this.setConnection({ state: "disconnected", reason: reason(error) });
+        if (shouldRetry(error)) this.scheduleReconnect(attempt, 0);
+        throw this.serviceError(error);
+      })
+      .finally(() => {
+        if (this.connecting === connecting) this.connecting = undefined;
+      });
+    this.connecting = connecting;
+    return connecting;
+  }
+
+  async disconnect(): Promise<void> {
+    this.attempt += 1;
+    this.connecting = undefined;
+    this.stopConnection();
+    this.lastBot = undefined;
+    this.lastSpaces = [];
+    this.setConnection({ state: "disconnected" });
+  }
+
+  // Spaces
+
+  async selectSpace(spaceId: string | null): Promise<Conversation | null> {
+    const session = this.requireSession();
+    const attempt = ++this.openAttempt;
+    if (spaceId === null) {
+      this.closeSelection(session);
+      this.wantedSpaceId = undefined;
+      this.sync();
+      return null;
+    }
+    this.requireListed(session, spaceId);
+    const selection = await this.attach(session, spaceId, attempt);
+    const conversation = this.conversationOf(selection);
+    this.sync();
+    // Opening counts as a visit, by the host's clock, through what was shown.
+    void this.visit(session, spaceId, selection.projection?.visitMark(), true).catch(() => {});
+    return conversation;
+  }
+
+  async createSpace(options?: { readonly title?: string }): Promise<Space> {
+    const session = this.requireSession();
+    const title = options?.title === undefined ? undefined : name(options.title);
+    const id = await this.createThread(session, title);
+    const created = this.spaces(session).find((candidate) => candidate.id === id);
+    if (!created) throw failure("failed", "Botto's engine didn't list the new Space.");
+    return created;
+  }
+
+  async renameSpace(spaceId: string, title: string): Promise<void> {
+    await this.spaceCommand(spaceId, { type: "thread.metadata.update", title: name(title) });
+  }
+
+  async setSpacePinned(spaceId: string, pinned: boolean): Promise<void> {
+    await this.spaceCommand(spaceId, { type: pinned ? "thread.pin" : "thread.unpin" });
+  }
+
+  async setSpaceArchived(spaceId: string, archived: boolean): Promise<void> {
+    const session = this.requireSession();
+    if (archived && spaceId === session.manifest.mainThreadID) {
+      throw failure("invalid", "The Main Space stays. You can rename it instead.");
+    }
+    await this.spaceCommand(spaceId, { type: archived ? "thread.archive" : "thread.unarchive" });
+    await this.refreshArchive(session).catch(() => {});
+  }
+
+  async markSpaceRead(spaceId: string): Promise<void> {
+    const session = this.requireSession();
+    this.requireListed(session, spaceId);
+    const open = session.selection?.spaceId === spaceId ? session.selection : undefined;
+    // In the open Space, read means read through what is shown, so a reply after it stays unread.
+    if (open?.projection) await this.visit(session, spaceId, open.projection.visitMark(), false);
+    else await this.visit(session, spaceId, undefined, true);
+  }
+
+  async setSpaceModel(spaceId: string, model: ModelOption): Promise<void> {
+    await this.spaceCommand(spaceId, {
+      type: "thread.model-selection.set",
+      modelSelection: selection(model.providerInstanceId, model.modelId),
+    });
+  }
+
+  // Conversation
+
+  async send(input: {
+    readonly spaceId: string;
+    readonly text: string;
+    readonly attachments: readonly Attachment[];
+    readonly model?: ModelOption;
+  }): Promise<void> {
+    const { session, selection: open } = this.requireSelection(input.spaceId);
+    const message = input.text.trim();
+    if (!message && input.attachments.length === 0) throw failure("invalid", "Write a message or attach a file.");
+    if (this.listed(session, input.spaceId)?.["archivedAt"] != null) throw failure("invalid", "Unarchive this Space to send.");
+    const projection = open.projection;
+    if (!projection) throw stale();
+    let bytes = 0;
+    const attachments = input.attachments.map((attachment) => {
+      const staged = session.uploads.get(attachment.path);
+      if (!staged || staged.selection !== open) throw failure("invalid", `Attach ${attachment.name} again.`);
+      bytes += staged.attachment.byteCount ?? 0;
+      return staged.wire;
+    });
+    if (attachments.length > attachmentLimits.count || bytes > attachmentLimits.totalBytes) {
+      throw failure("invalid", "That's more than one message can carry.");
+    }
+    const active = projection.activeRunID;
+    const messageId = operationID();
+    const seed = projection.hasUserMessages ? undefined : (titleSeed(message) ?? text(attachments[0]?.["name"]));
+    await this.dispatch(session, input.spaceId, {
+      type: "message.dispatch",
+      messageId,
+      text: message,
+      attachments,
+      dispatchMode: { type: active === undefined ? "start_immediately" : "queue_after_active" },
+      createdBy: "user",
+      creationSource: "mobile",
+      // T3 titles an untitled Space from this seed and its first message, and ignores it afterwards.
+      ...(seed ? { titleSeed: seed } : {}),
+      ...(input.model ? { modelSelection: selection(input.model.providerInstanceId, input.model.modelId) } : {}),
+    });
+    for (const attachment of input.attachments) session.uploads.delete(attachment.path);
+  }
+
+  async stop(spaceId: string): Promise<void> {
+    const { session, selection: open } = this.requireSelection(spaceId);
+    const run = open.projection?.activeRunID;
+    if (run === undefined) return;
+    await this.dispatch(session, spaceId, { type: "run.interrupt", runId: run });
+  }
+
+  async uploadAttachment(input: {
+    readonly spaceId: string;
+    readonly name: string;
+    readonly mimeType: string;
+    readonly data: Uint8Array;
+  }): Promise<Attachment> {
+    const { session, selection: open } = this.requireSelection(input.spaceId);
+    const mimeType = input.mimeType.toLowerCase();
+    const isImage = imageTypes.has(mimeType);
+    const limit = isImage ? imageBytes : attachmentLimits.fileBytes;
+    if (input.data.byteLength === 0 || !input.name || input.name.length > 255 || !mimeType || mimeType.length > 100) {
+      throw failure("invalid", `${input.name || "That file"} can't be attached.`);
+    }
+    if (input.data.byteLength > limit) throw failure("invalid", `${input.name} is too large to attach.`);
+    const request: Payload<"attachments.createUploadUrl"> = isImage
+      ? { type: "image", name: input.name, mimeType: mimeType as "image/png", sizeBytes: input.data.byteLength }
+      : { type: "file", name: input.name, mimeType, sizeBytes: input.data.byteLength };
+    const issued = await this.call(session, "attachments.createUploadUrl", request);
+    this.requireSelection(input.spaceId, open);
+    const id = text(issued.attachmentId);
+    if (!id) throw failure("failed", "Botto's engine didn't accept the file.");
+    await this.wire(() => this.http.upload(session.origin, issued.relativeUrl, input.data, input.mimeType));
+    this.requireSelection(input.spaceId, open);
+    const attachment: Attachment = {
+      name: input.name,
+      path: uploadedAttachmentPrefix + id,
+      mimeType: input.mimeType,
+      byteCount: input.data.byteLength,
+    };
+    const wire = { ...request, type: request.type ?? "image", id } as WireAttachment;
+    session.uploads.set(attachment.path, { attachment, wire, selection: open });
+    return attachment;
+  }
+
+  async downloadAttachment(attachment: Attachment): Promise<DownloadedFile> {
+    const session = this.requireSession();
+    const open = session.selection;
+    if (!open?.synchronized) throw stale();
+    const upload = attachment.path.startsWith(uploadedAttachmentPrefix)
+      ? attachment.path.slice(uploadedAttachmentPrefix.length)
+      : undefined;
+    if (upload === "") throw failure("invalid", "That attachment can't be downloaded.");
+    // ADR 0003: an upload downloads from the conversation that shows it; a file a reply names resolves in the open Space.
+    const shown =
+      upload === undefined ||
+      this.conversationOf(open)?.messages.some((message) => message.attachments.some((candidate) => candidate.path === attachment.path));
+    if (!shown) throw failure("invalid", "That file isn't in the open Space.");
+    const resource: Payload<"assets.createUrl">["resource"] =
+      upload !== undefined
+        ? { _tag: "attachment", attachmentId: upload, fileName: attachment.name, mimeType: attachment.mimeType }
+        : { _tag: "workspace-file", threadId: open.spaceId, path: attachment.path };
+    const signed = await this.call(session, "assets.createUrl", { resource });
+    this.requireSelection(open.spaceId, open);
+    const data = await this.wire(() => this.http.asset(session.origin, signed.relativeUrl));
+    this.requireSelection(open.spaceId, open);
+    return { name: attachment.name, mimeType: attachment.mimeType, data };
+  }
+
+  async respondToRequest(input: {
+    readonly spaceId: string;
+    readonly requestId: string;
+    readonly response: RequestResponse;
+  }): Promise<void> {
+    const { session, selection: open } = this.requireSelection(input.spaceId);
+    const projection = open.projection;
+    const request = projection?.pendingRequests.find((candidate) => candidate.id === input.requestId);
+    if (!projection || !request) throw failure("notFound", "That request was already answered.");
+    switch (request.kind) {
+      case "approval": {
+        const { response } = input;
+        if (response.kind !== "choice" || !request.choices.some((choice) => choice.id === response.choiceId)) {
+          throw failure("invalid", "That choice isn't offered.");
+        }
+        await this.dispatch(session, input.spaceId, {
+          type: "runtime-request.respond",
+          requestId: request.id,
+          decision: response.choiceId as never,
+        });
+        return;
+      }
+      case "question": {
+        const questions = (projection.requestItem(request.id)?.["questions"] as unknown[] | undefined) ?? [];
+        const answers = requestAnswers(
+          input.response,
+          questions.flatMap((value) => {
+            const question = asObject(value);
+            return question ? [question] : [];
+          }),
+        );
+        if (!answers) throw failure("invalid", "Those answers don't fit the questions.");
+        await this.dispatch(session, input.spaceId, {
+          type: "runtime-request.respond",
+          requestId: request.id,
+          answers: answers as never,
+        });
+        return;
+      }
+      case "unsupported":
+        throw failure("unavailable", "Answer this one in T3 Code.");
+    }
+  }
+
+  // Providers and models
+
+  async listModels(): Promise<readonly ModelOption[]> {
+    const session = this.requireSession();
+    const config = await this.call(session, "server.getConfig", {});
+    session.config = config as unknown as JsonObject;
+    if (!this.currentMain(session)) await this.ensureMain(session).catch(() => {});
+    return modelOptions(session.config).map((entry) => entry.option);
+  }
+
+  // Bot workspace: W4
+
+  setUpBot(): Promise<Bot> {
+    return workspace();
+  }
+  renameBot(): Promise<Bot> {
+    return workspace();
+  }
+  setLook(): Promise<Bot> {
+    return workspace();
+  }
+  loadBrain(): Promise<never> {
+    return workspace();
+  }
+  saveSoul(): Promise<void> {
+    return workspace();
+  }
+  saveMemory(): Promise<void> {
+    return workspace();
+  }
+  readSkill(): Promise<string> {
+    return workspace();
+  }
+  listOutputs(): Promise<never> {
+    return workspace();
+  }
+  downloadOutput(): Promise<DownloadedFile> {
+    return workspace();
+  }
+  listRoutines(): Promise<never> {
+    return workspace();
+  }
+  createRoutine(): Promise<never> {
+    return workspace();
+  }
+  setRoutineEnabled(): Promise<void> {
+    return workspace();
+  }
+  deleteRoutine(): Promise<void> {
+    return workspace();
+  }
+  async listWorkflowRoutines(): Promise<readonly never[]> {
+    return [];
+  }
+  proposeWorkflowRoutine(): Promise<never> {
+    return workspace();
+  }
+  turnOnWorkflowRoutine(): Promise<never> {
+    return workspace();
+  }
+  setWorkflowRoutineEnabled(): Promise<never> {
+    return workspace();
+  }
+  deleteWorkflowRoutine(): Promise<void> {
+    return workspace();
+  }
+  async listWorkflowRoutineActivity(): Promise<readonly never[]> {
+    return [];
+  }
+  answerWorkflowRoutineQuestion(): Promise<void> {
+    return workspace();
+  }
+  checkProviders(): Promise<never> {
+    return workspace();
+  }
+  setDefaultModel(): Promise<Bot> {
+    return workspace();
+  }
+
+  subscribe(listener: (event: BottoEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  // Establishing a connection
+
+  private async establish(attempt: number, pairAgain: boolean): Promise<void> {
+    const { access, credentials } = this.options;
+    if (pairAgain) await credentials.clear();
+    const saved = pairAgain ? undefined : readSavedPairing(await credentials.load());
+    this.check(attempt);
+    if (saved) {
+      try {
+        await this.start(attempt, saved);
+        return;
+      } catch (error) {
+        // Botto's own engine re-pairs for free, so a refused or foreign pairing is replaced, keeping the bot's workspace.
+        if (this.attempt !== attempt || !needsFreshPairing(error)) throw error;
+        this.stopConnection();
+      }
+    }
+    const environment = await this.wire(() => this.http.environment(access.origin));
+    this.check(attempt);
+    const code = pairingCode(await access.pair());
+    if (!code) throw failure("failed", "Botto's engine didn't give a pairing code.");
+    this.check(attempt);
+    const accessToken = await this.wire(() => this.http.exchange(access.origin, code, this.options.clientLabel ?? "Botto Desktop"));
+    this.check(attempt);
+    const workspaceRoot = saved?.workspaceRoot ?? this.options.workspaceRoot;
+    await this.start(attempt, {
+      environmentID: environment.environmentId,
+      label: environment.label,
+      accessToken,
+      ...(saved?.environmentID === environment.environmentId && saved.projectID ? { projectID: saved.projectID } : {}),
+      ...(workspaceRoot ? { workspaceRoot } : {}),
+    });
+  }
+
+  private async start(attempt: number, pairing: SavedPairing): Promise<void> {
+    const origin = this.options.access.origin;
+    // The token goes out only once the engine has answered as the paired environment.
+    const environment = await this.wire(() => this.http.environment(origin));
+    if (environment.environmentId !== pairing.environmentID) throw new DifferentEnvironment();
+    this.check(attempt);
+    const ticket = await this.wire(() => this.http.socketTicket(origin, pairing.accessToken));
+    this.check(attempt);
+    const rpc = new RpcClient(await this.wire(() => this.open(origin, ticket)));
+    try {
+      this.check(attempt);
+      const config = (await this.wire(() => rpc.call("server.getConfig", {}))) as unknown as JsonObject;
+      if (text(asObject(config["environment"])?.["environmentId"]) !== pairing.environmentID) throw new DifferentEnvironment();
+      const projects = await this.wire(() => this.http.projects(origin, pairing.accessToken));
+      this.check(attempt);
+      const project = await this.resolveProject(rpc, attempt, projects as unknown as JsonObject[], pairing);
+      const projectID = text(project["id"]);
+      const workspace = text(project["workspaceRoot"]);
+      if (!projectID || !workspace) throw failure("failed", "Botto's engine returned an invalid bot project.");
+      const session = new Session(
+        rpc,
+        origin,
+        { ...pairing, label: environment.label, projectID, workspaceRoot: workspace },
+        projectID,
+        workspace,
+        project,
+        config,
+      );
+      this.session = session;
+      rpc.onClose((error) => this.connectionLost(session, error));
+      await this.subscribeShell(session);
+      this.check(attempt);
+      await this.bootstrap(session);
+      await this.refreshArchive(session).catch(() => {});
+      // A host that can't hold a Main Space yet (no model, a refused command) still connects.
+      await this.ensureMain(session).catch(() => {});
+      this.check(attempt);
+      const wanted = this.wantedSpaceId;
+      if (wanted && this.listed(session, wanted)) {
+        await this.attach(session, wanted, ++this.openAttempt).catch(() => {
+          this.wantedSpaceId = undefined;
+        });
+      } else {
+        this.wantedSpaceId = undefined;
+      }
+      this.check(attempt);
+      if (session.failure) throw session.failure;
+      session.ready = true;
+      this.clearReconnect();
+      await this.options.credentials.save(JSON.stringify(session.pairing)).catch(() => {});
+      this.check(attempt);
+      if (this.session !== session) throw session.failure ?? new WireError({ kind: "closed" });
+      this.connectedAt = this.now().getTime();
+      this.setConnection({ state: "connected" });
+    } catch (error) {
+      if (this.session?.rpc === rpc) this.stopConnection();
+      rpc.close();
+      throw error;
+    }
+  }
+
+  private async resolveProject(rpc: RpcClient, attempt: number, projects: readonly JsonObject[], pairing: SavedPairing): Promise<JsonObject> {
+    const available = projects.filter((project) => project["deletedAt"] == null);
+    if (pairing.projectID) {
+      const project = available.find((candidate) => candidate["id"] === pairing.projectID);
+      if (!project || (pairing.workspaceRoot && project["workspaceRoot"] !== pairing.workspaceRoot)) {
+        throw failure("failed", "Botto's saved workspace changed. Pair again to open it.");
+      }
+      return project;
+    }
+    const root = pairing.workspaceRoot;
+    const byRoot = root ? available.find((candidate) => candidate["workspaceRoot"] === root) : undefined;
+    if (byRoot) return byRoot;
+    const projectID = stableID(`botto-main-project:${pairing.environmentID}`);
+    const known = available.find((candidate) => candidate["id"] === projectID);
+    if (known) return known;
+    const create = async (id: string, commandId: string, workspaceRoot: string) => {
+      const project = await this.wire(() =>
+        rpc.call("projects.mutate", {
+          type: "project.create",
+          commandId,
+          projectId: id,
+          title: defaultManifest.displayName,
+          workspaceRoot,
+          createWorkspaceRootIfMissing: true,
+        } as Payload<"projects.mutate">),
+      );
+      this.check(attempt);
+      return project as unknown as JsonObject;
+    };
+    const project = await create(projectID, stableID(`botto-main-project-create:${pairing.environmentID}`), root ?? defaultWorkspaceRoot);
+    if (project["deletedAt"] == null) return project;
+    // A fresh pairing can recover a removed project. T3 keeps one live project per workspace root.
+    const previousRoot = text(project["workspaceRoot"]);
+    if (project["id"] !== projectID || !previousRoot) throw failure("failed", "Botto's engine returned an invalid bot project.");
+    const replacement = available.find((candidate) => candidate["workspaceRoot"] === previousRoot);
+    if (replacement) return replacement;
+    const id = operationID();
+    const created = await create(id, operationID(), previousRoot);
+    if (created["deletedAt"] != null || created["id"] !== id) throw failure("failed", "Botto's engine returned an invalid bot project.");
+    return created;
+  }
+
+  /** Reads the bot's manifest, writing a new bot's first one. */
+  private async bootstrap(session: Session): Promise<void> {
+    const source = await this.readFile(session, manifestPath, true);
+    if (source === undefined) {
+      await this.writeFile(session, manifestPath, encodeManifest(defaultManifest));
+      session.manifest = defaultManifest;
+      return;
+    }
+    session.manifest = readManifest(source) ?? failureOf("failed", "The bot's bot.json can't be read.");
+  }
+
+  private async subscribeShell(session: Session): Promise<void> {
+    const stream = session.rpc.subscribe("orchestration.subscribeShell", { requestCompletionMarker: true });
+    session.shell = stream;
+    let sawSnapshot = false;
+    const synchronized = deferred<void>();
+    void (async () => {
+      try {
+        for await (const item of stream) {
+          if (this.session !== session) return;
+          const object = item as unknown as JsonObject;
+          if (object["kind"] === "snapshot" && object["resolvedRepositoryIdentityRoots"] == null) sawSnapshot = true;
+          if (object["kind"] === "synchronized") {
+            if (!sawSnapshot) throw failure("failed", "Botto's engine sent its Spaces out of order.");
+            synchronized.resolve();
+          }
+          this.applyShell(session, object);
+        }
+        throw new WireError({ kind: "closed" });
+      } catch (error) {
+        synchronized.reject(error);
+        if (this.session !== session || WireError.is(error, "interrupted")) return;
+        session.failure = error instanceof Error ? error : new Error(String(error));
+        if (session.ready) this.connectionLost(session, error);
+      }
+    })();
+    await this.within(synchronized.promise);
+  }
+
+  private applyShell(session: Session, item: JsonObject): void {
+    let changed = false;
+    switch (item["kind"]) {
+      case "snapshot": {
+        const snapshot = asObject(item["snapshot"]) ?? {};
+        const projects = (snapshot["projects"] as unknown[] | undefined) ?? [];
+        const project = projects.map(asObject).find((candidate) => candidate?.["id"] === session.projectID);
+        if (item["resolvedRepositoryIdentityRoots"] == null) {
+          if (!project) throw new WorkspaceGone();
+          index(session, session.shells, snapshot["threads"]);
+          if (session.archiveSequence === undefined) index(session, session.archived, snapshot["archivedThreads"]);
+          changed = true;
+        }
+        if (project) {
+          if (project["workspaceRoot"] !== session.workspace) throw new WorkspaceGone();
+          session.project = project;
+        }
+        break;
+      }
+      case "thread.updated": {
+        const shell = asObject(item["thread"]);
+        const id = text(shell?.["id"]);
+        if (!shell || !id || shell["projectId"] !== session.projectID) return;
+        if (isWorkflowStep(shell)) {
+          changed = session.shells.delete(id) || session.archived.delete(id);
+        } else if (shell["archivedAt"] == null) {
+          session.shells.set(id, shell);
+          session.archived.delete(id);
+          changed = true;
+        } else {
+          session.archived.set(id, shell);
+          session.shells.delete(id);
+          changed = true;
+        }
+        break;
+      }
+      case "thread.removed": {
+        const id = text(item["threadId"]);
+        if (!id) return;
+        if (item["location"] === "archive") {
+          changed = session.archived.delete(id);
+        } else {
+          changed = session.shells.delete(id);
+          // An active removal can be a move into the archive, which T3 lists separately.
+          if (session.ready) void this.refreshArchive(session).catch(() => {});
+        }
+        break;
+      }
+      case "project.updated": {
+        const project = asObject(item["project"]);
+        if (project?.["id"] !== session.projectID) return;
+        if (project["workspaceRoot"] !== session.workspace) throw new WorkspaceGone();
+        session.project = project;
+        changed = true;
+        break;
+      }
+      case "project.removed":
+        if (item["projectId"] === session.projectID) throw new WorkspaceGone();
+        return;
+      case "snapshot-required":
+        throw failure("failed", "Botto's engine asked Botto to reload its Spaces.");
+      default:
+        return;
+    }
+    if (changed && session.ready) {
+      const open = session.selection;
+      // ADR 0015: a Space missing from the directory loses its live access.
+      if (open && !this.listed(session, open.spaceId)) {
+        this.closeSelection(session);
+        this.wantedSpaceId = open.spaceId;
+      }
+      this.sync();
+    }
+  }
+
+  private async refreshArchive(session: Session): Promise<void> {
+    const snapshot = (await this.call(session, "orchestration.getArchivedShellSnapshot", {})) as unknown as JsonObject;
+    const sequence = snapshot["snapshotSequence"];
+    if (typeof sequence !== "number" || !Array.isArray(snapshot["threads"])) {
+      throw failure("failed", "Botto's engine sent an invalid archive.");
+    }
+    if (sequence < (session.archiveSequence ?? 0)) return;
+    session.archiveSequence = sequence;
+    index(session, session.archived, snapshot["threads"]);
+    if (session.ready) this.sync();
+  }
+
+  // The Main Space
+
+  private currentMain(session: Session): string | undefined {
+    const id = session.manifest.mainThreadID;
+    return id && session.shells.has(id) ? id : undefined;
+  }
+
+  /** Adopts the bot's Main Space, or creates one named after the bot. Its name is the person's from then on. */
+  private ensureMain(session: Session): Promise<void> {
+    return this.queueManifest(session, async () => {
+      let manifest = await this.readManifestFile(session);
+      const savedID = manifest.mainThreadID;
+      if (savedID && (await this.mainExists(session, savedID))) {
+        session.manifest = manifest;
+        if (!session.shells.has(savedID)) await this.refreshArchive(session);
+        if (!session.shells.has(savedID) && !session.archived.has(savedID)) {
+          throw failure("failed", "The Main Space is still syncing. Try again.");
+        }
+        await this.restoreMain(session, savedID);
+        if (session.ready) this.sync();
+        return;
+      }
+      // T3 reserves a thread ID on create, so two clients repairing the same anchor target one thread.
+      const generation = savedID ? `replacement:${savedID}` : "initial";
+      const id = stableID(`botto-main:${session.projectID}:${generation}`);
+      if (!session.shells.has(id) && !session.archived.has(id)) {
+        if (modelSelection(session, false) === undefined) return;
+        const title = manifest.displayName.trim() || defaultManifest.displayName;
+        try {
+          await this.createThread(session, title, id);
+        } catch (error) {
+          if (WireError.is(error, "remote") && error.message === `Thread ${id} already exists. Use a new thread id.`) {
+            if (await this.mainExists(session, id)) throw failure("failed", "The Main Space is still syncing. Try again.");
+            throw failure(
+              "failed",
+              "Botto's engine has reserved the Main Space's replacement ID. Set mainThreadID in the bot's bot.json to an active Space's ID, then reopen Botto.",
+            );
+          }
+          throw error;
+        }
+      }
+      manifest = await this.readManifestFile(session);
+      if (manifest.mainThreadID !== savedID && manifest.mainThreadID !== id) return;
+      manifest = { ...manifest, mainThreadID: id };
+      await this.restoreMain(session, id);
+      await this.writeFile(session, manifestPath, encodeManifest(manifest));
+      session.manifest = manifest;
+      if (session.ready) this.sync();
+    });
+  }
+
+  private async mainExists(session: Session, id: string): Promise<boolean> {
+    const rows = asObject(await this.call(session, "orchestration.getThreadLinkMetadata", { threadIds: [id] } as never));
+    if (!rows) throw failure("failed", "Botto's engine sent an invalid reply.");
+    const row = asObject(rows[id]);
+    if (!row) return false;
+    if (row["projectId"] !== session.projectID) throw failure("failed", "The Main Space belongs to another project.");
+    return true;
+  }
+
+  /** The anchor stays live, and never keeps the `#general` earlier builds gave it. */
+  private async restoreMain(session: Session, id: string): Promise<void> {
+    const archived = session.archived.get(id);
+    if (!session.shells.has(id) && archived) {
+      await this.dispatch(session, id, { type: "thread.unarchive" });
+      session.archived.delete(id);
+      session.shells.set(id, { ...archived, archivedAt: null });
+    }
+    if (session.shells.get(id)?.["title"] === "#general") {
+      const title = name(session.manifest.displayName);
+      await this.dispatch(session, id, { type: "thread.metadata.update", title });
+      const shell = session.shells.get(id);
+      if (shell) session.shells.set(id, { ...shell, title });
+    }
+  }
+
+  private queueManifest(session: Session, work: () => Promise<void>): Promise<void> {
+    const run = session.manifestTail.then(work, work);
+    session.manifestTail = run.catch(() => {});
+    return run;
+  }
+
+  private async readManifestFile(session: Session): Promise<Manifest> {
+    const source = await this.readFile(session, manifestPath, false);
+    return (source !== undefined ? readManifest(source) : undefined) ?? failureOf("failed", "The bot's bot.json can't be read.");
+  }
+
+  // Selection
+
+  private async attach(session: Session, spaceId: string, attempt: number): Promise<Selection> {
+    this.closeSelection(session);
+    const selection = new Selection(spaceId);
+    session.selection = selection;
+    this.wantedSpaceId = spaceId;
+    try {
+      await this.subscribeThread(session, selection);
+      if (this.session !== session || session.selection !== selection || this.openAttempt !== attempt) throw stale();
+      return selection;
+    } catch (error) {
+      selection.subscription?.close();
+      if (session.selection === selection) session.selection = undefined;
+      if (this.openAttempt !== attempt || this.session !== session) throw stale();
+      throw this.serviceError(error);
+    }
+  }
+
+  private closeSelection(session: Session): void {
+    const selection = session.selection;
+    if (!selection) return;
+    session.selection = undefined;
+    selection.subscription?.close();
+    for (const [path, upload] of session.uploads) if (upload.selection === selection) session.uploads.delete(path);
+  }
+
+  private async subscribeThread(session: Session, selection: Selection): Promise<void> {
+    const stream = session.rpc.subscribe("orchestration.subscribeThread", {
+      threadId: selection.spaceId,
+      requestCompletionMarker: true,
+      acceptBoundedSnapshot: asObject(session.config)?.["threadSnapshotPagination"] === true,
+    } as Payload<"orchestration.subscribeThread">);
+    selection.subscription = stream;
+    const synchronized = deferred<void>();
+    void (async () => {
+      try {
+        for await (const raw of stream) {
+          if (this.session !== session || session.selection !== selection) return;
+          const item = raw as unknown as JsonObject;
+          switch (item["kind"]) {
+            case "snapshot": {
+              const projection = new ThreadProjection(
+                asObject(item["projection"]) ?? {},
+                typeof item["snapshotSequence"] === "number" ? item["snapshotSequence"] : 0,
+                item["hasMoreHistory"] === true,
+              );
+              if (projection.threadID !== selection.spaceId) throw failure("failed", "Botto's engine opened another Space.");
+              selection.projection = projection;
+              this.conversationChanged(session, selection);
+              break;
+            }
+            case "synchronized":
+              if (!selection.projection) throw failure("failed", "Botto's engine sent a Space out of order.");
+              selection.synchronized = true;
+              synchronized.resolve();
+              break;
+            case "event": {
+              const sequence = item["sequence"];
+              const event = asObject(item["event"]);
+              if (typeof sequence !== "number" || !selection.projection || !event) {
+                throw failure("failed", "Botto's engine sent a Space out of order.");
+              }
+              if (selection.projection.apply(event, sequence, selection.synchronized)) this.conversationChanged(session, selection);
+              break;
+            }
+            default:
+              break;
+          }
+        }
+        throw new WireError({ kind: "closed" });
+      } catch (error) {
+        synchronized.reject(error);
+        if (this.session !== session || session.selection !== selection || WireError.is(error, "interrupted")) return;
+        if (session.ready && selection.synchronized) this.connectionLost(session, error);
+      }
+    })();
+    await this.within(synchronized.promise);
+  }
+
+  private conversationChanged(session: Session, selection: Selection): void {
+    const conversation = this.conversationOf(selection);
+    if (conversation) {
+      const latest = [...conversation.messages].reverse().find((message) => message.role !== "tool" && message.text.trim());
+      if (latest) session.previews.set(selection.spaceId, latest.text.trim().split("\n")[0]?.slice(0, 200) ?? "");
+    }
+    if (session.ready && selection.synchronized) this.sync();
+  }
+
+  private conversationOf(selection: Selection | undefined): Conversation | null {
+    if (!selection?.projection) return null;
+    return { ...selection.projection.conversation(), spaceId: selection.spaceId };
+  }
+
+  // Commands
+
+  private async createThread(session: Session, title: string | undefined, threadID?: string): Promise<string> {
+    const commandId = operationID();
+    const id = threadID ?? stableID(`botto-channel:${commandId}`);
+    const model = modelSelection(session);
+    if (model === undefined) throw failure("unavailable", "Set up a model before starting a Space.");
+    const runtime = text(asObject(session.config["settings"])?.["defaultRuntimeMode"]) ?? "approval-required";
+    await this.dispatch(
+      session,
+      id,
+      {
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "mobile",
+        projectId: session.projectID,
+        title: title ?? untitledWireTitle,
+        titleRenamed: title !== undefined,
+        modelSelection: model,
+        runtimeMode: runtime as never,
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      },
+      commandId,
+    );
+    if (!session.shells.has(id)) {
+      session.shells.set(id, {
+        id,
+        projectId: session.projectID,
+        title: title ?? untitledWireTitle,
+        status: "idle",
+        modelSelection: model as JsonObject,
+        updatedAt: this.now().toISOString(),
+      });
+    }
+    if (session.ready) this.sync();
+    return id;
+  }
+
+  private async spaceCommand(spaceId: string, command: DistributiveOmit<Command, "commandId" | "threadId">): Promise<void> {
+    const session = this.requireSession();
+    this.requireListed(session, spaceId);
+    await this.dispatch(session, spaceId, command);
+  }
+
+  /** As in T3's own clients, opening sets `opened`, which the host counts by its own clock; a visit to an open Space only moves the watermark. */
+  private visit(session: Session, spaceId: string, through: string | undefined, opened: boolean): Promise<void> {
+    return this.dispatch(session, spaceId, {
+      type: "thread.visit",
+      visitedAt: through ?? this.now().toISOString(),
+      ...(opened ? { opened: true } : {}),
+    });
+  }
+
+  /** Dispatches one orchestration command. Past this point a lost reply is `uncertain` (ADR 0005). */
+  private async dispatch(
+    session: Session,
+    threadId: string,
+    command: DistributiveOmit<Command, "commandId" | "threadId">,
+    commandId = operationID(),
+  ): Promise<void> {
+    const reply = asObject(await this.mutate(session, "orchestration.dispatchCommand", { ...command, commandId, threadId } as Command));
+    const sequence = reply?.["sequence"];
+    if (typeof sequence !== "number" || !Number.isInteger(sequence) || sequence < 0) throw uncertain();
+  }
+
+  private async mutate<M extends Method>(session: Session, method: M, payload: Payload<M>): Promise<Reply<M>> {
+    this.checkSession(session);
+    try {
+      return await session.rpc.call(method, payload);
+    } catch (error) {
+      if (WireError.is(error, "remote")) throw failure("failed", error.message);
+      throw uncertain();
+    }
+  }
+
+  private async call<M extends Method>(session: Session, method: M, payload: Payload<M>): Promise<Reply<M>> {
+    this.checkSession(session);
+    const reply = await this.wire(() => session.rpc.call(method, payload));
+    this.checkSession(session);
+    return reply;
+  }
+
+  private async readFile(session: Session, path: string, allowMissing: boolean): Promise<string | undefined> {
+    const reply = asObject(
+      await this.call(session, "projects.readFile", { cwd: session.workspace, relativePath: path, allowMissing } as never),
+    );
+    if (allowMissing && reply?.["exists"] === false) return undefined;
+    const contents = text(reply?.["contents"]);
+    if (reply?.["truncated"] === true || contents === undefined) throw failure("failed", `Botto couldn't read ${path}.`);
+    return contents;
+  }
+
+  private async writeFile(session: Session, path: string, contents: string): Promise<void> {
+    const reply = asObject(
+      await this.mutate(session, "projects.writeFile", { cwd: session.workspace, relativePath: path, contents } as never),
+    );
+    if (reply?.["relativePath"] !== path) throw uncertain();
+  }
+
+  // Connection state
+
+  private connectionLost(session: Session, error: unknown): void {
+    if (this.session !== session) return;
+    const attempt = this.attempt;
+    const wasReady = session.ready;
+    this.stopConnection();
+    this.setConnection({ state: "disconnected", reason: reason(error) });
+    if (!wasReady || !shouldRetry(error)) return;
+    // A dropped connection starts the backoff over, as BottoCore does. An error the engine reports soon
+    // after a reconnect keeps backing off instead, so a failure that repeats on every reconnect ends.
+    const steady = isDrop(error) || this.now().getTime() - this.connectedAt >= steadyConnectionMs;
+    this.scheduleReconnect(attempt, steady ? 0 : this.reconnectStep + 1);
+  }
+
+  private scheduleReconnect(attempt: number, step: number): void {
+    const delay = this.reconnectDelaysMs[step];
+    if (delay === undefined || this.attempt !== attempt) return;
+    this.clearReconnect();
+    this.reconnectStep = step;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = undefined;
+      if (this.attempt !== attempt) return;
+      this.setConnection({ state: "connecting" });
+      const connecting = this.establish(attempt, false)
+        .catch((error: unknown) => {
+          if (this.attempt !== attempt) return;
+          this.stopConnection();
+          this.setConnection({ state: "disconnected", reason: reason(error) });
+          if (shouldRetry(error)) this.scheduleReconnect(attempt, step + 1);
+        })
+        .finally(() => {
+          if (this.connecting === connecting) this.connecting = undefined;
+        });
+      this.connecting = connecting;
+    }, delay);
+  }
+
+  private clearReconnect(): void {
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = undefined;
+  }
+
+  /** Closes the current connection without saying so; callers set the state. */
+  private stopConnection(): void {
+    this.clearReconnect();
+    const session = this.session;
+    if (!session) return;
+    this.session = undefined;
+    session.ready = false;
+    if (session.selection) this.wantedSpaceId = session.selection.spaceId;
+    session.selection?.subscription?.close();
+    session.selection = undefined;
+    session.shell?.close();
+    session.rpc.close();
+  }
+
+  private setConnection(connection: Connection): void {
+    this.connection = connection;
+    this.sync();
+  }
+
+  private current(): ServiceSnapshot {
+    const session = this.session?.ready ? this.session : undefined;
+    if (!session) {
+      // While the connection is down the window keeps the last Spaces it saw, without live access to any.
+      return {
+        engine: this.options.engine?.engine ?? externalEngine,
+        connection: this.connection,
+        spaces: this.lastSpaces,
+        ...(this.lastBot ? { bot: this.lastBot } : {}),
+      };
+    }
+    const conversation = this.conversationOf(session.selection?.synchronized ? session.selection : undefined);
+    const selected = session.selection?.synchronized ? session.selection.spaceId : undefined;
+    this.lastBot = this.bot(session);
+    this.lastSpaces = this.spaces(session);
+    return {
+      engine: this.options.engine?.engine ?? externalEngine,
+      connection: this.connection,
+      bot: this.lastBot,
+      spaces: this.lastSpaces,
+      ...(selected ? { selectedSpaceId: selected } : {}),
+      ...(conversation ? { conversation } : {}),
+    };
+  }
+
+  /** Sends windows each value that differs from what they were last told. A new connection is announced after its data. */
+  private sync(): void {
+    const snapshot = this.current();
+    const connection: BottoEvent = { type: "connection", connection: snapshot.connection };
+    const values: BottoEvent[] = [
+      { type: "bot", bot: snapshot.bot ?? null },
+      { type: "spaces", spaces: snapshot.spaces },
+      { type: "selection", spaceId: snapshot.selectedSpaceId ?? null },
+      ...(snapshot.conversation ? [{ type: "conversation", conversation: snapshot.conversation } as const] : []),
+    ];
+    const events = snapshot.connection.state === "connected" ? [...values, connection] : [connection, ...values];
+    for (const event of events) {
+      const value = JSON.stringify(event);
+      if (this.delivered.get(event.type) === value) continue;
+      this.delivered.set(event.type, value);
+      // A window drops its conversation on every selection change, so the next one goes out whole.
+      if (event.type === "selection") this.delivered.delete("conversation");
+      for (const listener of this.listeners) listener(event);
+    }
+  }
+
+  private spaces(session: Session): Space[] {
+    const shells = new Map([...session.archived, ...session.shells]);
+    return [...shells.values()]
+      .flatMap((shell) => {
+        const value = spaceFromShell(shell, session.manifest.mainThreadID, session.previews);
+        return value ? [value] : [];
+      })
+      .sort(compareSpaces);
+  }
+
+  private bot(session: Session): Bot {
+    const spaces = this.spaces(session);
+    const status: BotStatus = spaces.some((space) => space.status === "waiting")
+      ? "waiting"
+      : spaces.some((space) => space.status === "working")
+        ? "working"
+        : "idle";
+    const model = defaultModel(session.manifest);
+    const look = appearance(session.manifest);
+    const main = this.currentMain(session) ?? (session.manifest.mainThreadID && session.archived.has(session.manifest.mainThreadID) ? session.manifest.mainThreadID : undefined);
+    return {
+      id: session.projectID,
+      name: session.manifest.displayName,
+      description: session.manifest.description,
+      status,
+      ...(look ? { appearance: look } : {}),
+      ...(model ? { defaultModel: model } : {}),
+      ...(main ? { mainSpaceId: main } : {}),
+    };
+  }
+
+  // Checks
+
+  private check(attempt: number): void {
+    if (this.attempt !== attempt) throw failure("disconnected", "Botto stopped connecting.");
+  }
+
+  private checkSession(session: Session): void {
+    if (this.session !== session) throw failure("disconnected", "Botto lost its connection to the engine.");
+    if (session.failure) throw failure("disconnected", reason(session.failure));
+  }
+
+  private requireSession(): Session {
+    const session = this.session;
+    if (!session?.ready) throw failure("disconnected", "Botto isn't connected to its engine.");
+    return session;
+  }
+
+  private listed(session: Session, spaceId: string): JsonObject | undefined {
+    return session.shells.get(spaceId) ?? session.archived.get(spaceId);
+  }
+
+  private requireListed(session: Session, spaceId: string): void {
+    if (!this.listed(session, spaceId)) throw failure("notFound", "This Space is no longer available.");
+  }
+
+  /** ADR 0003: the current, synchronized selection of the current connection, and only for its own Space. */
+  private requireSelection(spaceId: string, expected?: Selection): { session: Session; selection: Selection } {
+    const session = this.requireSession();
+    const selection = session.selection;
+    if (!selection?.synchronized || selection.spaceId !== spaceId || (expected && selection !== expected)) throw stale();
+    this.requireListed(session, spaceId);
+    return { session, selection };
+  }
+
+  /** Runs a read; wire failures become service errors. */
+  private async wire<T>(work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      throw this.serviceError(error);
+    }
+  }
+
+  private within<T>(promise: Promise<T>): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new WireError({ kind: "timeout" })), this.subscribeTimeoutMs);
+      promise.then(
+        (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        (error: unknown) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      );
+    });
+  }
+
+  /** The error a caller sees, keeping what went wrong underneath as its `cause`. */
+  private serviceError(error: unknown): BottoServiceError {
+    if (error instanceof BottoServiceError) return error;
+    let mapped: BottoServiceError;
+    if (error instanceof WireError) {
+      const failed = error.failure;
+      if (failed.kind === "remote" || failed.kind === "defect") mapped = failure("failed", failed.message);
+      else if (failed.kind === "tooLarge") mapped = failure("invalid", error.message);
+      else if (failed.kind === "credentialRefused" || failed.kind === "codeMayBeUsed" || failed.kind === "http" || failed.kind === "redirected") {
+        mapped = failure("failed", error.message);
+      } else mapped = failure("disconnected", error.message);
+    } else {
+      mapped = failure("failed", error instanceof Error && error.message ? error.message : "Something went wrong.");
+    }
+    Object.defineProperty(mapped, "cause", { value: error });
+    return mapped;
+  }
+}
+
+class DifferentEnvironment extends Error {
+  constructor() {
+    super("Botto's engine is a different T3 environment than the one it paired with.");
+    this.name = "DifferentEnvironment";
+  }
+}
+
+class WorkspaceGone extends Error {
+  constructor() {
+    super("Botto's bot workspace moved or was removed on the engine.");
+    this.name = "WorkspaceGone";
+  }
+}
+
+type WireAttachment = Extract<Command, { readonly type: "message.dispatch" }>["attachments"][number];
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+/** What went wrong underneath a service error. */
+function underlying(error: unknown): unknown {
+  return error instanceof BottoServiceError && error.cause !== undefined ? error.cause : error;
+}
+
+/** The engine refused the saved pairing, or is another environment: pairing again fixes it. */
+function needsFreshPairing(error: unknown): boolean {
+  const cause = underlying(error);
+  if (cause instanceof DifferentEnvironment) return true;
+  if (!(cause instanceof WireError)) return false;
+  const failed = cause.failure;
+  return failed.kind === "credentialRefused" || (failed.kind === "http" && (failed.status === 401 || failed.status === 403));
+}
+
+/** The connection itself went away, rather than the engine reporting a failure. */
+function isDrop(error: unknown): boolean {
+  const cause = underlying(error);
+  return cause instanceof WireError && ["closed", "timeout", "interrupted", "transport"].includes(cause.failure.kind);
+}
+
+/** BottoCore's rule: try again unless pairing or the engine itself has to change first. */
+function shouldRetry(error: unknown): boolean {
+  const cause = underlying(error);
+  if (cause instanceof DifferentEnvironment || cause instanceof WorkspaceGone) return false;
+  if (!(cause instanceof WireError)) return true;
+  const failed = cause.failure;
+  if (failed.kind === "credentialRefused") return false;
+  if (failed.kind === "http") return failed.status !== 401 && failed.status !== 403;
+  return !(failed.kind === "remote" && failed.tag === "IncompatibleProtocol");
+}
+
+function reason(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : "Botto lost its connection to the engine.";
+}
+
+function failure(code: BottoServiceErrorCode, message: string): BottoServiceError {
+  return new BottoServiceError({ code, message });
+}
+
+function failureOf(code: BottoServiceErrorCode, message: string): never {
+  throw failure(code, message);
+}
+
+function uncertain(): BottoServiceError {
+  return failure("uncertain", "Botto may have done this already. Check before trying again.");
+}
+
+function stale(): BottoServiceError {
+  return failure("invalid", "Open this Space again to continue.");
+}
+
+function workspace(): Promise<never> {
+  return Promise.reject(failure("unavailable", "Botto can't do this on its engine yet."));
+}
+
+function name(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) throw failure("invalid", "Enter a name.");
+  return trimmed;
+}
+
+function index(session: Session, target: Map<string, JsonObject>, rows: unknown): void {
+  target.clear();
+  for (const raw of Array.isArray(rows) ? rows : []) {
+    const row = asObject(raw);
+    const id = text(row?.["id"]);
+    if (row && id && row["projectId"] === session.projectID && !isWorkflowStep(row)) target.set(id, row);
+  }
+}
+
+function selection(providerInstanceId: string, model: string): ModelSelection {
+  return { instanceId: providerInstanceId, model } as ModelSelection;
+}
+
+interface ModelEntry {
+  readonly option: ModelOption;
+  readonly isDefault: boolean;
+}
+
+/** Models from installed, enabled, signed-in providers. A signed-out provider can't answer, so it never becomes a Space's model. */
+export function modelOptions(config: JsonObject): ModelEntry[] {
+  const providers = (Array.isArray(config["providers"]) ? config["providers"] : []).flatMap((raw) => {
+    const provider = asObject(raw);
+    return provider ? [provider] : [];
+  });
+  return providers
+    .filter((provider) => provider["enabled"] === true && provider["installed"] === true && !isSignedOut(provider))
+    .flatMap((provider) => {
+      const instance = text(provider["instanceId"]);
+      if (!instance) return [];
+      const providerName = text(provider["displayName"]) || text(provider["driver"]) || instance;
+      return (Array.isArray(provider["models"]) ? provider["models"] : []).flatMap((raw): ModelEntry[] => {
+        const model = asObject(raw);
+        const slug = text(model?.["slug"]);
+        if (!model || !slug) return [];
+        return [
+          {
+            option: {
+              id: `${new TextEncoder().encode(instance).byteLength}:${instance}${slug}`,
+              providerInstanceId: instance,
+              providerName,
+              modelId: slug,
+              label: text(model["name"]) || slug,
+            },
+            isDefault: model["isDefault"] === true,
+          },
+        ];
+      });
+    });
+}
+
+/** BottoCore's `T3ProviderStatus.isSignedOut`: installed, and its sign-in is known to be missing. */
+function isSignedOut(provider: JsonObject): boolean {
+  return provider["installed"] === true && asObject(provider["auth"])?.["status"] === "unauthenticated";
+}
+
+/**
+ * The model a new Space starts with: the bot's, the project's, then the
+ * engine's default, skipping signed-out providers, then any working model.
+ * When nothing works, the chosen one waits for its sign-in unless `allowingSignedOut` is false.
+ */
+function modelSelection(session: Session, allowingSignedOut = true): ModelSelection | undefined {
+  const fromManifest =
+    session.manifest.providerInstanceID && session.manifest.model
+      ? { instanceId: session.manifest.providerInstanceID, model: session.manifest.model }
+      : undefined;
+  const settings = asObject(session.config["settings"]);
+  const defaults = [fromManifest, asObject(session.project["defaultModelSelection"]), asObject(settings?.["defaultModelSelection"])]
+    .flatMap((candidate) => (candidate && text(candidate["instanceId"]) && text(candidate["model"]) ? [candidate] : []));
+  const providers = (Array.isArray(session.config["providers"]) ? session.config["providers"] : []).flatMap((raw) => {
+    const provider = asObject(raw);
+    return provider ? [provider] : [];
+  });
+  const signedOut = new Set(providers.filter(isSignedOut).flatMap((provider) => text(provider["instanceId"]) ?? []));
+  const chosen = defaults.find((candidate) => !signedOut.has(text(candidate["instanceId"]) ?? ""));
+  if (chosen) return selection(text(chosen["instanceId"]) ?? "", text(chosen["model"]) ?? "");
+  const options = modelOptions(session.config);
+  const candidate = options.find((entry) => entry.isDefault)?.option ?? options[0]?.option;
+  if (candidate) return selection(candidate.providerInstanceId, candidate.modelId);
+  const first = defaults[0];
+  return allowingSignedOut && first ? selection(text(first["instanceId"]) ?? "", text(first["model"]) ?? "") : undefined;
+}
+
+function deferred<T>(): { promise: Promise<T>; resolve(value: T): void; reject(error: unknown): void } {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  promise.catch(() => {});
+  return { promise, resolve, reject };
+}
+
+export { chatAttachment, mostRecent };

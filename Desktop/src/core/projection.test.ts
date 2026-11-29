@@ -1,0 +1,308 @@
+// Ports BottoCore's T3ProjectionMapperTests, with the same wire JSON.
+import { describe, expect, test } from "vitest";
+
+import { compareSpaces, mostRecent, requestAnswers, space, ThreadProjection, titleSeed } from "./projection.ts";
+import { displayTitle, needsYou } from "./shelf.ts";
+import type { JsonObject } from "./wire.ts";
+
+const json = (source: string) => JSON.parse(source) as JsonObject;
+const spaces = (shells: JsonObject[], main?: string, previews = new Map<string, string>()) =>
+  shells.flatMap((shell) => space(shell, main, previews) ?? []).sort(compareSpaces);
+const event = (type: string, payload: string) =>
+  json(`{"id":"event-${type}","threadId":"thread","type":"${type}","occurredAt":"2026-11-24T12:01:04Z","payload":${payload}}`);
+
+describe("Spaces from thread shells", () => {
+  const shells = JSON.parse(`[
+    {"id":"archive","title":"Done","archivedAt":"2026-11-24T12:00:00Z","status":"completed","updatedAt":"2026-11-24T12:10:00Z"},
+    {"id":"legacy","title":"#general","status":"running","pinnedAt":"2026-11-23T12:00:00Z","updatedAt":"2026-11-20T12:00:00Z",
+     "latestVisibleMessage":{"text":"Current work","updatedAt":"2026-11-24T12:00:00Z"}},
+    {"id":"ask","title":"Question","status":"running","pendingRuntimeRequest":{"id":"request","kind":"command"},
+     "updatedAt":"2026-11-24T11:00:00Z","modelSelection":{"instanceId":"codex-2","model":"gpt-test"}},
+    {"id":"fresh","title":"New thread","status":"idle","updatedAt":"2026-11-24T11:30:00Z","modelSelection":{"provider":"claude","model":"claude-test"}}
+  ]`) as JsonObject[];
+
+  test("maps flags, status and models, pinned first, then most recent, then the archive", () => {
+    const mapped = spaces(shells);
+    expect(mapped.map((entry) => entry.id)).toEqual(["legacy", "fresh", "ask", "archive"]);
+    const [legacy] = mapped;
+    expect(legacy).toMatchObject({ isPinned: true, isUnread: true, preview: "Current work", status: "working" });
+    expect(legacy && displayTitle(legacy)).toBe("general");
+    expect(mapped.at(-1)?.isArchived).toBe(true);
+    const ask = mapped.find((entry) => entry.id === "ask");
+    expect(ask?.status).toBe("waiting");
+    expect(ask && needsYou(ask)).toBe(true);
+    expect(ask?.model).toEqual({ providerInstanceId: "codex-2", model: "gpt-test" });
+    const fresh = mapped.find((entry) => entry.id === "fresh");
+    expect(fresh && displayTitle(fresh)).toBe("New space");
+    expect(fresh?.model).toEqual({ providerInstanceId: "claude", model: "claude-test" });
+    expect(legacy?.model).toBeUndefined();
+    expect(mostRecent(mapped)?.id).toBe("fresh");
+    expect(mapped.every((entry) => !entry.isMain)).toBe(true);
+    const anchored = spaces(shells, "ask");
+    expect(anchored.map((entry) => entry.id)).toEqual(["ask", "legacy", "fresh", "archive"]);
+    expect(anchored.filter((entry) => entry.isMain).map((entry) => entry.id)).toEqual(["ask"]);
+  });
+
+  test("a Space with no message text falls back to the preview Botto last saw", () => {
+    const shell = json(`{"id":"main","title":"#general","status":"idle","latestVisibleMessage":null,
+      "latestRunCompletedAt":"2026-11-24T12:05:00Z","lastVisitedAt":"2026-11-24T12:00:00Z"}`);
+    const [mapped] = spaces([shell], undefined, new Map([["main", "Hey Sree!"]]));
+    expect(mapped).toMatchObject({ preview: "Hey Sree!", isUnread: true });
+  });
+
+  /** T3 sends no message text with a Space, and opening one marks it read. */
+  test("a Space remembers it was talked in", () => {
+    const mapped = spaces(
+      JSON.parse(`[
+      {"id":"used","title":"Botto","status":"idle","latestVisibleMessage":null,"updatedAt":"2026-11-24T12:06:00Z",
+       "latestUserMessageAt":"2026-11-24T12:00:00Z","lastVisitedAt":"2026-11-24T12:06:00Z"},
+      {"id":"routine","title":"Botto","status":"idle","latestVisibleMessage":null,"updatedAt":"2026-11-24T12:05:00Z",
+       "latestRunCompletedAt":"2026-11-24T12:00:00Z","latestUserMessageAt":null,"lastVisitedAt":"2026-11-24T12:06:00Z"},
+      {"id":"fresh","title":"Botto","status":"idle","latestVisibleMessage":null,"updatedAt":"2026-11-24T12:04:00Z",
+       "latestRunCompletedAt":null,"latestUserMessageAt":null,"lastVisitedAt":"2026-11-24T12:06:00Z"}]`) as JsonObject[],
+    );
+    expect(mapped.map((entry) => entry.id)).toEqual(["used", "routine", "fresh"]);
+    expect(mapped.every((entry) => !entry.isUnread && entry.preview === "")).toBe(true);
+    expect(mapped.map((entry) => entry.hasMessages)).toEqual([true, true, false]);
+  });
+
+  test("title seeds are one short line", () => {
+    expect(titleSeed("  Plan\n the   Kyoto trip ")).toBe("Plan the Kyoto trip");
+    expect(titleSeed(" \n ")).toBeUndefined();
+    const long = titleSeed("word ".repeat(40));
+    expect(long && [...long].length).toBe(50);
+    expect(long?.endsWith("…")).toBe(true);
+  });
+});
+
+describe("a thread projection", () => {
+  test("maps requests, work phases and a live completion", () => {
+    const initial = json(`{"thread":{"id":"thread"},"runs":[
+        {"id":"old","status":"completed","ordinal":1,"completedAt":"2026-11-24T12:00:00Z"},
+        {"id":"run","status":"running","ordinal":2,"startedAt":"2026-11-24T12:01:00Z"},
+        {"id":"queued","status":"queued","ordinal":3,"userMessageId":"queued-message","queuePosition":1}],
+       "messages":[{"id":"queued-message","text":"Next"}],
+       "runtimeRequests":[{"id":"approval","kind":"command","status":"pending"},
+                          {"id":"question","kind":"user_input","status":"pending"},
+                          {"id":"secret","kind":"secret","status":"pending"}],
+       "turnItems":[
+         {"id":"u","type":"user_message","text":"Hello","runId":"run","ordinal":1},
+         {"id":"r","type":"reasoning","streaming":true,"runId":"run","ordinal":2,"updatedAt":"2026-11-24T12:01:01Z"},
+         {"id":"a","type":"approval_request","requestId":"approval","prompt":"Run tests?"},
+         {"id":"secret-card","type":"secret_request","secretStatus":"pending","label":"API credential"},
+         {"id":"q","type":"user_input_request","requestId":"question",
+          "questions":[{"id":"language","header":"Language","question":"Which language?","options":[{"label":"Swift","value":"swift"}]}]}],
+       "visibleTurnItems":[{"position":0,"item":{"id":"u","type":"user_message","text":"Hello","runId":"run","ordinal":1}}]}`);
+    const projection = new ThreadProjection(initial, 10, false);
+    expect(projection.conversation().messages.map((message) => message.text)).toEqual(["Hello"]);
+    expect(projection.conversation().queuedMessages[0]?.text).toBe("Next");
+    expect(projection.pendingRequests.map((request) => request.kind)).toEqual(["approval", "question", "unsupported", "unsupported"]);
+    expect(projection.pendingRequests.at(-1)?.id).toBe("secret-card");
+    expect(projection.pendingRequests[0]).toMatchObject({ title: "Run tests?", choices: [{ id: "accept" }, { id: "decline" }] });
+    expect(projection.pendingRequests[1]?.choices).toEqual([{ id: "swift", label: "Swift" }]);
+    expect(projection.activity.phase).toBe("thinking");
+    expect(projection.activity.reaction).toBeUndefined();
+
+    projection.apply(
+      event("turn-item.updated", `{"id":"c","type":"command_execution","status":"running","runId":"run","ordinal":3,"updatedAt":"2026-11-24T12:01:02Z"}`),
+      11,
+      true,
+    );
+    expect(projection.activity.phase).toBe("tools");
+    projection.apply(
+      event(
+        "turn-item.updated",
+        `{"id":"reply","type":"assistant_message","text":"Hi","streaming":true,"runId":"run","ordinal":4,"updatedAt":"2026-11-24T12:01:03Z"}`,
+      ),
+      12,
+      true,
+    );
+    expect(projection.activity.phase).toBe("replying");
+    expect(projection.conversation().messages.at(-1)?.text).toBe("Hi");
+
+    const completed = event("run.updated", `{"id":"run","status":"completed","ordinal":2,"completedAt":"2026-11-24T12:01:04Z"}`);
+    const failed = new ThreadProjection(initial, 10, false);
+    failed.apply(event("run.updated", `{"id":"run","status":"failed","ordinal":2}`), 13, true);
+    expect(failed.activity.reaction).toBe("failed");
+    const replay = new ThreadProjection(initial, 10, false);
+    replay.apply(completed, 13, false);
+    expect(replay.activity.reaction).toBeUndefined();
+    projection.apply(completed, 13, true);
+    expect(projection.activity.reaction).toBe("succeeded");
+    expect(projection.activity.phase).toBeUndefined();
+    expect(projection.conversation().isWorking).toBe(false);
+    // A repeated sequence changes nothing.
+    expect(projection.apply(completed, 13, true)).toBe(false);
+  });
+
+  test("resolves deduped text-omitted messages", () => {
+    const projection = new ThreadProjection(
+      json(`{"thread":{"id":"thread"},"runs":[{"id":"run","status":"running","ordinal":1}],
+       "messages":[{"id":"m1","role":"user","text":"Deduped prompt"}],
+       "turnItems":[{"id":"u1","type":"user_message","messageId":"m1","text":"","textOmitted":true,"runId":"run","ordinal":1}],
+       "visibleTurnItems":[{"position":0,"item":{"id":"u1","type":"user_message","messageId":"m1","text":"","textOmitted":true,"runId":"run","ordinal":1}}]}`),
+      1,
+      false,
+    );
+    expect(projection.conversation().messages.map((message) => message.text)).toEqual(["Deduped prompt"]);
+    projection.apply(event("message.updated", `{"id":"m2","role":"assistant","text":"Deduped answer"}`), 2, true);
+    projection.apply(
+      event("turn-item.updated", `{"id":"a1","type":"assistant_message","messageId":"m2","text":"","textOmitted":true,"streaming":true,"runId":"run","ordinal":2}`),
+      3,
+      true,
+    );
+    expect(projection.conversation().messages.map((message) => message.text)).toEqual(["Deduped prompt", "Deduped answer"]);
+    expect(projection.hasUserMessages).toBe(true);
+  });
+
+  test("orders live local turns and hides rolled-back or undelivered rows", () => {
+    const projection = new ThreadProjection(
+      json(`{"thread":{"id":"thread"},
+       "runs":[{"id":"old","status":"completed","ordinal":1},{"id":"current","status":"running","ordinal":2}],
+       "visibleTurnItems":[
+         {"position":0,"visibility":"inherited","item":{"id":"parent","type":"assistant_message","text":"Shared context","runId":"old","ordinal":1000}},
+         {"position":1,"visibility":"local","item":{"id":"prompt","type":"user_message","text":"Current prompt","runId":"current","ordinal":200}},
+         {"position":2,"visibility":"local","item":{"id":"answer","type":"assistant_message","text":"Current answer","runId":"current","ordinal":220}}]}`),
+      1,
+      true,
+    );
+    projection.apply(event("turn-item.updated", `{"id":"active","type":"assistant_message","text":"Unfinished work","runId":"current","ordinal":100}`), 2, true);
+    projection.apply(event("turn-item.updated", `{"id":"late","type":"assistant_message","text":"Older work","runId":"old","ordinal":110}`), 3, true);
+    projection.apply(event("turn-item.updated", `{"id":"early","type":"assistant_message","text":"First reply","runId":"current","ordinal":210}`), 4, true);
+    expect(projection.conversation().messages.map((message) => message.text)).toEqual([
+      "Shared context",
+      "Unfinished work",
+      "Current prompt",
+      "First reply",
+      "Current answer",
+    ]);
+    expect(projection.conversation().hasEarlierMessages).toBe(true);
+
+    projection.apply(event("run.created", `{"id":"queued","status":"queued","ordinal":3}`), 5, true);
+    projection.apply(
+      event("turn-item.updated", `{"id":"held","type":"user_message","inputIntent":"queued_turn","text":"Never delivered","runId":"queued","ordinal":300}`),
+      6,
+      true,
+    );
+    projection.apply(event("run.updated", `{"id":"queued","status":"cancelled","ordinal":3,"startedAt":null}`), 7, true);
+    expect(projection.conversation().messages.some((message) => message.text === "Never delivered")).toBe(false);
+
+    projection.apply(event("run.updated", `{"id":"current","status":"rolled_back","ordinal":2}`), 8, true);
+    expect(projection.conversation().messages.map((message) => message.text)).toEqual(["Shared context"]);
+  });
+
+  test("a snapshot's visit mark is the newest host time it shows", () => {
+    const projection = new ThreadProjection(
+      json(`{"thread":{"id":"thread"},
+       "runs":[{"id":"run","status":"completed","ordinal":1,"completedAt":"2026-11-24T12:00:03.250Z"}],
+       "visibleTurnItems":[
+         {"position":0,"item":{"id":"prompt","type":"user_message","text":"Hi","runId":"run","ordinal":1,"updatedAt":"2026-11-24T12:00:01.000Z"}},
+         {"position":1,"item":{"id":"answer","type":"assistant_message","text":"Hello","runId":"run","ordinal":2,"updatedAt":"2026-11-24T12:00:03.100Z"}}]}`),
+      1,
+      false,
+    );
+    // The host's unread mark compares the run's completion, which follows its reply's last update.
+    expect(projection.visitMark()).toBe("2026-11-24T12:00:03.250Z");
+    projection.apply(event("run.created", `{"id":"next","status":"running","ordinal":2}`), 2, true);
+    projection.apply(
+      event("turn-item.updated", `{"id":"next","type":"user_message","text":"Again","runId":"next","ordinal":3,"updatedAt":"2026-11-24T12:00:07.000Z"}`),
+      3,
+      true,
+    );
+    expect(projection.visitMark()).toBe("2026-11-24T12:00:07.000Z");
+    projection.apply(event("run.created", `{"id":"queued","status":"queued","ordinal":3}`), 4, true);
+    projection.apply(
+      event(
+        "turn-item.updated",
+        `{"id":"held","type":"user_message","inputIntent":"queued_turn","text":"Later","runId":"queued","ordinal":4,"updatedAt":"2026-11-24T12:00:09.000Z"}`,
+      ),
+      5,
+      true,
+    );
+    expect(projection.visitMark()).toBe("2026-11-24T12:00:07.000Z");
+    projection.apply(
+      event("run.updated", `{"id":"queued","status":"cancelled","ordinal":3,"startedAt":null,"completedAt":"2026-11-24T12:00:10.000Z"}`),
+      6,
+      true,
+    );
+    expect(projection.conversation().isWorking).toBe(true);
+    // A queued cancellation doesn't supersede the run that is still working.
+    expect(projection.visitMark()).toBe("2026-11-24T12:00:07.000Z");
+    projection.apply(event("run.updated", `{"id":"next","status":"completed","ordinal":2,"completedAt":"2026-11-24T12:00:11.000Z"}`), 7, true);
+    expect(projection.visitMark()).toBe("2026-11-24T12:00:11.000Z");
+  });
+
+  test.each(["cancelled", "rolled_back"])("reopening a settled Space visits through its %s change", (status) => {
+    const projection = new ThreadProjection(
+      json(`{"thread":{"id":"thread"},
+       "runs":[{"id":"earlier","status":"completed","ordinal":1,"completedAt":"2026-11-24T12:00:05.000Z"},
+               {"id":"latest","status":"${status}","ordinal":2,"startedAt":null,"completedAt":"2026-11-24T12:00:10.000Z"}],
+       "visibleTurnItems":[]}`),
+      1,
+      false,
+    );
+    const opened = projection.conversation();
+    expect(opened.isWorking).toBe(false);
+    expect(opened.messages).toEqual([]);
+    const mark = projection.visitMark() ?? "";
+    const unread = (visited: string) =>
+      space(
+        json(`{"id":"thread","status":"${status}","latestRunCompletedAt":"2026-11-24T12:00:10.000Z","lastVisitedAt":"${visited}"}`),
+        undefined,
+        new Map(),
+      )?.isUnread;
+    expect(unread("2026-11-24T12:00:05.000Z")).toBe(true);
+    expect(unread(mark)).toBe(false);
+  });
+
+  test("delivery restores a held prompt loaded in the snapshot", () => {
+    const projection = new ThreadProjection(
+      json(`{"thread":{"id":"thread"},"runs":[{"id":"queued","status":"queued","ordinal":1}],
+       "turnItems":[{"id":"held","type":"user_message","inputIntent":"queued_turn","text":"Held","runId":"queued","ordinal":100}],
+       "visibleTurnItems":[]}`),
+      1,
+      false,
+    );
+    expect(projection.conversation().messages).toEqual([]);
+    projection.apply(event("run.updated", `{"id":"queued","status":"preparing","ordinal":1}`), 2, true);
+    expect(projection.conversation().messages.map((message) => message.text)).toEqual(["Held"]);
+  });
+
+  test("attachments and tools read as Botto's messages", () => {
+    const projection = new ThreadProjection(
+      json(`{"thread":{"id":"thread"},"runs":[],
+       "visibleTurnItems":[
+         {"position":0,"item":{"id":"u","type":"user_message","text":"See file","ordinal":1,
+           "attachments":[{"type":"file","id":"att-1","name":"notes.txt","mimeType":"text/plain","sizeBytes":5}]}},
+         {"position":1,"item":{"id":"c","type":"command_execution","input":"ls","output":"a b","ordinal":2}},
+         {"position":2,"item":{"id":"s","type":"file_search","patterns":["*.md","*.txt"],"ordinal":3}},
+         {"position":3,"item":{"id":"x","type":"reasoning","text":"hidden","ordinal":4}}]}`),
+      1,
+      false,
+    );
+    const messages = projection.conversation().messages;
+    expect(messages.map((message) => message.role)).toEqual(["user", "tool", "tool"]);
+    expect(messages[0]?.attachments).toEqual([{ name: "notes.txt", path: "t3-attachment:att-1", mimeType: "text/plain", byteCount: 5 }]);
+    expect(messages[1]).toMatchObject({ text: "ls\na b", toolName: "Command" });
+    expect(messages[2]).toMatchObject({ text: "*.md, *.txt", toolName: "file search" });
+  });
+});
+
+describe("answers to a question request", () => {
+  const questions = JSON.parse(`[
+    {"id":"language","options":[{"label":"Swift","value":"swift"},{"label":"Rust","value":"rust"}]},
+    {"id":"tools","multiSelect":true,"options":[{"label":"Git","value":"git"},{"label":"Make","value":"make"}]},
+    {"id":"note","required":false}
+  ]`) as JsonObject[];
+
+  test("one line per question, commas for many choices, labels or values", () => {
+    expect(requestAnswers({ kind: "text", text: "Swift\ngit, Make\n" }, questions)).toEqual({ language: "swift", tools: ["git", "make"] });
+    expect(requestAnswers({ kind: "choice", choiceId: "rust" }, questions.slice(0, 1))).toEqual({ language: "rust" });
+  });
+
+  test("answers that don't fit are refused", () => {
+    expect(requestAnswers({ kind: "text", text: "Kotlin\ngit\n" }, questions)).toBeUndefined();
+    expect(requestAnswers({ kind: "text", text: "Swift" }, questions)).toBeUndefined();
+    expect(requestAnswers({ kind: "choice", choiceId: "swift" }, questions)).toBeUndefined();
+  });
+});

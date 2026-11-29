@@ -3,7 +3,10 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
-    "types": ["node"]
+    "types": ["node"],
+    // The live checks reach T3's vendored contracts through the T3 client; see tsconfig.core.json.
+    "noPropertyAccessFromIndexSignature": false,
+    "noImplicitReturns": false
   },
   "include": ["tests/**/*.ts", "src/renderer/src/env.d.ts"]
 }
