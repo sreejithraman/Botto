@@ -38,9 +38,9 @@ struct OpenBotAvatarParityTests {
             let frame = try await BotAvatarEngine.shared.frame(geometry, options: fixture.options)
             let renderer = ImageRenderer(content: BotAvatarCanvas(asset: BotAvatarNativeAsset(asset), frame: frame,
                 color: fixtures.color).frame(width: 256, height: 256).background(.white).environment(\.colorScheme, .light))
-            renderer.scale = 1
-            let actual = try #require(renderer.uiImage)
             let expected = try await reference.render(fixture.svg)
+            renderer.scale = expected.scale
+            let actual = try #require(renderer.uiImage)
             let nativePixels = try Raster(actual), referencePixels = try Raster(expected)
             let difference = nativePixels.difference(from: referencePixels)
             if difference.misplacedPixels > 0 || difference.interiorColorErrors > 0 {
