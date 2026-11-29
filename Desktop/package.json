@@ -1,0 +1,40 @@
+{
+  "name": "botto-desktop",
+  "productName": "Botto",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Botto Desktop: the Electron app for Botto.",
+  "license": "MIT",
+  "type": "module",
+  "main": "out/main/index.js",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "postinstall": "install-electron",
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc -p tsconfig.contract.json && tsc -p tsconfig.node.json && tsc -p tsconfig.web.json && tsc -p tsconfig.e2e.json",
+    "test": "vitest run",
+    "test:e2e": "electron-vite build && playwright test",
+    "package": "electron-vite build && electron-builder --dir --publish never",
+    "check": "npm run typecheck && npm test && npm run test:e2e",
+    "package:smoke": "scripts/smoke-package.sh"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "electron": "45.3.2",
+    "electron-builder": "26.18.0",
+    "electron-vite": "6.0.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "7.0.2",
+    "vite": "8.3.8",
+    "vitest": "5.1.0"
+  }
+}

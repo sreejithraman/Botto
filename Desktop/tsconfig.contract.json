@@ -1,0 +1,6 @@
+{
+  // The contract must stay free of Node, Electron and DOM so every process can share it.
+  "extends": "./tsconfig.base.json",
+  "include": ["src/contract/**/*.ts"],
+  "exclude": ["src/**/*.test.ts"]
+}

@@ -1,0 +1,277 @@
+/**
+ * Botto's domain values as the desktop UI sees them. Names follow GLOSSARY.md.
+ *
+ * Every value here is plain data (strings, numbers, booleans, arrays, plain
+ * objects and `Uint8Array`), so it crosses Electron IPC and the context bridge
+ * unchanged. Timestamps are ISO 8601 strings.
+ *
+ * The shapes mirror BottoCore's projections (`Sources/BottoCore`) that
+ * `Mac/MacBottoStore.swift` exposes to BottoMac's views.
+ */
+
+export type IsoDate = string;
+
+/** `BotStatus`: what the bot, or one Space, is doing. */
+export type BotStatus = "idle" | "working" | "waiting";
+
+/** `BotAvatarShape`. `nub` and `sun` are display-only silhouettes. */
+export type AvatarShape =
+  | "circle"
+  | "blob"
+  | "squircle"
+  | "pill"
+  | "triangle"
+  | "hexagon"
+  | "cloud"
+  | "drop"
+  | "nub"
+  | "sun";
+
+/**
+ * `BotAppearance`: the shared look. `shape` keeps the shared value verbatim,
+ * including recipes and shape kinds this build does not know.
+ */
+export interface BotAppearance {
+  readonly shape?: string;
+  readonly color?: string;
+  readonly custom: boolean;
+  readonly imageKind?: string;
+  readonly expression?: string;
+}
+
+/** `BotFace`: the face chosen during bot setup. */
+export interface BotFace {
+  readonly shape: AvatarShape;
+  readonly color: string;
+}
+
+/** `BotAvatarChoice`: a look the person picks on the bot page. */
+export type LookChoice =
+  | { readonly kind: "automatic" }
+  | { readonly kind: "shape"; readonly shape: AvatarShape }
+  | { readonly kind: "face"; readonly face: BotFace }
+  /** A generated recipe; `color` null means automatic, absent keeps the current color. */
+  | { readonly kind: "recipe"; readonly recipe: string; readonly color?: string | null };
+
+/** A provider instance and model, as T3 names them on a thread or the bot. */
+export interface ModelRef {
+  readonly providerInstanceId: string;
+  readonly model: string;
+}
+
+/** `T3ModelOption`: a model the person can choose. */
+export interface ModelOption {
+  readonly id: string;
+  readonly providerInstanceId: string;
+  readonly providerName: string;
+  readonly modelId: string;
+  readonly label: string;
+}
+
+/** `BotProfile`: the one Bot this Mac talks to. */
+export interface Bot {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly status: BotStatus;
+  readonly appearance?: BotAppearance;
+  readonly lookRevision?: number;
+  /** The bot's default model, when one is set. */
+  readonly defaultModel?: ModelRef;
+  /** The Main Space's thread ID, when the bot has one. */
+  readonly mainSpaceId?: string;
+}
+
+/** `T3ChannelSummary`: one Space in the directory. The ID is the T3 thread ID (ADR 0015). */
+export interface Space {
+  readonly id: string;
+  /** The wire title. T3 uses "New thread" until the first message names it. */
+  readonly title: string;
+  readonly isMain: boolean;
+  readonly isPinned: boolean;
+  readonly isArchived: boolean;
+  readonly isUnread: boolean;
+  readonly status: BotStatus;
+  readonly preview: string;
+  readonly updatedAt?: IsoDate;
+  /** The Space's own model, when the host reports one. */
+  readonly model?: ModelRef;
+  /** Someone, or Botto, has said something here. */
+  readonly hasMessages: boolean;
+}
+
+/** `ChatAttachment`: a file on the host that a message carries. */
+export interface Attachment {
+  readonly name: string;
+  /** Host path; the attachment's identity. */
+  readonly path: string;
+  readonly mimeType: string;
+  readonly byteCount?: number;
+}
+
+export type MessageRole = "user" | "assistant" | "tool" | "system";
+
+/** `ChatMessage`. `text` is canonical and never rewritten; replies render through the reply-content slot. */
+export interface Message {
+  readonly id: string;
+  readonly role: MessageRole;
+  readonly text: string;
+  readonly timestamp?: IsoDate;
+  readonly toolName?: string;
+  readonly attachments: readonly Attachment[];
+}
+
+export interface RequestChoice {
+  readonly id: string;
+  readonly label: string;
+}
+
+/** `PendingRequest`: an approval or question the bot is waiting on. */
+export interface PendingRequest {
+  readonly id: string;
+  readonly kind: "approval" | "question" | "unsupported";
+  readonly title: string;
+  readonly detail: string;
+  readonly choices: readonly RequestChoice[];
+}
+
+/** `RequestResponse`. */
+export type RequestResponse =
+  | { readonly kind: "choice"; readonly choiceId: string }
+  | { readonly kind: "text"; readonly text: string };
+
+/** `QueuedMessage`: a message waiting for the current turn to finish. */
+export interface QueuedMessage {
+  readonly id: string;
+  readonly text: string;
+  readonly canEdit: boolean;
+  readonly isSteering: boolean;
+}
+
+/** `ConversationWorkPhase`: the Work phase of a running turn. */
+export type WorkPhase = "working" | "thinking" | "tools" | "replying";
+
+/** `TurnReaction`: how the last turn ended. */
+export type TurnReaction = "succeeded" | "failed";
+
+/** `ConversationActivity`: the Activity cue for the open Space. */
+export interface ConversationActivity {
+  readonly phase?: WorkPhase;
+  readonly workStartedAt?: IsoDate;
+  readonly phaseStartedAt?: IsoDate;
+  readonly reaction?: TurnReaction;
+}
+
+/** `OpenedConversation`: the open Space's history and live state. */
+export interface Conversation {
+  readonly spaceId: string;
+  readonly messages: readonly Message[];
+  readonly hasEarlierMessages: boolean;
+  readonly pendingRequests: readonly PendingRequest[];
+  readonly queuedMessages: readonly QueuedMessage[];
+  readonly isWorking: boolean;
+  readonly activity?: ConversationActivity;
+}
+
+/** `DownloadedArtifact`: bytes of a host file. At most 25 MiB. */
+export interface DownloadedFile {
+  readonly name: string;
+  readonly mimeType: string;
+  readonly data: Uint8Array;
+}
+
+/** `T3BotBrainSnapshot`: the bot's personality, memory and skills. */
+export interface BotBrain {
+  readonly soulMarkdown: string;
+  readonly memoryMarkdown: string;
+  /** Skill paths relative to the workspace root. */
+  readonly skills: readonly string[];
+  readonly workspaceRoot: string;
+}
+
+/** `T3OutputFile`: a file Botto saved under outputs/. */
+export interface OutputFile {
+  readonly name: string;
+  readonly relativePath: string;
+  readonly mimeType: string;
+}
+
+/** `T3RoutineSchedule`. Days are 0 (Sunday) through 6. */
+export interface RoutineSchedule {
+  readonly hour: number;
+  readonly minute: number;
+  readonly days: readonly number[];
+}
+
+/** `T3ScheduledRoutine`: a scheduled prompt. */
+export interface Routine {
+  readonly id: string;
+  readonly name: string;
+  readonly prompt: string;
+  readonly schedule?: RoutineSchedule;
+  readonly enabled: boolean;
+  readonly spaceId?: string;
+  readonly nextRunAt?: IsoDate;
+  readonly lastRunAt?: IsoDate;
+}
+
+/** `T3WorkflowRoutineProposal`: a workflow routine the person has not turned on yet. */
+export interface WorkflowRoutineProposal {
+  readonly id: string;
+  readonly name: string;
+  readonly prompt: string;
+  readonly schedule: RoutineSchedule;
+  readonly spaceId: string;
+}
+
+/** `T3WorkflowRoutine`. */
+export interface WorkflowRoutine {
+  readonly id: string;
+  readonly proposal: WorkflowRoutineProposal;
+  readonly enabled: boolean;
+}
+
+/** `T3WorkflowRoutineQuestion`: a choice a running workflow routine asks for. */
+export interface WorkflowRoutineQuestion {
+  readonly routineId: string;
+  readonly runId: string;
+  readonly title: string;
+  readonly choices: readonly string[];
+}
+
+/** `T3WorkflowRoutineActivity`: one recent workflow routine run in a Space. */
+export interface WorkflowRoutineActivity {
+  readonly id: string;
+  readonly routineName: string;
+  readonly question?: WorkflowRoutineQuestion;
+  readonly result?: string;
+}
+
+/** `T3ProviderStatus.State`. */
+export type ProviderState = "ready" | "needsSignIn" | "notInstalled" | "notWorking" | "off";
+
+/** `T3ProviderStatus`: one model provider on this Mac. */
+export interface ProviderStatus {
+  readonly id: string;
+  /** T3's driver name, for example `claudeAgent` or `codex`. */
+  readonly driver: string;
+  readonly state: ProviderState;
+}
+
+export type ConnectionState = "disconnected" | "connecting" | "connected";
+
+export interface Connection {
+  readonly state: ConnectionState;
+  /** Why the last connection ended or failed, in plain words. */
+  readonly reason?: string;
+}
+
+/** Everything a freshly loaded window needs before live events take over. */
+export interface ServiceSnapshot {
+  readonly connection: Connection;
+  readonly bot?: Bot;
+  readonly spaces: readonly Space[];
+  /** The selected Space; absent shows the new-Space page. */
+  readonly selectedSpaceId?: string;
+  readonly conversation?: Conversation;
+}

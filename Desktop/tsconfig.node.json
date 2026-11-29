@@ -1,0 +1,15 @@
+{
+  // Main process, preload, platform seam, the fake, tests and tool configs.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": [
+    "src/contract/**/*.ts",
+    "src/fake/**/*.ts",
+    "src/main/**/*.ts",
+    "src/platform/**/*.ts",
+    "src/preload/**/*.ts",
+    "*.config.ts"
+  ]
+}

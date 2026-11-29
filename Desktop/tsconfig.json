@@ -1,0 +1,10 @@
+{
+  // For editors. `npm run typecheck` checks each project on its own.
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.contract.json" },
+    { "path": "./tsconfig.node.json" },
+    { "path": "./tsconfig.web.json" },
+    { "path": "./tsconfig.e2e.json" }
+  ]
+}

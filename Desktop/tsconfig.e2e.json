@@ -1,0 +1,9 @@
+{
+  // Playwright specs: Node for the runner, DOM for code evaluated in the window.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "types": ["node"]
+  },
+  "include": ["tests/**/*.ts", "src/renderer/src/env.d.ts"]
+}

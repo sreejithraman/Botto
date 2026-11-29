@@ -1,0 +1,261 @@
+import type {
+  Attachment,
+  Bot,
+  BotBrain,
+  BotFace,
+  Connection,
+  Conversation,
+  DownloadedFile,
+  LookChoice,
+  ModelOption,
+  OutputFile,
+  ProviderStatus,
+  RequestResponse,
+  Routine,
+  RoutineSchedule,
+  ServiceSnapshot,
+  Space,
+  WorkflowRoutine,
+  WorkflowRoutineActivity,
+  WorkflowRoutineProposal,
+  WorkflowRoutineQuestion,
+} from "./model.ts";
+
+/**
+ * Everything Botto Desktop's UI asks of a bot host. It mirrors the operations
+ * `Mac/MacBottoStore.swift` performs for BottoMac, so the desktop app reaches
+ * parity without screens talking to T3 directly.
+ *
+ * The main process owns the one implementation (the in-memory fake now, the
+ * T3 client later). Renderers reach it through the preload bridge. A change to
+ * this interface goes through the program coordinator.
+ *
+ * Failures reject with a `BottoServiceError`. A rejection with code
+ * `uncertain` means the host may have applied the change; callers must not
+ * replay it automatically (ADR 0005).
+ */
+export interface BottoService {
+  // Connection
+
+  /** Current state for a window that has just loaded. Live changes follow as events. */
+  snapshot(): Promise<ServiceSnapshot>;
+  /** Connects to the local engine. `pairAgain` drops the saved pairing first. */
+  connect(options?: { readonly pairAgain?: boolean }): Promise<void>;
+  disconnect(): Promise<void>;
+
+  // Spaces
+
+  /** Selects a Space and opens its conversation; null shows the new-Space page. */
+  selectSpace(spaceId: string | null): Promise<Conversation | null>;
+  /** Creates a Space. Without a title, T3 names it from the first message. */
+  createSpace(options?: { readonly title?: string }): Promise<Space>;
+  renameSpace(spaceId: string, title: string): Promise<void>;
+  setSpacePinned(spaceId: string, pinned: boolean): Promise<void>;
+  setSpaceArchived(spaceId: string, archived: boolean): Promise<void>;
+  markSpaceRead(spaceId: string): Promise<void>;
+  /** Sets the Space's own model. */
+  setSpaceModel(spaceId: string, model: ModelOption): Promise<void>;
+
+  // Conversation
+
+  /** Sends a message with already uploaded attachments. */
+  send(input: {
+    readonly spaceId: string;
+    readonly text: string;
+    readonly attachments: readonly Attachment[];
+    /** The model for this turn; the Space's or bot's model otherwise. */
+    readonly model?: ModelOption;
+  }): Promise<void>;
+  /** Stops the running turn. */
+  stop(spaceId: string): Promise<void>;
+  /** Uploads a file for a later send. Images up to 10 MiB, other files up to the attachment limit. */
+  uploadAttachment(input: {
+    readonly spaceId: string;
+    readonly name: string;
+    readonly mimeType: string;
+    readonly data: Uint8Array;
+  }): Promise<Attachment>;
+  downloadAttachment(attachment: Attachment): Promise<DownloadedFile>;
+  respondToRequest(input: {
+    readonly spaceId: string;
+    readonly requestId: string;
+    readonly response: RequestResponse;
+  }): Promise<void>;
+
+  // Bot setup, name and look
+
+  setUpBot(input: { readonly name: string; readonly face: BotFace }): Promise<Bot>;
+  renameBot(name: string): Promise<Bot>;
+  setLook(choice: LookChoice): Promise<Bot>;
+
+  // Bot brain: personality (soul), memory and skills
+
+  loadBrain(): Promise<BotBrain>;
+  /**
+   * Saves the personality. With `expected`, the save succeeds only while the
+   * host still holds that text, and otherwise rejects with code `conflict`.
+   */
+  saveSoul(markdown: string, options?: { readonly expected?: string }): Promise<void>;
+  /** Saves memory, with the same expected-text rule as `saveSoul`. */
+  saveMemory(markdown: string, options?: { readonly expected?: string }): Promise<void>;
+  readSkill(relativePath: string): Promise<string>;
+
+  // Outputs
+
+  listOutputs(): Promise<readonly OutputFile[]>;
+  downloadOutput(relativePath: string): Promise<DownloadedFile>;
+
+  // Routines
+
+  listRoutines(): Promise<readonly Routine[]>;
+  createRoutine(input: {
+    readonly name: string;
+    readonly prompt: string;
+    readonly schedule: RoutineSchedule;
+  }): Promise<Routine>;
+  setRoutineEnabled(routineId: string, enabled: boolean): Promise<void>;
+  deleteRoutine(routineId: string): Promise<void>;
+
+  // Workflow routines
+
+  /** Empty when the host cannot run workflow routines. */
+  listWorkflowRoutines(): Promise<readonly WorkflowRoutine[]>;
+  proposeWorkflowRoutine(input: {
+    readonly name: string;
+    readonly prompt: string;
+    readonly schedule: RoutineSchedule;
+    readonly spaceId: string;
+  }): Promise<WorkflowRoutineProposal>;
+  turnOnWorkflowRoutine(proposal: WorkflowRoutineProposal): Promise<WorkflowRoutine>;
+  setWorkflowRoutineEnabled(routineId: string, enabled: boolean): Promise<WorkflowRoutine>;
+  deleteWorkflowRoutine(routineId: string): Promise<void>;
+  /** Recent runs in a Space. Changes for the selected Space follow as events. */
+  listWorkflowRoutineActivity(spaceId: string): Promise<readonly WorkflowRoutineActivity[]>;
+  answerWorkflowRoutineQuestion(question: WorkflowRoutineQuestion, choice: string): Promise<void>;
+
+  // Providers and models
+
+  /** Asks the engine to look for model providers on this Mac. */
+  checkProviders(): Promise<readonly ProviderStatus[]>;
+  listModels(): Promise<readonly ModelOption[]>;
+  /** Sets the bot's default model; null returns to automatic. */
+  setDefaultModel(model: ModelOption | null): Promise<Bot>;
+
+  /** Live changes. Returns a function that stops delivery. */
+  subscribe(listener: (event: BottoEvent) => void): () => void;
+}
+
+/** One live change. Each carries the whole new value, never a patch. */
+export type BottoEvent =
+  | { readonly type: "connection"; readonly connection: Connection }
+  | { readonly type: "bot"; readonly bot: Bot | null }
+  | { readonly type: "spaces"; readonly spaces: readonly Space[] }
+  | { readonly type: "selection"; readonly spaceId: string | null }
+  /** The selected Space's conversation changed. */
+  | { readonly type: "conversation"; readonly conversation: Conversation }
+  /** The selected Space's workflow routine runs changed. */
+  | {
+      readonly type: "workflowRoutineActivity";
+      readonly spaceId: string;
+      readonly activity: readonly WorkflowRoutineActivity[];
+    };
+
+export type BottoEventType = BottoEvent["type"];
+
+export type BottoServiceErrorCode =
+  /** Not connected, or the connection ended during the call. */
+  | "disconnected"
+  /** The host may have applied the change. Do not replay it (ADR 0005). */
+  | "uncertain"
+  /** An expected-text save found different text on the host. */
+  | "conflict"
+  /** The Space, file, routine or request no longer exists. */
+  | "notFound"
+  /** The input breaks a rule, such as an attachment over its limit. */
+  | "invalid"
+  /** The host cannot do this, such as workflow routines on an older engine. */
+  | "unavailable"
+  /** Anything else. `message` says what happened in plain words. */
+  | "failed";
+
+export interface BottoServiceErrorInfo {
+  readonly code: BottoServiceErrorCode;
+  readonly message: string;
+  /** For `conflict`: the text the host holds now. */
+  readonly currentText?: string;
+}
+
+export class BottoServiceError extends Error implements BottoServiceErrorInfo {
+  readonly code: BottoServiceErrorCode;
+  readonly currentText?: string;
+
+  constructor(info: BottoServiceErrorInfo) {
+    super(info.message);
+    this.name = "BottoServiceError";
+    this.code = info.code;
+    if (info.currentText !== undefined) this.currentText = info.currentText;
+  }
+
+  static is(value: unknown, code?: BottoServiceErrorCode): value is BottoServiceError {
+    return value instanceof BottoServiceError && (code === undefined || value.code === code);
+  }
+
+  toInfo(): BottoServiceErrorInfo {
+    return this.currentText === undefined
+      ? { code: this.code, message: this.message }
+      : { code: this.code, message: this.message, currentText: this.currentText };
+  }
+}
+
+/** The request-response operations, everything but `subscribe`. */
+export type BottoServiceMethod = Exclude<keyof BottoService, "subscribe">;
+
+/**
+ * Every request-response operation, in contract order. `satisfies` makes
+ * typecheck fail when an operation is added to `BottoService` but not here,
+ * so the bridge can never silently miss one.
+ */
+export const bottoServiceMethods = Object.keys({
+  snapshot: true,
+  connect: true,
+  disconnect: true,
+  selectSpace: true,
+  createSpace: true,
+  renameSpace: true,
+  setSpacePinned: true,
+  setSpaceArchived: true,
+  markSpaceRead: true,
+  setSpaceModel: true,
+  send: true,
+  stop: true,
+  uploadAttachment: true,
+  downloadAttachment: true,
+  respondToRequest: true,
+  setUpBot: true,
+  renameBot: true,
+  setLook: true,
+  loadBrain: true,
+  saveSoul: true,
+  saveMemory: true,
+  readSkill: true,
+  listOutputs: true,
+  downloadOutput: true,
+  listRoutines: true,
+  createRoutine: true,
+  setRoutineEnabled: true,
+  deleteRoutine: true,
+  listWorkflowRoutines: true,
+  proposeWorkflowRoutine: true,
+  turnOnWorkflowRoutine: true,
+  setWorkflowRoutineEnabled: true,
+  deleteWorkflowRoutine: true,
+  listWorkflowRoutineActivity: true,
+  answerWorkflowRoutineQuestion: true,
+  checkProviders: true,
+  listModels: true,
+  setDefaultModel: true,
+} satisfies Record<BottoServiceMethod, true>) as readonly BottoServiceMethod[];
+
+export function isBottoServiceMethod(value: unknown): value is BottoServiceMethod {
+  return typeof value === "string" && (bottoServiceMethods as readonly string[]).includes(value);
+}

@@ -1,0 +1,292 @@
+import type {
+  Bot,
+  BotBrain,
+  Conversation,
+  ModelOption,
+  OutputFile,
+  ProviderStatus,
+  Routine,
+  Space,
+} from "../contract/model.ts";
+
+/** Which starting world the fake holds. */
+export type FakeSeedName =
+  /** A set-up bot with its Main Space and a few Spaces. */
+  | "default"
+  /** A fresh install: connected, no bot set up yet, no Spaces. */
+  | "fresh";
+
+export interface FakeSeed {
+  readonly bot?: Bot;
+  readonly spaces: readonly Space[];
+  readonly conversations: readonly Conversation[];
+  readonly brain: BotBrain;
+  readonly skills: Readonly<Record<string, string>>;
+  readonly outputs: readonly (OutputFile & { readonly text: string })[];
+  readonly routines: readonly Routine[];
+  readonly providers: readonly ProviderStatus[];
+  readonly models: readonly ModelOption[];
+}
+
+const at = (minutesAgo: number): string =>
+  new Date(Date.UTC(2026, 10, 29, 12, 0) - minutesAgo * 60_000).toISOString();
+
+const models: readonly ModelOption[] = [
+  {
+    id: "claude:opus",
+    providerInstanceId: "claude",
+    providerName: "Claude",
+    modelId: "claude-opus",
+    label: "Claude Opus",
+  },
+  {
+    id: "codex:gpt",
+    providerInstanceId: "codex",
+    providerName: "Codex",
+    modelId: "gpt-codex",
+    label: "GPT Codex",
+  },
+];
+
+const providers: readonly ProviderStatus[] = [
+  { id: "claude", driver: "claudeAgent", state: "ready" },
+  { id: "codex", driver: "codex", state: "needsSignIn" },
+];
+
+const brain: BotBrain = {
+  soulMarkdown: "# Pip\n\nWarm, brief and practical. Asks before doing anything irreversible.\n",
+  memoryMarkdown: "- Prefers metric units.\n- Planning a trip to Lisbon in March.\n",
+  skills: ["skills/trip-planner/SKILL.md", "skills/weekly-review/SKILL.md"],
+  workspaceRoot: "/Users/fake/.botto/t3-server/workspaces/pip",
+};
+
+const skills: Readonly<Record<string, string>> = {
+  "skills/trip-planner/SKILL.md": "# Trip planner\n\nBuild day-by-day plans with travel times.\n",
+  "skills/weekly-review/SKILL.md": "# Weekly review\n\nSummarize the week every Friday.\n",
+};
+
+export const mainSpaceId = "thread-main";
+
+function space(fields: Partial<Space> & Pick<Space, "id" | "title">): Space {
+  return {
+    isMain: false,
+    isPinned: false,
+    isArchived: false,
+    isUnread: false,
+    status: "idle",
+    preview: "",
+    hasMessages: true,
+    ...fields,
+  };
+}
+
+const defaultSeed: FakeSeed = {
+  bot: {
+    id: "project-pip",
+    name: "Pip",
+    description: "A helpful bot.",
+    status: "waiting",
+    appearance: { shape: "squircle", color: "teal", custom: true, imageKind: "shape" },
+    lookRevision: 1,
+    defaultModel: { providerInstanceId: "claude", model: "claude-opus" },
+    mainSpaceId,
+  },
+  spaces: [
+    space({
+      id: mainSpaceId,
+      title: "Pip",
+      isMain: true,
+      preview: "Morning! Your Lisbon flights are on hold until Friday.",
+      updatedAt: at(5),
+    }),
+    space({
+      id: "thread-lisbon",
+      title: "Lisbon trip",
+      isPinned: true,
+      preview: "Day 2 could start at the Alfama viewpoints.",
+      updatedAt: at(40),
+    }),
+    space({
+      id: "thread-garden",
+      title: "Garden plan",
+      isUnread: true,
+      status: "waiting",
+      preview: "May I order the seed trays?",
+      updatedAt: at(90),
+    }),
+    space({
+      id: "thread-taxes",
+      title: "Tax documents",
+      preview: "All twelve receipts are filed.",
+      updatedAt: at(60 * 26),
+    }),
+    space({
+      id: "thread-old",
+      title: "Old ideas",
+      isArchived: true,
+      preview: "Saved for later.",
+      updatedAt: at(60 * 24 * 12),
+    }),
+  ],
+  conversations: [
+    {
+      spaceId: mainSpaceId,
+      messages: [
+        { id: "main-1", role: "user", text: "Good morning!", timestamp: at(6), attachments: [] },
+        {
+          id: "main-2",
+          role: "assistant",
+          text: "Morning! Your Lisbon flights are on hold until Friday.",
+          timestamp: at(5),
+          attachments: [],
+        },
+      ],
+      hasEarlierMessages: false,
+      pendingRequests: [],
+      queuedMessages: [],
+      isWorking: false,
+    },
+    {
+      spaceId: "thread-lisbon",
+      messages: [
+        {
+          id: "lisbon-1",
+          role: "user",
+          text: "Plan three days in Lisbon.",
+          timestamp: at(45),
+          attachments: [],
+        },
+        {
+          id: "lisbon-2",
+          role: "assistant",
+          text: "Here is a first plan. Day 2 could start at the Alfama viewpoints.",
+          timestamp: at(40),
+          attachments: [
+            { name: "lisbon-plan.md", path: "outputs/lisbon-plan.md", mimeType: "text/markdown", byteCount: 64 },
+          ],
+        },
+      ],
+      hasEarlierMessages: true,
+      pendingRequests: [],
+      queuedMessages: [],
+      isWorking: false,
+    },
+    {
+      spaceId: "thread-garden",
+      messages: [
+        {
+          id: "garden-1",
+          role: "user",
+          text: "Help me start tomatoes from seed.",
+          timestamp: at(95),
+          attachments: [],
+        },
+        {
+          id: "garden-2",
+          role: "assistant",
+          text: "May I order the seed trays?",
+          timestamp: at(90),
+          attachments: [],
+        },
+      ],
+      hasEarlierMessages: false,
+      pendingRequests: [
+        {
+          id: "request-trays",
+          kind: "approval",
+          title: "Order seed trays",
+          detail: "Spend $18 at the garden store.",
+          choices: [
+            { id: "accept", label: "Allow" },
+            { id: "decline", label: "Decline" },
+          ],
+        },
+      ],
+      queuedMessages: [],
+      isWorking: false,
+    },
+    {
+      spaceId: "thread-taxes",
+      messages: [
+        {
+          id: "taxes-1",
+          role: "assistant",
+          text: "All twelve receipts are filed.",
+          timestamp: at(60 * 26),
+          attachments: [],
+        },
+      ],
+      hasEarlierMessages: false,
+      pendingRequests: [],
+      queuedMessages: [],
+      isWorking: false,
+    },
+    {
+      spaceId: "thread-old",
+      messages: [
+        {
+          id: "old-1",
+          role: "assistant",
+          text: "Saved for later.",
+          timestamp: at(60 * 24 * 12),
+          attachments: [],
+        },
+      ],
+      hasEarlierMessages: false,
+      pendingRequests: [],
+      queuedMessages: [],
+      isWorking: false,
+    },
+  ],
+  brain,
+  skills,
+  outputs: [
+    {
+      name: "lisbon-plan.md",
+      relativePath: "outputs/lisbon-plan.md",
+      mimeType: "text/markdown",
+      text: "# Lisbon\n\n- Day 1: Baixa\n- Day 2: Alfama\n- Day 3: Belém\n",
+    },
+    {
+      name: "chart.html",
+      relativePath: "outputs/chart.html",
+      mimeType: "text/html",
+      text: "<!doctype html><title>Chart</title><p>Rainfall by month</p>",
+    },
+  ],
+  routines: [
+    {
+      id: "routine-review",
+      name: "Weekly review",
+      prompt: "Summarize my week.",
+      schedule: { hour: 17, minute: 0, days: [5] },
+      enabled: true,
+      nextRunAt: "2026-12-04T17:00:00.000Z",
+    },
+  ],
+  providers,
+  models,
+};
+
+const freshSeed: FakeSeed = {
+  spaces: [],
+  conversations: [],
+  brain: { soulMarkdown: "", memoryMarkdown: "", skills: [], workspaceRoot: brain.workspaceRoot },
+  skills: {},
+  outputs: [],
+  routines: [],
+  providers: [
+    { id: "claude", driver: "claudeAgent", state: "needsSignIn" },
+    { id: "codex", driver: "codex", state: "notInstalled" },
+  ],
+  models: [],
+};
+
+export const fakeSeeds: Readonly<Record<FakeSeedName, FakeSeed>> = {
+  default: defaultSeed,
+  fresh: freshSeed,
+};
+
+export function isFakeSeedName(value: unknown): value is FakeSeedName {
+  return typeof value === "string" && Object.hasOwn(fakeSeeds, value);
+}
