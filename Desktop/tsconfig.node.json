@@ -2,7 +2,8 @@
   // Main process, preload, platform seam, the fake, tests and tool configs.
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "types": ["node"]
+    "types": ["node"],
+    "resolveJsonModule": true
   },
   "include": [
     "src/contract/**/*.ts",
@@ -10,6 +11,9 @@
     "src/main/**/*.ts",
     "src/platform/**/*.ts",
     "src/preload/**/*.ts",
+    // DOM-free avatar logic and its tests.
+    "src/ui/avatar/activity*.ts",
+    "src/ui/avatar/catalog*.ts",
     "*.config.ts"
   ]
 }

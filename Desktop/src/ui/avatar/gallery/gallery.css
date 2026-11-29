@@ -1,0 +1,56 @@
+/* A plain, fixed page so screenshots compare pixel for pixel. */
+:root {
+  color-scheme: light;
+  font: 13px/1.4 system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  background: #ffffff;
+  color: #1a1a1a;
+}
+
+main {
+  padding: 16px;
+}
+
+.gallery-sheet table {
+  border-collapse: collapse;
+  margin-bottom: 24px;
+}
+
+.gallery-sheet th,
+.gallery-sheet td {
+  padding: 4px 8px;
+  text-align: center;
+  font-weight: normal;
+}
+
+.gallery-sheet th[scope="row"] {
+  text-align: left;
+}
+
+.gallery-compare .grid {
+  display: grid;
+  grid-template-columns: repeat(8, max-content);
+  gap: 8px;
+  width: max-content;
+  margin-bottom: 16px;
+}
+
+.gallery-compare .cell {
+  padding: 4px;
+}
+
+.gallery-many ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.gallery-many li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+}

@@ -1,0 +1,6 @@
+/* Layout only. The design system (W7) owns any frame, background or spacing around an avatar. */
+.botto-avatar {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+}

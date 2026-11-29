@@ -1,5 +1,6 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "electron-vite";
+import { resolve } from "node:path";
 
 export default defineConfig({
   main: {
@@ -18,6 +19,15 @@ export default defineConfig({
   renderer: {
     root: "src/renderer",
     plugins: [react()],
-    build: { modulePreload: { polyfill: false } },
+    build: {
+      modulePreload: { polyfill: false },
+      rolldownOptions: {
+        input: {
+          index: resolve(import.meta.dirname, "src/renderer/index.html"),
+          // The avatar gallery: a contact sheet and the layouts the avatar checks compare.
+          "avatar-gallery": resolve(import.meta.dirname, "src/renderer/avatar-gallery.html"),
+        },
+      },
+    },
   },
 });

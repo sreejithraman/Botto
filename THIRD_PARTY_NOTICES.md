@@ -62,6 +62,14 @@ and retained in [scripts/avatar-engine/upstream/LICENSE](scripts/avatar-engine/u
 pinned build tool. [build.py](scripts/avatar-engine/build.py) reproducibly builds
 the engine bundle and canonical resting previews. No engine code downloads at runtime.
 
+Botto Desktop draws avatars with the published `open-bot-avatar` npm package,
+version **0.5.2**, pinned in `Desktop/package-lock.json` and bundled into the
+app. Its placeholder catalog, `Desktop/src/ui/avatar/catalog.json`, copies the
+package's examples and the repository's `gallery/` definitions and colors at
+commit `e10afe49d46da8ffcc6545f5d6e8ba1de4ea8c5d`. Both are copyright (c) 2026
+Dominik Scholz under the same MIT License in
+[LICENSES/OpenBotAvatar.txt](LICENSES/OpenBotAvatar.txt).
+
 Inline Mermaid diagrams use the bundled official **Pele 1.9.0** distribution,
 upstream commit `e7f092a4de147cc32210913c20e36eaa5fcd0ef1`.
 [Pele](https://github.com/obsidianmd/pele) is copyright (c) 2026 kepano, under
