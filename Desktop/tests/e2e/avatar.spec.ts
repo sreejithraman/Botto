@@ -170,11 +170,11 @@ test.describe("bot avatar", () => {
     }
   });
 
-  // Count animation-frame requests per frame before the page's scripts run.
-  const countFrameRequests = (page: Page) =>
+  // Count and time animation-frame callbacks, before the page's scripts run.
+  const instrumentFrames = (page: Page) =>
     page.addInitScript(() => {
       const original = window.requestAnimationFrame.bind(window);
-      // How many frame callbacks are asked for, and how long each one runs: the engine's per-frame work.
+      // How many frame callbacks are asked for, and how long each one's JavaScript runs.
       const stats = { requests: 0, work: [] as number[] };
       (window as unknown as { avatarFrameStats: typeof stats }).avatarFrameStats = stats;
       window.requestAnimationFrame = (callback) => {
@@ -192,14 +192,20 @@ test.describe("bot avatar", () => {
       };
     });
 
+  /** Engine work below this, in milliseconds, is a tick that only checked the time. */
+  const drawingTickMs = 0.2;
+
   /**
    * Over three seconds: frame intervals, animation-frame requests per frame, and
-   * how long frame callbacks run. Callback time is the avatars' own cost; frame
-   * intervals also carry the machine's scheduling, which is noisy on shared CI.
+   * how long the engine's frame JavaScript runs on ticks that draw. Faces under
+   * 128 px draw at 30 fps while the loop ticks at the display's rate, so ticks
+   * that only check the time are left out of the work figures. Frame intervals
+   * also carry layout, paint and the machine's scheduling, which is noisy on
+   * shared CI.
    */
   async function frameStats(page: Page) {
     await page.waitForTimeout(1000);
-    return page.evaluate(async () => {
+    return page.evaluate(async (drawingTickMs) => {
       const stats = (window as unknown as { avatarFrameStats: { requests: number; work: number[] } }).avatarFrameStats;
       const intervals: number[] = [];
       const before = stats.requests;
@@ -218,34 +224,35 @@ test.describe("bot avatar", () => {
         requestAnimationFrame(step);
       });
       const frames = intervals.length;
-      const work = stats.work.slice(workBefore);
+      const work = stats.work.slice(workBefore).filter((ms) => ms > drawingTickMs);
+      // Undefined when nothing drew, which fails any limit rather than passing it.
       const at = (values: number[], share: number) => [...values].sort((a, b) => a - b)[Math.floor(values.length * share)]!;
       return {
         frames,
         requestsPerFrame: (stats.requests - before) / frames,
+        drawingTicks: work.length,
         median: at(intervals, 0.5),
         p95: at(intervals, 0.95),
         workMedian: at(work, 0.5),
         workP95: at(work, 0.95),
         workMax: Math.max(...work),
       };
-    });
+    }, drawingTickMs);
   }
 
   /**
-   * On real hardware, the avatars' own frame work stays under one 60 Hz frame
-   * (16.7 ms) at the 95th percentile, frames arrive at the display's rate, and
-   * nothing stalls. Shared CI runners time the same code 3 to 4 times slower
-   * and swing by half between runs (frame work 12 to 18 ms at the 95th
-   * percentile where a Mac measures 4 to 5 ms), so CI records these numbers and
-   * checks only what doesn't depend on the machine: one frame loop and the
-   * texture cap.
+   * On real hardware, the engine's JavaScript on ticks that draw stays under one
+   * 60 Hz frame (16.7 ms) at the 95th percentile, the median frame takes under
+   * 20 ms, and fewer than 1 in 20 frames takes over 40 ms (a 120 Hz Mac measures
+   * about 5, 8 and 10 ms). Shared CI runners are several times slower and swing
+   * widely between runs, so CI records these numbers and checks only what
+   * doesn't depend on the machine: one frame loop and the texture cap.
    */
   function expectResponsive(result: Awaited<ReturnType<typeof frameStats>>) {
     if (process.env["CI"]) return;
     expect(result.workP95, JSON.stringify(result)).toBeLessThan(1000 / 60);
     expect(result.median, JSON.stringify(result)).toBeLessThan(20);
-    expect(result.p95, JSON.stringify(result)).toBeLessThan(100);
+    expect(result.p95, JSON.stringify(result)).toBeLessThan(40);
   }
 
   async function allOnScreen(page: Page, count: number) {
@@ -257,7 +264,7 @@ test.describe("bot avatar", () => {
   }
 
   test("many live avatars share one frame loop and keep the window responsive", async ({ page }, testInfo) => {
-    await countFrameRequests(page);
+    await instrumentFrames(page);
     await page.goto(`${gallery}?mode=many&count=120&size=32`);
     await allOnScreen(page, 120);
     const result = await frameStats(page);
@@ -277,7 +284,7 @@ test.describe("bot avatar", () => {
     await allOnScreen(page, 24);
     await expect(page.locator('.botto-avatar[data-finish="flat"]')).toHaveCount(24);
 
-    await countFrameRequests(page);
+    await instrumentFrames(page);
     // The most animating textured faces ever in the page, even for one frame.
     await page.addInitScript(() => {
       const seen = { most: 0 };
