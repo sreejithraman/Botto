@@ -1,8 +1,7 @@
 import { stateOptions } from './states';
-import { validateAvatar } from './upstream/validate.js';
-import { avatarFrame, preparedVolume } from './upstream/render.js';
+import { avatarFrame, createAnimator, validateAvatar } from './upstream/index.js';
+import { preparedVolume } from './upstream/render.js';
 import { parsePath, flattenPath } from './upstream/path.js';
-import { createAnimator } from './upstream/animator.js';
 
 // Only the pinned engine is executable. Definition strings are always parsed as data.
 const prepared = new Map<string, any>();

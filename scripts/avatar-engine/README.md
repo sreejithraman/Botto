@@ -1,45 +1,42 @@
 # Open Bot Avatar engine
 
-`upstream/` contains unchanged DOM-free source from Open Bot Avatar revision
-`3a5119877844165eebafe57d3100da475f67d0a8`. `UPSTREAM.json` records its hashes
-and the pinned bundler version. Preserve the bundled MIT license.
+`upstream/` holds the unchanged JavaScript from the published npm package
+`open-bot-avatar` 0.5.2. `UPSTREAM.json` records the tarball, each file's hash
+and the pinned esbuild version. Keep the bundled MIT license with it.
 
-`bridge.ts` passes definitions as data to the canonical validator and renderer.
-It prepares vector paths once, transfers only numeric frame changes, and bounds
-its registration and animator caches. Generated cross-sections use the engine's
-own polyline coordinates; the original body retains exact curves and arcs.
+`build.py` makes two bundles in `Sources/BottoCore/Resources/`:
 
-Bridge errors distinguish explicit validator rejections (`invalidDefinition`)
-from renderer exceptions (`renderer`). Swift preserves rejection diagnostics and
-maps renderer failures to `invalidFrame`, allowing bounded recovery of the same
-character. A rendering exception must never permanently reject its definition.
+- `OpenBotAvatarEngine.js` comes from the DOM-free entry, through `bridge.ts`. JavaScriptCore runs it to validate definitions and produce frames, which Botto paints natively.
+- `OpenBotAvatarMaterial.js` comes from the DOM entry with the fluffy and glass materials, through `material.ts`.
 
-The premade catalog starts from Botto's earlier contours from `3729934` in
-`App/Design/BotAvatarGeometry.swift`. Overlapping ellipse parts are joined into
-single outlines and fitted to the spec's safe area. Later visual tuning keeps
-the first canonical hexagon, rounds the triangle with tangent circular arcs and
-enlarges the cloud's center puff. The cloud is mirrored so its larger side puff
-sits on the right. Shape IDs, colors and eye definitions stay independent of
-those contours. Regenerate resting frames after editing
-`AvatarPresetDefinitions.json`.
+`states.ts` adds Botto's own states (asking, sleeping and replying) on top of the
+engine's, each with a stable fallback.
 
-Regenerate the local JavaScriptCore bundle and canonical resting preset frames:
+`bridge.ts` passes definitions as data to the engine's validator and renderer.
+
+Bridge errors tell an explicit validator rejection (`invalidDefinition`) apart
+from a renderer exception (`renderer`). Swift keeps the rejection's diagnostics
+and maps a renderer failure to `invalidFrame`, so the same character can
+recover. A rendering exception must never reject its definition for good.
+
+Resting preview frames come from the preset catalog in
+`Sources/BottoCore/Resources/`. Rebuild them after editing that catalog.
+
+Rebuild the bundles and resting frames, or check that they are current:
 
 ```sh
 python3 scripts/avatar-engine/build.py
 python3 scripts/avatar-engine/build.py --check
 ```
 
-The build uses Node/npm and pinned esbuild 0.28.2. No Node, network, DOM or
-external JavaScript is used by the app. Preset previews contain only the paths
-their resting frame uses; the actor prepares complete paths before live frames.
+Building needs Node and npm.
 
-Regenerate independent Node reference fixtures for the Swift bridge checks:
+Regenerate the Node reference fixtures for the Swift bridge checks:
 
 ```sh
 node --experimental-strip-types scripts/avatar-engine/reference.ts
 swift test --filter OpenBotAvatarEngineTests
 ```
 
-The references call the unchanged engine directly, independently of the bridge.
-They include fixed moods and side turns, projected eye visibility and happy arcs.
+The references call the unchanged engine directly, without the bridge, so they
+check the bridge independently.
