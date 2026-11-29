@@ -31,6 +31,9 @@ export function useServiceSnapshot(): {
         setState({ snapshot: queued.reduce(applyEvent, snapshot), loaded: true });
       },
       (error: unknown) => {
+        // Without a snapshot there is nothing to apply events to; stop collecting them.
+        pending = undefined;
+        unsubscribe();
         setState((current) => ({ ...current, error: error instanceof Error ? error.message : String(error) }));
       },
     );

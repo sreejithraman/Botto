@@ -104,7 +104,8 @@ jobs:
           retention-days: 7
 
   desktop:
-    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    # A native-only diagnostic run skips the desktop app.
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && inputs.native_test == ''
     runs-on: macos-latest
     timeout-minutes: 20
     defaults:
@@ -119,6 +120,10 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: Desktop/package-lock.json
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/Library/Caches/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Desktop/package-lock.json') }}
       - name: Install
         run: npm ci
       - name: Typecheck
@@ -128,6 +133,10 @@ jobs:
       - name: Playwright on the fake service
         run: npm run test:e2e
       - name: Package and launch
+        env:
+          # electron-builder skips all signing on PR builds. This job holds no signing
+          # secrets; the package needs its ad-hoc signature to launch on Apple Silicon.
+          CSC_FOR_PULL_REQUEST: 'true'
         run: |
           npm run package
           npm run package:smoke
@@ -155,6 +164,8 @@ jobs:
           TOOLING_RESULT: ${{ needs.tooling.result }}
           NATIVE_RESULT: ${{ needs.native.result }}
           DESKTOP_RESULT: ${{ needs.desktop.result }}
+          NATIVE_DIAGNOSTIC: ${{ inputs.native_test != '' }}
         run: |
+          if [[ "$NATIVE_DIAGNOSTIC" == true && "$DESKTOP_RESULT" == skipped ]]; then DESKTOP_RESULT=success; fi
           printf 'Core: %s; tooling: %s; native: %s; desktop: %s\n' "$CORE_RESULT" "$TOOLING_RESULT" "$NATIVE_RESULT" "$DESKTOP_RESULT"
           [[ "$CORE_RESULT" == success && "$TOOLING_RESULT" == success && "$NATIVE_RESULT" == success && "$DESKTOP_RESULT" == success ]]

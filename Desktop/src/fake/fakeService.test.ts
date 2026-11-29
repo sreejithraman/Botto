@@ -86,6 +86,74 @@ describe("FakeBottoService", () => {
     }
   });
 
+  it("stops only the Space it is asked to stop", async () => {
+    vi.useFakeTimers();
+    try {
+      const service = new FakeBottoService({ now, replyDelayMs: 100 });
+      await service.send({ spaceId: "thread-lisbon", text: "More ideas?", attachments: [] });
+      await service.send({ spaceId: "thread-taxes", text: "Any refunds?", attachments: [] });
+      await service.stop("thread-taxes");
+      await vi.advanceTimersByTimeAsync(100);
+      const { spaces } = await service.snapshot();
+      expect(spaces.find((space) => space.id === "thread-lisbon")).toMatchObject({ status: "idle", preview: "You said: More ideas?" });
+      expect(spaces.find((space) => space.id === "thread-taxes")).toMatchObject({ status: "idle", preview: "Any refunds?" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("queues a message sent while a turn runs, then answers it", async () => {
+    vi.useFakeTimers();
+    try {
+      const service = new FakeBottoService({ now, replyDelayMs: 100 });
+      await service.selectSpace(mainSpaceId);
+      await service.send({ spaceId: mainSpaceId, text: "First", attachments: [] });
+      await service.send({ spaceId: mainSpaceId, text: "Second", attachments: [] });
+      let { conversation } = await service.snapshot();
+      expect(conversation?.queuedMessages.map((message) => message.text)).toEqual(["Second"]);
+
+      await vi.advanceTimersByTimeAsync(100);
+      ({ conversation } = await service.snapshot());
+      expect(conversation?.isWorking).toBe(true);
+      expect(conversation?.queuedMessages).toEqual([]);
+      expect(conversation?.messages.slice(-2).map((message) => message.text)).toEqual(["You said: First", "Second"]);
+
+      await vi.advanceTimersByTimeAsync(100);
+      ({ conversation } = await service.snapshot());
+      expect(conversation?.isWorking).toBe(false);
+      expect(conversation?.messages.at(-1)?.text).toBe("You said: Second");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("refuses to send to an archived Space", async () => {
+    const service = new FakeBottoService({ now });
+    const error = await rejection(service.send({ spaceId: "thread-old", text: "Hello?", attachments: [] }));
+    expect(error.code).toBe("invalid");
+  });
+
+  it("names an untitled Space from its first message", async () => {
+    const service = new FakeBottoService({ now });
+    const created = await service.createSpace();
+    await service.send({ spaceId: created.id, text: "Plan a picnic\nfor Saturday", attachments: [] });
+    expect((await service.snapshot()).spaces.find((space) => space.id === created.id)?.title).toBe("Plan a picnic");
+  });
+
+  it("drops pending replies when the connection ends", async () => {
+    vi.useFakeTimers();
+    try {
+      const service = new FakeBottoService({ now, replyDelayMs: 100 });
+      await service.send({ spaceId: mainSpaceId, text: "Hi", attachments: [] });
+      await service.disconnect();
+      const events = record(service);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(events).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("marks a reply unread in a Space that isn't open", async () => {
     const service = new FakeBottoService({ now });
     service.receiveReply("thread-taxes", "Your refund arrived.");
@@ -152,6 +220,8 @@ describe("FakeBottoService", () => {
   it("manages routines and workflow routines", async () => {
     const service = new FakeBottoService({ now });
     const routine = await service.createRoutine({ name: "Plants", prompt: "Water reminder", schedule: { hour: 8, minute: 0, days: [1] } });
+    // A routine without a Space gets its own, named after it.
+    expect((await service.snapshot()).spaces.find((space) => space.id === routine.spaceId)?.title).toBe("Plants");
     await service.setRoutineEnabled(routine.id, false);
     expect((await service.listRoutines()).find((candidate) => candidate.id === routine.id)?.enabled).toBe(false);
     await service.deleteRoutine(routine.id);

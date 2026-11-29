@@ -44,7 +44,10 @@ export interface BottoDesktopBridge {
   openExternal(url: string): Promise<ServiceResult<void>>;
   /** Asks where to save a file and saves it. False when the person cancels. */
   saveFile(file: DownloadedFile): Promise<ServiceResult<{ readonly saved: boolean }>>;
-  /** Opens a file in its default app, from a private temporary copy. */
+  /**
+   * Opens a document, image or media file in its default app, from a private
+   * temporary copy. Refuses kinds that could run code or load the web.
+   */
   openFile(file: DownloadedFile): Promise<ServiceResult<void>>;
   /** Opens the system terminal, for provider sign-in commands. */
   openTerminal(): Promise<ServiceResult<void>>;

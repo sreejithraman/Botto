@@ -56,7 +56,13 @@ export function serveApp(root: string): void {
   const base = resolve(root);
   protocol.handle(appScheme, async (request) => {
     const url = new URL(request.url);
-    const file = resolve(base, `.${decodeURIComponent(url.pathname)}`);
+    let pathname: string;
+    try {
+      pathname = decodeURIComponent(url.pathname);
+    } catch {
+      return new Response("Not found", { status: 404 });
+    }
+    const file = resolve(base, `.${pathname}`);
     const inside = relative(base, file);
     if (url.host !== "app" || inside.startsWith("..") || inside.startsWith(sep) || request.method !== "GET") {
       return new Response("Not found", { status: 404 });

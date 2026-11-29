@@ -82,7 +82,10 @@ export class FakeBottoService implements BottoService, FakeControls {
   private workflowActivity = new Map<string, WorkflowRoutineActivity[]>();
   private providers: ProviderStatus[] = [];
   private models: ModelOption[] = [];
-  private replies = new Set<ReturnType<typeof setTimeout>>();
+  /** The running turn's pending reply, per Space. */
+  private replies = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Messages waiting for the running turn, with their attachments. */
+  private queued = new Map<string, { id: string; text: string; attachments: readonly Attachment[] }[]>();
 
   constructor(options: FakeOptions = {}) {
     this.replyDelayMs = options.replyDelayMs ?? 400;
@@ -138,6 +141,7 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   async disconnect(): Promise<void> {
     this.take("disconnect");
+    this.cancelReplies();
     this.setConnection({ state: "disconnected" });
   }
 
@@ -224,30 +228,30 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.begin("send");
     const text = input.text.trim();
     if (!text && input.attachments.length === 0) throw invalid("Write a message or attach a file.");
+    if (this.space(input.spaceId).isArchived) throw invalid("Unarchive this Space to send.");
     const conversation = this.conversation(input.spaceId);
-    const timestamp = this.now().toISOString();
-    const message: Message = { id: this.makeID("message"), role: "user", text, timestamp, attachments: input.attachments };
-    this.setConversation({
-      ...conversation,
-      messages: [...conversation.messages, message],
-      isWorking: true,
-      activity: { phase: "thinking", workStartedAt: timestamp, phaseStartedAt: timestamp },
-    });
-    this.updateSpace(input.spaceId, { status: "working", hasMessages: true, preview: text, updatedAt: timestamp });
-    const timer = setTimeout(() => {
-      this.replies.delete(timer);
-      this.reply(input.spaceId, text ? `You said: ${text}` : "Thanks, I have your file.");
-    }, this.replyDelayMs);
-    this.replies.add(timer);
+    if (conversation.isWorking) {
+      // Like T3's queue delivery: the message waits for the running turn.
+      const queued = { id: this.makeID("queued"), text, canEdit: true, isSteering: false, attachments: input.attachments };
+      this.queued.set(input.spaceId, [...(this.queued.get(input.spaceId) ?? []), queued]);
+      this.setConversation({
+        ...conversation,
+        queuedMessages: [...conversation.queuedMessages, { id: queued.id, text, canEdit: true, isSteering: false }],
+      });
+      return;
+    }
+    this.startTurn(input.spaceId, text, input.attachments);
   }
 
   async stop(spaceId: string): Promise<void> {
     this.begin("stop");
     const conversation = this.conversation(spaceId);
-    for (const timer of this.replies) clearTimeout(timer);
-    this.replies.clear();
+    if (!conversation.isWorking) return;
+    clearTimeout(this.replies.get(spaceId));
+    this.replies.delete(spaceId);
     this.setConversation({ ...conversation, isWorking: false, activity: { reaction: "failed" } });
     this.updateSpace(spaceId, { status: "idle" });
+    this.startQueuedTurn(spaceId);
   }
 
   async uploadAttachment(input: {
@@ -416,12 +420,16 @@ export class FakeBottoService implements BottoService, FakeControls {
   }): Promise<Routine> {
     this.begin("createRoutine");
     if (!input.prompt.trim()) throw invalid("A routine needs a prompt.");
+    const name = input.name.trim() || "Routine";
+    // A routine without a Space gets its own, named after it.
+    const space = await this.createSpace({ title: name });
     const routine: Routine = {
       id: this.makeID("routine"),
-      name: input.name.trim() || "Routine",
+      name,
       prompt: input.prompt.trim(),
       schedule: input.schedule,
       enabled: true,
+      spaceId: space.id,
     };
     this.routines = [...this.routines, routine];
     return clone(routine);
@@ -536,8 +544,8 @@ export class FakeBottoService implements BottoService, FakeControls {
   // Internals
 
   private load(seedName: FakeSeedName): void {
-    for (const timer of this.replies) clearTimeout(timer);
-    this.replies.clear();
+    this.cancelReplies();
+    this.queued.clear();
     this.failures.clear();
     const seed = clone(fakeSeeds[seedName]);
     this.connection = { state: this.startsConnected ? "connected" : "disconnected" };
@@ -574,9 +582,61 @@ export class FakeBottoService implements BottoService, FakeControls {
     if (failure) throw new BottoServiceError(failure);
   }
 
+  /** Adds the person's message, starts a turn and schedules the bot's reply. */
+  private startTurn(spaceId: string, text: string, attachments: readonly Attachment[]): void {
+    const conversation = this.conversation(spaceId);
+    const timestamp = this.now().toISOString();
+    const message: Message = { id: this.makeID("message"), role: "user", text, timestamp, attachments };
+    this.setConversation({
+      ...conversation,
+      messages: [...conversation.messages, message],
+      isWorking: true,
+      activity: { phase: "thinking", workStartedAt: timestamp, phaseStartedAt: timestamp },
+    });
+    const space = this.space(spaceId);
+    // T3 names an untitled thread from its first message.
+    const title = space.title === "New thread" && text ? { title: text.split("\n")[0]!.slice(0, 40) } : {};
+    this.updateSpace(spaceId, { ...title, status: "working", hasMessages: true, preview: text, updatedAt: timestamp });
+    this.replies.set(
+      spaceId,
+      setTimeout(() => {
+        this.replies.delete(spaceId);
+        this.reply(spaceId, text ? `You said: ${text}` : "Thanks, I have your file.");
+      }, this.replyDelayMs),
+    );
+  }
+
+  /** Starts the next queued message once a turn ends. */
+  private startQueuedTurn(spaceId: string): void {
+    const [next, ...rest] = this.queued.get(spaceId) ?? [];
+    if (!next) return;
+    this.queued.set(spaceId, rest);
+    const conversation = this.conversation(spaceId);
+    this.setConversation({
+      ...conversation,
+      queuedMessages: conversation.queuedMessages.filter((message) => message.id !== next.id),
+    });
+    this.startTurn(spaceId, next.text, next.attachments);
+  }
+
+  private cancelReplies(): void {
+    for (const timer of this.replies.values()) clearTimeout(timer);
+    this.replies.clear();
+  }
+
   private reply(spaceId: string, text: string): void {
     const conversation = this.conversations.get(spaceId);
     if (!conversation) return;
+    if (this.replies.has(spaceId)) {
+      // A reply from elsewhere, such as a routine, while a turn runs: add it without ending the turn.
+      const timestamp = this.now().toISOString();
+      this.setConversation({
+        ...conversation,
+        messages: [...conversation.messages, { id: this.makeID("message"), role: "assistant", text, timestamp, attachments: [] }],
+      });
+      this.updateSpace(spaceId, { preview: text, updatedAt: timestamp, hasMessages: true, isUnread: spaceId !== this.selectedSpaceId });
+      return;
+    }
     const timestamp = this.now().toISOString();
     this.setConversation({
       ...conversation,
@@ -594,6 +654,7 @@ export class FakeBottoService implements BottoService, FakeControls {
       hasMessages: true,
       isUnread: spaceId !== this.selectedSpaceId,
     });
+    this.startQueuedTurn(spaceId);
   }
 
   private checkExpected(current: string, expected: string | undefined): void {

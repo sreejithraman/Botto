@@ -19,11 +19,16 @@ export interface BridgeHost {
 
 const externalProtocols = new Set(["https:", "http:", "mailto:"]);
 
-/** Files that would run code when opened, which an untrusted bot file must never do. */
-const runnableExtensions = new Set([
-  ".app", ".command", ".sh", ".zsh", ".bash", ".tool", ".terminal", ".scpt", ".applescript",
-  ".workflow", ".action", ".pkg", ".mpkg", ".jar", ".exe", ".bat", ".cmd", ".ps1", ".msi",
-  ".webloc", ".inetloc", ".fileloc", ".url", ".desktop", ".appimage",
+/**
+ * Kinds a bot file may open in its default app: documents, images and media
+ * that don't run code or load the web when opened. HTML and SVG preview only in
+ * the isolated preview (ADR 0004); scripts, apps, archives and installers never open.
+ */
+const openableExtensions = new Set([
+  ".pdf", ".txt", ".md", ".csv", ".tsv", ".json", ".rtf", ".log",
+  ".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".tiff", ".bmp",
+  ".mp3", ".m4a", ".wav", ".aac", ".flac", ".mp4", ".mov", ".m4v",
+  ".docx", ".xlsx", ".pptx", ".pages", ".numbers", ".key", ".odt", ".ods", ".odp",
 ]);
 
 /** Exposes the service and host actions to trusted renderers, and forwards live events. */
@@ -34,11 +39,11 @@ export function exposeBridge(host: BridgeHost): () => void {
     const frame = event.senderFrame;
     return frame !== null && frame.parent === null && host.isAppURL(frame.url);
   };
-  const handle = <T>(channel: string, action: (...args: unknown[]) => Promise<T>) =>
+  const handle = <T>(channel: string, action: (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<T>) =>
     ipcMain.handle(channel, async (event, ...args): Promise<ServiceResult<T>> => {
       if (!trusted(event)) return refuse;
       try {
-        return { ok: true, value: await action(...args) };
+        return { ok: true, value: await action(event, ...args) };
       } catch (error) {
         return { ok: false, error: toErrorInfo(error) };
       }
@@ -47,25 +52,27 @@ export function exposeBridge(host: BridgeHost): () => void {
   ipcMain.handle(ipcChannels.call, (event, method: unknown, args: unknown) =>
     trusted(event) ? dispatchServiceCall(host.service, method, args) : refuse,
   );
-  handle(ipcChannels.openPreview, (request) => host.preview.open(checkPreview(request)));
-  handle(ipcChannels.openExternal, async (raw) => {
+  handle(ipcChannels.openPreview, (_event, request) => host.preview.open(checkPreview(request)));
+  handle(ipcChannels.openExternal, async (_event, raw) => {
     const url = typeof raw === "string" ? URL.parse(raw) : null;
     if (!url || !externalProtocols.has(url.protocol)) throw invalid("Only web and mail links open.");
     await shell.openExternal(url.toString());
   });
-  handle(ipcChannels.saveFile, async (raw) => {
+  handle(ipcChannels.saveFile, async (event, raw) => {
     const file = checkFile(raw);
-    const window = BrowserWindow.getFocusedWindow();
+    const window = BrowserWindow.fromWebContents(event.sender);
     const options = { defaultPath: join(app.getPath("downloads"), safeName(file.name)) };
     const choice = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
     if (choice.canceled || !choice.filePath) return { saved: false };
     await writeFile(choice.filePath, file.data);
     return { saved: true };
   });
-  handle(ipcChannels.openFile, async (raw) => {
+  handle(ipcChannels.openFile, async (_event, raw) => {
     const file = checkFile(raw);
     const name = safeName(file.name);
-    if (runnableExtensions.has(extname(name).toLowerCase())) throw invalid(`${name} could run code, so Botto won't open it.`);
+    if (!openableExtensions.has(extname(name).toLowerCase())) {
+      throw invalid(`Botto doesn't open ${name} outside the app. Save it instead.`);
+    }
     const folder = await mkdtemp(join(app.getPath("temp"), "botto-open-"));
     const path = join(folder, name);
     await writeFile(path, file.data, { mode: 0o600 });
