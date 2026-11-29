@@ -99,7 +99,12 @@ class ScriptedEngine {
     return { id, projectId, title, status: "idle", updatedAt: "2026-11-24T12:00:00Z", archivedAt: null, ...extra };
   }
 
+  /** Runs before each request is answered. */
+  onRequest: ((tag: string, socket: EngineSocket) => void) | undefined;
+
   answer(socket: EngineSocket, frame: JsonObject): void {
+    this.onRequest?.(String(frame["tag"]), socket);
+    if (socket.closed) return;
     const id = frame["id"];
     const payload = (frame["payload"] ?? {}) as JsonObject;
     const success = (value: unknown) => socket.push({ _tag: "Exit", requestId: id, exit: { _tag: "Success", value } });
@@ -502,17 +507,18 @@ describe("the engine service", () => {
 
   test("a failed switch tells windows nothing is open, and a reconnect doesn't retry it", async () => {
     const engine = new ScriptedEngine();
-    const { service, events } = await connected(engine);
+    const { service, events } = await connected(engine, [5]);
     await service.selectSpace("lisbon");
     engine.failingThreads.add("garden");
     const before = events.length;
     await expect(service.selectSpace("garden")).rejects.toMatchObject({ code: "failed" });
     expect(events.slice(before)).toContainEqual({ type: "selection", spaceId: null });
     expect((await service.snapshot()).selectedSpaceId).toBeUndefined();
-    await service.disconnect();
     // Garden works again, but a reconnect doesn't reopen the Space that failed.
     engine.failingThreads.clear();
-    await service.connect();
+    const sockets = engine.sockets.length;
+    engine.sockets.at(-1)!.drop();
+    await waitFor(async () => expect(engine.sockets.length > sockets && (await service.snapshot()).connection.state === "connected").toBe(true));
     expect((await service.snapshot()).selectedSpaceId).toBeUndefined();
     await service.disconnect();
   });
@@ -544,6 +550,62 @@ describe("the engine service", () => {
     await first;
     expect((await service.snapshot()).connection.state).toBe("connected");
     await service.disconnect();
+  });
+
+  test("callers waiting on a connection that keeps failing share one retry", async () => {
+    const engine = new ScriptedEngine();
+    const http = engine.http();
+    let attempts = 0;
+    http.environment = async () => {
+      attempts += 1;
+      throw new WireError({ kind: "transport", sent: false });
+    };
+    const service = new EngineBottoService({
+      access: { origin, pair: async () => `${origin}/pair#token=code` },
+      credentials: new MemoryCredentials(),
+      workspaceRoot: workspace,
+      http,
+      openSocket: engine.open,
+      reconnectDelaysMs: [],
+    });
+    const first = service.connect().catch((error: unknown) => error);
+    const waiters = [1, 2, 3].map(() => service.connect().catch((error: unknown) => error));
+    await Promise.all([first, ...waiters]);
+    expect(attempts).toBe(2);
+  });
+
+  test("a connection dropped while it reopens the open Space still reopens it next time", async () => {
+    const engine = new ScriptedEngine();
+    const { service } = await connected(engine, [5, 5]);
+    await service.selectSpace("lisbon");
+    const first = engine.sockets.at(-1)!;
+    engine.onRequest = (tag, socket) => {
+      if (tag === "orchestration.subscribeThread" && socket !== first && engine.sockets.length === 2) socket.drop();
+    };
+    first.drop();
+    await waitFor(async () => expect(engine.sockets.length).toBeGreaterThanOrEqual(3));
+    await waitFor(async () => expect((await service.snapshot()).connection.state).toBe("connected"));
+    expect((await service.snapshot()).selectedSpaceId).toBe("lisbon");
+    await service.disconnect();
+  });
+
+  test("a connection whose project goes away while it starts doesn't save its pairing", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip")];
+    const credentials = new MemoryCredentials();
+    engine.onRequest = (tag) => {
+      if (tag === "projects.readFile") engine.pushShell({ kind: "project.removed", projectId });
+    };
+    const service = new EngineBottoService({
+      access: { origin, pair: async () => `${origin}/pair#token=code` },
+      credentials,
+      workspaceRoot: workspace,
+      http: engine.http(),
+      openSocket: engine.open,
+      reconnectDelaysMs: [],
+    });
+    await expect(service.connect()).rejects.toBeDefined();
+    expect(credentials.value).toBeUndefined();
   });
 
   test("a saved workspace that changed stops reconnecting", async () => {

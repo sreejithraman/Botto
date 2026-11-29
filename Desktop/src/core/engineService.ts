@@ -320,8 +320,8 @@ export class EngineBottoService implements BottoService {
         .catch(() => {})
         .then(() => {
           if (this.cancellations !== cancellations) throw failure("disconnected", "Botto stopped connecting.");
-          // Another waiter may have started the retry already; `connect` joins it.
-          return this.session?.ready ? undefined : this.connect();
+          // Every waiter shares one retry: the first starts it, the rest join it, and none retries again.
+          return this.session?.ready ? undefined : (this.connecting ?? this.connect());
         });
     }
     this.stopConnection();
@@ -401,10 +401,13 @@ export class EngineBottoService implements BottoService {
     const session = this.requireSession();
     // Another Botto may have replaced the Main Space since connecting, so the guard reads bot.json fresh.
     if (archived) await this.refreshManifest(session).catch(() => {});
+    this.checkSession(session);
     if (archived && spaceId === session.manifest.mainThreadID) {
       throw failure("invalid", "The Main Space stays. You can rename it instead.");
     }
-    await this.spaceCommand(spaceId, { type: archived ? "thread.archive" : "thread.unarchive" });
+    // On the session whose bot.json was just checked.
+    this.requireListed(session, spaceId);
+    await this.dispatch(session, spaceId, { type: archived ? "thread.archive" : "thread.unarchive" });
     await this.refreshArchive(session).catch(() => {});
   }
 
@@ -740,13 +743,15 @@ export class EngineBottoService implements BottoService {
       this.check(attempt);
       const wanted = this.wantedSpaceId;
       if (wanted && this.listed(session, wanted)) {
-        await this.attach(session, wanted, ++this.openAttempt).catch(() => {
-          this.wantedSpaceId = undefined;
-        });
+        // A Space that fails to open is retired (and forgotten) in `attach`; a lost session keeps it wanted.
+        await this.attach(session, wanted, ++this.openAttempt).catch(() => {});
       } else {
         this.wantedSpaceId = undefined;
       }
       this.check(attempt);
+      // A session that already ended doesn't save its pairing (its project may be gone).
+      if (this.session !== session) throw session.failure ?? new WireError({ kind: "closed" });
+      if (session.failure) throw session.failure;
       const saved = JSON.stringify(session.pairing);
       await this.credential(attempt, () => this.options.credentials.save(saved).catch(() => {}));
       this.check(attempt);
