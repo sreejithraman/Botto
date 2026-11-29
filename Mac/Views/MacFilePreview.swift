@@ -4,19 +4,7 @@ import CoreTransferable
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum MacFileKind: Equatable {
-    case markdown, text, image, other
-
-    init(name: String, mimeType: String) {
-        let ext = (name as NSString).pathExtension.lowercased()
-        let mime = mimeType.lowercased()
-        if ["md", "markdown"].contains(ext) || mime == "text/markdown" { self = .markdown }
-        else if mime.hasPrefix("image/"), ext != "svg" { self = .image }
-        else if mime.hasPrefix("text/") || ["json", "csv", "txt", "log", "yaml", "yml", "swift", "py", "js", "ts"].contains(ext) {
-            self = .text
-        } else { self = .other }
-    }
-
+extension FileKind {
     var label: String {
         switch self {
         case .markdown: "Document"
@@ -36,7 +24,7 @@ struct MacPreviewItem: Identifiable {
     let localURL: URL?
     let load: @MainActor () async throws -> DownloadedArtifact
 
-    var kind: MacFileKind { MacFileKind(name: name, mimeType: mimeType) }
+    var kind: FileKind { FileKind(name: name, mimeType: mimeType) }
 
     @MainActor static func output(_ output: T3OutputFile, store: MacBottoStore) -> MacPreviewItem {
         let root = store.workspaceRoot
@@ -57,7 +45,7 @@ struct MacPreviewItem: Identifiable {
 
 /// A miniature page: a real excerpt or image when one is loaded, otherwise drawn lines in the file's shape.
 struct MacPageThumbnail: View {
-    let kind: MacFileKind
+    let kind: FileKind
     var excerpt: [String] = []
     var image: NSImage?
 

@@ -405,7 +405,7 @@ struct MacTranscriptMessage: View {
         if !message.attachments.isEmpty {
             VStack(alignment: alignment, spacing: 6) {
                 ForEach(message.attachments) { attachment in
-                    let kind = MacFileKind(name: attachment.name, mimeType: attachment.mimeType)
+                    let kind = FileKind(name: attachment.name, mimeType: attachment.mimeType)
                     Button { onOpen(attachment) } label: {
                         HStack(spacing: 12) {
                             MacPageThumbnail(kind: kind).frame(width: 44, height: 56)
@@ -432,7 +432,7 @@ struct MacTranscriptMessage: View {
         return base.isEmpty ? name : base.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
     }
 
-    private func detail(_ attachment: ChatAttachment, kind: MacFileKind) -> String {
+    private func detail(_ attachment: ChatAttachment, kind: FileKind) -> String {
         let size = attachment.byteCount.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }
         return [kind.label, size, "click to open"].compactMap { $0 }.joined(separator: " · ")
     }

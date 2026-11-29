@@ -216,10 +216,13 @@ struct MacPresentationTests {
     }
 
     @Test func filesPreviewByKind() {
-        #expect(MacFileKind(name: "plan.md", mimeType: "application/octet-stream") == .markdown)
-        #expect(MacFileKind(name: "plot.png", mimeType: "image/png") == .image)
-        #expect(MacFileKind(name: "logo.svg", mimeType: "image/svg+xml") == .other)
-        #expect(MacFileKind(name: "data.csv", mimeType: "text/csv") == .text)
+        #expect(FileKind(name: "plan.md", mimeType: "application/octet-stream") == .markdown)
+        #expect(FileKind(name: "plot.png", mimeType: "image/png") == .image)
+        #expect(FileKind(name: "logo.svg", mimeType: "image/svg+xml") == .other)
+        #expect(FileKind(name: "data.csv", mimeType: "text/csv") == .text)
+        for name in ["config.toml", "events.jsonl", "feed.xml", "run.sh"] {
+            #expect(FileKind(name: name, mimeType: "application/octet-stream") == .text, "\(name)")
+        }
         #expect(MacPageThumbnail.excerpt(from: "# Kyoto, 5 slow days\n\n- **Slow** mornings\n```\ncode\n```") ==
             ["Kyoto, 5 slow days", "Slow mornings", "code"])
     }

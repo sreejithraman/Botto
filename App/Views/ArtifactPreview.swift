@@ -253,7 +253,7 @@ private struct ArtifactReaderPage: View {
                                    description: Text("This chat or connection changed. Reopen the file from its original chat."))
                 .accessibilityIdentifier("artifact-error")
         } else if let file = session.file {
-            if !file.data.isEmpty, ArtifactPlainText.supports(filename: file.filename, mimeType: file.mimeType) {
+            if !file.data.isEmpty, FileKind.isPlainText(name: file.filename, mimeType: file.mimeType) {
                 ArtifactTextReader(file: file).background(BottoTheme.paper)
             } else if !file.data.isEmpty, isPaged, ArtifactPDF.supports(file) {
                 ArtifactPDF(url: file.url, onZoomChange: onZoomChange)

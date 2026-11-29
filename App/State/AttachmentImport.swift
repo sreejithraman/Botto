@@ -88,7 +88,7 @@ nonisolated enum AttachmentPreview {
         if mimeType == "application/pdf" || (filename as NSString).pathExtension.lowercased() == "pdf" {
             return pdf(payload.data)
         }
-        guard ArtifactPlainText.supports(filename: filename, mimeType: mimeType) else { return nil }
+        guard FileKind.isPlainText(name: filename, mimeType: mimeType) else { return nil }
         return text(payload.data, mimeType: mimeType)
     }
 
