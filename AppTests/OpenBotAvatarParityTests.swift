@@ -90,18 +90,38 @@ struct OpenBotAvatarParityTests {
     private struct Raster {
         let bytes: [UInt8]
         let labels: [Int]
-        let size = 256
+        private static let size = 256
         init(_ image: UIImage) throws {
+            let size = Self.size
             let source = try #require(image.cgImage)
-            var pixels = [UInt8](repeating: 0, count: 256 * 256 * 4)
+            let width = source.width
+            try #require(width == source.height && width >= size && width.isMultiple(of: size))
+            var pixels = [UInt8](repeating: 0, count: width * width * 4)
             let drawn = pixels.withUnsafeMutableBytes { storage -> Bool in
-                guard let context = CGContext(data: storage.baseAddress, width: 256, height: 256,
-                    bitsPerComponent: 8, bytesPerRow: 256 * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                guard let context = CGContext(data: storage.baseAddress, width: width, height: width,
+                    bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-                context.draw(source, in: CGRect(x: 0, y: 0, width: 256, height: 256))
+                context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: width))
                 return true
             }
-            #expect(drawn)
+            try #require(drawn)
+            // CGImage downscaling interpolates SwiftUI captures and point-samples WebKit captures.
+            // Copy at 1:1 above, then give every source pixel the same weight in the comparison.
+            let scale = width / size
+            if scale > 1 {
+                var sums = [Int](repeating: 0, count: size * size * 4)
+                for y in 0..<width {
+                    for x in 0..<width {
+                        let sourceOffset = (y * width + x) * 4
+                        let targetOffset = ((y / scale) * size + x / scale) * 4
+                        for channel in 0..<4 {
+                            sums[targetOffset + channel] += Int(pixels[sourceOffset + channel])
+                        }
+                    }
+                }
+                let area = scale * scale
+                pixels = sums.map { UInt8(($0 + area / 2) / area) }
+            }
             bytes = pixels
             let paints = [[255, 255, 255], [176, 200, 224], [26, 30, 34]]
             labels = stride(from: 0, to: pixels.count, by: 4).map { offset in
@@ -116,9 +136,10 @@ struct OpenBotAvatarParityTests {
         // Quantize antialias colors to the nearest of the three intentional paint colors.
         // A symmetric neighborhood check allows a one-pixel edge shift, never a missing hole or eye.
         private func label(_ x: Int, _ y: Int) -> Int {
-            labels[y * size + x]
+            labels[y * Self.size + x]
         }
         func difference(from other: Raster) -> (misplacedPixels: Int, interiorColorErrors: Int) {
+            let size = Self.size
             var misplaced = 0, interior = 0
             for y in 1..<(size - 1) {
                 for x in 1..<(size - 1) {
