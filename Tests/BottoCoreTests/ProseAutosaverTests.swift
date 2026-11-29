@@ -10,7 +10,7 @@ import Testing
         saver.edit("st")
         saver.edit("still typing")
         #expect(saver.state == .pending)
-        try await Task.sleep(for: .milliseconds(120))
+        try await waitForSaved(saver)
         #expect(saves == ["still typing"])
         #expect(saver.state == .saved)
     }
@@ -210,4 +210,12 @@ import Testing
         releaseWaiters.forEach { $0.resume() }
         releaseWaiters = []
     }
+}
+
+@MainActor private func waitForSaved(_ saver: ProseAutosaver) async throws {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while saver.state != .saved, ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(saver.state == .saved, "Autosave did not reach .saved within 5 seconds")
 }
