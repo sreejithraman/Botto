@@ -683,11 +683,10 @@ test("desktop.quit.a3: restarting the engine saves waiting prose first", async (
       if (event.type === "engine") seen.push(event.engine.state);
     });
   });
-  // Settings takes focus as it opens; press Restart once focus has settled on it.
-  await expect(async () => {
-    await restart.focus();
-    await expect(restart).toBeFocused({ timeout: 200 });
-  }).toPass();
+  // Settings takes focus as it opens; once it has, move to Restart.
+  await expect(page.getByRole("main", { name: "Settings" })).toBeFocused();
+  await restart.focus();
+  await expect(restart).toBeFocused();
   await page.keyboard.press("Enter");
   // The engine really restarted: it went through starting and came back running.
   await expect

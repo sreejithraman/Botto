@@ -38,17 +38,10 @@ export function EngineSection(): ReactNode {
   const engine = snapshot.engine;
   const log = useEngineLog();
   const inUse = engineInUse(log);
-  const [starting, setStarting] = useState(() => restarting !== undefined);
-  // Reopened while a Restart is still underway: busy until it ends.
-  useEffect(() => {
-    const underway = restarting;
-    if (!underway) return;
-    let shown = true;
-    void underway.catch(() => undefined).finally(() => shown && setStarting(false));
-    return () => {
-      shown = false;
-    };
-  }, []);
+  // Reopened while a Restart is still underway: busy until it ends, and says if it fails.
+  // Read once, so the busy state and the wait below follow the same Restart.
+  const [underway] = useState(() => restarting);
+  const [starting, setStarting] = useState(underway !== undefined);
   const [choosing, setChoosing] = useState(false);
   const [problem, setProblem] = useState<{ readonly where: "status" | "custom"; readonly message: string }>();
   // The folder's own outcome, so showing it neither clears nor hides the engine's problems.
@@ -57,6 +50,16 @@ export function EngineSection(): ReactNode {
   const folderButton = useRef<HTMLButtonElement>(null);
   useHeldFocus(showingFolder, folderButton);
   const [showingLog, setShowingLog] = useState(false);
+  useEffect(() => {
+    if (!underway) return;
+    let shown = true;
+    void underway
+      .catch((error: unknown) => shown && setProblem({ where: "status", message: messageOf(error) }))
+      .finally(() => shown && setStarting(false));
+    return () => {
+      shown = false;
+    };
+  }, [underway]);
   const chooseButton = useRef<HTMLButtonElement>(null);
   const restartButton = useRef<HTMLButtonElement>(null);
   const restartBusy = starting || engine.state === "starting";
