@@ -84,6 +84,21 @@ describe("the bot's prose drafts", () => {
     expect(prose.orphaned()).toBe(true);
   });
 
+  it("ask for the host's bot again after a failed snapshot", async () => {
+    const service = new FakeBottoService({ replyDelayMs: 0 });
+    const prose = new BotProse();
+    const bot = (await service.snapshot()).bot;
+    if (!bot) throw new Error("The default seed has a bot");
+    const snapshot = service.snapshot.bind(service);
+    service.snapshot = () => Promise.reject(new Error("The window lost the engine."));
+    await prose.follow(service);
+    prose.take(service, bot.id, await service.loadBrain(), prose.revisions());
+    expect(prose.orphaned()).toBe(true);
+    service.snapshot = snapshot;
+    await prose.follow(service);
+    expect(prose.orphaned()).toBe(false);
+  });
+
   it("never take back drafts another read replaced, even when the same bot reads again", async () => {
     const { service, prose, drafts, bot } = await opened();
     drafts.soul.edit("Kept only in the first drafts.");

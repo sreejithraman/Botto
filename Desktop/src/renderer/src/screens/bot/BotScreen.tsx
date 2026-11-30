@@ -28,7 +28,7 @@ export const botRoute: ScreenRoute = {
 
 // Quitting or closing the window waits for this window's unsaved prose (leave.tsx).
 // The drafts follow the host's bot from the start, page open or not.
-void botProse.follow(rendererService);
+if (window.botto) void botProse.follow(rendererService);
 let botName = "Botto";
 window.botto?.onLeaveRequest((reason) => askBeforeLeaving(reason, () => botName));
 
@@ -48,6 +48,8 @@ function BotScreen(): ReactNode {
   // Read the brain on opening and on every reconnect. Clean drafts take what the
   // host holds; one being edited keeps the person's text.
   useEffect(() => {
+    // Asks for the host's bot again if the first snapshot failed; otherwise the same wait.
+    void botProse.follow(service);
     if (!connected || !botId) return;
     let current = true;
     const revisions = botProse.revisions();

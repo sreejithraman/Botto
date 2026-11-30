@@ -33,6 +33,9 @@ export class BotProse {
   private liveBotId: string | undefined;
   /** Settles once the host's bot is known; saves wait for it. */
   private live: Promise<void> | undefined;
+  private following = false;
+  /** Bot events that arrive while a snapshot loads, applied on top of it. */
+  private pending: { readonly id: string | undefined }[] | undefined;
 
   /** The drafts, once a brain has loaded. */
   readonly current = (): ProseDrafts | undefined => this.drafts;
@@ -54,30 +57,37 @@ export class BotProse {
    * Follows the host's bot from now on, from the service itself rather than any
    * render, so nothing the page does can overrule a newer event. Bot events that
    * arrive while the first snapshot loads apply on top of it, in order, as the
-   * shell's own snapshot does. Once is enough; later calls return the same wait.
+   * shell's own snapshot does. Later calls return the same wait, or try the
+   * snapshot again if it failed.
    */
   follow(service: BottoService): Promise<void> {
     if (this.live) return this.live;
-    let pending: { readonly id: string | undefined }[] | undefined = [];
-    service.subscribe((event) => {
-      if (event.type !== "bot") return;
-      if (pending) pending.push({ id: event.bot?.id });
-      else this.setLiveBot(event.bot?.id);
-    });
-    this.live = service.snapshot().then(
+    if (!this.following) {
+      this.following = true;
+      service.subscribe((event) => {
+        if (event.type !== "bot") return;
+        if (this.pending) this.pending.push({ id: event.bot?.id });
+        else this.setLiveBot(event.bot?.id);
+      });
+    }
+    this.pending = [];
+    const live = service.snapshot().then(
       (snapshot) => {
-        const latest = pending?.at(-1);
-        pending = undefined;
+        const latest = this.pending?.at(-1);
+        this.pending = undefined;
         this.setLiveBot(latest ? latest.id : snapshot.bot?.id);
       },
       () => {
-        // Without a snapshot the bot stays unknown, so nothing saves, until an event names it.
-        const latest = pending?.at(-1);
-        pending = undefined;
+        // Without a snapshot the bot stays unknown, so nothing saves, until an event
+        // names it or the page asks again.
+        const latest = this.pending?.at(-1);
+        this.pending = undefined;
         if (latest) this.setLiveBot(latest.id);
+        if (this.live === live) this.live = undefined;
       },
     );
-    return this.live;
+    this.live = live;
+    return live;
   }
 
   private setLiveBot(botId: string | undefined): void {

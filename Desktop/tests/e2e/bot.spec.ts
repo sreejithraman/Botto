@@ -311,7 +311,9 @@ test("quitting without saving is the person's choice", async ({ app, page }) => 
 
 test("a reload while the question is open keeps Botto open, and the next Quit asks the new page", async ({ app, page }) => {
   await openBotPage(page);
-  await withFake(app, (fake) => fake.failNext("saveSoul", { code: "failed", message: "The disk is full." }));
+  await withFake(app, (fake) => {
+    for (let i = 0; i < 3; i++) fake.failNext("saveSoul", { code: "failed", message: "The disk is full." });
+  });
   await retype(page, personality(page), "Lost on reload.");
   expect(await quit(app)).toBe(false);
   await expect(page.getByRole("alertdialog", { name: "Botto couldn’t save your changes" })).toBeVisible();
