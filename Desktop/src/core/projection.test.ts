@@ -42,6 +42,28 @@ describe("Spaces from thread shells", () => {
     expect(anchored.filter((entry) => entry.isMain).map((entry) => entry.id)).toEqual(["ask"]);
   });
 
+  test("each Space carries the request its shell is waiting on, and when it was made (W7-F1)", () => {
+    const shell = (id: string, request: string) =>
+      json(`{"id":"${id}","title":"${id}","status":"running","createdAt":"2026-11-20T09:00:00Z","pendingRuntimeRequest":${request}}`);
+    const [command, question, link, none] = spaces([
+      shell("a-command", `{"id":"r1","kind":"command","createdAt":"2026-11-24T12:00:00Z"}`),
+      shell("b-question", `{"id":"r2","kind":"user_input"}`),
+      shell("c-other", `{"id":"r3","kind":"auth_refresh"}`),
+      shell("d-none", "null"),
+    ]).sort((lhs, rhs) => lhs.id.localeCompare(rhs.id));
+    expect(command?.pendingRequests).toEqual([
+      { id: "r1", kind: "approval", title: "Run a command", createdAt: "2026-11-24T12:00:00.000Z" },
+    ]);
+    expect(command?.createdAt).toBe("2026-11-20T09:00:00.000Z");
+    expect(question?.pendingRequests).toEqual([{ id: "r2", kind: "question", title: "A question for you" }]);
+    expect(link?.pendingRequests).toEqual([{ id: "r3", kind: "unsupported", title: "Request requires T3 Code" }]);
+    expect(none?.pendingRequests).toEqual([]);
+    expect(none?.status).toBe("working");
+    // The shell's summary uses the same ID the opened thread's full request has.
+    const legacy = spaces(shells).find((entry) => entry.id === "legacy");
+    expect(legacy?.createdAt).toBeUndefined();
+  });
+
   test("a Space with no message text falls back to the preview Botto last saw", () => {
     const shell = json(`{"id":"main","title":"#general","status":"idle","latestVisibleMessage":null,
       "latestRunCompletedAt":"2026-11-24T12:05:00Z","lastVisitedAt":"2026-11-24T12:00:00Z"}`);

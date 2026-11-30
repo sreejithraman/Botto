@@ -82,7 +82,7 @@ test("moves between Home and a Space with the keyboard alone", async ({ page }, 
 });
 
 test("selects the open Space in the service and follows its live changes", async ({ app, page }) => {
-  await page.getByRole("button", { name: "Lisbon trip" }).click();
+  await page.getByRole("button", { name: "Lisbon trip", exact: true }).click();
   const room = page.getByRole("main", { name: "Lisbon trip" });
   await expect(room.getByRole("listitem")).toHaveCount(2);
   expect(await withFake(app, (fake) => fake.snapshot().then((value) => value.selectedSpaceId))).toBe("thread-lisbon");
@@ -100,14 +100,14 @@ test("speaks a lost connection over the content and reconnects", async ({ app, p
   const banner = page.getByRole("status").filter({ hasText: "Lost connection to Pip. Your draft is safe." });
   await expect(banner).toBeVisible();
   // The Spaces stay readable while offline.
-  await expect(page.getByRole("button", { name: "Lisbon trip" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Lisbon trip", exact: true })).toBeVisible();
   await shoot(page, testInfo.outputPath("shell-offline.png"));
   await banner.getByRole("button", { name: "Reconnect" }).click();
   await expect(banner).toBeHidden();
 });
 
 test("offers Start when the engine stops under content, and keeps the screen mounted", async ({ app, page }, testInfo) => {
-  await page.getByRole("button", { name: "Lisbon trip" }).click();
+  await page.getByRole("button", { name: "Lisbon trip", exact: true }).click();
   await expect(page.getByRole("main", { name: "Lisbon trip" }).getByRole("listitem")).toHaveCount(2);
   await withFake(app, (fake) => fake.setEngine("stopped"));
   const banner = page.getByRole("status").filter({ hasText: "Pip isn’t running. Your draft is safe." });
@@ -140,12 +140,12 @@ test("says a Space didn't open, and opens it on Try again", async ({ app, page }
 });
 
 test("selects a Space again on every visit, so the service marks it seen", async ({ app, page }) => {
-  await page.getByRole("button", { name: "Lisbon trip" }).click();
+  await page.getByRole("button", { name: "Lisbon trip", exact: true }).click();
   await expect(page.getByRole("main", { name: "Lisbon trip" }).getByRole("listitem")).toHaveCount(2);
   await page.keyboard.press("Meta+Shift+H");
   // The next selection fails; if the revisit didn't select, opening Garden plan would.
   await withFake(app, (fake) => fake.failNext("selectSpace", { code: "failed", message: "Refused." }));
-  await page.getByRole("button", { name: "Lisbon trip" }).click();
+  await page.getByRole("button", { name: "Lisbon trip", exact: true }).click();
   await expect(page.getByRole("main", { name: "Lisbon trip" }).getByRole("listitem")).toHaveCount(2);
   await page.keyboard.press("Meta+Shift+H");
   await page.getByRole("button", { name: "Garden plan, unread" }).click();

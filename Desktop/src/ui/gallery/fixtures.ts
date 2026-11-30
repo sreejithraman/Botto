@@ -10,6 +10,7 @@ const space = (fields: Partial<Space> & Pick<Space, "id" | "title">): Space => (
   status: "idle",
   preview: "",
   hasMessages: true,
+  pendingRequests: [],
   ...fields,
 });
 

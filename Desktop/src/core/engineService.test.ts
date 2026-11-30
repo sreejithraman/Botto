@@ -866,6 +866,12 @@ describe("the engine service", () => {
     const { service } = await connected(engine);
     expect(engine.metadataRequests).toContainEqual([replacement]);
     expect((await service.snapshot()).connection.state).toBe("connected");
+    // Someone deleted the unsaved replacement, so T3 keeps its ID reserved. Connecting
+    // stayed quiet about the Main Space; a bare open says how to recover (ADR 0014).
+    engine.missingThreads.add(replacement);
+    engine.answers.push({ fail: { _tag: "OrchestrationV2DispatchCommandError", message: `Thread ${replacement} already exists. Use a new thread id.` } });
+    await expect(service.selectSpace(null)).rejects.toMatchObject({ code: "failed", message: expect.stringMatching(/reserved the Main Space.s replacement ID/u) });
+    expect((await service.snapshot()).connection.state).toBe("connected");
     await service.disconnect();
   });
 
@@ -905,6 +911,15 @@ describe("the engine service", () => {
     await expect(service.renameSpace("lisbon", "   ")).rejects.toMatchObject({ code: "invalid" });
     await expect(service.renameSpace("gone", "Name")).rejects.toMatchObject({ code: "notFound" });
     expect(engine.commands.slice(before).map((command) => command["type"])).toEqual(["thread.visit"]);
+  });
+
+  test("a new Space is dated from the start, before the engine's own shell arrives (W9-F1)", async () => {
+    const { service } = await connected();
+    const created = await service.createSpace({ title: "Kyoto" });
+    expect(created.createdAt).toBeDefined();
+    expect(created.createdAt).toBe(created.updatedAt);
+    const listed = (await service.snapshot()).spaces.find((space) => space.id === created.id);
+    expect(listed?.createdAt).toBe(created.createdAt);
   });
 
   test("a new bot gets its manifest and a Main Space named after it", async () => {

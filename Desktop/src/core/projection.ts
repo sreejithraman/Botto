@@ -13,6 +13,7 @@ import type {
   ConversationActivity,
   Message,
   PendingRequest,
+  PendingRequestSummary,
   QueuedMessage,
   RequestChoice,
   Space,
@@ -22,10 +23,11 @@ import { asObject, type JsonObject, list, objects, text } from "./wire.ts";
 
 const toolTypes = new Set(["command_execution", "file_change", "file_search", "web_search"]);
 const activeStatuses = new Set(["preparing", "starting", "running", "waiting"]);
-const approvalKinds = new Set(["command", "file-read", "file-change", "permission", "mcp-elicitation"]);
+/** T3's request kinds Botto answers as approvals; the push observer reads them too. */
+export const approvalKinds: ReadonlySet<string> = new Set(["command", "file-read", "file-change", "permission", "mcp-elicitation"]);
 
-/** The title T3 gives a thread until its first message names it. */
-export const untitledWireTitle = "New thread";
+// Pure ordering and naming rules live in the shelf, which the window also reads.
+export { compareSpaces, untitledWireTitle } from "./shelf.ts";
 
 export function isWorkflowStep(shell: JsonObject): boolean {
   return asObject(shell["lineage"])?.["workflowStep"] === true;
@@ -41,6 +43,7 @@ export function space(shell: JsonObject, mainSpaceId: string | undefined, previe
   const latestMessageAt =
     date(latest?.["updatedAt"]) ?? date(shell["latestRunCompletedAt"]) ?? date(shell["latestUserMessageAt"]);
   const updatedAt = date(shell["updatedAt"]) ?? latestMessageAt;
+  const createdAt = date(shell["createdAt"]);
   const visitedAt = date(shell["lastVisitedAt"]) ?? Number.NEGATIVE_INFINITY;
   const preview = nonempty(latest?.["text"]) ?? previews.get(id) ?? "";
   const status = shellStatus(shell);
@@ -60,7 +63,38 @@ export function space(shell: JsonObject, mainSpaceId: string | undefined, previe
     ...(updatedAt !== undefined ? { updatedAt: new Date(updatedAt).toISOString() } : {}),
     ...(providerInstanceId && modelId ? { model: { providerInstanceId, model: modelId } } : {}),
     hasMessages: latestMessageAt !== undefined || preview !== "" || status !== "idle" || isUnread,
+    ...(createdAt !== undefined ? { createdAt: new Date(createdAt).toISOString() } : {}),
+    pendingRequests: requestSummaries(shell),
   };
+}
+
+const summaryTitles: Readonly<Record<string, string>> = {
+  command: "Run a command",
+  "file-read": "Read a file",
+  "file-change": "Change files",
+  permission: "Use a permission",
+  "mcp-elicitation": "Answer a tool",
+  user_input: "A question for you",
+};
+
+/**
+ * The request a shell says its thread is waiting on. A shell names only the
+ * request's kind; its wording and choices come with the thread's projection.
+ */
+export function requestSummaries(shell: JsonObject): PendingRequestSummary[] {
+  const request = asObject(shell["pendingRuntimeRequest"]);
+  const id = nonempty(request?.["id"]);
+  if (!request || !id) return [];
+  const kind = text(request["kind"]) ?? "";
+  const createdAt = date(request["createdAt"]);
+  return [
+    {
+      id,
+      kind: approvalKinds.has(kind) ? "approval" : kind === "user_input" ? "question" : "unsupported",
+      title: summaryTitles[kind] ?? "Request requires T3 Code",
+      ...(createdAt !== undefined ? { createdAt: new Date(createdAt).toISOString() } : {}),
+    },
+  ];
 }
 
 export function shellStatus(shell: JsonObject): BotStatus {
@@ -69,16 +103,6 @@ export function shellStatus(shell: JsonObject): BotStatus {
   return activeStatuses.has(state) || state === "queued" ? "working" : "idle";
 }
 
-/** Live Spaces first: the Main Space, then pinned ones, then the most recently active. */
-export function compareSpaces(lhs: Space, rhs: Space): number {
-  if (lhs.isArchived !== rhs.isArchived) return lhs.isArchived ? 1 : -1;
-  if (lhs.isMain !== rhs.isMain) return lhs.isMain ? -1 : 1;
-  if (lhs.isPinned !== rhs.isPinned) return lhs.isPinned ? -1 : 1;
-  const left = time(lhs.updatedAt);
-  const right = time(rhs.updatedAt);
-  if (left !== right) return right - left;
-  return lhs.id < rhs.id ? -1 : lhs.id > rhs.id ? 1 : 0;
-}
 
 /** The seed T3 turns into an untitled Space's title on its first message: the first words, on one line. */
 export function titleSeed(value: string, limit = 50): string | undefined {
@@ -596,10 +620,6 @@ export function date(value: unknown): number | undefined {
   if (typeof value !== "string" || value === "") return undefined;
   const parsed = Date.parse(value);
   return Number.isNaN(parsed) ? undefined : parsed;
-}
-
-function time(iso: string | undefined): number {
-  return date(iso) ?? Number.NEGATIVE_INFINITY;
 }
 
 function nonempty(value: unknown): string | undefined {

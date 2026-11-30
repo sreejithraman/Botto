@@ -407,6 +407,8 @@ export class EngineBottoService implements BottoService {
       this.closeSelection(session);
       this.wantedSpaceId = undefined;
       this.sync();
+      // A bare open restores a missing Main Space, or says why it can't (ADR 0014).
+      if (!this.currentMain(session)) await this.ensureMain(session).catch((error: unknown) => Promise.reject(this.serviceError(error)));
       return null;
     }
     this.requireListed(session, spaceId);
@@ -1357,13 +1359,16 @@ export class EngineBottoService implements BottoService {
       commandId,
     );
     if (!session.shells.has(id)) {
+      // Dated now, so a new Space takes its place by creation before the engine's own shell arrives.
+      const now = this.now().toISOString();
       session.shells.set(id, {
         id,
         projectId: session.projectID,
         title: title ?? untitledWireTitle,
         status: "idle",
         modelSelection: model as JsonObject,
-        updatedAt: this.now().toISOString(),
+        createdAt: now,
+        updatedAt: now,
       });
     }
     if (session.ready) this.sync();

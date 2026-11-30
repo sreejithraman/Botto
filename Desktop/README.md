@@ -4,8 +4,9 @@ The Electron app that will replace BottoMac. It is built in TypeScript (strict),
 React and Vite, with its own `package-lock.json`. Why, and how it is isolated:
 [ADR 0016](../docs/adr/0016-electron-desktop-with-typescript-t3-client.md).
 
-The window is the design system's shell with Home and a Space as starter
-screens. It runs on Botto's local engine, which the app starts, through the
+The window is the design system's shell. It opens on Home: the bot's face and
+greeting, what needs you, every Space as a card, and a field that finds or
+starts a Space. A Space's room is still a starter screen. It runs on Botto's local engine, which the app starts, through the
 TypeScript T3 client in `src/core`, or on an in-memory fake. The full screens
 come next.
 
@@ -48,8 +49,8 @@ They start `t3` on a free loopback port with a temporary data folder, never
 | `src/main` | The main process: window, `botto-app:` scheme, CSP, hardening, IPC, service host, and the engine supervisor in `src/main/engine`. | `contract`, `core`, `fake`, `platform`, Electron, Node |
 | `src/preload` | Exposes the bridge as `window.botto`. | `contract`, Electron's renderer APIs |
 | `src/platform` | The only code that may differ by operating system. | Electron |
-| `src/renderer` | The window's entry, its route registry and its screens (`src/renderer/src/screens`). No Node. | `contract`, `ui`, browser APIs |
-| `src/ui` | The design system: tokens, components, the app shell, the avatar. No Node. | `contract`, browser APIs |
+| `src/renderer` | The window's entry, its route registry and its screens (`src/renderer/src/screens`). No Node. | `contract`, `ui`, `core/shelf.ts` (pure Space rules), browser APIs |
+| `src/ui` | The design system: tokens, components, the app shell, the avatar. No Node. | `contract`, `core/shelf.ts` (pure Space rules), browser APIs |
 | `vendor/t3-contracts` | `@t3tools/contracts` from the engine pin, unmodified. Never edit it. | `effect` (types only) |
 
 ## The design system
@@ -60,7 +61,7 @@ says how to use it and where desktop and iPhone differ.
 | Folder | Holds |
 | --- | --- |
 | `tokens` | `tokens.ts`, the one source for colour, type, spacing, radius, elevation and motion. `tokens.css` and `tokens.json` are generated from it: `npm test -- -u` rewrites them. |
-| `components` | Buttons, fields, cards, the Needs-you card, rows and tiles, sheets and dialogs, menus, the toast, the composer frame, the bot's face and speech, and the shared problem and state screens. |
+| `components` | Buttons, fields, cards, the Needs-you card, rows and tiles, sheets and dialogs, menus, the toast, the composer frame, the find-or-start field, the bot's face and speech, and the shared problem and state screens. |
 | `shell` | The window: toolbar, routes, the switcher slot, the current Space and its neighbours, and the window-wide states. |
 | `gallery` | `ui-gallery.html` in the built app: every token and component, light and dark (`?theme=dark`). |
 | `avatar` | W5's bot avatar. |
@@ -83,9 +84,11 @@ It opens the bot's project, adopts or creates the Main Space (ADR 0014), and
 keeps the Space list and the open Space's conversation live. A lost connection
 reconnects with backoff and reopens the selected Space. A conversation action
 needs the current selection (ADR 0003), and a mutation whose reply was lost
-rejects with `uncertain` and is never replayed (ADR 0005). The bot workspace
-(brain, skills, outputs, routines, providers, setup and look) rejects with
-`unavailable` until it is built.
+rejects with `uncertain` and is never replayed (ADR 0005). The bot workspace,
+`src/core/workspace.ts`, reads and saves the bot's personality and memory
+(an expected-text save rejects with `conflict` when the file changed
+elsewhere), its skills, outputs, routines and workflow routines, providers and
+models, setup, name and look.
 
 T3's wire lives in one module, `src/core/wire.ts`: the RPC socket, the HTTP
 calls and the wire shapes, typed against the vendored contracts. To adopt a new
@@ -164,7 +167,7 @@ mounts the engine's live renderer; every avatar shares its one frame loop, and
 | `catalog.json` | The looks a bot can wear. Placeholder: the engine's examples and its gallery. |
 | `catalog.ts` | Reads and validates the catalog; `resolveLook` falls back to the first look for an unknown or invalid one. |
 | `materials.ts` | Maps the stored names `flat`, `fluffy` and `glass` to the engine's materials. |
-| `texture.ts` | `texturePolicy`: fluffy and glass only on faces of 44 px or more, and at most 12 animating textured faces at once; the rest draw flat. |
+| `texture.ts` | `texturePolicy`: fluffy and glass only on faces of 44 px or more, and at most 12 animating textured faces at once; the rest draw flat. A face scrolled out of view gives up its place, so faces on screen win. |
 
 `avatar-gallery.html` in the built app is a contact sheet of every look,
 material and activity, plus the layouts `tests/e2e/avatar.spec.ts` compares
@@ -183,4 +186,6 @@ accepted. `tests/e2e/engineClient.spec.ts` shows how, including a second client
 standing in for a phone. `withFake(app, (fake) => ...)`
 reaches the fake's test controls in the main process: `failNext` to make the
 next call fail (for example with `uncertain`), `receiveReply`, `setConnection`,
-`setEngine` (for example `failed` with a reason), `appendEngineLog` and `reset`.
+`setEngine` (for example `failed` with a reason), `appendEngineLog`, `ask` (the
+bot waits on an approval or question in a Space), `reserveMainSpace` (the Main
+Space is gone and its replacement ID is reserved, ADR 0014) and `reset`.
