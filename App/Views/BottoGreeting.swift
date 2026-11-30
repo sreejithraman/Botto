@@ -168,7 +168,7 @@ private struct FestivalAvatar: View {
                 }
                 .rotation3DEffect(.degrees(motion.turn), axis: (x: 0, y: 1, z: 0), perspective: 0.25)
                 .opacity(facingFront ? 1 : 0)
-            BotAvatarBody(shape: avatar.shape).fill(Color.botBody(avatar.face.color))
+            BotAvatarBody(shape: avatar.shape).fill(Color.botBody(avatar.face.displayColor))
                 .overlay {
                     if motion.costume >= 0.5 {
                         FestivalAttire(shape: avatar.shape, facingFront: false)
@@ -182,7 +182,7 @@ private struct FestivalAvatar: View {
         .rotationEffect(.degrees(avatar.onboardingRoll + motion.tilt))
         .offset(y: -motion.lift * size)
         .overlay {
-            FestivalSparkles(progress: motion.sparkles, color: Color.botBody(avatar.face.color))
+            FestivalSparkles(progress: motion.sparkles, color: Color.botBody(avatar.face.displayColor))
         }
         .accessibilityHidden(true)
     }
@@ -219,7 +219,7 @@ private struct FestivalSparkles: View {
 }
 
 private struct FestivalAttire: View {
-    let shape: BotAvatarShape
+    let shape: String
     let facingFront: Bool
 
     private nonisolated static let indigo =
@@ -231,7 +231,7 @@ private struct FestivalAttire: View {
             var clothing = context
             clothing.clip(to: BotAvatarBody(shape: shape).path(in: CGRect(x: 0, y: 0, width: 100, height: 100)))
 
-            let artwork = shape == .drop ? Artwork.drop : Artwork.round
+            let artwork = shape == "flame" ? Artwork.drop : Artwork.round
             let coat = facingFront ? artwork.coat : artwork.back
             clothing.fill(coat, with: .color(Self.indigo))
             var fabric = clothing

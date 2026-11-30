@@ -96,7 +96,7 @@ struct MacRootView: View {
     @ViewBuilder
     private var detail: some View {
         let profileID = store.bot?.id ?? "main"
-        let appearance = store.bot?.appearance
+        let look = store.bot?.look
         let name = store.bot?.name ?? "Botto"
         if store.showsProviderGuide {
             MacProviderGuide(store: store)
@@ -108,24 +108,24 @@ struct MacRootView: View {
             ), onPreview: { previewing = $0 })
             .id(id)
         } else if store.isConnecting || store.isOpeningChannel || server.state == .starting {
-            MacMoodState(profileID: profileID, appearance: appearance, activity: .thinking,
+            MacMoodState(profileID: profileID, look: look, activity: .thinking,
                          title: store.isOpeningChannel ? "Opening the space…" : "\(name) is waking up…",
                          message: store.isOpeningChannel ? "Fetching the conversation." : "Starting the engine on this Mac.")
         } else {
             switch server.state {
             case .failed(let reason):
-                MacMoodState(profileID: profileID, appearance: appearance, activity: .sleeping,
+                MacMoodState(profileID: profileID, look: look, activity: .sleeping,
                              title: "\(name) couldn’t wake up", message: reason) {
                     Button("Wake \(name)") { server.start() }.buttonStyle(MacPillButtonStyle())
                 }
             case .stopped:
-                MacMoodState(profileID: profileID, appearance: appearance, activity: .sleeping,
+                MacMoodState(profileID: profileID, look: look, activity: .sleeping,
                              title: "\(name) is asleep",
                              message: "Wake \(name) to pick up your spaces on this Mac and your phone.") {
                     Button("Wake \(name)") { server.start() }.buttonStyle(MacPillButtonStyle())
                 }
             case .running where !store.isConnected:
-                MacMoodState(profileID: profileID, appearance: appearance, activity: .waiting,
+                MacMoodState(profileID: profileID, look: look, activity: .waiting,
                              title: "Can’t reach \(name)",
                              message: "The engine is running, but \(name) couldn’t connect to it.") {
                     Button("Reconnect") { Task { await store.connect(to: server) } }.buttonStyle(MacPillButtonStyle())
@@ -134,7 +134,7 @@ struct MacRootView: View {
                 }
             default:
                 if let selected = store.selectedChannel {
-                    MacMoodState(profileID: profileID, appearance: appearance, activity: .waiting,
+                    MacMoodState(profileID: profileID, look: look, activity: .waiting,
                                  title: "“\(selected.displayTitle)” didn’t open",
                                  message: "Something got in the way. Try again?") {
                         Button("Retry") { Task { await store.openChannel(selected.id) } }.buttonStyle(MacPillButtonStyle())

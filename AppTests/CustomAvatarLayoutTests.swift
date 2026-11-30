@@ -18,8 +18,8 @@ struct CustomAvatarLayoutTests {
     }
 
     @Test(.timeLimit(.minutes(1))) func transientRendererFailureResumesFramesAndReleasesEachInstance() async throws {
-        let profile = BotProfile(id: "recover-frame", name: "Recover", appearance: BotAppearance(shape: .circle))
-        let geometry = BotAvatarCatalog.geometry(for: .circle)
+        let profile = BotProfile(id: "recover-frame", name: "Recover", look: testLook(shape: "egg"))
+        let geometry = testLook(shape: "egg").displayDefinition
         let source = try await BotAvatarRenderCache.shared.prepare(geometry)
         let expected = try await BotAvatarEngine.shared.frame(geometry,
             options: .init(motion: .happy, reducedMotion: true, view: .init(yaw: 0.6, pitch: 0)))
@@ -45,8 +45,8 @@ struct CustomAvatarLayoutTests {
     }
 
     @Test(.timeLimit(.minutes(1))) func persistentRendererFailureStopsAfterBoundedRecovery() async throws {
-        let profile = BotProfile(id: "failed-frame", name: "Failed", appearance: BotAppearance(shape: .circle))
-        let source = try await BotAvatarRenderCache.shared.prepare(BotAvatarCatalog.geometry(for: .circle))
+        let profile = BotProfile(id: "failed-frame", name: "Failed", look: testLook(shape: "egg"))
+        let source = try await BotAvatarRenderCache.shared.prepare(testLook(shape: "egg").displayDefinition)
         let failure = RendererFailureProbe(frame: source.source.restingFrame, failuresBeforeSuccess: .max)
         let model = BotAvatarRenderModel(renderFrame: { _, options in try failure.render(options) },
             releaseInstance: { failure.release($0) })
@@ -60,8 +60,8 @@ struct CustomAvatarLayoutTests {
 
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
     func rendererRecoveryStopsWhenCanceledOrRetired(retire: Bool) async throws {
-        let profile = BotProfile(id: "cancel-frame", name: "Cancel", appearance: BotAppearance(shape: .circle))
-        let source = try await BotAvatarRenderCache.shared.prepare(BotAvatarCatalog.geometry(for: .circle))
+        let profile = BotProfile(id: "cancel-frame", name: "Cancel", look: testLook(shape: "egg"))
+        let source = try await BotAvatarRenderCache.shared.prepare(testLook(shape: "egg").displayDefinition)
         let failure = RendererFailureProbe(frame: source.source.restingFrame, failuresBeforeSuccess: .max)
         let model = BotAvatarRenderModel(renderFrame: { _, options in try failure.render(options) },
             releaseInstance: { failure.release($0) })
@@ -75,8 +75,8 @@ struct CustomAvatarLayoutTests {
 
     @Test(.timeLimit(.minutes(1)), arguments: ["resume", "cancel", "retire", "replace"])
     func playbackWaitsForCleanupAndCannotReviveRetiredOwnership(stop: String) async throws {
-        let geometry = BotAvatarCatalog.geometry(for: .circle)
-        let profile = BotProfile(id: "held-cleanup", name: "Cleanup", appearance: BotAppearance(shape: .circle))
+        let geometry = testLook(shape: "egg").displayDefinition
+        let profile = BotProfile(id: "held-cleanup", name: "Cleanup", look: testLook(shape: "egg"))
         _ = try await BotAvatarRenderCache.shared.prepare(geometry)
         let expected = try await BotAvatarEngine.shared.frame(geometry,
             options: .init(motion: .happy, reducedMotion: true, view: .init(yaw: 0.6, pitch: 0)))
@@ -91,7 +91,7 @@ struct CustomAvatarLayoutTests {
         if stop == "cancel" { playback.cancel() }
         else if stop == "retire" { model.retire() }
         else if stop == "replace" {
-            let replacement = BotProfile(id: "cleanup-replacement", name: "New", appearance: BotAppearance(shape: .sun))
+            let replacement = BotProfile(id: "cleanup-replacement", name: "New", look: testLook(shape: "star"))
             await model.run(profile: replacement, initialPresentation: .idle, still: true)
         }
         let represented = model.representedGeometry
@@ -112,10 +112,10 @@ struct CustomAvatarLayoutTests {
 
     @Test(.timeLimit(.minutes(1)), arguments: [BotAvatarEngineError.unavailable, .invalidFrame])
     func transientPreparationFailureRestoresTheRequestedCharacter(failure: BotAvatarEngineError) async throws {
-        let circle = BotAvatarCatalog.geometry(for: .circle)
-        let custom = try BotAvatarGeometry(json: circle.json.replacingOccurrences(of: #""id":"circle""#, with: #""id":"recovery-custom""#))
-        let profile = BotProfile(id: "prepare-recovery", name: "Recover", appearance: BotAppearance(rawShape: custom.recipe))
-        let fallback = BotAvatarCatalog.geometry(for: profile.face.shape)
+        let circle = testLook(shape: "egg").displayDefinition
+        let custom = try BotAvatarGeometry(json: circle.json.replacingOccurrences(of: #""id":"egg""#, with: #""id":"recovery-custom""#))
+        let profile = BotProfile(id: "prepare-recovery", name: "Recover", look: BotLook(shape: "custom", definition: custom, color: "#7a7a7a"))
+        let fallback = BotLook.signature.definition
         let ready = try await BotAvatarRenderCache.shared.prepare(custom)
         let safe = try await BotAvatarRenderCache.shared.prepare(fallback)
         var preparations: [String] = []
@@ -136,9 +136,9 @@ struct CustomAvatarLayoutTests {
     }
     @Test(.timeLimit(.minutes(1)), arguments: ["cancel", "retire", "replace"])
     func latePreparationCannotReplaceTheCurrentCharacter(stop: String) async throws {
-        let circle = BotAvatarCatalog.geometry(for: .circle)
-        let custom = try BotAvatarGeometry(json: circle.json.replacingOccurrences(of: #""id":"circle""#, with: #""id":"held-custom""#))
-        let profile = BotProfile(id: "held-preparation", name: "Held", appearance: BotAppearance(rawShape: custom.recipe))
+        let circle = testLook(shape: "egg").displayDefinition
+        let custom = try BotAvatarGeometry(json: circle.json.replacingOccurrences(of: #""id":"egg""#, with: #""id":"held-custom""#))
+        let profile = BotProfile(id: "held-preparation", name: "Held", look: BotLook(shape: "custom", definition: custom, color: "#7a7a7a"))
         let ready = BotAvatarNativeAsset(try await BotAvatarEngine.shared.prepare(custom))
         let gate = PreparationGate(ready: ready)
         var frames = 0
@@ -149,13 +149,13 @@ struct CustomAvatarLayoutTests {
         let playback = Task { await model.run(profile: profile, initialPresentation: .idle, still: false) }
         await gate.nextRequest()
         await gate.nextRequest()
-        let fallback = BotAvatarCatalog.geometry(for: profile.face.shape)
+        let fallback = BotLook.signature.definition
         #expect(model.representedGeometry == fallback.json)
         #expect(model.drawing(for: custom)?.asset.source.geometry == fallback)
         if stop == "cancel" { playback.cancel() }
         else if stop == "retire" { model.retire() }
         else {
-            let replacement = BotProfile(id: "replacement", name: "New", appearance: BotAppearance(shape: .sun))
+            let replacement = BotProfile(id: "replacement", name: "New", look: testLook(shape: "star"))
             await model.run(profile: replacement, initialPresentation: .idle, still: true)
         }
         let represented = model.representedGeometry
@@ -169,10 +169,10 @@ struct CustomAvatarLayoutTests {
 
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
     func preparationDistinguishesInvalidRecipesFromTemporaryFailures(invalid: Bool) async throws {
-        let circle = BotAvatarCatalog.geometry(for: .circle)
-        let custom = try BotAvatarGeometry(json: circle.json.replacingOccurrences(of: #""id":"circle""#, with: #""id":"failed-custom""#))
-        let profile = BotProfile(id: "failed-preparation", name: "Failed", appearance: BotAppearance(rawShape: custom.recipe))
-        let fallback = BotAvatarCatalog.geometry(for: profile.face.shape)
+        let circle = testLook(shape: "egg").displayDefinition
+        let custom = try BotAvatarGeometry(json: circle.json.replacingOccurrences(of: #""id":"egg""#, with: #""id":"failed-custom""#))
+        let profile = BotProfile(id: "failed-preparation", name: "Failed", look: BotLook(shape: "custom", definition: custom, color: "#7a7a7a"))
+        let fallback = BotLook.signature.definition
         let safe = try await BotAvatarRenderCache.shared.prepare(fallback)
         var preparations: [String] = []
         var rendered: [String] = []
@@ -194,7 +194,7 @@ struct CustomAvatarLayoutTests {
 
 
     @Test func playbackIgnoresMessagePreviewAndProfileTitleChanges() {
-        var before = BotProfile(id: "playback", name: "Before", appearance: BotAppearance(shape: .cloud))
+        var before = BotProfile(id: "playback", name: "Before", look: testLook(shape: "cloud"))
         let presentation = BotAvatarPresentation(activity: .working, enteredAt: .distantPast)
         let initial = BotAvatarPlayback(profile: before, presentation: presentation, still: false)
         before.name = "After"
@@ -205,13 +205,13 @@ struct CustomAvatarLayoutTests {
         #expect(BotAvatarPlayback(profile: before, presentation: idle, still: false) == initial)
         #expect(BotAvatarPlayback(profile: before, presentation: idle, still: true)
             != BotAvatarPlayback(profile: before, presentation: presentation, still: true))
-        before.appearance = BotAppearance(shape: .circle)
+        before.look = testLook(shape: "egg")
         #expect(BotAvatarPlayback(profile: before, presentation: presentation, still: false) != initial)
     }
 
     @Test(.timeLimit(.minutes(1))) func heldFramesKeepTheCurrentPoseAndDoNotBlockNativeReactions() async throws {
-        let profile = BotProfile(id: "held-frame", name: "Held", appearance: BotAppearance(shape: .circle))
-        let geometry = BotAvatarCatalog.geometry(for: .circle)
+        let profile = BotProfile(id: "held-frame", name: "Held", look: testLook(shape: "egg"))
+        let geometry = testLook(shape: "egg").displayDefinition
         _ = try await BotAvatarRenderCache.shared.prepare(geometry)
         let turned = try await BotAvatarEngine.shared.frame(geometry,
             options: .init(motion: .happy, reducedMotion: true, view: .init(yaw: 0.6, pitch: 0)))
@@ -229,10 +229,10 @@ struct CustomAvatarLayoutTests {
         let changing = Task { await model.run(profile: profile, initialPresentation: presentation, still: false) }
         await gate.nextRequest()
         #expect(model.frame == turned, "An activity change must retain its last complete pose while waiting.")
-        let cloud = BotAvatarCatalog.geometry(for: .cloud)
+        let cloud = testLook(shape: "cloud").displayDefinition
         #expect(model.drawing(for: cloud)?.asset.source.geometry.id == "cloud")
         let uncached = try BotAvatarGeometry(json: geometry.json.replacingOccurrences(
-            of: #""id":"circle""#, with: #""id":"uncached-preview""#))
+            of: #""id":"egg""#, with: #""id":"uncached-preview""#))
         #expect(model.drawing(for: uncached)?.asset.source.geometry.id == nil,
                 "An unprepared selection must never borrow the previous character.")
 
@@ -263,7 +263,7 @@ struct CustomAvatarLayoutTests {
 
     @Test func canonicalNativePaintContainsEyesAcrossPresetsAndOfficialDefinitions() async throws {
         let custom = try Self.definitions.map { try BotAvatarGeometry(json: $0) }
-        let all = BotAvatarShape.allCases.map { BotAvatarCatalog.geometry(for: $0) } + custom
+        let all = BotLook.catalog.map(\.definition) + custom
         for geometry in all {
             let asset = try await BotAvatarRenderCache.shared.prepare(geometry)
             for motion in [BotAvatarFrameOptions.Motion.idle, .happy] {
@@ -291,7 +291,7 @@ struct CustomAvatarLayoutTests {
             let frontPixels = try render(BotAvatarCanvas(asset: asset, frame: rest, color: "#f97316"), size: 120)
             let sidePixels = try render(BotAvatarCanvas(asset: asset, frame: side, color: "#f97316"), size: 120)
             #expect(frontPixels.bytes != sidePixels.bytes)
-            let layout = BotAvatarLayout(shape: .circle, size: 100, geometry: geometry)
+            let layout = BotAvatarLayout(shape: "egg", size: 100, geometry: geometry)
             #expect(layout.bodyBounds == asset.restingBounds)
             #expect(asset.restingBounds.width > 0 && asset.restingBounds.height > 0)
         }
@@ -299,11 +299,10 @@ struct CustomAvatarLayoutTests {
 
     @Test func invalidCachedRecipeFallsBackToCanonicalFamily() async throws {
         let invalid = try BotAvatarGeometry(json: #"{"version":1,"id":"invalid","name":"Invalid","body":{"path":"M8 8L12 8L8 12Z"},"eyes":{"x":80,"y":80,"spacing":16,"scale":1}}"#)
-        let profile = BotProfile(id: "cached-invalid", name: "Cached", appearance: BotAppearance(
-            rawShape: invalid.recipe))
+        let profile = BotProfile(id: "cached-invalid", name: "Cached", look: BotLook(shape: "custom", definition: invalid, color: "#7a7a7a"))
         let model = BotAvatarRenderModel()
         await model.run(profile: profile, initialPresentation: .init(activity: .idle, enteredAt: .distantPast), still: true)
-        #expect(model.asset?.source.geometry.id == BotAvatarCatalog.geometry(for: profile.face.shape).id)
+        #expect(model.asset?.source.geometry.id == BotLook.signature.definition.id)
         #expect(model.frame != nil)
         let fallbackAsset = try #require(model.asset)
         #expect(!fallbackAsset.source.isRestingPreview)
@@ -321,7 +320,7 @@ struct CustomAvatarLayoutTests {
     }
 
     @Test func translucentCanonicalSlicesApplyBodyAlphaOnceAndKeepEyesIndependent() async throws {
-        let geometry = BotAvatarCatalog.geometry(for: .circle)
+        let geometry = testLook(shape: "egg").displayDefinition
         let asset = try await BotAvatarRenderCache.shared.prepare(geometry)
         let frame = asset.source.restingFrame
         let half = try render(BotAvatarCanvas(asset: asset, frame: frame,

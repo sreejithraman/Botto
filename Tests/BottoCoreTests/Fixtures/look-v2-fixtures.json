@@ -1,0 +1,2814 @@
+{
+  "format": "botto-look-v2-fixtures",
+  "version": 1,
+  "catalogSha256": "ef1b85147c83c33d383e8606e1de3ed5ce098f3743beef3540a09c89e7596c46",
+  "note": "Based on prototypes/avatar-v2/scripts/fixtures.ts and src/look.ts (W20), with beta.1 round-trip and alpha-color cases. `migrate[].expect.random` means no deliberate look: the client rolls a random look once and saves it with origin \"random\". `resolve` uses the shipped textures only. Roll cases are properties, not fixed values.",
+  "migrate": [
+    {
+      "name": "preset circle red (hsl)",
+      "avatar": {
+        "shape": "circle",
+        "color": "hsl(0 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "egg",
+        "definitionId": "egg",
+        "color": "#f2384b",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset circle orange (hex)",
+      "avatar": {
+        "shape": "circle",
+        "color": "#f97316",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "egg",
+        "definitionId": "egg",
+        "color": "#ff6a1a",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset circle yellow (hsl)",
+      "avatar": {
+        "shape": "circle",
+        "color": "hsl(60 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "egg",
+        "definitionId": "egg",
+        "color": "#f5d02a",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset circle lime (hex)",
+      "avatar": {
+        "shape": "circle",
+        "color": "#84cc16",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "egg",
+        "definitionId": "egg",
+        "color": "#8fcf2e",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset circle green (hsl)",
+      "avatar": {
+        "shape": "circle",
+        "color": "hsl(120 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "egg",
+        "definitionId": "egg",
+        "color": "#1fbf68",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset circle mint (hex)",
+      "avatar": {
+        "shape": "circle",
+        "color": "#34d399",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "egg",
+        "definitionId": "egg",
+        "color": "#1fbf68",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset circle teal (hsl)",
+      "avatar": {
+        "shape": "circle",
+        "color": "hsl(180 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "egg",
+        "definitionId": "egg",
+        "color": "#14b3a5",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset circle blue (hex)",
+      "avatar": {
+        "shape": "circle",
+        "color": "#38bdf8",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "egg",
+        "definitionId": "egg",
+        "color": "#38b6f8",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset circle indigo (hsl)",
+      "avatar": {
+        "shape": "circle",
+        "color": "hsl(240 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "egg",
+        "definitionId": "egg",
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset circle purple (hex)",
+      "avatar": {
+        "shape": "circle",
+        "color": "#8b5cf6",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "egg",
+        "definitionId": "egg",
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset circle magenta (hsl)",
+      "avatar": {
+        "shape": "circle",
+        "color": "hsl(300 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "egg",
+        "definitionId": "egg",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset circle pink (hex)",
+      "avatar": {
+        "shape": "circle",
+        "color": "#ec4899",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "egg",
+        "definitionId": "egg",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset blob red (hsl)",
+      "avatar": {
+        "shape": "blob",
+        "color": "hsl(0 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "jelly",
+        "definitionId": "jelly",
+        "color": "#f2384b",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset blob orange (hex)",
+      "avatar": {
+        "shape": "blob",
+        "color": "#f97316",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "jelly",
+        "definitionId": "jelly",
+        "color": "#ff6a1a",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset blob yellow (hsl)",
+      "avatar": {
+        "shape": "blob",
+        "color": "hsl(60 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "jelly",
+        "definitionId": "jelly",
+        "color": "#f5d02a",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset blob lime (hex)",
+      "avatar": {
+        "shape": "blob",
+        "color": "#84cc16",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "jelly",
+        "definitionId": "jelly",
+        "color": "#8fcf2e",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset blob green (hsl)",
+      "avatar": {
+        "shape": "blob",
+        "color": "hsl(120 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "jelly",
+        "definitionId": "jelly",
+        "color": "#1fbf68",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset blob mint (hex)",
+      "avatar": {
+        "shape": "blob",
+        "color": "#34d399",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "jelly",
+        "definitionId": "jelly",
+        "color": "#1fbf68",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset blob teal (hsl)",
+      "avatar": {
+        "shape": "blob",
+        "color": "hsl(180 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "jelly",
+        "definitionId": "jelly",
+        "color": "#14b3a5",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset blob blue (hex)",
+      "avatar": {
+        "shape": "blob",
+        "color": "#38bdf8",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "jelly",
+        "definitionId": "jelly",
+        "color": "#38b6f8",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset blob indigo (hsl)",
+      "avatar": {
+        "shape": "blob",
+        "color": "hsl(240 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "jelly",
+        "definitionId": "jelly",
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset blob purple (hex)",
+      "avatar": {
+        "shape": "blob",
+        "color": "#8b5cf6",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "jelly",
+        "definitionId": "jelly",
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset blob magenta (hsl)",
+      "avatar": {
+        "shape": "blob",
+        "color": "hsl(300 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "jelly",
+        "definitionId": "jelly",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset blob pink (hex)",
+      "avatar": {
+        "shape": "blob",
+        "color": "#ec4899",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "jelly",
+        "definitionId": "jelly",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset squircle red (hsl)",
+      "avatar": {
+        "shape": "squircle",
+        "color": "hsl(0 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "bot",
+        "definitionId": "bot",
+        "color": "#f2384b",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset squircle orange (hex)",
+      "avatar": {
+        "shape": "squircle",
+        "color": "#f97316",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "bot",
+        "definitionId": "bot",
+        "color": "#ff6a1a",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset squircle yellow (hsl)",
+      "avatar": {
+        "shape": "squircle",
+        "color": "hsl(60 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "bot",
+        "definitionId": "bot",
+        "color": "#f5d02a",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset squircle lime (hex)",
+      "avatar": {
+        "shape": "squircle",
+        "color": "#84cc16",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "bot",
+        "definitionId": "bot",
+        "color": "#8fcf2e",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset squircle green (hsl)",
+      "avatar": {
+        "shape": "squircle",
+        "color": "hsl(120 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "bot",
+        "definitionId": "bot",
+        "color": "#1fbf68",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset squircle mint (hex)",
+      "avatar": {
+        "shape": "squircle",
+        "color": "#34d399",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "bot",
+        "definitionId": "bot",
+        "color": "#1fbf68",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset squircle teal (hsl)",
+      "avatar": {
+        "shape": "squircle",
+        "color": "hsl(180 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "bot",
+        "definitionId": "bot",
+        "color": "#14b3a5",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset squircle blue (hex)",
+      "avatar": {
+        "shape": "squircle",
+        "color": "#38bdf8",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "bot",
+        "definitionId": "bot",
+        "color": "#38b6f8",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset squircle indigo (hsl)",
+      "avatar": {
+        "shape": "squircle",
+        "color": "hsl(240 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "bot",
+        "definitionId": "bot",
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset squircle purple (hex)",
+      "avatar": {
+        "shape": "squircle",
+        "color": "#8b5cf6",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "bot",
+        "definitionId": "bot",
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset squircle magenta (hsl)",
+      "avatar": {
+        "shape": "squircle",
+        "color": "hsl(300 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "bot",
+        "definitionId": "bot",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset squircle pink (hex)",
+      "avatar": {
+        "shape": "squircle",
+        "color": "#ec4899",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "bot",
+        "definitionId": "bot",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset pill red (hsl)",
+      "avatar": {
+        "shape": "pill",
+        "color": "hsl(0 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "popsicle",
+        "definitionId": "popsicle",
+        "color": "#f2384b",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset pill orange (hex)",
+      "avatar": {
+        "shape": "pill",
+        "color": "#f97316",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "popsicle",
+        "definitionId": "popsicle",
+        "color": "#ff6a1a",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset pill yellow (hsl)",
+      "avatar": {
+        "shape": "pill",
+        "color": "hsl(60 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "popsicle",
+        "definitionId": "popsicle",
+        "color": "#f5d02a",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset pill lime (hex)",
+      "avatar": {
+        "shape": "pill",
+        "color": "#84cc16",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "popsicle",
+        "definitionId": "popsicle",
+        "color": "#8fcf2e",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset pill green (hsl)",
+      "avatar": {
+        "shape": "pill",
+        "color": "hsl(120 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "popsicle",
+        "definitionId": "popsicle",
+        "color": "#1fbf68",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset pill mint (hex)",
+      "avatar": {
+        "shape": "pill",
+        "color": "#34d399",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "popsicle",
+        "definitionId": "popsicle",
+        "color": "#1fbf68",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset pill teal (hsl)",
+      "avatar": {
+        "shape": "pill",
+        "color": "hsl(180 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "popsicle",
+        "definitionId": "popsicle",
+        "color": "#14b3a5",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset pill blue (hex)",
+      "avatar": {
+        "shape": "pill",
+        "color": "#38bdf8",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "popsicle",
+        "definitionId": "popsicle",
+        "color": "#38b6f8",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset pill indigo (hsl)",
+      "avatar": {
+        "shape": "pill",
+        "color": "hsl(240 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "popsicle",
+        "definitionId": "popsicle",
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset pill purple (hex)",
+      "avatar": {
+        "shape": "pill",
+        "color": "#8b5cf6",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "popsicle",
+        "definitionId": "popsicle",
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset pill magenta (hsl)",
+      "avatar": {
+        "shape": "pill",
+        "color": "hsl(300 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "popsicle",
+        "definitionId": "popsicle",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset pill pink (hex)",
+      "avatar": {
+        "shape": "pill",
+        "color": "#ec4899",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "popsicle",
+        "definitionId": "popsicle",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset triangle red (hsl)",
+      "avatar": {
+        "shape": "triangle",
+        "color": "hsl(0 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "witch-hat",
+        "definitionId": "witch-hat",
+        "color": "#f2384b",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset triangle orange (hex)",
+      "avatar": {
+        "shape": "triangle",
+        "color": "#f97316",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "witch-hat",
+        "definitionId": "witch-hat",
+        "color": "#ff6a1a",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset triangle yellow (hsl)",
+      "avatar": {
+        "shape": "triangle",
+        "color": "hsl(60 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "witch-hat",
+        "definitionId": "witch-hat",
+        "color": "#f5d02a",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset triangle lime (hex)",
+      "avatar": {
+        "shape": "triangle",
+        "color": "#84cc16",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "witch-hat",
+        "definitionId": "witch-hat",
+        "color": "#8fcf2e",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset triangle green (hsl)",
+      "avatar": {
+        "shape": "triangle",
+        "color": "hsl(120 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "witch-hat",
+        "definitionId": "witch-hat",
+        "color": "#1fbf68",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset triangle mint (hex)",
+      "avatar": {
+        "shape": "triangle",
+        "color": "#34d399",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "witch-hat",
+        "definitionId": "witch-hat",
+        "color": "#1fbf68",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset triangle teal (hsl)",
+      "avatar": {
+        "shape": "triangle",
+        "color": "hsl(180 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "witch-hat",
+        "definitionId": "witch-hat",
+        "color": "#14b3a5",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset triangle blue (hex)",
+      "avatar": {
+        "shape": "triangle",
+        "color": "#38bdf8",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "witch-hat",
+        "definitionId": "witch-hat",
+        "color": "#38b6f8",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset triangle indigo (hsl)",
+      "avatar": {
+        "shape": "triangle",
+        "color": "hsl(240 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "witch-hat",
+        "definitionId": "witch-hat",
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset triangle purple (hex)",
+      "avatar": {
+        "shape": "triangle",
+        "color": "#8b5cf6",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "witch-hat",
+        "definitionId": "witch-hat",
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset triangle magenta (hsl)",
+      "avatar": {
+        "shape": "triangle",
+        "color": "hsl(300 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "witch-hat",
+        "definitionId": "witch-hat",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset triangle pink (hex)",
+      "avatar": {
+        "shape": "triangle",
+        "color": "#ec4899",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "witch-hat",
+        "definitionId": "witch-hat",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset hexagon red (hsl)",
+      "avatar": {
+        "shape": "hexagon",
+        "color": "hsl(0 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "toast",
+        "definitionId": "toast",
+        "color": "#f2384b",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset hexagon orange (hex)",
+      "avatar": {
+        "shape": "hexagon",
+        "color": "#f97316",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "toast",
+        "definitionId": "toast",
+        "color": "#ff6a1a",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset hexagon yellow (hsl)",
+      "avatar": {
+        "shape": "hexagon",
+        "color": "hsl(60 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "toast",
+        "definitionId": "toast",
+        "color": "#f5d02a",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset hexagon lime (hex)",
+      "avatar": {
+        "shape": "hexagon",
+        "color": "#84cc16",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "toast",
+        "definitionId": "toast",
+        "color": "#8fcf2e",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset hexagon green (hsl)",
+      "avatar": {
+        "shape": "hexagon",
+        "color": "hsl(120 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "toast",
+        "definitionId": "toast",
+        "color": "#1fbf68",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset hexagon mint (hex)",
+      "avatar": {
+        "shape": "hexagon",
+        "color": "#34d399",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "toast",
+        "definitionId": "toast",
+        "color": "#1fbf68",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset hexagon teal (hsl)",
+      "avatar": {
+        "shape": "hexagon",
+        "color": "hsl(180 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "toast",
+        "definitionId": "toast",
+        "color": "#14b3a5",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset hexagon blue (hex)",
+      "avatar": {
+        "shape": "hexagon",
+        "color": "#38bdf8",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "toast",
+        "definitionId": "toast",
+        "color": "#38b6f8",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset hexagon indigo (hsl)",
+      "avatar": {
+        "shape": "hexagon",
+        "color": "hsl(240 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "toast",
+        "definitionId": "toast",
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset hexagon purple (hex)",
+      "avatar": {
+        "shape": "hexagon",
+        "color": "#8b5cf6",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "toast",
+        "definitionId": "toast",
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset hexagon magenta (hsl)",
+      "avatar": {
+        "shape": "hexagon",
+        "color": "hsl(300 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "toast",
+        "definitionId": "toast",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset hexagon pink (hex)",
+      "avatar": {
+        "shape": "hexagon",
+        "color": "#ec4899",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "toast",
+        "definitionId": "toast",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset cloud red (hsl)",
+      "avatar": {
+        "shape": "cloud",
+        "color": "hsl(0 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "cloud",
+        "definitionId": "cloud",
+        "color": "#f2384b",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset cloud orange (hex)",
+      "avatar": {
+        "shape": "cloud",
+        "color": "#f97316",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "cloud",
+        "definitionId": "cloud",
+        "color": "#ff6a1a",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset cloud yellow (hsl)",
+      "avatar": {
+        "shape": "cloud",
+        "color": "hsl(60 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "cloud",
+        "definitionId": "cloud",
+        "color": "#f5d02a",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset cloud lime (hex)",
+      "avatar": {
+        "shape": "cloud",
+        "color": "#84cc16",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "cloud",
+        "definitionId": "cloud",
+        "color": "#8fcf2e",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset cloud green (hsl)",
+      "avatar": {
+        "shape": "cloud",
+        "color": "hsl(120 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "cloud",
+        "definitionId": "cloud",
+        "color": "#1fbf68",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset cloud mint (hex)",
+      "avatar": {
+        "shape": "cloud",
+        "color": "#34d399",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "cloud",
+        "definitionId": "cloud",
+        "color": "#1fbf68",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset cloud teal (hsl)",
+      "avatar": {
+        "shape": "cloud",
+        "color": "hsl(180 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "cloud",
+        "definitionId": "cloud",
+        "color": "#14b3a5",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset cloud blue (hex)",
+      "avatar": {
+        "shape": "cloud",
+        "color": "#38bdf8",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "cloud",
+        "definitionId": "cloud",
+        "color": "#38b6f8",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset cloud indigo (hsl)",
+      "avatar": {
+        "shape": "cloud",
+        "color": "hsl(240 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "cloud",
+        "definitionId": "cloud",
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset cloud purple (hex)",
+      "avatar": {
+        "shape": "cloud",
+        "color": "#8b5cf6",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "cloud",
+        "definitionId": "cloud",
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset cloud magenta (hsl)",
+      "avatar": {
+        "shape": "cloud",
+        "color": "hsl(300 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "cloud",
+        "definitionId": "cloud",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset cloud pink (hex)",
+      "avatar": {
+        "shape": "cloud",
+        "color": "#ec4899",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "cloud",
+        "definitionId": "cloud",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset drop red (hsl)",
+      "avatar": {
+        "shape": "drop",
+        "color": "hsl(0 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "flame",
+        "definitionId": "flame",
+        "color": "#f2384b",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset drop orange (hex)",
+      "avatar": {
+        "shape": "drop",
+        "color": "#f97316",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "flame",
+        "definitionId": "flame",
+        "color": "#ff6a1a",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset drop yellow (hsl)",
+      "avatar": {
+        "shape": "drop",
+        "color": "hsl(60 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "flame",
+        "definitionId": "flame",
+        "color": "#f5d02a",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset drop lime (hex)",
+      "avatar": {
+        "shape": "drop",
+        "color": "#84cc16",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "flame",
+        "definitionId": "flame",
+        "color": "#8fcf2e",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset drop green (hsl)",
+      "avatar": {
+        "shape": "drop",
+        "color": "hsl(120 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "flame",
+        "definitionId": "flame",
+        "color": "#1fbf68",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset drop mint (hex)",
+      "avatar": {
+        "shape": "drop",
+        "color": "#34d399",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "flame",
+        "definitionId": "flame",
+        "color": "#1fbf68",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset drop teal (hsl)",
+      "avatar": {
+        "shape": "drop",
+        "color": "hsl(180 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "flame",
+        "definitionId": "flame",
+        "color": "#14b3a5",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset drop blue (hex)",
+      "avatar": {
+        "shape": "drop",
+        "color": "#38bdf8",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "flame",
+        "definitionId": "flame",
+        "color": "#38b6f8",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset drop indigo (hsl)",
+      "avatar": {
+        "shape": "drop",
+        "color": "hsl(240 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "flame",
+        "definitionId": "flame",
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset drop purple (hex)",
+      "avatar": {
+        "shape": "drop",
+        "color": "#8b5cf6",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "flame",
+        "definitionId": "flame",
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset drop magenta (hsl)",
+      "avatar": {
+        "shape": "drop",
+        "color": "hsl(300 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "flame",
+        "definitionId": "flame",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset drop pink (hex)",
+      "avatar": {
+        "shape": "drop",
+        "color": "#ec4899",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "flame",
+        "definitionId": "flame",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset nub red (hsl)",
+      "avatar": {
+        "shape": "nub",
+        "color": "hsl(0 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "sprout",
+        "definitionId": "sprout",
+        "color": "#f2384b",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset nub orange (hex)",
+      "avatar": {
+        "shape": "nub",
+        "color": "#f97316",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "sprout",
+        "definitionId": "sprout",
+        "color": "#ff6a1a",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset nub yellow (hsl)",
+      "avatar": {
+        "shape": "nub",
+        "color": "hsl(60 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "sprout",
+        "definitionId": "sprout",
+        "color": "#f5d02a",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset nub lime (hex)",
+      "avatar": {
+        "shape": "nub",
+        "color": "#84cc16",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "sprout",
+        "definitionId": "sprout",
+        "color": "#8fcf2e",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset nub green (hsl)",
+      "avatar": {
+        "shape": "nub",
+        "color": "hsl(120 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "sprout",
+        "definitionId": "sprout",
+        "color": "#1fbf68",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset nub mint (hex)",
+      "avatar": {
+        "shape": "nub",
+        "color": "#34d399",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "sprout",
+        "definitionId": "sprout",
+        "color": "#1fbf68",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset nub teal (hsl)",
+      "avatar": {
+        "shape": "nub",
+        "color": "hsl(180 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "sprout",
+        "definitionId": "sprout",
+        "color": "#14b3a5",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset nub blue (hex)",
+      "avatar": {
+        "shape": "nub",
+        "color": "#38bdf8",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "sprout",
+        "definitionId": "sprout",
+        "color": "#38b6f8",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset nub indigo (hsl)",
+      "avatar": {
+        "shape": "nub",
+        "color": "hsl(240 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "sprout",
+        "definitionId": "sprout",
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset nub purple (hex)",
+      "avatar": {
+        "shape": "nub",
+        "color": "#8b5cf6",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "sprout",
+        "definitionId": "sprout",
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset nub magenta (hsl)",
+      "avatar": {
+        "shape": "nub",
+        "color": "hsl(300 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "sprout",
+        "definitionId": "sprout",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset nub pink (hex)",
+      "avatar": {
+        "shape": "nub",
+        "color": "#ec4899",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "sprout",
+        "definitionId": "sprout",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset sun red (hsl)",
+      "avatar": {
+        "shape": "sun",
+        "color": "hsl(0 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "star",
+        "definitionId": "star",
+        "color": "#f2384b",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset sun orange (hex)",
+      "avatar": {
+        "shape": "sun",
+        "color": "#f97316",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "star",
+        "definitionId": "star",
+        "color": "#ff6a1a",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset sun yellow (hsl)",
+      "avatar": {
+        "shape": "sun",
+        "color": "hsl(60 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "star",
+        "definitionId": "star",
+        "color": "#f5d02a",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset sun lime (hex)",
+      "avatar": {
+        "shape": "sun",
+        "color": "#84cc16",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "star",
+        "definitionId": "star",
+        "color": "#8fcf2e",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset sun green (hsl)",
+      "avatar": {
+        "shape": "sun",
+        "color": "hsl(120 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "star",
+        "definitionId": "star",
+        "color": "#1fbf68",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset sun mint (hex)",
+      "avatar": {
+        "shape": "sun",
+        "color": "#34d399",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "star",
+        "definitionId": "star",
+        "color": "#1fbf68",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset sun teal (hsl)",
+      "avatar": {
+        "shape": "sun",
+        "color": "hsl(180 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "star",
+        "definitionId": "star",
+        "color": "#14b3a5",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset sun blue (hex)",
+      "avatar": {
+        "shape": "sun",
+        "color": "#38bdf8",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "star",
+        "definitionId": "star",
+        "color": "#38b6f8",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset sun indigo (hsl)",
+      "avatar": {
+        "shape": "sun",
+        "color": "hsl(240 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "star",
+        "definitionId": "star",
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset sun purple (hex)",
+      "avatar": {
+        "shape": "sun",
+        "color": "#8b5cf6",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "star",
+        "definitionId": "star",
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset sun magenta (hsl)",
+      "avatar": {
+        "shape": "sun",
+        "color": "hsl(300 68% 58%)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "star",
+        "definitionId": "star",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "preset sun pink (hex)",
+      "avatar": {
+        "shape": "sun",
+        "color": "#ec4899",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "star",
+        "definitionId": "star",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "legacy amber counts as yellow",
+      "avatar": {
+        "shape": "cloud",
+        "color": "#f59e0b",
+        "custom": true
+      },
+      "expect": {
+        "shape": "cloud",
+        "definitionId": "cloud",
+        "color": "#f5d02a",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "custom hex kept",
+      "avatar": {
+        "shape": "sun",
+        "color": "#123456",
+        "custom": true
+      },
+      "expect": {
+        "shape": "star",
+        "definitionId": "star",
+        "color": "#123456",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "short hex expanded",
+      "avatar": {
+        "shape": "pill",
+        "color": "#0af",
+        "custom": true
+      },
+      "expect": {
+        "shape": "popsicle",
+        "definitionId": "popsicle",
+        "color": "#00aaff",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "alpha dropped",
+      "avatar": {
+        "shape": "drop",
+        "color": "rgba(10, 20, 30, 0.5)",
+        "custom": true
+      },
+      "expect": {
+        "shape": "flame",
+        "definitionId": "flame",
+        "color": "#0a141e",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "named whitelist colour",
+      "avatar": {
+        "shape": "nub",
+        "color": "teal",
+        "custom": true
+      },
+      "expect": {
+        "shape": "sprout",
+        "definitionId": "sprout",
+        "color": "#008080",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "unparseable colour takes the shape colour",
+      "avatar": {
+        "shape": "hexagon",
+        "color": "tomato",
+        "custom": true
+      },
+      "expect": {
+        "shape": "toast",
+        "definitionId": "toast",
+        "color": "#f8a01c",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "no colour (Automatic) takes the shape colour",
+      "avatar": {
+        "shape": "squircle",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "bot",
+        "definitionId": "bot",
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "expression happy becomes mood happy",
+      "avatar": {
+        "shape": "triangle",
+        "color": "hsl(270 68% 58%)",
+        "custom": true,
+        "expression": "happy"
+      },
+      "expect": {
+        "shape": "witch-hat",
+        "definitionId": "witch-hat",
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "mood": "happy",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "other expressions dropped",
+      "avatar": {
+        "shape": "blob",
+        "color": "#ec4899",
+        "custom": true,
+        "expression": "sleepy"
+      },
+      "expect": {
+        "shape": "jelly",
+        "definitionId": "jelly",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "image fields ignored",
+      "avatar": {
+        "shape": "circle",
+        "color": "#ef4444",
+        "custom": true,
+        "imageKind": "shape",
+        "bottoPreviewSHA256": "abababababababababababababababababababababababababababababababab"
+      },
+      "expect": {
+        "shape": "egg",
+        "definitionId": "egg",
+        "color": "#f2384b",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "Swift-encoded botto-path recipe",
+      "avatar": {
+        "shape": "botto-path:1:eyJib2R5Ijp7InBhdGgiOiJNMzAgMzAgSDcwIEExNCAxNCAwIDAgMSA4NCA0NCBWNzAgQTE0IDE0IDAgMCAxIDcwIDg0IEgzMCBBMTQgMTQgMCAwIDEgMTYgNzAgVjQ0IEExNCAxNCAwIDAgMSAzMCAzMCBaIE0xNCA0OCBIMjAgVjY2IEgxNCBBNCA0IDAgMCAxIDEwIDYyIFY1MiBBNCA0IDAgMCAxIDE0IDQ4IFogTTgwIDQ4IEg4NiBBNCA0IDAgMCAxIDkwIDUyIFY2MiBBNCA0IDAgMCAxIDg2IDY2IEg4MCBaIE00NyAyMCBINTMgVjM0IEg0NyBaIE00MyAxNSBBNyA3IDAgMSAxIDU3IDE1IEE3IDcgMCAxIDEgNDMgMTUgWiJ9LCJleWVzIjp7InNjYWxlIjoxLjE1LCJzcGFjaW5nIjoxOCwieCI6NTAsInkiOjU2fSwiaWQiOiJib3QiLCJuYW1lIjoiQm90IiwidmVyc2lvbiI6MX0",
+        "color": "#14b8a6",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "custom",
+        "definitionId": "bot",
+        "color": "#14b3a5",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "TS-encoded botto-path recipe",
+      "avatar": {
+        "shape": "botto-path:1:eyJib2R5Ijp7InBhdGgiOiJNMjQgNDZBMjYgMjYgMCAxIDEgNzYgNDZBMjYgMjYgMCAxIDEgMjQgNDZaTTUyLjkgNjguN0E0MiAxNSAtMTQgMCAxIDI3LjEgNDYuMkwzMy41IDUxLjhBMzIgNyAtMTQgMCAwIDUxLjIgNjAuOVpNNzAuNCAzNi4yQTQyIDE1IC0xNCAwIDEgNTkuMyA2N0w1NiA1OS42QTMyIDcgLTE0IDAgMCA2Ni40IDQ0WiJ9LCJleWVzIjp7InNjYWxlIjoxLjA1LCJzcGFjaW5nIjoxNSwieCI6NTAsInkiOjQyfSwiaWQiOiJwbGFuZXQiLCJuYW1lIjoiUGxhbmV0IiwidmVyc2lvbiI6MX0",
+        "color": "hsl(210 68% 58%)",
+        "custom": true
+      },
+      "expect": {
+        "shape": "planet",
+        "definitionId": "planet",
+        "color": "#38b6f8",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "beta.1 round-trip of the cat mirror",
+      "avatar": {
+        "shape": "botto-path:1:eyJib2R5Ijp7InBhdGgiOiJNNTAgMjNDNjggMjMgODIgMzAgODIgNDVDODIgNTggNjggNjUgNTAgNjVDMzIgNjUgMTggNTggMTggNDVDMTggMzAgMzIgMjMgNTAgMjNaTTI0IDQyQzIxIDMyIDIwIDIyIDIyIDE1QzIzIDExIDI2IDEwIDI5IDEyQzM0IDE2IDM5IDIxIDQ0IDI4TDM2IDQyWk02NCA0Mkw1NiAyOEM2MSAyMSA2NiAxNiA3MSAxMkM3NCAxMCA3NyAxMSA3OCAxNUM4MCAyMiA3OSAzMiA3NiA0MlpNMzggNTZMNjIgNTZDNzAgNTYgNzQgNjYgNzQgNzZDNzQgODMgNzAgODYgNjMgODZMMzcgODZDMzAgODYgMjYgODMgMjYgNzZDMjYgNjYgMzAgNTYgMzggNTZaTTcwIDcyQzc3IDc0IDgxIDcwIDgwIDY0Qzc5IDYwIDgxIDU3IDg0IDU4Qzg3IDU5IDg4LjUgNjMgODggNjhDODcgNzcgODAgODMgNzAgODFaIn0sImV5ZXMiOnsic2NhbGUiOjEuMSwic3BhY2luZyI6MTcsIngiOjUwLCJ5Ijo0M30sImlkIjoiY2F0IiwibmFtZSI6IkNhdCIsInZlcnNpb24iOjF9",
+        "color": "hsl(210 68% 58%)",
+        "custom": true
+      },
+      "expect": {
+        "shape": "cat",
+        "definitionId": "cat",
+        "color": "#38b6f8",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "no avatar",
+      "avatar": null,
+      "expect": {
+        "random": true
+      }
+    },
+    {
+      "name": "empty avatar",
+      "avatar": {},
+      "expect": {
+        "random": true
+      }
+    },
+    {
+      "name": "automatic preset (Hermex default squircle)",
+      "avatar": {
+        "shape": "squircle",
+        "color": "hsl(270 68% 58%)",
+        "custom": false
+      },
+      "expect": {
+        "random": true
+      }
+    },
+    {
+      "name": "automatic without shape",
+      "avatar": {
+        "custom": false
+      },
+      "expect": {
+        "random": true
+      }
+    },
+    {
+      "name": "Blobatar",
+      "avatar": {
+        "shape": "blobatar",
+        "custom": true
+      },
+      "expect": {
+        "random": true
+      }
+    },
+    {
+      "name": "Blobatar with seed and kind",
+      "avatar": {
+        "shape": "blobatar:Pip:round",
+        "custom": true
+      },
+      "expect": {
+        "random": true
+      }
+    },
+    {
+      "name": "invalid recipe",
+      "avatar": {
+        "shape": "botto-path:1:invalid*",
+        "custom": true
+      },
+      "expect": {
+        "random": true
+      }
+    },
+    {
+      "name": "future recipe version",
+      "avatar": {
+        "shape": "botto-path:2:abc",
+        "custom": true
+      },
+      "expect": {
+        "random": true
+      }
+    },
+    {
+      "name": "unknown shape",
+      "avatar": {
+        "shape": "teapot",
+        "custom": true
+      },
+      "expect": {
+        "random": true
+      }
+    },
+    {
+      "name": "legacy preset with hex alpha",
+      "avatar": {
+        "shape": "circle",
+        "color": "#ef444480",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "egg",
+        "definitionId": "egg",
+        "color": "#f2384b",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    },
+    {
+      "name": "legacy shared red with hsla",
+      "avatar": {
+        "shape": "circle",
+        "color": "hsla(0,68%,58%,0.5)",
+        "custom": true,
+        "imageKind": "shape"
+      },
+      "expect": {
+        "shape": "egg",
+        "definitionId": "egg",
+        "color": "#f2384b",
+        "texture": "flat",
+        "mood": "neutral",
+        "origin": "migrated"
+      }
+    }
+  ],
+  "resolve": [
+    {
+      "name": "catalog look",
+      "look": {
+        "v": 2,
+        "shape": "cat",
+        "definition": {
+          "version": 1,
+          "id": "cat",
+          "name": "Cat",
+          "body": {
+            "path": "M50 23C68 23 82 30 82 45C82 58 68 65 50 65C32 65 18 58 18 45C18 30 32 23 50 23ZM24 42C21 32 20 22 22 15C23 11 26 10 29 12C34 16 39 21 44 28L36 42ZM64 42L56 28C61 21 66 16 71 12C74 10 77 11 78 15C80 22 79 32 76 42ZM38 56L62 56C70 56 74 66 74 76C74 83 70 86 63 86L37 86C30 86 26 83 26 76C26 66 30 56 38 56ZM70 72C77 74 81 70 80 64C79 60 81 57 84 58C87 59 88.5 63 88 68C87 77 80 83 70 81Z"
+          },
+          "eyes": {
+            "x": 50,
+            "y": 43,
+            "spacing": 17,
+            "scale": 1.1
+          }
+        },
+        "color": "#f8a01c",
+        "texture": "fluffy",
+        "mood": "neutral",
+        "origin": "random"
+      },
+      "expect": {
+        "definitionId": "cat",
+        "color": "#f8a01c",
+        "texture": "fluffy",
+        "mood": "neutral"
+      }
+    },
+    {
+      "name": "known id draws local geometry, not the stored definition",
+      "look": {
+        "v": 2,
+        "shape": "cat",
+        "definition": {
+          "version": 1,
+          "id": "mug",
+          "name": "Mug",
+          "body": {
+            "path": "M22 20L62 20C67 20 70 23 70 28L70 72C70 80 64 86 56 86L28 86C20 86 14 80 14 72L14 28C14 23 17 20 22 20ZM68 36C80 34 87 42 87 53C87 64 80 72 68 70ZM69 45L69 61C75.5 62 79 58.5 79 53C79 47.5 76 44 69 45Z"
+          },
+          "eyes": {
+            "x": 42,
+            "y": 49,
+            "spacing": 16,
+            "scale": 1.15
+          }
+        },
+        "color": "#ec4899",
+        "texture": "glass",
+        "origin": "chosen"
+      },
+      "expect": {
+        "definitionId": "cat",
+        "color": "#ec4899",
+        "texture": "glass",
+        "mood": "neutral"
+      }
+    },
+    {
+      "name": "unknown id draws its stored definition",
+      "look": {
+        "v": 2,
+        "shape": "teapot",
+        "definition": {
+          "version": 1,
+          "id": "mug",
+          "name": "Mug",
+          "body": {
+            "path": "M22 20L62 20C67 20 70 23 70 28L70 72C70 80 64 86 56 86L28 86C20 86 14 80 14 72L14 28C14 23 17 20 22 20ZM68 36C80 34 87 42 87 53C87 64 80 72 68 70ZM69 45L69 61C75.5 62 79 58.5 79 53C79 47.5 76 44 69 45Z"
+          },
+          "eyes": {
+            "x": 42,
+            "y": 49,
+            "spacing": 16,
+            "scale": 1.15
+          }
+        },
+        "color": "#1f7cf2",
+        "texture": "flat",
+        "origin": "chosen"
+      },
+      "expect": {
+        "definitionId": "mug",
+        "color": "#1f7cf2",
+        "texture": "flat",
+        "mood": "neutral"
+      }
+    },
+    {
+      "name": "unknown id without definition draws the signature",
+      "look": {
+        "v": 2,
+        "shape": "teapot",
+        "color": "#1f7cf2",
+        "texture": "flat"
+      },
+      "expect": {
+        "definitionId": "bot",
+        "color": "#1f7cf2",
+        "texture": "flat",
+        "mood": "neutral"
+      }
+    },
+    {
+      "name": "custom with a valid definition",
+      "look": {
+        "v": 2,
+        "shape": "custom",
+        "definition": {
+          "version": 1,
+          "id": "planet",
+          "name": "Planet",
+          "body": {
+            "path": "M24 46A26 26 0 1 1 76 46A26 26 0 1 1 24 46ZM52.9 68.7A42 15 -14 0 1 27.1 46.2L33.5 51.8A32 7 -14 0 0 51.2 60.9ZM70.4 36.2A42 15 -14 0 1 59.3 67L56 59.6A32 7 -14 0 0 66.4 44Z"
+          },
+          "eyes": {
+            "x": 50,
+            "y": 42,
+            "spacing": 15,
+            "scale": 1.05
+          }
+        },
+        "color": "#38b6f8",
+        "texture": "sticker",
+        "origin": "migrated"
+      },
+      "expect": {
+        "definitionId": "planet",
+        "color": "#38b6f8",
+        "texture": "sticker",
+        "mood": "neutral"
+      }
+    },
+    {
+      "name": "custom with an invalid definition draws the signature",
+      "look": {
+        "v": 2,
+        "shape": "custom",
+        "definition": {
+          "version": 1,
+          "id": "x",
+          "name": "X",
+          "body": {
+            "path": "not a path"
+          },
+          "eyes": {
+            "x": 50,
+            "y": 50,
+            "spacing": 10,
+            "scale": 1
+          }
+        },
+        "color": "#38b6f8"
+      },
+      "expect": {
+        "definitionId": "bot",
+        "color": "#38b6f8",
+        "texture": "flat",
+        "mood": "neutral"
+      }
+    },
+    {
+      "name": "unknown texture draws flat",
+      "look": {
+        "v": 2,
+        "shape": "cat",
+        "color": "#ec4899",
+        "texture": "velvet"
+      },
+      "expect": {
+        "definitionId": "cat",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral"
+      }
+    },
+    {
+      "name": "prototype-only texture draws flat",
+      "look": {
+        "v": 2,
+        "shape": "cat",
+        "color": "#ec4899",
+        "texture": "holo"
+      },
+      "expect": {
+        "definitionId": "cat",
+        "color": "#ec4899",
+        "texture": "flat",
+        "mood": "neutral"
+      }
+    },
+    {
+      "name": "colour not #rrggbb takes the shape colour",
+      "look": {
+        "v": 2,
+        "shape": "cat",
+        "color": "tomato",
+        "texture": "glass"
+      },
+      "expect": {
+        "definitionId": "cat",
+        "color": "#f8a01c",
+        "texture": "glass",
+        "mood": "neutral"
+      }
+    },
+    {
+      "name": "uppercase hex is lowercased",
+      "look": {
+        "v": 2,
+        "shape": "duck",
+        "color": "#F5D02A",
+        "texture": "neon"
+      },
+      "expect": {
+        "definitionId": "duck",
+        "color": "#f5d02a",
+        "texture": "neon",
+        "mood": "neutral"
+      }
+    },
+    {
+      "name": "unknown mood is neutral",
+      "look": {
+        "v": 2,
+        "shape": "ghost",
+        "color": "#f4f4f4",
+        "texture": "flat",
+        "mood": "grumpy"
+      },
+      "expect": {
+        "definitionId": "ghost",
+        "color": "#f4f4f4",
+        "texture": "flat",
+        "mood": "neutral"
+      }
+    },
+    {
+      "name": "happy mood kept",
+      "look": {
+        "v": 2,
+        "shape": "ghost",
+        "color": "#f4f4f4",
+        "texture": "fluffy",
+        "mood": "happy"
+      },
+      "expect": {
+        "definitionId": "ghost",
+        "color": "#f4f4f4",
+        "texture": "fluffy",
+        "mood": "happy"
+      }
+    },
+    {
+      "name": "newer version: known fields read, unknown kept on write",
+      "look": {
+        "v": 3,
+        "shape": "ufo",
+        "color": "#8fcf2e",
+        "texture": "glass",
+        "sparkle": true
+      },
+      "expect": {
+        "definitionId": "ufo",
+        "color": "#8fcf2e",
+        "texture": "glass",
+        "mood": "neutral",
+        "preserveKeys": [
+          "sparkle"
+        ]
+      }
+    }
+  ],
+  "mirror": [
+    {
+      "name": "mirror bot",
+      "look": {
+        "v": 2,
+        "shape": "bot",
+        "definition": {
+          "version": 1,
+          "id": "bot",
+          "name": "Bot",
+          "body": {
+            "path": "M30 30L70 30A14 14 0 0 1 84 44L84 70A14 14 0 0 1 70 84L30 84A14 14 0 0 1 16 70L16 44A14 14 0 0 1 30 30ZM14 48L20 48L20 66L14 66A4 4 0 0 1 10 62L10 52A4 4 0 0 1 14 48ZM80 48L86 48A4 4 0 0 1 90 52L90 62A4 4 0 0 1 86 66L80 66ZM47 20L53 20L53 34L47 34ZM43 15A7 7 0 1 1 57 15A7 7 0 1 1 43 15Z"
+          },
+          "eyes": {
+            "x": 50,
+            "y": 56,
+            "spacing": 18,
+            "scale": 1.15
+          }
+        },
+        "color": "#8b5cf6",
+        "texture": "flat",
+        "origin": "chosen"
+      },
+      "expect": {
+        "recipeDecodesTo": "bot",
+        "color": "#8b5cf6",
+        "custom": true,
+        "imageKind": "shape",
+        "keepOtherAvatarKeys": true
+      }
+    },
+    {
+      "name": "mirror planet",
+      "look": {
+        "v": 2,
+        "shape": "planet",
+        "definition": {
+          "version": 1,
+          "id": "planet",
+          "name": "Planet",
+          "body": {
+            "path": "M24 46A26 26 0 1 1 76 46A26 26 0 1 1 24 46ZM52.9 68.7A42 15 -14 0 1 27.1 46.2L33.5 51.8A32 7 -14 0 0 51.2 60.9ZM70.4 36.2A42 15 -14 0 1 59.3 67L56 59.6A32 7 -14 0 0 66.4 44Z"
+          },
+          "eyes": {
+            "x": 50,
+            "y": 42,
+            "spacing": 15,
+            "scale": 1.05
+          }
+        },
+        "color": "#38b6f8",
+        "texture": "fluffy",
+        "origin": "chosen"
+      },
+      "expect": {
+        "recipeDecodesTo": "planet",
+        "color": "#38b6f8",
+        "custom": true,
+        "imageKind": "shape",
+        "keepOtherAvatarKeys": true
+      }
+    },
+    {
+      "name": "mirror witch-hat",
+      "look": {
+        "v": 2,
+        "shape": "witch-hat",
+        "definition": {
+          "version": 1,
+          "id": "witch-hat",
+          "name": "Witch Hat",
+          "body": {
+            "path": "M50 72C72 72 92 75 92 80C92 85 72 87 50 87C28 87 8 85 8 80C8 75 28 72 50 72ZM50 14.73C60.78 18.98 67.14 27.15 69.44 38L77.5 76Q78 80 74 80L26 80Q22 80 22.5 76L30.56 38C32.86 27.15 39.22 18.98 50 14.73ZM41.58 19.5C44.5 17.2 47.97 15.34 52 14C62 10.5 72 9 81 11A3.2 3.2 0 0 1 81 17.4C75.5 18.2 67.96 31 69.44 38L64 30L56 22L48 20Z"
+          },
+          "eyes": {
+            "x": 50,
+            "y": 54,
+            "spacing": 15,
+            "scale": 1.05
+          }
+        },
+        "color": "#1fbf68",
+        "texture": "glass",
+        "origin": "chosen"
+      },
+      "expect": {
+        "recipeDecodesTo": "witch-hat",
+        "color": "#1fbf68",
+        "custom": true,
+        "imageKind": "shape",
+        "keepOtherAvatarKeys": true
+      }
+    },
+    {
+      "name": "mirror boba",
+      "look": {
+        "v": 2,
+        "shape": "boba",
+        "definition": {
+          "version": 1,
+          "id": "boba",
+          "name": "Boba",
+          "body": {
+            "path": "M20 40L80 40L74.5 80C74 84 71 86 67 86L33 86C29 86 26 84 25.5 80ZM18 40C18 28 32 22 50 22C68 22 82 28 82 40C82 42 80 44 78 44L22 44C20 44 18 42 18 40ZM51.8 24.6L59.8 10.6A3.5 3.5 0 0 1 66.2 13.4L58.2 27.4Z"
+          },
+          "eyes": {
+            "x": 50,
+            "y": 60,
+            "spacing": 16,
+            "scale": 1.1
+          }
+        },
+        "color": "#ec4899",
+        "texture": "sticker",
+        "origin": "chosen"
+      },
+      "expect": {
+        "recipeDecodesTo": "boba",
+        "color": "#ec4899",
+        "custom": true,
+        "imageKind": "shape",
+        "keepOtherAvatarKeys": true
+      }
+    }
+  ],
+  "roll": {
+    "properties": [
+      "shape is a visible catalog id",
+      "shape differs from the current look’s shape when re-rolling (and Keep shape is off)",
+      "colour is the palette hex of one of the shape’s suited colours",
+      "colour differs from the current colour when the new shape has another suited colour (and Keep colour is off)",
+      "texture is one of flat, fluffy, glass, sticker, neon, chosen by weights 3:3:2:1:1 (check the share over 10,000 rolls within ±2 points)",
+      "Keep shape, Keep colour and Keep texture copy that part from the current look",
+      "origin is \"random\"; definition is the shape’s catalog definition"
+    ],
+    "current": {
+      "v": 2,
+      "shape": "bot",
+      "definition": {
+        "version": 1,
+        "id": "bot",
+        "name": "Bot",
+        "body": {
+          "path": "M30 30L70 30A14 14 0 0 1 84 44L84 70A14 14 0 0 1 70 84L30 84A14 14 0 0 1 16 70L16 44A14 14 0 0 1 30 30ZM14 48L20 48L20 66L14 66A4 4 0 0 1 10 62L10 52A4 4 0 0 1 14 48ZM80 48L86 48A4 4 0 0 1 90 52L90 62A4 4 0 0 1 86 66L80 66ZM47 20L53 20L53 34L47 34ZM43 15A7 7 0 1 1 57 15A7 7 0 1 1 43 15Z"
+        },
+        "eyes": {
+          "x": 50,
+          "y": 56,
+          "spacing": 18,
+          "scale": 1.15
+        }
+      },
+      "color": "#8b5cf6",
+      "texture": "fluffy",
+      "origin": "random"
+    }
+  }
+}

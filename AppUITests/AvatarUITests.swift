@@ -10,35 +10,35 @@ final class AvatarUITests: XCTestCase {
         composer.typeText("A draft for later")
 
         openLook(in: app)
-        chooseShape("drop", in: app)
+        chooseShape("flame", in: app)
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["botto-page-done"].tap()
         XCTAssertTrue(composer.waitForExistence(timeout: 5))
         XCTAssertEqual(composer.value as? String, "A draft for later")
 
         openLook(in: app)
-        XCTAssertTrue(app.buttons["avatar-shape-squircle"].isSelected)
+        XCTAssertTrue(app.buttons["avatar-shape-bot"].isSelected)
     }
 
     @MainActor func testExistingAvatarSaveUpdatesTheSharedPickerSelection() {
         continueAfterFailure = false
         let app = launch()
         openLook(in: app)
-        chooseShape("drop", in: app)
+        chooseShape("flame", in: app)
         let save = app.buttons["botto-look-save"]
         XCTAssertTrue(save.isEnabled)
         save.tap()
         XCTAssertTrue(app.buttons["botto-page-change-look"].waitForExistence(timeout: 6))
         app.buttons["botto-page-change-look"].tap()
-        XCTAssertTrue(app.buttons["avatar-shape-drop"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["avatar-shape-drop"].isSelected)
+        XCTAssertTrue(app.buttons["avatar-shape-flame"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["avatar-shape-flame"].isSelected)
     }
 
     @MainActor func testLargestTextWithReducedMotionCanReachAvatarChoices() {
         continueAfterFailure = false
         let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL", "--reduce-motion"])
         openLook(in: app)
-        chooseShape("drop", in: app)
+        chooseShape("flame", in: app)
         let save = app.buttons["botto-look-save"]
         XCTAssertTrue(save.isHittable && save.isEnabled)
     }
@@ -63,8 +63,8 @@ final class AvatarUITests: XCTestCase {
         XCTAssertTrue(cat.waitForExistence(timeout: 5))
         for _ in 0..<8 where !teal.isHittable { app.swipeUp() }
         XCTAssertTrue(teal.isSelected)
-        for _ in 0..<8 where !app.buttons["avatar-shape-circle"].isHittable { app.swipeDown() }
-        chooseShape("circle", in: app)
+        for _ in 0..<8 where !app.buttons["avatar-shape-egg"].isHittable { app.swipeDown() }
+        chooseShape("egg", in: app)
         app.navigationBars.buttons.firstMatch.tap()
         look.tap()
         XCTAssertTrue(cat.waitForExistence(timeout: 5))

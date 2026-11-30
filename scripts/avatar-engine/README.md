@@ -19,7 +19,7 @@ from a renderer exception (`renderer`). Swift keeps the rejection's diagnostics
 and maps a renderer failure to `invalidFrame`, so the same character can
 recover. A rendering exception must never reject its definition for good.
 
-Resting preview frames come from the preset catalog in
+Resting preview frames come from `BottoAvatarCatalog.json` in
 `Sources/BottoCore/Resources/`. Rebuild them after editing that catalog.
 
 Rebuild the bundles and resting frames, or check that they are current:

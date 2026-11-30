@@ -63,14 +63,15 @@ public struct BotProfile: Identifiable, Codable, Equatable, Sendable {
     public var status: BotStatus
     public var isPinned: Bool
     public var model: String?
+    public var look: BotLook?
     public var appearance: BotAppearance?
     public var hasAvatar: Bool?
     public var lookRevision: Int?
-    public init(id: String, name: String, emoji: String = "✳️", description: String = "", preview: String = "", updatedAt: Date? = nil, status: BotStatus = .idle, isPinned: Bool = false, model: String? = nil, appearance: BotAppearance? = nil, hasAvatar: Bool? = nil, lookRevision: Int? = nil) {
+    public init(id: String, name: String, emoji: String = "✳️", description: String = "", preview: String = "", updatedAt: Date? = nil, status: BotStatus = .idle, isPinned: Bool = false, model: String? = nil, appearance: BotAppearance? = nil, look: BotLook? = nil, hasAvatar: Bool? = nil, lookRevision: Int? = nil) {
         self.id = id; self.name = name; self.emoji = emoji; self.description = description
         self.preview = preview; self.updatedAt = updatedAt; self.status = status
         self.isPinned = isPinned; self.model = model
-        self.appearance = appearance; self.hasAvatar = hasAvatar; self.lookRevision = lookRevision
+        self.look = look; self.appearance = appearance; self.hasAvatar = hasAvatar; self.lookRevision = lookRevision
     }
 }
 
@@ -250,7 +251,7 @@ public enum MessageDelivery: Equatable, Sendable {
     func disconnect()
     func bots() async throws -> [BotProfile]
     func updateProfile(_ edit: BotProfileEdit, for bot: BotProfile) async throws -> BotProfile
-    func setAvatar(_ choice: BotAvatarChoice, for bot: BotProfile) async throws -> BotProfile
+    func setLook(_ look: BotLook, for bot: BotProfile) async throws -> BotProfile
     func conversations(profile: ExactID) async throws -> ConversationDirectory
     func recentConversationHistory(_ identity: SessionIdentity) async throws -> ConversationHistoryWindow?
     func openChat(_ target: SessionTarget) async throws -> OpenedConversation

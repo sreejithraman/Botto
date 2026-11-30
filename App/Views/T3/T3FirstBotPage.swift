@@ -8,7 +8,8 @@ struct T3FirstBotPage: View {
     let onSettings: () -> Void
 
     @State private var name = ""
-    @State private var picked: BotFace?
+    @State private var picked: BotLook?
+    @State private var proposed = BotLook.roll()
     @State private var saving = false
     @State private var error: String?
     @State private var connectionRequested = false
@@ -21,7 +22,7 @@ struct T3FirstBotPage: View {
         return typed.isEmpty ? bot.name : typed
     }
     private var largeText: Bool { dynamicTypeSize.isAccessibilitySize }
-    private var face: BotFace { picked ?? (bot.appearance ?? BotAppearance()).face(for: bot.id) }
+    private var face: BotLook { picked ?? bot.look ?? proposed }
 
     var body: some View {
         ScrollView {
@@ -96,35 +97,35 @@ struct T3FirstBotPage: View {
 
     private var shapes: some View {
         LazyVGrid(columns: columns(4), spacing: 8) {
-            ForEach(BotAvatarShape.pickerCases) { shape in
-                let selected = face.shape == shape
+            ForEach(BotLook.catalog, id: \.id) { shape in
+                let selected = face.shape == shape.id
                 Button {
                     naming = false
                     if !selected { BottoHaptics.shared.play(.avatarSelection) }
-                    picked = BotFace(shape: shape, color: face.color)
+                    picked = face.choosing(shape: shape)
                 } label: {
-                    BotAvatar(profile: preview(BotFace(shape: shape, color: face.color)), size: 46, motion: .still)
+                    BotAvatar(profile: preview(face.choosing(shape: shape)), size: 46, motion: .still)
                         .padding(8)
                         .background(selected ? BottoTheme.selection : .clear, in: RoundedRectangle(cornerRadius: 16))
                         .contentShape(RoundedRectangle(cornerRadius: 16))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(shape.label) face")
+                .accessibilityLabel("\(shape.name) face")
                 .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityIdentifier("t3-first-bot-shape-\(shape.rawValue)")
+                .accessibilityIdentifier("t3-first-bot-shape-\(shape.id)")
             }
         }
     }
 
     private var colors: some View {
-        let current = BotAvatarColor.matching(face.color)?.id
+        let current = face.displayColor
         return LazyVGrid(columns: columns(6), spacing: 2) {
-            ForEach(BotAvatarColors.presets) { preset in
-                let selected = current == preset.id
+            ForEach(BotLook.palette, id: \.id) { preset in
+                let selected = current == preset.hex
                 Button {
                     naming = false
                     if !selected { BottoHaptics.shared.play(.selection) }
-                    picked = BotFace(shape: face.shape, color: preset.hex)
+                    picked = face.choosing(color: preset.hex)
                 } label: {
                     Circle().fill(Color.botBody(preset.hex))
                         .frame(width: 28, height: 28)
@@ -133,7 +134,7 @@ struct T3FirstBotPage: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(BotAvatarColor.matching(preset.hex)?.localizedName ?? preset.id)
+                .accessibilityLabel(preset.name)
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityIdentifier("t3-first-bot-color-\(preset.id)")
             }
@@ -161,8 +162,8 @@ struct T3FirstBotPage: View {
         .frame(maxWidth: 480)
     }
 
-    private func preview(_ face: BotFace) -> BotProfile {
-        BotProfile(id: bot.id, name: "", appearance: BotAppearance(shape: face.shape, color: face.color))
+    private func preview(_ face: BotLook) -> BotProfile {
+        BotProfile(id: bot.id, name: "", look: face)
     }
 
     private func save() {
@@ -174,7 +175,7 @@ struct T3FirstBotPage: View {
         Task {
             defer { saving = false }
             do {
-                try await store.setUpT3Bot(name: chosenName, face: face)
+                try await store.setUpT3Bot(name: chosenName, look: face)
                 BottoHaptics.shared.play(.celebration)
             } catch {
                 self.error = T3FirstRun.message(for: error)

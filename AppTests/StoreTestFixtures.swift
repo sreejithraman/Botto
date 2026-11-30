@@ -29,7 +29,7 @@ import BottoCore
 
 extension ConversationTestService {
     func updateProfile(_ edit: BotProfileEdit, for bot: BotProfile) async throws -> BotProfile { throw T3ServiceError.unsupported }
-    func setAvatar(_ choice: BotAvatarChoice, for bot: BotProfile) async throws -> BotProfile { throw T3ServiceError.unsupported }
+    func setLook(_ choice: BotLook, for bot: BotProfile) async throws -> BotProfile { throw T3ServiceError.unsupported }
     func recentConversationHistory(_ identity: SessionIdentity) async throws -> ConversationHistoryWindow? { nil }
     func replaceQueuedMessage(_ message: QueuedMessage, text: String, access: ConversationAccess,
                               operationID: UUID) async throws -> MutationReceipt { throw T3ServiceError.unsupported }
@@ -214,4 +214,9 @@ nonisolated final class CaptureCommitGate: @unchecked Sendable {
         if shouldWait { semaphore.wait() }
     }
     func release() { semaphore.signal() }
+}
+
+func testLook(shape: String = "bot", color: String = "#7a7a7a", mood: String = "neutral") -> BotLook {
+    let entry = BotLook.entry(shape) ?? BotLook.signature
+    return BotLook(shape: shape, definition: entry.definition, color: color, texture: "flat", mood: mood, origin: "chosen")
 }

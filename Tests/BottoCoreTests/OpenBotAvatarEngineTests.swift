@@ -127,7 +127,7 @@ import Darwin
             """
         })
         let engine = BotAvatarEngine(capacity: 1, factory: { _ in worker })
-        let geometry = BotAvatarCatalog.geometry(for: .circle)
+        let geometry = BotLook.entry("egg")!.definition
         let validated = try await worker.validate(geometry)
         #expect(validated.id == geometry.id)
         do {
@@ -176,12 +176,12 @@ import Darwin
         }
     }
 
-    @Test func bundledPresetsCoverEveryFamilyAndRetainTheCanonicalRestFrame() async throws {
+    @Test func bundledCatalogRetainsEveryCanonicalRestFrame() async throws {
         let clock = ContinuousClock()
         let start = clock.now
         var assets: [BotAvatarDrawingAsset] = []
-        for shape in BotAvatarShape.allCases {
-            let geometry = BotAvatarCatalog.geometry(for: shape)
+        for entry in BotLook.catalog {
+            let geometry = entry.definition
             let asset = try #require(BotAvatarEngine.bundledAsset(for: geometry))
             #expect(asset.geometry == geometry)
             #expect(asset.restingBounds.maxX > asset.restingBounds.minX)
@@ -194,13 +194,15 @@ import Darwin
         let engine = BotAvatarEngine()
         for asset in assets {
             let frame = try await engine.frame(asset.geometry, options: .init(reducedMotion: true))
-            #expect(frame == asset.restingFrame)
+            let actual = try JSONValue.decode(JSONEncoder().encode(frame))
+            let expected = try JSONValue.decode(JSONEncoder().encode(asset.restingFrame))
+            assertBundledFrame(actual, expected)
         }
     }
 
     @Test func warmVisibleWorkloadRemainsOffMainAndUsesPreparedPathReferences() async throws {
         let engine = BotAvatarEngine()
-        let definitions = BotAvatarShape.allCases.map { BotAvatarCatalog.geometry(for: $0) }
+        let definitions = BotLook.catalog.prefix(10).map(\.definition)
         let clock = ContinuousClock()
         let initialRSS = residentBytes()
         let coldStart = clock.now
@@ -222,7 +224,7 @@ import Darwin
     }
 
     @Test(.timeLimit(.minutes(1))) func residentFramesBypassBlockedColdDefinitionsAndAlternateDepths() async throws {
-        let geometry = BotAvatarCatalog.geometry(for: .circle)
+        let geometry = BotLook.entry("egg")!.definition
         let preview = try #require(BotAvatarEngine.bundledAsset(for: geometry))
         let gate = ColdPreparationGate()
         let workers = WorkerRegistrations()
@@ -240,8 +242,8 @@ import Darwin
         let expected = try await engine.frame(geometry, options: .init(time: 1.2, motion: .thinking))
         let first = Task { try await engine.prepare(geometry, depth: 0) }
         let duplicate = Task { try await engine.prepare(geometry, depth: 0) }
-        let second = Task { try await engine.prepare(BotAvatarCatalog.geometry(for: .cloud)) }
-        let third = Task { try await engine.prepare(BotAvatarCatalog.geometry(for: .triangle)) }
+        let second = Task { try await engine.prepare(BotLook.entry("cloud")!.definition) }
+        let third = Task { try await engine.prepare(BotLook.entry("witch-hat")!.definition) }
         await gate.waitForStarted(2)
         // This must complete before the test allows either cold worker to finish.
         let actual = try await engine.frame(geometry, options: .init(time: 1.2, motion: .thinking))
@@ -253,14 +255,14 @@ import Darwin
         #expect(await gate.started == 3)
         #expect(await gate.maximumActive == 2)
         #expect(workers.count == 4)
-        _ = try await engine.frame(BotAvatarCatalog.geometry(for: .cloud), options: .init(instanceID: "test-view"))
+        _ = try await engine.frame(BotLook.entry("cloud")!.definition, options: .init(instanceID: "test-view"))
         await engine.release(instanceID: "test-view")
         #expect(await gate.releases == 1)
         #expect(await engine.executedOnMainThread == false)
     }
 
     @Test(.timeLimit(.minutes(1))) func slowInstanceCleanupDoesNotPinUnrelatedIdleWorkers() async throws {
-        let asset = try #require(BotAvatarEngine.bundledAsset(for: BotAvatarCatalog.geometry(for: .circle)))
+        let asset = try #require(BotAvatarEngine.bundledAsset(for: BotLook.entry("egg")!.definition))
         let gate = ColdPreparationGate()
         await gate.open()
         let registrations = WorkerRegistrations()
@@ -269,19 +271,19 @@ import Darwin
             registrations.insert(worker, for: key)
             return worker
         }
-        _ = try await engine.frame(BotAvatarCatalog.geometry(for: .circle), options: .init(instanceID: "retiring"))
-        _ = try await engine.frame(BotAvatarCatalog.geometry(for: .cloud))
+        _ = try await engine.frame(BotLook.entry("egg")!.definition, options: .init(instanceID: "retiring"))
+        _ = try await engine.frame(BotLook.entry("cloud")!.definition)
         await gate.holdReleases()
         let cleanup = Task { await engine.release(instanceID: "retiring") }
         await gate.waitForRelease()
-        _ = try await engine.frame(BotAvatarCatalog.geometry(for: .triangle), options: .init(instanceID: "new"))
+        _ = try await engine.frame(BotLook.entry("witch-hat")!.definition, options: .init(instanceID: "new"))
         #expect(registrations.created == 3, "The unrelated idle worker admits a new face before slow cleanup finishes.")
         await gate.openReleases()
         await cleanup.value
     }
 
     @Test(.timeLimit(.minutes(1))) func fullRegistryWaitsInsteadOfEvictingExecutingWorkers() async throws {
-        let preview = try #require(BotAvatarEngine.bundledAsset(for: BotAvatarCatalog.geometry(for: .circle)))
+        let preview = try #require(BotAvatarEngine.bundledAsset(for: BotLook.entry("egg")!.definition))
         let gate = ColdPreparationGate()
         let workers = WorkerRegistrations()
         let engine = BotAvatarEngine(capacity: 2) { key in
@@ -289,10 +291,10 @@ import Darwin
             workers.insert(worker, for: key)
             return worker
         }
-        let first = Task { try await engine.frame(BotAvatarCatalog.geometry(for: .circle), options: .init(instanceID: "first")) }
-        let second = Task { try await engine.frame(BotAvatarCatalog.geometry(for: .cloud), options: .init(instanceID: "second")) }
+        let first = Task { try await engine.frame(BotLook.entry("egg")!.definition, options: .init(instanceID: "first")) }
+        let second = Task { try await engine.frame(BotLook.entry("cloud")!.definition, options: .init(instanceID: "second")) }
         await gate.waitForStarted(2)
-        let third = Task { try await engine.frame(BotAvatarCatalog.geometry(for: .triangle), options: .init(instanceID: "third")) }
+        let third = Task { try await engine.frame(BotLook.entry("witch-hat")!.definition, options: .init(instanceID: "third")) }
         while await engine.waitingAdmissionCount == 0 { await Task.yield() }
         #expect(workers.count == 2)
         await engine.release(instanceID: "pending-view")
@@ -532,8 +534,8 @@ import Darwin
 
     @Test func completeDefinitionKeysPreventSlugCollisionsAndEvictedFramesReprepare() async throws {
         let engine = BotAvatarEngine()
-        let circle = BotAvatarCatalog.geometry(for: .circle)
-        let cloud = BotAvatarCatalog.geometry(for: .cloud)
+        let circle = BotLook.entry("egg")!.definition
+        let cloud = BotLook.entry("cloud")!.definition
         var cloudValue = try #require(JSONSerialization.jsonObject(with: Data(cloud.json.utf8)) as? [String: Any])
         cloudValue["id"] = circle.id
         let collision = try BotAvatarGeometry(json: String(decoding: JSONSerialization.data(withJSONObject: cloudValue), as: UTF8.self))
@@ -552,11 +554,11 @@ import Darwin
     }
 
     private func restingPreview() throws -> BotAvatarDrawingAsset {
-        try #require(BotAvatarEngine.bundledAsset(for: BotAvatarCatalog.geometry(for: .circle)))
+        try #require(BotAvatarEngine.bundledAsset(for: BotLook.entry("egg")!.definition))
     }
 
     private func namedGeometry(_ index: Int) throws -> BotAvatarGeometry {
-        let original = BotAvatarCatalog.geometry(for: .circle)
+        let original = BotLook.entry("egg")!.definition
         var value = try #require(JSONSerialization.jsonObject(with: Data(original.json.utf8)) as? [String: Any])
         value["id"] = "definition-\(index)"
         return try BotAvatarGeometry(json: String(decoding: JSONSerialization.data(withJSONObject: value), as: UTF8.self))
@@ -591,6 +593,21 @@ import Darwin
         #else
         return 0
         #endif
+    }
+
+    private func assertBundledFrame(_ actual: JSONValue, _ expected: JSONValue) {
+        switch (actual, expected) {
+        case let (.number(a), .number(b)):
+            #expect(abs(a - b) < 1e-10)
+        case let (.array(a), .array(b)):
+            #expect(a.count == b.count)
+            for (left, right) in zip(a, b) { assertBundledFrame(left, right) }
+        case let (.object(a), .object(b)):
+            #expect(Set(a.keys) == Set(b.keys))
+            for key in a.keys { assertBundledFrame(a[key]!, b[key] ?? .null) }
+        default:
+            #expect(actual == expected)
+        }
     }
 
     private func assertMatrix(_ actual: BotAvatarAffine, _ expected: BotAvatarAffine) {

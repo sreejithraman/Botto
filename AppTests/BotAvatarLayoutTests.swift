@@ -7,9 +7,9 @@ import BottoCore
 @Suite(.serialized)
 @MainActor
 struct BotAvatarLayoutTests {
-    @Test(arguments: BotAvatarShape.allCases)
-    func fittedBodiesShareVisibleTop(shape: BotAvatarShape) throws {
-        let profile = BotProfile(id: "fitted-body", name: "Body", appearance: BotAppearance(shape: shape))
+    @Test(arguments: BotLook.catalog.map(\.id))
+    func fittedBodiesShareVisibleTop(shape: String) throws {
+        let profile = BotProfile(id: "fitted-body", name: "Body", look: testLook(shape: shape))
         let actual = try render(BotAvatar(profile: profile, size: 56, motion: .still, fitsBody: true)
             .frame(width: 56, height: 56, alignment: .top), size: 56, scale: 1)
         let firstRow = (0..<actual.height).first { y in
@@ -19,7 +19,7 @@ struct BotAvatarLayoutTests {
     }
 
     @Test func fittedShortBodyKeepsThinkingCueNearBody() throws {
-        let profile = BotProfile(id: "fitted-cue", name: "Cue", appearance: BotAppearance(shape: .pill))
+        let profile = BotProfile(id: "fitted-cue", name: "Cue", look: testLook(shape: "popsicle"))
         let actual = try render(BotAvatar(profile: profile, size: 56,
             presentation: .init(activity: .thinking, enteredAt: .distantPast), fitsBody: true)
             .environment(\.avatarMotionDisabledForTesting, true)
@@ -82,11 +82,11 @@ struct BotAvatarLayoutTests {
     }
 
     @Test func triangleEyesStayInsideBodyAtOnboardingSize() throws {
-        let profile = BotProfile(id: "triangle", name: "Triangle", appearance: BotAppearance(
-            shape: .triangle, color: "#22c55e", expression: "neutral"
+        let profile = BotProfile(id: "triangle", name: "Triangle", look: testLook(
+            shape: "witch-hat", color: "#22c55e", mood: "neutral"
         ))
         let actual = try render(BotAvatar(profile: profile, size: 300, motion: .still), size: 300)
-        let body = try render(BotAvatarBody(shape: .triangle).fill(.black), size: 300)
+        let body = try render(BotAvatarBody(shape: "witch-hat").fill(.black), size: 300)
         #expect(overflowPixels(actual, outside: body) == 0)
     }
 
@@ -116,10 +116,10 @@ struct BotAvatarLayoutTests {
 
 
     @Test func reducedMotionPolicyAndForcedStillUseTheStaticFrame() throws {
-        for shape in BotAvatarShape.allCases {
-            for expression in BotAvatarExpression.allCases {
-                let profile = BotProfile(id: "fixture", name: "Fixture", appearance: BotAppearance(
-                    shape: shape, color: "#22c55e", expression: expression.rawValue
+        for shape in BotLook.catalog.map(\.id) {
+            for mood in ["neutral", "happy"] {
+                let profile = BotProfile(id: "fixture", name: "Fixture", look: testLook(
+                    shape: shape, color: "#22c55e", mood: mood
                 ))
                 let still = try render(BotAvatar(profile: profile, size: 56, motion: .still), size: 56)
                 for motion in [BotFaceMotion.idle, .working(since: Date(timeIntervalSinceReferenceDate: 0))] {
@@ -140,7 +140,7 @@ struct BotAvatarLayoutTests {
         for id in ["default", "research", "inbox-triage", "triangle", "new-helper"] {
             let automatic = BotProfile(id: id, name: id)
             var explicit = automatic
-            explicit.appearance = BotAppearance(shape: automatic.face.shape, color: automatic.face.color)
+            explicit.look = testLook(shape: (automatic.look ?? .fallback).shape, color: (automatic.look ?? .fallback).displayColor)
             #expect(try render(BotAvatar(profile: automatic, size: 56, motion: .still), size: 56).bytes
                 == render(BotAvatar(profile: explicit, size: 56, motion: .still), size: 56).bytes)
         }
@@ -149,9 +149,9 @@ struct BotAvatarLayoutTests {
     @Test func toolCueOverlapsEveryBody() throws {
         var failures: [String] = []
         let scale: CGFloat = 3
-        for shape in BotAvatarShape.allCases {
+        for shape in BotLook.catalog.map(\.id) {
             let profile = BotProfile(id: "tool-attachment", name: "Tool attachment",
-                appearance: BotAppearance(shape: shape, color: "#f97316"))
+                look: testLook(shape: shape, color: "#f97316"))
             for size: CGFloat in [30, 56, 96] {
                 let canvas = size * 2
                 let body = try render(BotAvatarBody(shape: shape).fill(.black)
@@ -176,21 +176,27 @@ struct BotAvatarLayoutTests {
         #expect(allOverlap, "Wrench must overlap each silhouette: \(failures)")
     }
 
-    @Test func activityCuesLeaveEveryExpressionReadable() throws {
+    @Test func activityCuesLeaveEveryExpressionReadable() async throws {
         var failures: [String] = []
         let activities: [BotMotionActivity] = [.thinking, .tools, .failed, .waiting, .unavailable, .offline]
-        for shape in BotAvatarShape.allCases {
-            for expression in BotAvatarExpression.allCases {
-                let profile = BotProfile(id: "cue-clearance", name: "Cue clearance", appearance: BotAppearance(
-                    shape: shape, color: "#f97316", expression: expression.rawValue
-                ))
+        for entry in BotLook.catalog {
+            let shape = entry.id
+            let asset = try await BotAvatarRenderCache.shared.prepare(entry.definition)
+            for mood in ["neutral", "happy"] {
+                let look = testLook(shape: shape, color: "#f97316", mood: mood)
+                let profile = BotProfile(id: "cue-clearance", name: "Cue clearance", look: look)
                 for activity in activities {
+                    let presentation = BotAvatarPresentation(activity: activity, enteredAt: .distantPast)
+                    let options = BotAvatarActivityStyle.options(profile: profile, presentation: presentation,
+                        at: .now, still: true)
+                    let frame = try await BotAvatarEngine.shared.frame(entry.definition, options: options)
+                    let eyes = BotAvatarActivityStyle.eyes(profile: profile, activity: activity)
+                    let reaction = BotCharacterFrame.resolve(elapsed: .infinity, activity: activity, still: true)
                     for size: CGFloat in [30, 96] {
-                        let asset = BotAvatarRenderCache.shared.asset(for: BotAvatarCatalog.geometry(for: shape))!
-                        let reference = try render(BotAvatarCanvas(asset: asset, frame: asset.source.restingFrame,
-                            color: profile.face.color, eyes: BotAvatarActivityStyle.eyes(profile: profile, activity: activity)), size: size)
-                        let actual = try render(BotAvatarMotion(profile: profile, size: size,
-                            presentation: .init(activity: activity, enteredAt: .distantPast), still: true), size: size)
+                        let reference = try render(BotAvatarCanvas(asset: asset, frame: frame,
+                            color: look.displayColor, eyes: eyes), size: size)
+                        let motion = BotAvatarMotion(profile: profile, size: size, presentation: presentation, still: true)
+                        let actual = try render(motion.drawing(asset: asset, frame: frame, reaction: reaction), size: size)
                         var covered = 0
                         for offset in stride(from: 0, to: reference.bytes.count, by: 4) {
                             guard reference.bytes[offset + 3] > 240,
@@ -200,14 +206,14 @@ struct BotAvatarLayoutTests {
                             }) { covered += 1 }
                         }
                         if covered > 0 {
-                            failures.append("\(shape)/\(expression)/\(activity)/\(size): \(covered) eye pixels covered")
+                            failures.append("\(shape)/\(mood)/\(activity)/\(size): \(covered) eye pixels covered")
                         }
                     }
                 }
             }
         }
         let allClear = failures.isEmpty
-        #expect(allClear, "Activity cues must leave eyes clear: \(failures.prefix(20))")
+        #expect(allClear, "Activity cues must leave eyes clear: \(failures)")
     }
 
     private func render(_ view: some View, size: CGFloat, scale: CGFloat = 3) throws -> Pixels {

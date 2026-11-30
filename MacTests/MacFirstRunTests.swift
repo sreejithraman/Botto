@@ -70,7 +70,7 @@ import Testing
         // A failed rename keeps the page up to try again, through a reconnection too. The choices are already safe.
         host.failsRename = true
         await #expect(throws: ConversationServiceError.uncertain) {
-            try await store.setUpBot(name: "Miso", face: BotFace(shape: .drop, color: "#38bdf8"))
+            try await store.setUpBot(name: "Miso", look: BotLook(shape: "flame", definition: BotLook.entry("flame")!.definition, color: "#38bdf8", origin: "chosen"))
         }
         #expect(host.manifest.displayName == "Miso")
         #expect(store.needsBotSetup)
@@ -80,16 +80,17 @@ import Testing
         #expect(store.needsBotSetup)
 
         host.failsRename = false
-        try await store.setUpBot(name: "  Miso ", face: BotFace(shape: .drop, color: "#38bdf8"))
+        try await store.setUpBot(name: "  Miso ", look: BotLook(shape: "flame", definition: BotLook.entry("flame")!.definition, color: "#38bdf8", origin: "chosen"))
         #expect(!store.needsBotSetup)
         #expect(store.bot?.name == "Miso")
-        #expect(store.bot?.appearance?.shape == .drop)
+        #expect(store.bot?.look?.shape == "flame")
         #expect(store.channels.first(where: \.isMain)?.displayTitle == "Miso")
         // What bot.json holds.
         let saved = try JSONDecoder().decode(T3BotManifest.self, from: Data(T3BotBootstrap.manifestJSON(host.manifest).utf8))
         #expect(saved.displayName == "Miso")
-        #expect(saved.avatar?.shape == .drop)
-        #expect(saved.avatar?.color == BotAvatarColors.preset(for: "#38bdf8")?.shared)
+        #expect(saved.look?.shape == "flame")
+        #expect(saved.avatar?.color == "#38bdf8")
+        #expect(saved.avatar?.rawShape == BotLook.entry("flame")!.definition.recipe)
         #expect(saved.mainThreadID == "main-space")
 
         // Launching again finds it all done.
@@ -100,10 +101,26 @@ import Testing
         #expect(!store.needsBotSetup)
     }
 
+    @Test func firstRunOffersEveryCatalogShape() async throws {
+        let store = try await connected(to: FirstRunHost())
+        let bot = try #require(store.bot)
+        let draft = MacFirstBotDraft(look: BotLook.fallback.choosing(shape: BotLook.entry("cat")))
+        let page = MacFirstBotPage(store: store, bot: bot, draft: .constant(draft))
+        try await withTestWindow(page, height: 900) { window in
+            try await settled { button("Cat face", in: window) != nil }
+            for entry in BotLook.catalog {
+                #expect(button("\(entry.name) face", in: window) != nil)
+            }
+        }
+    }
+
     @Test func keepingTheOfferedNameStillFinishesSetup() async throws {
         let host = FirstRunHost()
         let store = try await connected(to: host)
-        try await store.setUpBot(name: "Botto", face: BotFace(shape: .circle, color: "#22c55e"))
+        let proposed = BotLook.roll()
+        try await store.setUpBot(name: "Botto", look: proposed)
+        #expect(host.manifest.look == proposed)
+        #expect(host.manifest.look?.origin == "random")
         // The rename, even to the same title, is what tells other connected devices.
         #expect(host.renames == ["main-space": "Botto"])
         #expect(!store.needsBotSetup)
@@ -114,7 +131,7 @@ import Testing
         let store = try await connected(to: host)
         #expect(store.needsBotSetup)
         #expect(store.selectedChannelID == nil)
-        try await store.setUpBot(name: "Miso", face: BotFace(shape: .drop, color: "#38bdf8"))
+        try await store.setUpBot(name: "Miso", look: BotLook(shape: "flame", definition: BotLook.entry("flame")!.definition, color: "#38bdf8", origin: "chosen"))
         #expect(store.selectedChannelID == "main-space")
         #expect(store.selectedChannel?.displayTitle == "Miso")
     }
@@ -130,7 +147,7 @@ import Testing
         #expect(!store.canStartSpace)
         // The bot can be named before anything can answer.
         #expect(store.needsBotSetup)
-        try await store.setUpBot(name: "Miso", face: BotFace(shape: .drop, color: "#38bdf8"))
+        try await store.setUpBot(name: "Miso", look: BotLook(shape: "flame", definition: BotLook.entry("flame")!.definition, color: "#38bdf8", origin: "chosen"))
         #expect(!store.needsBotSetup)
         #expect(store.channels.isEmpty)
 
@@ -344,20 +361,10 @@ private actor StartupPairingAttempts {
     }
 
     private func withCards(of store: MacBottoStore, _ body: (NSWindow) async throws -> Void) async throws {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 220), styleMask: [.titled],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: Cards(store: store, rendered: rendered))
-        window.makeKeyAndOrderFront(nil)
-        defer { window.close() }
-        // What VoiceOver sets on the app; until something does, SwiftUI keeps no accessibility tree.
-        let attribute = "AXEnhancedUserInterface"
-        let prior = NSApp.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: attribute)?.takeUnretainedValue()
-        let enhance = NSSelectorFromString("accessibilitySetValue:forAttribute:")
-        NSApp.perform(enhance, with: true, with: attribute)
-        defer { NSApp.perform(enhance, with: prior, with: attribute) }
-        try await settled { button("Always allow", in: window) != nil }
-        try await body(window)
+        try await withTestWindow(Cards(store: store, rendered: rendered), height: 220) { window in
+            try await settled { button("Always allow", in: window) != nil }
+            try await body(window)
+        }
     }
 
     /// A one-click answer. Each press answers from a main-actor task, so anything an earlier press sent is recorded first.
@@ -402,16 +409,6 @@ private actor StartupPairingAttempts {
         _ = button.accessibilityPerformPress?()
     }
 
-    private func button(_ title: String, in window: NSWindow) -> AnyObject? {
-        func find(_ element: Any) -> AnyObject? {
-            let node = element as AnyObject
-            let name = (node.accessibilityLabel?() ?? nil) ?? (node.accessibilityTitle?() ?? nil)
-            if node.accessibilityRole?() == .button, name == title, node.isAccessibilityEnabled?() == true { return node }
-            return (node.accessibilityChildren?() ?? []).lazy.compactMap(find).first
-        }
-        return window.contentView.flatMap(find)
-    }
-
     /// Kept with the test's results, for seeing what a person sees.
     private func record(_ window: NSWindow, named name: String) {
         guard let view = window.contentView?.superview ?? window.contentView,
@@ -420,6 +417,32 @@ private actor StartupPairingAttempts {
         guard let png = bitmap.representation(using: .png, properties: [:]) else { return }
         Attachment.record(png, named: name + ".png")
     }
+}
+
+@MainActor private func withTestWindow<V: View>(_ content: V, height: CGFloat, _ body: (NSWindow) async throws -> Void) async throws {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: height), styleMask: [.titled],
+                          backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = NSHostingView(rootView: content)
+    window.makeKeyAndOrderFront(nil)
+    defer { window.close() }
+    // What VoiceOver sets on the app; until something does, SwiftUI keeps no accessibility tree.
+    let attribute = "AXEnhancedUserInterface"
+    let prior = NSApp.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: attribute)?.takeUnretainedValue()
+    let enhance = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+    NSApp.perform(enhance, with: true, with: attribute)
+    defer { NSApp.perform(enhance, with: prior, with: attribute) }
+    try await body(window)
+}
+
+@MainActor private func button(_ title: String, in window: NSWindow) -> AnyObject? {
+    func find(_ element: Any) -> AnyObject? {
+        let node = element as AnyObject
+        let name = (node.accessibilityLabel?() ?? nil) ?? (node.accessibilityTitle?() ?? nil)
+        if node.accessibilityRole?() == .button, name == title, node.isAccessibilityEnabled?() == true { return node }
+        return (node.accessibilityChildren?() ?? []).lazy.compactMap(find).first
+    }
+    return window.contentView.flatMap(find)
 }
 
 /// A host with one new bot, as a first launch finds it.
@@ -454,7 +477,7 @@ private actor StartupPairingAttempts {
     func connect(configuration: ConnectionConfiguration) async throws -> ServerInfo { .init(version: "fixture", installID: "mac") }
     func disconnect() {}
     func bots() async throws -> [BotProfile] {
-        [.init(id: profile.text, name: manifest.displayName, appearance: manifest.avatar)]
+        [.init(id: profile.text, name: manifest.displayName, appearance: manifest.avatar, look: manifest.look)]
     }
     func loadBotBrain() async throws -> T3BotBrainSnapshot {
         .init(manifest: manifest, soulMarkdown: "", memoryMarkdown: "", skills: [], workspaceRoot: "/host/.botto/bots/main")
@@ -528,7 +551,7 @@ private actor StartupPairingAttempts {
     func downloadArtifact(_ attachment: ChatAttachment, access: ConversationAccess) async throws -> DownloadedArtifact {
         throw T3ServiceError.unsupported
     }
-    func setAvatar(_ choice: BotAvatarChoice, for bot: BotProfile) async throws -> BotProfile { throw T3ServiceError.unsupported }
+    func setLook(_ look: BotLook, for bot: BotProfile) async throws -> BotProfile { throw T3ServiceError.unsupported }
     func recentConversationHistory(_ identity: SessionIdentity) async throws -> ConversationHistoryWindow? { nil }
     func replaceQueuedMessage(_ message: QueuedMessage, text: String, access: ConversationAccess,
                               operationID: UUID) async throws -> MutationReceipt { throw T3ServiceError.unsupported }

@@ -29,7 +29,7 @@ struct OpenBotAvatarParityTests {
 
     @Test func nativeCanvasMatchesIndependentCanonicalSVGs() async throws {
         let fixtures = try fixtures()
-        #expect(fixtures.cases.count == 16)
+        #expect(fixtures.cases.count == 31)
         let reference = try SVGReferenceRasterizer(scene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         defer { reference.close() }
         for fixture in fixtures.cases {
@@ -56,7 +56,7 @@ struct OpenBotAvatarParityTests {
         let fixtures = try fixtures()
         let reference = try SVGReferenceRasterizer(scene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         defer { reference.close() }
-        let rest = try #require(fixtures.cases.first { $0.name == "cat-rest" })
+        let rest = try #require(fixtures.cases.first { $0.name == "custom-cat-rest" })
         let turned = try #require(fixtures.cases.first { $0.name == "cat-turned-happy" })
         let a = try Raster(await reference.render(rest.svg))
         let b = try Raster(await reference.render(turned.svg))

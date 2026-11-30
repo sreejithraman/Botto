@@ -3,6 +3,266 @@ import Testing
 @testable import BottoCore
 
 @MainActor @Suite(.timeLimit(.minutes(1))) struct T3BotServiceTests {
+    private static func look(_ shape: String, color: String = "#8b5cf6") -> BotLook {
+        let entry = BotLook.entry(shape)!
+        return BotLook(shape: shape, definition: entry.definition, color: color, texture: "flat", origin: "chosen")
+    }
+
+    @Test(arguments: [
+        #"{"shape":"circle","color":"hsl(0 68% 58%)","custom":true}"#,
+        ##"{"shape":"cloud","color":"#123456","custom":true}"##,
+        #"{"shape":"sun","expression":"happy","custom":true}"#,
+        #"{"shape":"squircle","custom":false}"#,
+        #"{"shape":"squircle"}"#,
+        "{\"shape\":\"\(BotLook.signature.definition.recipe)\",\"custom\":true}",
+        #"{"shape":"blobatar:seed:round","custom":true}"#,
+        #"{"shape":"missing","custom":true}"#
+    ])
+    func legacyAvatarMigratesAndSavesOnce(avatarJSON: String) async throws {
+        let host = T3ServiceHost(existing: true)
+        await host.write("bot.json", "{\"displayName\":\"Existing Bot\",\"mainThreadID\":\"existing-general\",\"avatar\":\(avatarJSON)}")
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        let configuration = try existingConfiguration()
+        _ = try await service.connect(configuration: configuration)
+        let first = try #require(await host.state.files["bot.json"])
+        let saved = try JSONDecoder().decode(T3BotManifest.self, from: Data(first.utf8))
+        let look = try #require(saved.look)
+        #expect(look.isSaved)
+        #expect(saved.avatar?.custom == true)
+        #expect(try JSONDecoder().decode(JSONValue.self, from: Data(first.utf8))["avatar"]["imageKind"].text == "shape")
+        #expect(saved.avatar?.rawShape == look.definition?.recipe)
+        #expect(saved.avatar?.color == look.color)
+        let deliberate = avatarJSON.contains("\"custom\":true") && !avatarJSON.contains("blobatar") && !avatarJSON.contains("missing")
+        #expect(look.origin == (deliberate ? "migrated" : "random"))
+        #expect(await host.writtenFiles.filter { $0 == "bot.json" }.count == 1)
+        service.disconnect()
+        let reloadedHost = T3ServiceHost(existing: true)
+        await reloadedHost.restore(host.state)
+        let reloadedService = T3BotService(transport: { try await reloadedHost.http($0) }, webSocket: { _ in reloadedHost })
+        defer { reloadedService.disconnect() }
+        _ = try await reloadedService.connect(configuration: configuration)
+        #expect(await reloadedHost.state.files["bot.json"] == first)
+        #expect(await !reloadedHost.writtenFiles.contains("bot.json"))
+    }
+
+    @Test func manualLookWritePreservesUnknownLookAndAvatarKeys() async throws {
+        let host = T3ServiceHost(existing: true)
+        let look = Self.look("cloud")
+        let future = JSONValue.object(["value": .number(3)])
+        var json = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(T3BotManifest(displayName: "Existing Bot", mainThreadID: "existing-general")))
+        json["look"] = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(look))
+        json["look"]["future"] = future
+        json["avatar"] = .object(["futureAvatar": .bool(true)])
+        await host.write("bot.json", String(decoding: try JSONEncoder().encode(json), as: UTF8.self))
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        let bot = try #require(try await service.bots().first)
+        _ = try await service.setLook(Self.look("egg", color: "#123456"), for: bot)
+        let saved = try JSONDecoder().decode(JSONValue.self, from: Data(try #require(await host.state.files["bot.json"]).utf8))
+        #expect(saved["look"]["future"] == future)
+        #expect(saved["look"]["shape"].text == "egg")
+        #expect(saved["avatar"]["futureAvatar"].flag == true)
+        #expect(saved["avatar"]["custom"].flag == true)
+        #expect(saved["avatar"]["color"].text == "#123456")
+    }
+
+    @Test func keepingTheDefaultNameAndRolledLookCompletesSetup() async throws {
+        let host = T3ServiceHost()
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        let origin = try #require(URL(string: "https://t3.example"))
+        let configuration = ConnectionConfiguration(serverURL: origin, t3: T3Connection(environmentID: "", accessToken: "bearer"))
+        _ = try await service.connect(configuration: configuration)
+        let untouched = try #require(try await service.bots().first)
+        #expect(untouched.look == nil)
+        #expect(T3FirstRun.needsBotSetup(untouched, spaces: service.currentT3Channels))
+        let rolled = BotLook.roll()
+        try await service.setUpBot(name: "Botto", look: rolled)
+        let saved = try #require(try await service.bots().first)
+        #expect(saved.look?.origin == "random")
+        #expect(!T3FirstRun.needsBotSetup(saved, spaces: service.currentT3Channels))
+        service.disconnect()
+        let reloadedHost = T3ServiceHost()
+        await reloadedHost.restore(host.state)
+        let reloadedService = T3BotService(transport: { try await reloadedHost.http($0) }, webSocket: { _ in reloadedHost })
+        defer { reloadedService.disconnect() }
+        _ = try await reloadedService.connect(configuration: configuration)
+        let reloaded = try #require(try await reloadedService.bots().first)
+        #expect(reloaded.look == rolled)
+        #expect(!T3FirstRun.needsBotSetup(reloaded, spaces: reloadedService.currentT3Channels))
+    }
+
+    @Test func namedBotWithoutAvatarRollsAndSavesOnce() async throws {
+        let host = T3ServiceHost(existing: true)
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        let configuration = try existingConfiguration()
+        _ = try await service.connect(configuration: configuration)
+        let first = try #require(await host.state.files["bot.json"])
+        let saved = try JSONDecoder().decode(T3BotManifest.self, from: Data(first.utf8))
+        #expect(saved.look?.origin == "random")
+        #expect(saved.avatar?.custom == true)
+        #expect(await host.writtenFiles.filter { $0 == "bot.json" }.count == 1)
+        service.disconnect()
+        let reloadedHost = T3ServiceHost(existing: true)
+        await reloadedHost.restore(host.state)
+        let reloadedService = T3BotService(transport: { try await reloadedHost.http($0) }, webSocket: { _ in reloadedHost })
+        defer { reloadedService.disconnect() }
+        _ = try await reloadedService.connect(configuration: configuration)
+        #expect(await reloadedHost.state.files["bot.json"] == first)
+        #expect(await !reloadedHost.writtenFiles.contains("bot.json"))
+    }
+
+    @Test func alreadySavedLookWinsMigrationReread() async throws {
+        let host = T3ServiceHost(existing: true)
+        let winner = Self.look("egg", color: "#123456")
+        let replacement = T3BotManifest(displayName: "Existing Bot", look: winner, mainThreadID: "existing-general")
+        try await host.replaceManifestAfterFirstRead(with: T3BotBootstrap.manifestJSON(replacement))
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        #expect(try await service.bots().first?.look == winner)
+        let saved = try JSONDecoder().decode(T3BotManifest.self, from: Data(try #require(await host.state.files["bot.json"]).utf8))
+        #expect(saved.look == winner)
+    }
+
+    @Test func validatorOutageLeavesTheLegacyRecipeOnDisk() async throws {
+        let host = T3ServiceHost(existing: true)
+        let legacy = T3BotManifest(displayName: "Existing Bot",
+                                   avatar: BotAppearance(rawShape: BotLook.signature.definition.recipe, custom: true),
+                                   mainThreadID: "existing-general")
+        let bytes = try T3BotBootstrap.manifestJSON(legacy)
+        await host.write("bot.json", bytes)
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host },
+                                   validateAvatar: { _ in throw BotAvatarEngineError.unavailable })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        #expect(try await service.bots().first?.look == nil)
+        #expect(await host.state.files["bot.json"] == bytes)
+        #expect(await !host.writtenFiles.contains("bot.json"))
+    }
+
+    @Test func aLookSavedDuringRecipeValidationWins() async throws {
+        let host = T3ServiceHost(existing: true)
+        let legacy = T3BotManifest(displayName: "Existing Bot",
+                                   avatar: BotAppearance(rawShape: BotLook.signature.definition.recipe, custom: true),
+                                   mainThreadID: "existing-general")
+        try await host.write("bot.json", T3BotBootstrap.manifestJSON(legacy))
+        var winner = legacy
+        let chosen = Self.look("flame")
+        winner.setLook(chosen, mirror: chosen.mirrorV1(definition: chosen.displayDefinition))
+        let bytes = try T3BotBootstrap.manifestJSON(winner)
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host },
+                                   validateAvatar: { geometry in
+            await host.write("bot.json", bytes)
+            return geometry
+        })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        #expect(try await service.bots().first?.look == chosen)
+        #expect(await host.state.files["bot.json"] == bytes)
+        #expect(await !host.writtenFiles.contains("bot.json"))
+    }
+
+    @Test func staleShapeDraftNotifiesTheRosterAndCanRetryWithTheWinningColor() async throws {
+        let host = T3ServiceHost(existing: true)
+        var manifest = T3BotManifest(displayName: "Existing Bot", look: Self.look("cat"), mainThreadID: "existing-general")
+        try await host.write("bot.json", T3BotBootstrap.manifestJSON(manifest))
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        let draft = try #require(try await service.bots().first)
+        let winner = Self.look("cat", color: "#123456")
+        manifest.setLook(winner, mirror: winner.mirrorV1(definition: winner.displayDefinition))
+        let bytes = try T3BotBootstrap.manifestJSON(manifest)
+        await host.write("bot.json", bytes)
+
+        var rosterChanged = false
+        service.onEvent = { if case .botsChanged = $0 { rosterChanged = true } }
+        await #expect(throws: ConversationServiceError.avatarConflict) {
+            try await service.setLook(Self.look("egg"), for: draft)
+        }
+        #expect(await host.state.files["bot.json"] == bytes)
+        #expect(rosterChanged)
+        let refreshed = try #require(try await service.bots().first)
+        let look = try #require(refreshed.look)
+        #expect(look == winner)
+        let saved = try await service.setLook(look.choosing(shape: BotLook.entry("egg")), for: refreshed)
+        #expect(saved.look?.shape == "egg" && saved.look?.color == winner.color)
+    }
+
+    @Test func colorEditPreservesTheStoredUnknownTexture() async throws {
+        let host = T3ServiceHost(existing: true)
+        var look = Self.look("cat")
+        look.texture = "holo"
+        let manifest = T3BotManifest(displayName: "Existing Bot", look: look, mainThreadID: "existing-general")
+        try await host.write("bot.json", T3BotBootstrap.manifestJSON(manifest))
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        let original = try #require(try await service.bots().first)
+        let saved = try await service.setLook(look.choosing(color: "#123456"), for: original)
+        #expect(saved.look?.texture == "holo")
+        #expect(saved.appearance?.color == "#123456")
+    }
+
+    @Test func readOnlyWorkspaceLeavesAnUnsavedLookOnTheSignatureFallback() async throws {
+        let host = T3ServiceHost(existing: true)
+        let before = try #require(await host.state.files["bot.json"])
+        await host.refuse("bot.json")
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        let bot = try #require(try await service.bots().first)
+        #expect(bot.look == nil)
+        #expect((bot.look ?? .fallback).displayDefinition == BotLook.signature.definition)
+        #expect(await host.state.files["bot.json"] == before)
+        _ = try await service.bots()
+        #expect(await host.refusedFileWrites == 1)
+
+        var changed = try JSONDecoder().decode(T3BotManifest.self, from: Data(before.utf8))
+        changed.displayName = "Renamed"
+        try await host.write("bot.json", T3BotBootstrap.manifestJSON(changed))
+        _ = try await service.loadBotBrain()
+        _ = try await service.bots()
+        _ = try await service.bots()
+        #expect(await host.refusedFileWrites == 2)
+
+        changed.avatar = BotAppearance(rawShape: "circle", custom: true)
+        try await host.write("bot.json", T3BotBootstrap.manifestJSON(changed))
+        _ = try await service.loadBotBrain()
+        await host.refuse(nil)
+        #expect(try await service.bots().first?.look?.shape == "egg")
+    }
+
+    @Test func aCustomLookAcceptsValidNoncanonicalInputAndRejectsAnEmptyShape() async throws {
+        let raw = BotLook.signature.definition.json.replacingOccurrences(of: "M", with: "M ")
+        let geometry = try BotAvatarGeometry(json: raw)
+        let host = T3ServiceHost(existing: true)
+        let original = BotLook(shape: "custom", definition: geometry, color: "#ABCDEF", texture: nil, origin: "chosen")
+        let manifest = T3BotManifest(displayName: "Existing Bot", look: original, mainThreadID: "existing-general")
+        try await host.write("bot.json", T3BotBootstrap.manifestJSON(manifest))
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        let bot = try #require(try await service.bots().first)
+
+        var empty = original
+        empty.shape = ""
+        #expect(!empty.isSaved)
+        await #expect(throws: ConversationServiceError.invalidAvatar) { try await service.setLook(empty, for: bot) }
+
+        let saved = try await service.setLook(original, for: bot)
+        let expected = try await BotAvatarEngine.shared.validate(geometry)
+        #expect(geometry != expected)
+        #expect(saved.look?.definition == expected)
+        #expect(saved.appearance?.rawShape == expected.recipe)
+        #expect(saved.look?.color == "#abcdef")
+        #expect(saved.look?.texture == "flat")
+    }
+
     enum ConnectionLoss: Sendable { case socket, shell, thread }
 
     @Test func refusesReplacementForASavedProject() async throws {
@@ -610,14 +870,20 @@ import Testing
         try await service.saveSoul("Be curious.")
         try await service.saveMemory("The first channel is for tests.")
         var manifest = brain.manifest
-        manifest.description = "Builds tools"
+        manifest.description = "Other description"
+        manifest.providerInstanceID = "other-provider"
+        manifest.model = "other-model"
         // The service owns the main space, so an edit that lost its ID keeps it.
         manifest.mainThreadID = nil
         try await service.saveManifest(manifest)
-        let updated = try await service.updateProfile(.init(name: "Builder"), for: bot)
+        let afterSetup = try await service.loadBotBrain().manifest
+        #expect(afterSetup.description == brain.manifest.description)
+        #expect(afterSetup.providerInstanceID == brain.manifest.providerInstanceID)
+        #expect(afterSetup.model == brain.manifest.model)
+        let updated = try await service.updateProfile(.init(name: "Builder", description: "Builds tools"), for: bot)
         #expect(updated.name == "Builder")
-        let avatar = try await service.setAvatar(.shape(.circle), for: updated)
-        #expect(avatar.appearance?.shape == .circle)
+        let avatar = try await service.setLook(Self.look("egg"), for: updated)
+        #expect(avatar.look?.shape == "egg")
         let savedBrain = try await service.loadBotBrain()
         #expect(savedBrain.manifest.description == "Builds tools")
         #expect(savedBrain.manifest.mainThreadID == mainID)
@@ -731,7 +997,7 @@ import Testing
         try await service.renameChannel(threadID: mainID, title: "Home")
         try await service.setChannelPinned(threadID: named, pinned: true)
         try await service.archiveChannel(threadID: named, archived: true)
-        _ = try await service.setAvatar(.shape(.circle), for: bot)
+        _ = try await service.setLook(Self.look("egg"), for: bot)
         #expect(await promptWrites() == 2)
 
         // The main space takes any name and can't be archived.
@@ -924,7 +1190,7 @@ import Testing
         #expect(brain.soulMarkdown == "Keep this soul.")
         #expect(brain.memoryMarkdown == "Keep this memory.")
         #expect(try await service.readProjectFile(relativePath: "AGENTS.md") == "Custom provider instructions")
-        #expect(await host.writtenFiles == ["CLAUDE.md"])
+        #expect(await host.writtenFiles.sorted() == ["CLAUDE.md", "bot.json"])
         #expect(await host.createdThreads.isEmpty)
         // The "#general" an older build gave the main space becomes the bot's name.
         #expect(service.currentT3Channels.map(\.displayTitle) == ["Existing Bot"])
@@ -941,17 +1207,17 @@ import Testing
         #expect(T3FirstRun.needsBotSetup(fresh, spaces: service.currentT3Channels))
 
         await #expect(throws: T3ServiceError.invalidName) {
-            try await service.setUpBot(name: "  ", face: BotFace(shape: .cloud, color: "orange"))
+            try await service.setUpBot(name: "  ", look: Self.look("cloud", color: "orange"))
         }
         #expect(T3FirstRun.needsBotSetup(fresh, spaces: service.currentT3Channels))
         let orange = try #require(BotAvatarColors.presets.first { $0.id == "orange" })
-        try await service.setUpBot(name: " Miso ", face: BotFace(shape: .cloud, color: orange.hex))
+        try await service.setUpBot(name: " Miso ", look: Self.look("cloud", color: orange.hex))
 
         let (files, threads) = await host.state
         let saved = try JSONDecoder().decode(T3BotManifest.self, from: Data(try #require(files["bot.json"]).utf8))
         #expect(saved.displayName == "Miso")
-        #expect(saved.avatar?.shape == .cloud)
-        #expect(saved.avatar?.color == orange.shared)
+        #expect(saved.look?.shape == "cloud")
+        #expect(saved.look?.color == orange.hex)
         let main = try #require(saved.mainThreadID)
         #expect(threads[main]?["title"].text == "Miso")
         #expect(threads.count == 1)
@@ -975,11 +1241,11 @@ import Testing
         defer { service.disconnect() }
         let origin = try #require(URL(string: "https://t3.example"))
         _ = try await service.connect(configuration: .init(serverURL: origin, t3: T3Connection(environmentID: "", accessToken: "bearer")))
-        let face = BotFace(shape: .cloud, color: "#f97316")
+        let face = Self.look("cloud", color: "#f97316")
 
         // Without its name and face saved, nothing else may say the bot is set up.
         await host.refuse("projects.writeFile")
-        await #expect(throws: (any Error).self) { try await service.setUpBot(name: "Miso", face: face) }
+        await #expect(throws: (any Error).self) { try await service.setUpBot(name: "Miso", look: face) }
         let untouched = try #require(try await service.bots().first)
         #expect(T3FirstRun.needsBotSetup(untouched, spaces: service.currentT3Channels))
         #expect(service.currentT3Channels.map(\.displayTitle) == ["Botto"])
@@ -987,34 +1253,34 @@ import Testing
         // bot.json lands last, so a retry writes the prompts it missed.
         for path in ["AGENTS.md", "CLAUDE.md", "bot.json"] {
             await host.refuse(path)
-            await #expect(throws: (any Error).self) { try await service.setUpBot(name: "Miso", face: face) }
+            await #expect(throws: (any Error).self) { try await service.setUpBot(name: "Miso", look: face) }
             let files = await host.state.files
             let kept = try JSONDecoder().decode(T3BotManifest.self, from: Data(try #require(files["bot.json"]).utf8))
             #expect(kept.displayName == "Botto")
         }
         // Going back to the saved name takes the prompts back too.
         await host.refuse("thread.metadata.update")
-        await #expect(throws: (any Error).self) { try await service.setUpBot(name: "Botto", face: face) }
+        await #expect(throws: (any Error).self) { try await service.setUpBot(name: "Botto", look: face) }
         #expect(await host.state.files["AGENTS.md"]?.hasPrefix("# Botto\n") == true)
         #expect(await host.state.files["CLAUDE.md"]?.hasPrefix("# Botto\n") == true)
 
         await host.refuse("thread.metadata.update")
-        await #expect(throws: (any Error).self) { try await service.setUpBot(name: "Miso", face: face) }
+        await #expect(throws: (any Error).self) { try await service.setUpBot(name: "Miso", look: face) }
         #expect(await host.state.files["AGENTS.md"]?.hasPrefix("# Miso\n") == true)
         #expect(await host.state.files["CLAUDE.md"]?.hasPrefix("# Miso\n") == true)
         var saved = try JSONDecoder().decode(T3BotManifest.self, from: Data(try #require(await host.state.files["bot.json"]).utf8))
         #expect(saved.displayName == "Miso")
-        #expect(saved.avatar?.shape == .cloud)
+        #expect(saved.look?.shape == "cloud")
         #expect(service.currentT3Channels.map(\.displayTitle) == ["Botto"])
 
         await host.refuse(nil)
-        try await service.setUpBot(name: "Mochi", face: face)
+        try await service.setUpBot(name: "Mochi", look: face)
         saved = try JSONDecoder().decode(T3BotManifest.self, from: Data(try #require(await host.state.files["bot.json"]).utf8))
         #expect(saved.displayName == "Mochi")
         #expect(service.currentT3Channels.map(\.displayTitle) == ["Mochi"])
     }
 
-    @Test func setupLeftOpenKeepsWhatAnotherDeviceChose() async throws {
+    @Test(arguments: ["flat", "holo"]) func setupLeftOpenKeepsWhatAnotherDeviceChose(texture: String) async throws {
         let host = T3ServiceHost()
         let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
         defer { service.disconnect() }
@@ -1022,17 +1288,23 @@ import Testing
         _ = try await service.connect(configuration: .init(serverURL: origin, t3: T3Connection(environmentID: "", accessToken: "bearer")))
         var other = try JSONDecoder().decode(T3BotManifest.self, from: Data(try #require(await host.state.files["bot.json"]).utf8))
         other.displayName = "Mochi"
-        other.avatar = BotAppearance(shape: .drop)
-        try await host.write("bot.json", T3BotBootstrap.manifestJSON(other))
+        other.look = Self.look("flame")
+        other.look?.texture = texture
+        other.avatar = other.look.map { $0.mirrorV1(definition: $0.displayDefinition) }
+        var json = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(other))
+        json["look"]["futureFinish"] = .object(["grain": .number(7)])
+        let winner = String(decoding: try JSONEncoder().encode(json), as: UTF8.self)
+        await host.write("bot.json", winner)
 
-        try await service.setUpBot(name: "Miso", face: BotFace(shape: .cloud, color: "#f97316"))
+        try await service.setUpBot(name: "Miso", look: Self.look("cloud", color: "#f97316"))
         let saved = try JSONDecoder().decode(T3BotManifest.self, from: Data(try #require(await host.state.files["bot.json"]).utf8))
+        #expect(await host.state.files["bot.json"] == winner)
         #expect(saved.displayName == "Mochi")
         #expect(saved.avatar == other.avatar)
         // This device has caught up.
         let bot = try #require(try await service.bots().first)
         #expect(bot.name == "Mochi")
-        #expect(bot.appearance == other.avatar)
+        #expect(bot.look == saved.look && bot.look?.texture == texture)
         #expect(service.currentT3Channels.map(\.displayTitle) == ["Mochi"])
     }
 
@@ -1045,15 +1317,16 @@ import Testing
         let main = try #require(service.currentT3Channels.first { $0.isMain }?.id)
         var other = try JSONDecoder().decode(T3BotManifest.self, from: Data(try #require(await host.state.files["bot.json"]).utf8))
         other.displayName = name
-        other.avatar = BotAppearance(shape: .drop)
+        other.look = Self.look("flame")
+        other.avatar = other.look.map { $0.mirrorV1(definition: $0.displayDefinition) }
         try await host.write("bot.json", T3BotBootstrap.manifestJSON(other))
         try await host.renameFromAnotherClient(main, to: name)
 
         let deadline = ContinuousClock.now + .seconds(10)
-        while try await service.bots().first?.appearance == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        while try await service.bots().first?.look?.origin != "chosen", ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
         let bot = try #require(try await service.bots().first)
         #expect(bot.name == name)
-        #expect(bot.appearance == other.avatar)
+        #expect(bot.look == other.look)
     }
 
     @Test func aSpaceOnlyASignedOutProviderCouldAnswerWaitsToBecomeMain() async throws {
@@ -1103,7 +1376,7 @@ import Testing
         #expect(waiting == [T3ProviderStatus(id: "claude-1", driver: "claudeAgent", state: .needsSignIn)])
         #expect(T3FirstRun.providersNeedingSetup(waiting) == waiting)
 
-        try await service.setUpBot(name: "Miso", face: BotFace(shape: .drop, color: "#8b5cf6"))
+        try await service.setUpBot(name: "Miso", look: Self.look("flame", color: "#8b5cf6"))
         #expect(service.currentT3Channels.isEmpty)
 
         // Models a signed-out provider lists are no use yet.
@@ -1128,7 +1401,7 @@ import Testing
 
         let souls = ["one", "two", "three"].map { text in Task { try await service.saveSoul(text) } }
         let name = Task { try await service.updateProfile(.init(name: "Quick"), for: bot) }
-        let look = Task { try await service.setAvatar(.shape(.circle), for: bot) }
+        let look = Task { try await service.setLook(Self.look("egg"), for: bot) }
         let memory = Task { try await service.saveMemory("Remember this.") }
         for save in souls { try await save.value }
         _ = try await name.value
@@ -1139,7 +1412,7 @@ import Testing
         #expect(brain.soulMarkdown == "three")
         #expect(brain.memoryMarkdown == "Remember this.")
         #expect(brain.manifest.displayName == "Quick")
-        #expect(brain.manifest.avatar?.shape == .circle)
+        #expect(brain.manifest.look?.shape == "egg")
         // Superseded autosaves are skipped instead of written out of order.
         #expect(await host.writtenFiles.filter { $0 == "SOUL.md" }.count < 3)
     }
@@ -1452,6 +1725,7 @@ private actor T3ServiceHost: T3WebSocketTransport {
     private(set) var ticketAttempts = 0
     private(set) var threadSubscriptions: [String] = []
     private(set) var writtenFiles: [String] = []
+    private(set) var refusedFileWrites = 0
     private var rejectedWritePath: String?
     private var deniesArchiveReads = false
     private var deniesMainLookup = false
@@ -1462,6 +1736,7 @@ private actor T3ServiceHost: T3WebSocketTransport {
     private(set) var projectCreations: [JSONValue] = []
     private(set) var createdThreads: [JSONValue] = []
     private var files: [String: String] = [:]
+    private var manifestAfterFirstRead: String?
     private var threads: [String: JSONValue] = [:]
     private var deletedThreadIDs: Set<String> = []
     private var sequence = 0
@@ -1531,6 +1806,7 @@ private actor T3ServiceHost: T3WebSocketTransport {
         deletedThreadIDs.insert(id)
     }
     func write(_ path: String, _ contents: String) { files[path] = contents }
+    func replaceManifestAfterFirstRead(with contents: String) { manifestAfterFirstRead = contents }
     func rejectNextWrite(to path: String) { rejectedWritePath = path }
     func setArchiveReadDenied(_ denied: Bool) { deniesArchiveReads = denied }
     func setMainLookupDenied(_ denied: Bool) { deniesMainLookup = denied }
@@ -1718,6 +1994,7 @@ private actor T3ServiceHost: T3WebSocketTransport {
         let request = frame["payload"]
         if let refused, frame["tag"].text == refused || request["type"].text == refused
             || (frame["tag"].text == "projects.writeFile" && request["relativePath"].text == refused) {
+            if frame["tag"].text == "projects.writeFile" { refusedFileWrites += 1 }
             try emit(t3JSON("""
             {"_tag":"Exit","requestId":"\(id)","exit":{"_tag":"Failure","cause":[
              {"_tag":"Fail","error":{"_tag":"DispatchError","message":"Refused"}}
@@ -1751,6 +2028,10 @@ private actor T3ServiceHost: T3WebSocketTransport {
             #expect(request["cwd"].text == root)
             let path = try #require(request["relativePath"].text)
             let value = files[path]
+            if path == "bot.json", let replacement = manifestAfterFirstRead {
+                files[path] = replacement
+                manifestAfterFirstRead = nil
+            }
             #expect(value != nil || request["allowMissing"].flag == true)
             reply = .object(["relativePath": .string(path), "contents": .string(value ?? ""),
                              "truncated": .bool(false), "exists": .bool(value != nil)])

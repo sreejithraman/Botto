@@ -3,9 +3,9 @@ import SwiftUI
 import BottoCore
 
 extension Color {
-    /// Presets use Botto's palette; supported custom values keep their color and alpha.
+    /// Literal hex values keep their color and alpha.
     static func botBody(_ hex: String) -> Color {
-        return BotAvatarColors.presentation(hex).flatMap(Color.init(botHex:)) ?? .purple
+        return Color(botHex: hex) ?? BotAvatarColors.presentation(hex).flatMap(Color.init(botHex:)) ?? .purple
     }
 
     /// Presets share dark eyes; custom colors choose contrast in both appearances.

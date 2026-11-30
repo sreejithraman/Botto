@@ -1671,26 +1671,26 @@ import UIKit
             // A failed rename keeps the page, so it can simply be tried again. The choices are already safe.
             service.failsRename = true
             await #expect(throws: ConversationServiceError.uncertain) {
-                try await store.setUpT3Bot(name: "Miso", face: BotFace(shape: .cloud, color: "#f97316"))
+                try await store.setUpT3Bot(name: "Miso", look: testLook(shape: "cloud", color: "#f97316"))
             }
             #expect(service.manifest.displayName == "Miso")
             #expect(store.needsT3BotSetup)
             _ = try await labels(in: window) { $0.contains("Meet your new bot") }
 
             service.failsRename = false
-            try await store.setUpT3Bot(name: " Miso ", face: BotFace(shape: .cloud, color: "#f97316"))
+            try await store.setUpT3Bot(name: " Miso ", look: testLook(shape: "cloud", color: "#f97316"))
             #expect(!store.needsT3BotSetup)
             _ = try await labels(in: window) { !$0.contains("Meet your new bot") }
         }
         #expect(service.renames == ["general": "Miso"])
         #expect(store.primaryT3Bot?.name == "Miso")
-        #expect(store.primaryT3Bot?.appearance?.shape == .cloud)
+        #expect(store.primaryT3Bot?.look?.shape == "cloud")
         #expect(store.t3Channels.first(where: \.isMain)?.displayTitle == "Miso")
         // What bot.json holds.
         let saved = try JSONDecoder().decode(T3BotManifest.self, from: Data(T3BotBootstrap.manifestJSON(service.manifest).utf8))
         #expect(saved.displayName == "Miso")
-        #expect(saved.avatar?.shape == .cloud)
-        #expect(saved.avatar?.color == BotAvatarColors.preset(for: "#f97316")?.shared)
+        #expect(saved.look?.shape == "cloud")
+        #expect(saved.avatar?.color == "#f97316")
     }
 
     /// The main space can beat the bot list, or wait for a host that is still looking for its providers.
@@ -1715,7 +1715,7 @@ import UIKit
             }
             await waitWhile { store.t3Channels.isEmpty }
             try #require(!store.t3Channels.isEmpty, "The main space never reached the store")
-            try await store.setUpT3Bot(name: "Miso", face: BotFace(shape: .cloud, color: "#f97316"))
+            try await store.setUpT3Bot(name: "Miso", look: testLook(shape: "cloud", color: "#f97316"))
             _ = try await labels(in: window) { $0.contains { $0.contains("Chat in general") } }
             #expect(store.selectedT3ChannelID == "general")
         }
@@ -1981,7 +1981,7 @@ private final class PairingTokenRequests: @unchecked Sendable {
     func bots() async throws -> [BotProfile] {
         try await Task.sleep(for: latency)
         return [.init(id: profile.text, name: manifest.displayName, description: manifest.description, model: manifest.model,
-               appearance: manifest.avatar)]
+               look: manifest.look)]
     }
     func conversations(profile: ExactID) async throws -> ConversationDirectory {
         try await Task.sleep(for: latency)

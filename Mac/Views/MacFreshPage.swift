@@ -15,7 +15,7 @@ struct MacFreshPage: View {
         VStack(spacing: 0) {
             Spacer(minLength: 24)
             VStack(spacing: 0) {
-                MacBotAvatarView(profileID: store.bot?.id ?? "main", appearance: store.bot?.appearance,
+                MacBotAvatarView(profileID: store.bot?.id ?? "main", look: store.bot?.look,
                                  activity: form.isSubmitting ? .thinking : MacAvatarActivity(status: store.botStatus))
                     .frame(width: 118, height: 118)
                 TimelineView(.everyMinute) { context in

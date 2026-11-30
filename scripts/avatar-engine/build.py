@@ -42,13 +42,13 @@ def main():
 
         engine = bundle("bridge.ts", "Engine")
         bundle("material.ts", "Material")
-        catalog = resources / "AvatarPresetDefinitions.json"
+        catalog = resources / "BottoAvatarCatalog.json"
         if catalog.exists():
             script = """
 const fs = require('node:fs'), vm = require('node:vm');
 const context = vm.createContext({});
 vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), context);
-const definitions = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const definitions = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')).looks.map(look => look.definition);
 const assets = definitions.map(definition => {
   const asset = context.BottoAvatarEngine.prepareValue(JSON.stringify(definition),6);
   const used = new Set(asset.restingFrame.shapes.filter(shape => shape.kind === 'slice').map(shape => shape.path));
@@ -58,7 +58,7 @@ const assets = definitions.map(definition => {
 process.stdout.write(JSON.stringify(assets));
 """
             assets = subprocess.check_output(["node", "-e", script, str(engine), str(catalog)], cwd=ROOT)
-            emit("AvatarPresetFrames.json", assets)
+            emit("BottoAvatarFrames.json", assets)
     print("Open Bot Avatar bundle and preset frames match" if args.check else "Built Open Bot Avatar bundle and preset frames")
 
 if __name__ == "__main__": main()

@@ -51,7 +51,7 @@ enum MacAvatarActivity: Equatable {
 
 struct MacBotAvatarView: View {
     let profileID: String
-    let appearance: BotAppearance?
+    let look: BotLook?
     var activity: MacAvatarActivity = .idle
     /// Small repeated avatars (transcript rows) stay still to keep the eye on the live one.
     var animated = true
@@ -60,7 +60,7 @@ struct MacBotAvatarView: View {
     @Environment(\.controlActiveState) private var controlActiveState
 
     private var geometry: BotAvatarGeometry {
-        appearance?.geometry ?? BotAvatarCatalog.geometry(for: (appearance ?? BotAppearance()).face(for: profileID).shape)
+        (look ?? .fallback).displayDefinition
     }
 
     private var still: Bool { !animated || reduceMotion || controlActiveState == .inactive }
@@ -150,14 +150,14 @@ struct MacBotAvatarView: View {
     }
 
     private func face(blink: Double) -> some View {
-        let face = (appearance ?? BotAppearance()).face(for: profileID)
-        let fallback = BotAvatarCatalog.geometry(for: face.shape)
-        let geometry = appearance?.geometry ?? fallback
+        let color = (look ?? .fallback).displayColor
+        let fallback = BotLook.signature.definition
+        let geometry = geometry
         let asset = BotAvatarEngine.bundledAsset(for: geometry) ??
             (prepared?.geometry == geometry ? prepared : nil) ?? BotAvatarEngine.bundledAsset(for: fallback)
         return Canvas { context, size in
             guard let asset else { return }
-            let hex = BotAvatarColors.presentation(face.color) ?? "#8b5cf6"
+            let hex = color
             let rgb = UInt32(hex.dropFirst().prefix(6), radix: 16) ?? 0x8b5cf6
             let red = Double(rgb >> 16) / 255
             let green = Double((rgb >> 8) & 255) / 255
@@ -165,7 +165,7 @@ struct MacBotAvatarView: View {
             let alpha = hex.count == 9 ? Double(UInt8(hex.suffix(2), radix: 16) ?? 255) / 255 : 1
             let fill = Color(red: red, green: green, blue: blue)
             let luminance = (0.2126 * red + 0.7152 * green + 0.0722 * blue) * alpha + 0.98 * (1 - alpha)
-            let lightEyes = BotAvatarColors.preset(for: face.color) == nil && luminance < 0.43
+            let lightEyes = BotAvatarColors.preset(for: color) == nil && luminance < 0.43
             let ink = GraphicsContext.Shading.color(lightEyes ? .white.opacity(0.9) : .black.opacity(0.85))
 
             let bounds = asset.restingBounds

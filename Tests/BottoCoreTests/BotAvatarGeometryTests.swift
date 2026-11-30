@@ -9,10 +9,7 @@ private let catJSON = #"{"version":1,"id":"cat","name":"Cat","body":{"path":"M18
     #expect(cat.name == "Cat")
     #expect(cat.bodyPath.hasPrefix("M18 34"))
     #expect(BotAvatarGeometry.fromRecipe(cat.recipe) == cat)
-    let appearance = BotAvatarChoice.geometry(cat).applying(to: BotAppearance(shape: .circle, color: "#123456"))
-    #expect(appearance.geometry == cat && appearance.color == "#123456")
-    let restored = try JSONDecoder().decode(BotAppearance.self, from: JSONEncoder().encode(appearance))
-    #expect(restored == appearance && restored.geometry == cat)
+
 }
 
 @Test func customAvatarStructuralDecoderRejectsWrongSchemaAndExcessiveData() throws {
@@ -55,25 +52,6 @@ private let catJSON = #"{"version":1,"id":"cat","name":"Cat","body":{"path":"M18
     #expect(try geometryDefinition(path: "M8 8 L9 8").bodyPath == "M8 8 L9 8")
 }
 
-@Test func customAvatarCacheAndEditsKeepExactlyOneShapeIdentity() throws {
-    let cat = try BotAvatarGeometry(json: catJSON)
-    var appearance = BotAvatarChoice.geometry(cat).applying(to: BotAppearance(shape: .circle, color: "#123456"))
-    appearance = BotAvatarChoice.edit(.init(color: .value("#654321"))).applying(to: appearance)
-    #expect(appearance.geometry == cat && appearance.rawShape == cat.recipe)
-    #expect(appearance.color == "#654321")
-    let classic = BotAvatarChoice.edit(.init(shape: .cloud)).applying(to: appearance)
-    #expect(classic.geometry == nil && classic.shape == .cloud)
-    #expect(classic.color == "#654321")
-    let automatic = BotAvatarChoice.automatic.applying(to: appearance)
-    #expect(automatic.geometry == nil && automatic.rawShape == nil && automatic.color == nil)
-    appearance.rawShape = "circle"
-    #expect(appearance.geometry == nil)
-    appearance.rawShape = cat.recipe
-    #expect(appearance.geometry == cat)
-    appearance.shape = .pill
-    #expect(appearance.geometry == nil)
-}
-
 @Test func customAvatarUnknownFutureAndMalformedRecipesRemainOpaque() throws {
     let cat = try BotAvatarGeometry(json: catJSON)
     let values = ["botto-path:2:some-future-payload", "botto-path:1:invalid*", "botto-path:1:",
@@ -82,27 +60,11 @@ private let catJSON = #"{"version":1,"id":"cat","name":"Cat","body":{"path":"M18
         #expect(BotAvatarGeometry.fromRecipe(raw) == nil)
         let appearance = BotAppearance(rawShape: raw, color: "#123456", custom: true)
         let restored = try JSONDecoder().decode(BotAppearance.self, from: JSONEncoder().encode(appearance))
-        #expect(restored.rawShape == raw && restored.geometry == nil)
-        let edited = BotAvatarChoice.edit(.init(color: .automatic)).applying(to: restored)
-        #expect(edited.rawShape == raw && edited.color == nil)
+        #expect(restored.rawShape == raw && BotAvatarGeometry.fromRecipe(restored.rawShape) == nil)
+
     }
     let old = try JSONDecoder().decode(BotAppearance.self, from: Data(##"{"shape":"cloud","custom":true,"color":"#123456"}"##.utf8))
-    #expect(old.shape == .cloud && old.geometry == nil)
-}
-
-@Test func customAvatarStagedColorChoiceKeepsTheNewGeometry() throws {
-    let cat = try BotAvatarGeometry(json: catJSON)
-    let current = BotAppearance(shape: .cloud, color: "unsupported-shared-color")
-    let untouched = BotAvatarChoice.geometry(cat).applying(to: current)
-    #expect(untouched.geometry == cat && untouched.color == "unsupported-shared-color")
-    let orange = BotAvatarChoice.geometry(cat, color: .value("#f97316"))
-    #expect(orange.applying(to: current).geometry == cat)
-    #expect(orange.applying(to: current).color == BotAvatarColors.preset(for: "#f97316")?.shared)
-    let automatic = BotAvatarChoice.geometry(cat, color: .automatic).applying(to: current)
-    #expect(automatic.geometry == cat && automatic.color == nil)
-    #expect(throws: ConversationServiceError.invalidAvatar) {
-        try BotAvatarChoice.geometry(cat, color: .value("unrecognized-explicit-color")).validate()
-    }
+    #expect(old.rawShape == "cloud" && BotAvatarGeometry.fromRecipe(old.rawShape) == nil)
 }
 
 @Test func customAvatarUsesTheOpenBotAvatarV1IdentityAndCanonicalJSON() throws {
@@ -127,51 +89,11 @@ private let catJSON = #"{"version":1,"id":"cat","name":"Cat","body":{"path":"M18
     #expect(normalized.name == "Cat")
 }
 
-@Test func avatarPresetCatalogKeepsAOneToOneShapeFamilyMapping() {
-    #expect(BotAvatarShape.allCases.count == 10)
-    let definitions = BotAvatarShape.allCases.map { BotAvatarCatalog.geometry(for: $0) }
-    #expect(Set(definitions.map(\.id)) == Set(BotAvatarShape.allCases.map(\.rawValue)))
-    for shape in BotAvatarShape.allCases {
-        let geometry = BotAvatarCatalog.geometry(for: shape)
-        #expect(geometry.id == shape.rawValue)
-        #expect(geometry.eyes.x == 50)
-        #expect(geometry.eyes.y == (shape == .triangle ? 59 : 46))
-    }
-}
-
-@Test func avatarPresetCatalogDefinitionsPassCanonicalValidation() async throws {
-    for shape in BotAvatarShape.allCases {
-        let geometry = BotAvatarCatalog.geometry(for: shape)
-        let canonical = try await BotAvatarEngine.shared.validate(geometry)
-        #expect(canonical.id == shape.rawValue)
-    }
-}
-
-@Test func avatarPresetCatalogPreservesDefaultsBlobatarSeedsAndSavedMetadata() throws {
-    let defaults: [(String, BotAvatarShape, String)] = [
-        ("default", .squircle, "#8b5cf6"),
-        ("inbox-triage", .cloud, "hsl(90 68% 58%)"),
-        ("🐱bot", .circle, "hsl(150 68% 58%)")
-    ]
-    for (profileID, shape, color) in defaults {
-        let appearance = BotAppearance()
-        let face = appearance.face(for: profileID)
-        #expect(face == BotFace(shape: shape, color: color))
-        #expect(BotAvatarCatalog.geometry(for: face.shape).id == shape.rawValue)
-        #expect(appearance.rawShape == nil && !appearance.custom)
-    }
-    let blobatars: [(String, BotAvatarShape, Double)] = [
-        ("fixture-2", .cloud, 346.9816969614476),
-        ("fixture-15", .nub, 194.07705014571548),
-        ("fixture-33", .sun, 335.02056087367237)
-    ]
-    for (profileID, shape, hue) in blobatars {
-        let appearance = BotAppearance(rawShape: "blobatar", color: "#ff0000", custom: true)
-        let face = appearance.face(for: profileID)
-        #expect(face == BotFace(shape: shape, color: BotAvatarColors.blobatarColor(hue: hue)))
-        #expect(BotAvatarCatalog.geometry(for: face.shape).id == shape.rawValue)
-        #expect(appearance.rawShape == "blobatar" && appearance.color == "#ff0000")
-        #expect(try JSONDecoder().decode(BotAppearance.self, from: JSONEncoder().encode(appearance)) == appearance)
+@Test func catalogDefinitionsPassCanonicalValidation() async throws {
+    #expect(BotLook.catalog.count == 26)
+    for entry in BotLook.catalog {
+        let canonical = try await BotAvatarEngine.shared.validate(entry.definition)
+        #expect(canonical.id == entry.id)
     }
 }
 

@@ -82,7 +82,7 @@ import BottoCore
         if !rosterActivity.isEmpty { onEvent?(.activity(profile: profile, observations: rosterActivity)) }
         return rosterProfiles ?? [.init(id: profile.text, name: "Milo", status: rosterStatus)]
     }
-    func setAvatar(_ choice: BotAvatarChoice, for bot: BotProfile) async throws -> BotProfile { bot }
+    func setLook(_ choice: BotLook, for bot: BotProfile) async throws -> BotProfile { bot }
     func conversations(profile: ExactID) async throws -> ConversationDirectory {
         directoryCalls += 1
         let captured = directoryResult

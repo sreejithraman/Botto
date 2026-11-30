@@ -42,11 +42,11 @@ struct BotMotionPrototype: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     private let bots = [
         BotProfile(id: "motion-milo", name: "Milo", preview: "A little company for your day.",
-                   appearance: BotAppearance(shape: .squircle, color: "#8b5cf6")),
+                   look: BotLook(shape: "bot", color: "#8b5cf6")),
         BotProfile(id: "motion-scout", name: "Scout", preview: "I've found a few things you'll like.",
-                   appearance: BotAppearance(shape: .triangle, color: "#f59e0b")),
+                   look: BotLook(shape: "witch-hat", color: "#f59e0b")),
         BotProfile(id: "motion-canvas", name: "Canvas", preview: "Ready to make something together?",
-                   appearance: BotAppearance(shape: .cloud, color: "#14b8a6"))
+                   look: BotLook(shape: "cloud", color: "#14b8a6"))
     ]
 
     var body: some View {
@@ -149,11 +149,11 @@ struct BotMotionPrototype: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Every shape · 48 pt").font(.caption).foregroundStyle(.secondary)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 56))], spacing: 18) {
-                            ForEach(BotAvatarShape.allCases) { shape in
+                            ForEach(BotLook.catalog.map(\.id), id: \.self) { shape in
                                 VStack(spacing: 6) {
-                                    BotAvatar(profile: BotProfile(id: "motion-\(shape.rawValue)", name: shape.rawValue,
-                                              appearance: BotAppearance(shape: shape, color: "#8b5cf6")), size: 48)
-                                    Text(shape.rawValue.capitalized).font(.caption2)
+                                    BotAvatar(profile: BotProfile(id: "motion-\(shape)", name: shape,
+                                              look: BotLook(shape: shape, color: "#8b5cf6")), size: 48)
+                                    Text(shape.capitalized).font(.caption2)
                                 }
                             }
                         }

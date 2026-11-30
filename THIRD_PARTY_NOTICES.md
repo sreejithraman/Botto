@@ -1,7 +1,6 @@
 # Third-party notices
 
-Botto adapts request parsing, transcript reconciliation, attachment preparation,
-shared avatar identity and appearance rules from
+Botto adapts request parsing, transcript reconciliation, and attachment preparation from
 [Hermex](https://github.com/uzairansaruzi/hermex), revision
 `47809f2cd1f07bcbe592ee8960cf9c63e88b734c` (2026-10-22).
 
@@ -26,8 +25,7 @@ Adapted source areas:
   validation and one-prompt attachment reference rules.
 - `Models/MessageAttachment.swift` and `HermesMobileTests/HermesChatAttachmentTests.swift`:
   read-only transcript reference extraction, display names and presentation fixtures.
-- `Features/Bots/BotProfileAppearance.swift`: shared palette, profile-ID defaults and adaptive color contrast.
-- `Features/Bots/BotProfileEditor.swift`: merge/CAS and explicit image-clear contracts.
+- `Features/Bots/BotProfileAppearance.swift`: adaptive color contrast.
 
 Botto's corresponding files are under `Sources/BottoCore`, `App/Design`, `App/State`,
 `App/Views`, `App/Resources` and `Mac/Views`. No Hermex branding, plugins or third-party Swift packages were copied.
@@ -38,17 +36,6 @@ versions. The former eye geometries derived through Hermex from
 by the renderer. Its historical MIT notice remains bundled in
 [LICENSES/Bloub.txt](LICENSES/Bloub.txt), copyright (c) 2026 Jérémy Perret,
 upstream revision `b4bb3c1b5f93c7b87a2e8d620f667c4093d97749`.
-
-Shared classic avatar identity and preset values follow Hermes Desktop's
-`apps/desktop/src/plugins/hermes-bots/avatar.tsx` and
-`apps/desktop/src/lib/profile-color.ts` at Hermes Agent revision
-`4a0eaf7989b6804319ddb94fa5d96c5a716080a1`.
-
-Generated avatar identity adapts seed normalization, trait hashing, shape-band
-selection, and color conversion from [Blobatar](https://github.com/Alain00/blobatar),
-package version **2.0.0**, copyright (c) 2026 Alain, under the MIT License.
-The full license is bundled in [LICENSES/Blobatar.txt](LICENSES/Blobatar.txt).
-Botto draws its own face and body rather than bundling Blobatar's renderer.
 
 All premade and custom drawn faces use [Open Bot Avatar](https://github.com/DominikScholz/open-bot-avatar)
 version 0.5.2 from the `open-bot-avatar` npm package, copyright (c) 2026 Dominik Scholz. Botto vendors the package unchanged: its DOM-free engine for frame generation, and its DOM entry with the fluffy and glass materials for textured faces.

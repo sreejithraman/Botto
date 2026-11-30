@@ -37,67 +37,6 @@ nonisolated public enum BotAvatarColors {
         parse(source) != nil
     }
 
-    /// Quantizes a generated HSL hue to a shared key. Halfway ties advance clockwise.
-    /// Nonfinite generated hues use red; invalid source strings still fail parsing.
-    public static func presetColor(hue: Double) -> String {
-        guard hue.isFinite else { return presets[0].shared }
-        return presets[Int((normalized(hue) / 30).rounded()) % presets.count].shared
-    }
-
-    /// Blobatar seeds are OKLCH hues. Translate a representative color to its visible sRGB
-    /// hue family, then use Botto's regular palette. Generated tone and shade are intentionally discarded.
-    public static func blobatarColor(hue: Double) -> String {
-        guard hue.isFinite else { return presets[0].shared }
-        let hue = normalized(hue)
-        var rgb = blobatarLinearRGB(hue: hue, chroma: 0.12)
-        if !inGamut(rgb) {
-            var lower = 0.0
-            var upper = 0.12
-            for _ in 0..<12 {
-                let middle = (lower + upper) / 2
-                if inGamut(blobatarLinearRGB(hue: hue, chroma: middle)) { lower = middle }
-                else { upper = middle }
-            }
-            rgb = blobatarLinearRGB(hue: hue, chroma: lower)
-        }
-        let srgb = rgb.map { channel in
-            let value = min(1, max(0, channel))
-            let encoded = value <= 0.0031308 ? 12.92 * value : 1.055 * pow(value, 1 / 2.4) - 0.055
-            // Blobatar renders 8-bit hex; use that representative's actual visible channels.
-            return (encoded * 255).rounded() / 255
-        }
-        let maximum = srgb.max()!
-        let delta = maximum - srgb.min()!
-        guard delta > 0 else { return presets[0].shared }
-        let h: Double
-        if maximum == srgb[0] { h = (srgb[1] - srgb[2]) / delta }
-        else if maximum == srgb[1] { h = (srgb[2] - srgb[0]) / delta + 2 }
-        else { h = (srgb[0] - srgb[1]) / delta + 4 }
-        return presetColor(hue: h * 60)
-    }
-
-    // Minimal OKLCH → linear sRGB conversion and gamut search adapted from Blobatar 2.0.0,
-    // src/color.ts (MIT). See the project's Blobatar third-party notice.
-    // L = 0.7 and C = 0.12 are representative constants, independent of Blobatar's authored tones.
-    private static func blobatarLinearRGB(hue: Double, chroma: Double) -> [Double] {
-        let radians = hue * .pi / 180
-        let a = chroma * cos(radians)
-        let b = chroma * sin(radians)
-        let l = 0.7 + 0.3963377774 * a + 0.2158037573 * b
-        let m = 0.7 - 0.1055613458 * a - 0.0638541728 * b
-        let s = 0.7 - 0.0894841775 * a - 1.291485548 * b
-        let ll = l * l * l, mm = m * m * m, ss = s * s * s
-        return [
-            4.0767416621 * ll - 3.3077115913 * mm + 0.2309699292 * ss,
-            -1.2684380046 * ll + 2.6097574011 * mm - 0.3413193965 * ss,
-            -0.0041960863 * ll - 0.7034186147 * mm + 1.707614701 * ss
-        ]
-    }
-
-    private static func inGamut(_ rgb: [Double]) -> Bool {
-        rgb.allSatisfy { $0 >= -1e-4 && $0 <= 1 + 1e-4 }
-    }
-
     private static let presetValues: [(RGBA, Preset)] = presets.flatMap { preset in
         let shared = parse(preset.shared)!
         return [(shared, preset), (parse(shared.hex)!, preset), (parse(preset.hex)!, preset)]

@@ -29,11 +29,7 @@ struct BotFaceMotionTests {
         #expect(BotAvatarActivityStyle.phase(for: "milo") == BotAvatarActivityStyle.phase(for: "milo"))
         #expect(BotAvatarActivityStyle.phase(for: "milo") != BotAvatarActivityStyle.phase(for: "scout"))
     }
-    @Test func compatibleExpressionsKeepAllStoredNames() {
-        #expect(BotAvatarExpression.allCases.count == 16)
-        #expect(BotAvatarExpression.happy.motion == .happy)
-        #expect(BotAvatarExpression.curious.motion == .thinking)
-        #expect(BotAvatarExpression.resolve("unknown") == .neutral)
+    @Test func reducedMotionUsesAStillFace() {
         #expect(BotFaceMotion.idle.honoring(reduceMotion: true) == .still)
     }
 }

@@ -25,8 +25,8 @@ struct BotAvatar: View {
     }
 
     var body: some View {
-        let layout = fitsBody ? BotAvatarLayout(shape: profile.face.shape, size: size,
-            geometry: profile.appearance?.geometry) : nil
+        let layout = fitsBody ? BotAvatarLayout(shape: (profile.look ?? .fallback).shape, size: size,
+            geometry: (profile.look ?? .fallback).displayDefinition) : nil
         let minimumCueTop = layout.map { Double($0.bodyBounds.minY / size) - 0.5 - 0.14 }
         BotAvatarMotion(profile: profile, size: size, presentation: resolvedPresentation,
                         still: still || motion == .still, minimumCueTop: minimumCueTop)

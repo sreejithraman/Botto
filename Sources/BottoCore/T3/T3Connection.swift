@@ -27,16 +27,22 @@ public struct T3BotManifest: Codable, Equatable, Sendable {
     /// Kept so older bot.json files round-trip; the app no longer edits it.
     public var description: String
     public var avatar: BotAppearance?
+    public var look: BotLook?
+    private var unknown: [String: JSONValue] = [:]
+    private enum CodingKeys: String, CodingKey {
+        case displayName, description, avatar, look, mainThreadID, providerInstanceID, model
+    }
     /// The bot's main space: its anchor and coordinator. The service sets it; the host thread keeps its name.
     public var mainThreadID: String?
     public var providerInstanceID: String?
     public var model: String?
 
-    public init(displayName: String, description: String = "", avatar: BotAppearance? = nil,
+    public init(displayName: String, description: String = "", avatar: BotAppearance? = nil, look: BotLook? = nil,
                 mainThreadID: String? = nil, providerInstanceID: String? = nil, model: String? = nil) {
         self.displayName = displayName
         self.description = description
         self.avatar = avatar
+        self.look = look
         self.mainThreadID = mainThreadID
         self.providerInstanceID = providerInstanceID
         self.model = model
@@ -46,11 +52,33 @@ public struct T3BotManifest: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         displayName = try container.decode(String.self, forKey: .displayName)
         description = try container.decodeIfPresent(String.self, forKey: .description) ?? ""
-        avatar = try container.decodeIfPresent(BotAppearance.self, forKey: .avatar)
+        avatar = try? container.decode(BotAppearance.self, forKey: .avatar)
+        let saved = try? container.decode(BotLook.self, forKey: .look)
+        look = saved?.isSaved == true ? saved : nil
+        let fields = try [String: JSONValue](from: decoder)
+        unknown = fields.filter { CodingKeys(rawValue: $0.key) == nil }
         mainThreadID = try container.decodeIfPresent(String.self, forKey: .mainThreadID)
         providerInstanceID = try container.decodeIfPresent(String.self, forKey: .providerInstanceID)
         model = try container.decodeIfPresent(String.self, forKey: .model)
     }
+
+    public func encode(to encoder: Encoder) throws {
+        try unknown.encode(to: encoder)
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(displayName, forKey: .displayName)
+        try values.encode(description, forKey: .description)
+        try values.encodeIfPresent(avatar, forKey: .avatar)
+        try values.encodeIfPresent(look, forKey: .look)
+        try values.encodeIfPresent(mainThreadID, forKey: .mainThreadID)
+        try values.encodeIfPresent(providerInstanceID, forKey: .providerInstanceID)
+        try values.encodeIfPresent(model, forKey: .model)
+    }
+
+    public mutating func setLook(_ value: BotLook, mirror: BotAppearance) {
+        avatar = avatar?.replacingMirror(with: mirror) ?? mirror
+        look = value.mergingUnknownFields(from: look)
+    }
+
 }
 
 public struct T3BotBrainSnapshot: Equatable, Sendable {
