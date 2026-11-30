@@ -115,6 +115,7 @@ export const richSpace: Space = {
   preview: "Here’s a mood board you can click through.",
   updatedAt: at(2),
   hasMessages: true,
+  pendingRequests: [],
 };
 
 const comparison = `## Countertops, side by side
