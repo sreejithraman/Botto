@@ -282,6 +282,8 @@
   background: var(--color-action);
   color: var(--color-on-action);
   font: 750 11.5px/20px var(--font-display);
+  /* After `font`, which resets it. */
+  font-variant-numeric: tabular-nums;
   text-align: center;
 }
 .b-tag {
@@ -351,6 +353,7 @@
   color: var(--color-ink-secondary);
   box-shadow: var(--elevation-1);
   font: 600 10.5px/1 var(--font-text);
+  font-variant-numeric: tabular-nums;
 }
 
 .b-switch-row {
@@ -832,6 +835,7 @@
   padding-top: 3px;
   color: var(--color-ink-tertiary);
   font: var(--type-caption);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Tiles */

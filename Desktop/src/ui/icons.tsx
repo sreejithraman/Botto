@@ -1,6 +1,6 @@
 /**
  * Botto's small line icons, drawn on a 16-unit grid with round caps, so they
- * sit with SF Rounded text. Decorative: pair each with a visible or accessible label.
+ * sit with Allo’s rounded display text. Decorative: pair each with a visible or accessible label.
  */
 import type { ReactNode } from "react";
 

@@ -65,11 +65,25 @@ export const color = {
 
 export type ColorName = keyof typeof color;
 
+/**
+ * Allo by Josh Puckett (SIL OFL 1.1, LICENSES/Allo.txt), bundled. One variable
+ * file is drawn as two families at two roundnesses (its `ROND` axis, 0–100):
+ * rounder and warmer for display text, calmer for reading text and controls.
+ * Weight and optical size follow the text.
+ */
+export const typeface = {
+  name: "Allo",
+  version: "1.1.1",
+  file: "AlloVariable.woff2",
+  display: { family: "Allo Display", rond: 100 },
+  text: { family: "Allo Text", rond: 25 },
+} as const;
+
 export const font = {
-  /** SF Rounded on Apple platforms: titles, the greeting, buttons that speak for the bot. */
-  display: 'ui-rounded, "SF Pro Rounded", "SF Compact Rounded", -apple-system, BlinkMacSystemFont, system-ui, sans-serif',
-  /** SF Pro: reading text and controls. */
-  text: '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif',
+  /** Allo, rounder: titles, the greeting, buttons that speak for the bot. */
+  display: '"Allo Display", ui-rounded, -apple-system, BlinkMacSystemFont, system-ui, sans-serif',
+  /** Allo, calmer: reading text and controls. */
+  text: '"Allo Text", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif',
   /** SF Mono: commands, paths, code. */
   mono: 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace',
 } as const;
@@ -195,4 +209,4 @@ export const layout = {
   target: 28,
 } as const;
 
-export const tokens = { color, font, type, space, radius, elevation, motion, layout } as const;
+export const tokens = { color, typeface, font, type, space, radius, elevation, motion, layout } as const;

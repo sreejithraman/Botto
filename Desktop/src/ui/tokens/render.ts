@@ -2,7 +2,7 @@
  * Turns `tokens.ts` into the CSS custom properties the renderer loads and the
  * JSON the iPhone and iPad app mirrors. `tokens.test.ts` keeps both files in step.
  */
-import { color, elevation, font, layout, motion, radius, space, type, type ColorToken } from "./tokens.ts";
+import { color, elevation, font, layout, motion, radius, space, type, type ColorToken, typeface } from "./tokens.ts";
 
 /** `inkSecondary` → `ink-secondary`. */
 export function kebab(name: string): string {
@@ -54,9 +54,22 @@ export function renderTokensCss(): string {
   const block = (selector: string, lines: readonly string[]) => [`${selector} {`, ...lines, "}"].join("\n");
   const indent = (text: string) => text.replace(/^/gmu, "  ");
 
+  const faces = [typeface.display, typeface.text].map((face) =>
+    block("@font-face", [
+      `  font-family: "${face.family}";`,
+      `  src: url("../fonts/${typeface.file}") format("woff2");`,
+      "  font-weight: 100 900;",
+      "  font-style: normal;",
+      // The file is local, so wait for it rather than flash a fallback.
+      "  font-display: block;",
+      `  font-variation-settings: "ROND" ${face.rond};`,
+    ]),
+  );
+
   return [
     header,
     "",
+    ...faces.flatMap((face) => [face, ""]),
     block(":root", ["  color-scheme: light;", ...appearanceBlock("light"), ...fixed]),
     "",
     "/* Dark follows the system unless a window pins light; `data-theme` on <html> pins either. */",
@@ -86,6 +99,7 @@ export function renderTokensJson(): string {
     {
       $comment: "Generated from Desktop/src/ui/tokens/tokens.ts. See docs/design/README.md.",
       color,
+      typeface,
       font,
       type,
       space,
