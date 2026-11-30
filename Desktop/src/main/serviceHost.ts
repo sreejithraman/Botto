@@ -1,4 +1,4 @@
-import { app, safeStorage, systemPreferences } from "electron";
+import { app, safeStorage } from "electron";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -72,8 +72,9 @@ export function createService(settings: ServiceSettings, engine?: EngineSupervis
     }
     case "engine": {
       if (!engine) throw new Error("The engine service needs the engine supervisor.");
+      const platform = currentPlatform();
       // A disposable engine never reads or listens on the owner's notification bridge.
-      const relay = settings.isolatedEngine ? undefined : settings.notificationRelay ?? configuredNotificationRelay();
+      const relay = settings.isolatedEngine ? undefined : settings.notificationRelay ?? platform.notificationRelay?.();
       const notifications = relay ? new PhoneNotifications({
         relay,
         file: join(homedir(), ".botto", "t3-push", "bridge.json"),
@@ -87,21 +88,15 @@ export function createService(settings: ServiceSettings, engine?: EngineSupervis
         credentials: encryptedFileCredentials(
           join(app.getPath("userData"), "local-pairing.bin"),
           safeStorageCipher,
-          currentPlatform().hasSecretStore(),
+          platform.hasSecretStore(),
         ),
         ...(settings.workspaceRoot ? { workspaceRoot: settings.workspaceRoot } : {}),
         clientLabel: "Botto for Mac",
-        ...(notifications ? { notifications, onSpaceActivity: (session) => notifications.update(session) } : {}),
+        ...(notifications ? { notifications } : {}),
       });
       return { service, ...(notifications ? { closeNotifications: () => notifications.close() } : {}) };
     }
   }
-}
-
-function configuredNotificationRelay(): string | undefined {
-  // The release bundle keeps BottoMac's preference domain.
-  if (typeof systemPreferences.getUserDefault !== "function") return undefined;
-  return systemPreferences.getUserDefault("T3PushRelayURL", "string");
 }
 
 /** Electron `safeStorage` (the Keychain on macOS), through its asynchronous API so a slow Keychain never stalls the main process. */

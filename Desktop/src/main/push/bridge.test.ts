@@ -7,6 +7,7 @@ import { afterEach, expect, test } from "vitest";
 
 import { T3PushBridge } from "./bridge.ts";
 import { listenForRegistration } from "./listener.ts";
+import { PhoneNotifications } from "./notifications.ts";
 import { sealPreview, type PushEnvelope } from "./protocol.ts";
 
 const origin = "https://relay.example";
@@ -174,6 +175,42 @@ test("pairsOverLocalTCPAndSealsTheExactSpaceForAPNs", async () => {
     });
   } finally {
     await listener.close();
+  }
+});
+
+test("accepts another enrollment after a phone disconnects mid-frame", async () => {
+  const { bridge } = setup();
+  const listener = await listenForRegistration(bridge, 0, "127.0.0.1");
+  try {
+    const frame = Buffer.alloc(4);
+    frame.writeUInt16BE(64);
+    for (const length of [0, 1, frame.length]) {
+      const socket = createConnection(listener.port, "127.0.0.1");
+      socket.setTimeout(2_000, () => socket.destroy(new Error("Incomplete enrollment was not closed")));
+      await new Promise<void>((resolve, reject) => {
+        socket.once("error", reject);
+        socket.once("close", () => resolve());
+        socket.end(frame.subarray(0, length));
+      });
+    }
+    const code = decodeCode(bridge.makeInvitation("127.0.0.1", listener.port));
+    expect((await send(code, initial)).status).toBe("registered");
+  } finally {
+    await listener.close();
+  }
+});
+
+test("reports relay setup and listener failures separately", async () => {
+  const { bridge, file } = setup();
+  const listener = await listenForRegistration(bridge, 0, "127.0.0.1");
+  const options = { file, port: listener.port, host: "127.0.0.1", routes: () => ({}) };
+  const invalidRelay = new PhoneNotifications({ ...options, relay: "http://relay.example" });
+  const takenPort = new PhoneNotifications({ ...options, relay: origin });
+  try {
+    expect(await invalidRelay.notificationBridgeStatus()).toEqual({ state: "setupFailed" });
+    expect(await takenPort.notificationBridgeStatus()).toEqual({ state: "portUnavailable" });
+  } finally {
+    await Promise.all([invalidRelay.close(), takenPort.close(), listener.close()]);
   }
 });
 

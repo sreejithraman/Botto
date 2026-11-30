@@ -23,11 +23,12 @@ export class SpaceActivityObserver {
 
   update(session: SpaceActivitySession | undefined): void {
     if (this.session !== session) {
-      for (const stop of this.watching.values()) stop();
-      this.watching.clear();
       this.session = session;
+      const previous = [...this.watching.values()];
+      this.watching.clear();
+      for (const stop of previous) stop();
     }
-    if (!session) return;
+    if (!session || this.session !== session) return;
 
     // Reconnects to the same project keep deduplication and the original observation start.
     if (!sameScope(this.scope, session.scope)) {
@@ -37,8 +38,9 @@ export class SpaceActivityObserver {
     }
     for (const [id, stop] of this.watching) {
       if (session.shells.has(id)) continue;
-      stop();
       this.watching.delete(id);
+      stop();
+      if (this.session !== session) return;
     }
     for (const [id, shell] of session.shells) {
       this.observeShell(session.scope, shell);
@@ -51,6 +53,7 @@ export class SpaceActivityObserver {
     let retry: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
     const watch = async () => {
+      if (stopped) return;
       try {
         stream = session.subscribeThread(id);
         if (!stream) return;
@@ -64,7 +67,8 @@ export class SpaceActivityObserver {
       }
       if (!stopped) retry = setTimeout(() => void watch(), 5_000);
     };
-    void watch();
+    // The watcher is owned before subscribing, since a failed send can disconnect synchronously.
+    queueMicrotask(() => void watch());
     return () => {
       stopped = true;
       clearTimeout(retry);

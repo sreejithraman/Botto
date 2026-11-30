@@ -105,7 +105,10 @@ export interface CredentialStore {
 }
 
 export type EngineMethod = "startEngine" | "stopEngine" | "restartEngine" | "setEngineExecutable" | "refreshEngineRoutes" | "engineLog";
-type NotificationOperations = Pick<BottoService, "notificationBridgeStatus" | "createNotificationPairingCode">;
+type Notifications = Pick<BottoService, "notificationBridgeStatus" | "createNotificationPairingCode"> & {
+  /** Reports the active Space shells when they change, or undefined on disconnect. */
+  onSpaceActivity(session: SpaceActivitySession | undefined): void;
+};
 
 /** The engine Botto runs: in the app, the main process's `EngineSupervisor`. */
 export interface EngineHost extends Pick<BottoService, EngineMethod> {
@@ -137,9 +140,7 @@ export interface EngineServiceOptions {
   /** How long a stream may take to send its first snapshot. */
   readonly subscribeTimeoutMs?: number;
   readonly now?: () => Date;
-  readonly notifications?: NotificationOperations;
-  /** Reports the active Space shells when they change, or undefined on disconnect. */
-  readonly onSpaceActivity?: (session: SpaceActivitySession | undefined) => void;
+  readonly notifications?: Notifications;
 }
 
 /**
@@ -890,7 +891,10 @@ export class EngineBottoService implements BottoService {
       if (session.failure) throw session.failure;
       // Ready and connected together, after the last step that can wait.
       session.ready = true;
-      if (this.options.onSpaceActivity) {
+      this.clearReconnect();
+      this.connectedAt = this.now().getTime();
+      this.setConnection({ state: "connected" });
+      if (this.session === session && this.options.notifications) {
         session.activity = {
           scope: { environmentID: session.pairing.environmentID, projectID: session.projectID },
           shells: session.shells,
@@ -899,11 +903,8 @@ export class EngineBottoService implements BottoService {
             return this.threadStream(session, spaceId);
           },
         };
-        this.options.onSpaceActivity(session.activity);
+        this.options.notifications.onSpaceActivity(session.activity);
       }
-      this.clearReconnect();
-      this.connectedAt = this.now().getTime();
-      this.setConnection({ state: "connected" });
     } catch (error) {
       if (this.session?.rpc === rpc) this.stopConnection();
       rpc.close();
@@ -1072,7 +1073,7 @@ export class EngineBottoService implements BottoService {
     // It stays wanted, so it reopens if it comes back by the next connection.
     if (open && !this.listed(session, open.spaceId)) this.retire(session, open, { keep: true });
     if (session.ready) {
-      if (session.activity) this.options.onSpaceActivity?.(session.activity);
+      if (session.activity) this.options.notifications?.onSpaceActivity(session.activity);
       this.sync();
     }
   }
@@ -1484,7 +1485,7 @@ export class EngineBottoService implements BottoService {
     if (!session) return;
     this.session = undefined;
     session.ready = false;
-    if (session.activity) this.options.onSpaceActivity?.(undefined);
+    if (session.activity) this.options.notifications?.onSpaceActivity(undefined);
     if (session.selection) this.wantedSpaceId = session.selection.spaceId;
     this.closeSelection(session);
     session.shell?.close();

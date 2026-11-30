@@ -35,7 +35,7 @@ export class PhoneNotifications {
     this.observer = new SpaceActivityObserver((activity) => this.enqueue(activity), clock && (() => clock() * 1_000));
   }
 
-  update(session: SpaceActivitySession | undefined): void {
+  onSpaceActivity(session: SpaceActivitySession | undefined): void {
     if (!this.bridge || this.closed) return;
     this.session = session;
     this.bridge.setScope(session?.scope);
@@ -43,7 +43,8 @@ export class PhoneNotifications {
   }
 
   async notificationBridgeStatus(): Promise<NotificationBridgeStatus> {
-    if (!(await this.listener) || this.closed) return { state: "unavailable" };
+    if (!this.bridge) return { state: "setupFailed" };
+    if (!(await this.listener) || this.closed) return { state: "portUnavailable" };
     if (!this.session) return { state: "waitingForConnection" };
     const available = this.options.routes();
     const routes = (["lan", "tailscale"] as const).filter((route) => available[route]);
@@ -52,16 +53,18 @@ export class PhoneNotifications {
 
   async createNotificationPairingCode(route: NotificationRoute): Promise<string> {
     const listener = await this.listener;
-    const address = (route === "lan" || route === "tailscale") && this.options.routes()[route];
-    const host = address && URL.parse(address)?.hostname;
-    if (!this.bridge || !listener || this.closed || !this.session || !host) {
+    if (!this.bridge || !listener || this.closed) {
       throw new BottoServiceError({ code: "unavailable", message: "Phone notifications are unavailable." });
     }
+    if (!this.session) throw new BottoServiceError({ code: "disconnected", message: "Botto isn't connected." });
+    const address = (route === "lan" || route === "tailscale") && this.options.routes()[route];
+    const host = address && URL.parse(address)?.hostname;
+    if (!host) throw new BottoServiceError({ code: "invalid", message: "That notification route is unavailable." });
     return this.bridge.makeInvitation(host, listener.port);
   }
 
   async close(): Promise<void> {
-    this.update(undefined);
+    this.onSpaceActivity(undefined);
     this.closed = true;
     this.queued.length = 0;
     await (await this.listener)?.close();

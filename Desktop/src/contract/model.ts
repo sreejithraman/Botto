@@ -282,7 +282,7 @@ export interface EngineRoutes {
 export type NotificationRoute = keyof EngineRoutes;
 
 export type NotificationBridgeStatus =
-  | { readonly state: "notConfigured" | "unavailable" | "waitingForConnection" }
+  | { readonly state: "notConfigured" | "setupFailed" | "portUnavailable" | "waitingForConnection" }
   | { readonly state: "ready"; readonly routes: readonly NotificationRoute[] };
 
 /** The local engine. Its server log is read with `engineLog` and follows as `engineLog` events. */

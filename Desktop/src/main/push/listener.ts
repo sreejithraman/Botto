@@ -23,12 +23,14 @@ export function listenForRegistration(bridge: T3PushBridge, port: number, host?:
     socket.once("close", () => sockets.delete(socket));
     const timeout = setTimeout(() => socket.destroy(), 15_000);
     socket.once("close", () => clearTimeout(timeout));
+    const abandon = () => socket.destroy();
+    socket.once("end", abandon);
 
     let length: number | undefined;
     const receive = () => {
       if (length === undefined) {
         const header: Buffer | null = socket.read(2);
-        if (header === null) return;
+        if (header?.length !== 2) return;
         length = header.readUInt16BE();
         if (length < 64 || length > frameLimit) {
           socket.destroy();
@@ -36,15 +38,16 @@ export function listenForRegistration(bridge: T3PushBridge, port: number, host?:
         }
       }
       const frame: Buffer | null = socket.read(length);
-      if (frame === null) return;
+      if (frame?.length !== length) return;
       socket.off("readable", receive);
+      socket.off("end", abandon);
       void replyToRegistration(bridge, frame, socket).catch(() => socket.destroy());
     };
     socket.on("readable", receive);
   });
 
   return new Promise((resolve, reject) => {
-    server.once("error", reject);
+    server.on("error", reject);
     server.listen(port, host, () => {
       const address = server.address();
       if (!address || typeof address === "string") {
