@@ -5,8 +5,21 @@ import WebKit
 @testable import BottoCore
 
 @MainActor struct OpenBotAvatarMaterialTests {
-    private func renderer() async throws -> WKWebView {
-        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 320))
+    private func renderer() async throws -> (WKWebView, NSWindow) {
+        _ = NSApplication.shared
+        let bounds = CGRect(x: 0, y: 0, width: 320, height: 320)
+        let window = NSWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
+        let web = WKWebView(frame: bounds)
+        window.contentView = web
+        window.orderBack(nil)
+        web.loadHTMLString("<!doctype html><body id='material-test'></body>", baseURL: nil)
+        let deadline = ContinuousClock.now + .seconds(45)
+        while web.isLoading, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try #require(!web.isLoading)
+        let body = try await web.evaluateJavaScript("document.body.id")
+        try #require(body as? String == "material-test")
         // Temporary hosted-runner diagnostic using only the standard canvas APIs.
         let control = try await web.callAsyncJavaScript("""
             const c = document.createElement('canvas');
@@ -30,11 +43,12 @@ import WebKit
             window.definition = \(definition);
             \(script)
             """)
-        return web
+        return (web, window)
     }
 
     @Test func stateUpdatePreservesMaterialAndMood() async throws {
-        let web = try await renderer()
+        let (web, window) = try await renderer()
+        defer { window.orderOut(nil) }
         let matches = try await web.callAsyncJavaScript("""
             const host = document.body.appendChild(document.createElement('div'));
             host.style.width = host.style.height = '160px';
@@ -48,13 +62,14 @@ import WebKit
             avatar.update({state: 'working', mood: 'happy', texture: 'fluffy'});
             const expected = await pixels();
             avatar.destroy();
-            return Boolean(first && first === expected);
+            return Boolean(first?.startsWith('data:image/png;base64,iVBOR') && first === expected);
             """, contentWorld: .page)
         #expect(matches as? Bool == true)
     }
 
     @Test func stillUsesTheMountedCanvasRectangleAtExportScale() async throws {
-        let web = try await renderer()
+        let (web, window) = try await renderer()
+        defer { window.orderOut(nil) }
         let result = try await web.callAsyncJavaScript("""
             const copy = CanvasRenderingContext2D.prototype.drawImage;
             let matches = 0;
