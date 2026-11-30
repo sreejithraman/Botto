@@ -141,6 +141,8 @@ describe("EngineSupervisor", () => {
     expect(statSync(base).mode & 0o777).toBe(0o700);
     expect(readFileSync(join(root, "serve-cwd"), "utf8").trim()).toMatch(/data\/t3-server$/);
     expect(engine.loopbackOrigin).toBe("http://127.0.0.1:4123");
+    // Settings shows the same port and folder (BottoMac's Server port and Server data).
+    expect(engine.engine).toMatchObject({ port: 4123, dataFolder: base });
   });
 
   it("keeps a server log without colors, credentials or QR art", async () => {

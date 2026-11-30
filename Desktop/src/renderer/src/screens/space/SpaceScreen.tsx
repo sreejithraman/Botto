@@ -7,10 +7,12 @@
 import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { Conversation, Message, RunFailure, Space } from "../../../../contract/model.ts";
+import { BottoServiceError } from "../../../../contract/service.ts";
 import {
   activityWords,
   BotFace,
   Button,
+  Card,
   EmptyState,
   ErrorState,
   LoadingState,
@@ -27,6 +29,7 @@ import { guideForInstance } from "../first-run/rules.ts";
 import { ProviderBanner, ProviderGuidePanel, ProviderSheet, useProviderHelp } from "../providers/ProviderHelp.tsx";
 import { useWindowProviders } from "../providers/useProviders.tsx";
 import { failureWords, pointsToProviderHelp } from "./failure.ts";
+import { RoutineRuns } from "./RoutineRuns.tsx";
 import { SpaceComposer, useComposer } from "./SpaceComposer.tsx";
 import { repeatedRequestIds } from "./sending.ts";
 import "./space.css";
@@ -90,6 +93,13 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
   // Connected but still showing the last-seen conversation: normally a moment while it reopens.
   // If it lasts, the Space stopped following along, and the person can open it again.
   const [stalled, setStalled] = useState(false);
+  const archived = space.isArchived;
+  // Once Unarchive goes through, the composer takes the bar's place and keyboard focus moves to it.
+  const unarchiving = useRef(false);
+  useEffect(() => {
+    if (!archived && unarchiving.current) composer.field.current?.focus();
+    unarchiving.current = false;
+  }, [archived]);
   // "Open again" goes away once the Space is live; keyboard focus moves to the composer instead of being lost.
   const reopening = useRef(false);
   useEffect(() => {
@@ -120,6 +130,7 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
   // The newest failure, with nothing said or sent after it, is the one the person acts on.
   const latestFailure = last?.role === "failure" && !conversation.isWorking && !composer.unconfirmed ? last : undefined;
   const replying = conversation.isWorking && last?.role === "assistant";
+  const paused = isLive ? undefined : connected ? "You can answer once this Space opens again." : `You can answer once ${botName} is connected again.`;
   const empty =
     conversation.messages.length === 0 &&
     conversation.queuedMessages.length === 0 &&
@@ -143,10 +154,10 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
     <div
       ref={room}
       className="room"
-      onDragEnter={composer.drag.enter}
-      onDragOver={composer.drag.over}
-      onDragLeave={composer.drag.leave}
-      onDrop={composer.drag.drop}
+      // An archived Space takes no files until it's unarchived.
+      {...(archived
+        ? {}
+        : { onDragEnter: composer.drag.enter, onDragOver: composer.drag.over, onDragLeave: composer.drag.leave, onDrop: composer.drag.drop })}
     >
       <div className="room__column">
         {/* A failure that already points to the guide says it where it happened. */}
@@ -229,14 +240,14 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
             {...(repeated.has(request.id)
               ? { withdrawn: `This request shows up more than once, so ${botName} can’t tell which one an answer is for.` }
               : {})}
-            {...(isLive
-              ? {}
-              : { paused: connected ? "You can answer once this Space opens again." : `You can answer once ${botName} is connected again.` })}
+            {...(paused ? { paused } : {})}
             onRespond={(response) =>
               service.respondToRequest({ spaceId: space.id, selection: conversation.selection, requestId: request.id, response, revision: request })
             }
           />
         ))}
+        {/* As BottoMac, an archived Space runs no routines, so it shows none. */}
+        {!archived && <RoutineRuns spaceId={space.id} {...(paused ? { paused } : {})} />}
       </div>
       <div className="room__dock">
         {stalled && (
@@ -254,10 +265,67 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
             </Button>
           </div>
         )}
-        <SpaceComposer composer={composer} onSent={stickToEnd} />
+        {archived ? (
+          <ArchivedBar
+            space={space}
+            onUnarchiving={(started) => {
+              unarchiving.current = started;
+            }}
+          />
+        ) : (
+          <SpaceComposer composer={composer} onSent={stickToEnd} />
+        )}
       </div>
       <ProviderSheet open={guideOpen} onClose={closeGuide} />
     </div>
+  );
+}
+
+/** In place of the composer: the Space is archived, and Unarchive brings it back here. */
+function ArchivedBar(props: {
+  readonly space: Space;
+  /** True as Unarchive starts, false if it fails. */
+  readonly onUnarchiving: (started: boolean) => void;
+}): ReactNode {
+  const { space, onUnarchiving } = props;
+  const { service, botName } = useShell();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const title = spaceTitle(space);
+  const unarchive = () => {
+    if (busy) return;
+    setBusy(true);
+    setProblem(undefined);
+    onUnarchiving(true);
+    service.setSpaceArchived(space.id, false).then(
+      () => setBusy(false),
+      (error: unknown) => {
+        setBusy(false);
+        onUnarchiving(false);
+        setProblem(
+          BottoServiceError.is(error, "disconnected")
+            ? `You can unarchive ${title} once ${botName} is connected.`
+            : BottoServiceError.is(error, "uncertain")
+              ? `${botName} couldn’t confirm ${title} was unarchived. If it still says archived, try again.`
+              : `${title} wasn’t unarchived. ${error instanceof Error && error.message ? error.message : "Try again."}`,
+        );
+      },
+    );
+  };
+  return (
+    <Card tone="raised" className="room__archived">
+      <div className="room__archived-row">
+        <p className="room__archived-text">This Space is archived.</p>
+        <Button variant="soft" size="small" busy={busy} onClick={unarchive}>
+          Unarchive
+        </Button>
+      </div>
+      {problem && (
+        <p className="room__archived-problem" role="alert">
+          {problem}
+        </p>
+      )}
+    </Card>
   );
 }
 

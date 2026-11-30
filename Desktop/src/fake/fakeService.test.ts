@@ -623,7 +623,7 @@ describe("FakeBottoService engine", () => {
   it("starts with a running engine and its server log", async () => {
     const service = new FakeBottoService({ now });
     const snapshot = await service.snapshot();
-    expect(snapshot.engine).toEqual({ state: "running", executableOverride: "", routes: {} });
+    expect(snapshot.engine).toEqual({ state: "running", executableOverride: "", routes: {}, port: 3774, dataFolder: "/Users/fake/.botto/t3-server" });
     expect(await service.engineLog()).toContain("T3 Code server is ready.");
   });
 
@@ -650,7 +650,7 @@ describe("FakeBottoService engine", () => {
     service.failNext("startEngine", { code: "failed", message: "Couldn’t find t3." });
     expect((await rejection(service.startEngine())).message).toBe("Couldn’t find t3.");
     await service.restartEngine();
-    expect((await service.snapshot()).engine).toEqual({ state: "running", executableOverride: "", routes: {} });
+    expect((await service.snapshot()).engine).toEqual({ state: "running", executableOverride: "", routes: {}, port: 3774, dataFolder: "/Users/fake/.botto/t3-server" });
   });
 
   it("says which bot first run is for, as the engine does", async () => {
@@ -678,7 +678,7 @@ describe("FakeBottoService engine", () => {
     expect((await service.snapshot()).engine).toMatchObject({ state: "failed", portHolder: { kind: "leftoverEngine" } });
     await service.startEngine({ stopLeftover: true });
     const { engine, connection } = await service.snapshot();
-    expect(engine).toEqual({ state: "running", executableOverride: "", routes: {} });
+    expect(engine).toEqual({ state: "running", executableOverride: "", routes: {}, port: 3774, dataFolder: "/Users/fake/.botto/t3-server" });
     expect(connection.state).toBe("connected");
     const log = await service.engineLog();
     expect(log[0]).toMatch(/^T3 engine: /u);

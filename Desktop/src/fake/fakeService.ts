@@ -142,6 +142,8 @@ export interface FakeControls {
   ask(spaceId: string, request: PendingRequest): void;
   /** The bot asks a waiting request again in new words, under the same ID, as the engine can. */
   changeRequest(spaceId: string, request: PendingRequest): void;
+  /** A Space's workflow routine runs are now `runs`, as a run that asks or finishes would leave them. */
+  setWorkflowActivity(spaceId: string, runs: readonly WorkflowRoutineActivity[]): void;
   /**
    * The Main Space is gone and T3 has reserved its replacement's ID, as when
    * someone deletes an unsaved replacement (ADR 0014). A bare open
@@ -177,6 +179,11 @@ export interface FakeControls {
   setNotificationBridge(status: NotificationBridgeStatus | undefined): void;
 }
 
+/** The fake's engine as it starts: running, on BottoMac's port and folder. */
+function freshEngine(): Engine {
+  return { state: "running", executableOverride: "", routes: {}, port: 3774, dataFolder: "/Users/fake/.botto/t3-server" };
+}
+
 /** The engine's words for a Main Space it can't replace (ADR 0014). */
 export const reservedMainMessage =
   "Botto's engine has reserved the Main Space's replacement ID. Set mainThreadID in the bot's bot.json to an active Space's ID, then reopen Botto.";
@@ -201,7 +208,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     found: { state: "upToDate" },
   };
   private notificationBridge: NotificationBridgeStatus | undefined;
-  private engine: Engine = { state: "running", executableOverride: "", routes: {} };
+  private engine: Engine = freshEngine();
   private portHeldBy: EnginePortHolder | undefined;
   private engineLines: string[] = [];
   private connection: Connection = { state: "disconnected" };
@@ -343,6 +350,12 @@ export class FakeBottoService implements BottoService, FakeControls {
       ...conversation,
       pendingRequests: conversation.pendingRequests.map((candidate) => (candidate.id === request.id ? request : candidate)),
     });
+  }
+
+  setWorkflowActivity(spaceId: string, runs: readonly WorkflowRoutineActivity[]): void {
+    this.space(spaceId);
+    this.workflowActivity.set(spaceId, clone([...runs]));
+    this.sync();
   }
 
   reserveMainSpace(): void {
@@ -1065,7 +1078,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.selection = "";
     const seed = clone(typeof source === "string" ? fakeSeeds[source] : source);
     this.connection = { state: this.startsConnected ? "connected" : "disconnected" };
-    this.engine = { state: "running", executableOverride: "", routes: {} };
+    this.engine = freshEngine();
     this.portHeldBy = undefined;
     this.engineLines = [...fakeEngineLog];
     this.pairingRoutes = fakeRoutes;

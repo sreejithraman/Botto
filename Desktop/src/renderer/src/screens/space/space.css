@@ -151,6 +151,38 @@
   max-width: var(--layout-reading-column);
   margin: 0 auto;
 }
+/* An archived Space: where the composer would be, what it is and how to bring it back. */
+.room__archived {
+  max-width: var(--layout-reading-column);
+  margin: 0 auto;
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
+  border-radius: var(--radius-sheet);
+}
+.room__archived-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.room__archived-text {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font: var(--type-callout);
+}
+.room__archived-problem {
+  margin: var(--space-2) 0 0;
+  color: var(--color-error);
+  font: var(--type-footnote);
+}
+/* The last run of each workflow routine, quietly under the conversation. */
+.room__runs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  margin: var(--space-5) 0 0 44px;
+  padding: 0;
+  list-style: none;
+}
 /* A slim composer: one line until the person writes more. */
 .room__composer .b-composer__field {
   min-height: 1lh;

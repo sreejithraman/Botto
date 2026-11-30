@@ -1,4 +1,4 @@
-/** The engine: whether it runs, which t3 it runs, choosing another, restarting, and its log. */
+/** The engine: whether it runs, which t3 it runs, its port and data folder, choosing another t3, restarting, and its log. */
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { Engine } from "../../../../contract/model.ts";
@@ -94,6 +94,17 @@ export function EngineSection(): ReactNode {
       <SettingRow label="Engine in use">
         <InUse inUse={inUse} engine={engine} />
       </SettingRow>
+      {engine.port !== undefined && (
+        <SettingRow label="Port">
+          <span className="settings__number">{engine.port}</span>
+        </SettingRow>
+      )}
+      {engine.dataFolder !== undefined && (
+        <SettingRow label="Data folder">
+          <code className="settings__path settings__path--selectable">{engine.dataFolder}</code>
+          <p className="settings__detail">Where the engine keeps your Spaces and its settings.</p>
+        </SettingRow>
+      )}
       <SettingRow
         label="Custom t3"
         actions={

@@ -357,6 +357,10 @@ export interface Engine {
   /** The t3 executable chosen in Settings. Empty finds the bundled engine, then `t3` on PATH. */
   readonly executableOverride: string;
   readonly routes: EngineRoutes;
+  /** The port the engine listens on, when Botto runs it. */
+  readonly port?: number;
+  /** The folder the engine keeps its data in, when Botto runs it. */
+  readonly dataFolder?: string;
 }
 
 /** A way a phone reaches this computer: its local network, Tailscale, or an HTTPS tunnel. */

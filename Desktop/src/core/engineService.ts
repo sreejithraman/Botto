@@ -610,6 +610,7 @@ export class EngineBottoService implements BottoService {
     // On the session whose bot.json was just checked.
     this.requireListed(session, spaceId);
     await this.dispatch(session, spaceId, { type: archived ? "thread.archive" : "thread.unarchive" });
+    if (!archived && this.listAsActive(session, spaceId) && session.ready) this.sync();
     await this.refreshArchive(session).catch(() => {});
   }
 
@@ -1362,11 +1363,9 @@ export class EngineBottoService implements BottoService {
 
   /** The anchor stays live, and never keeps the `#general` earlier builds gave it. */
   private async restoreMain(session: Session, id: string): Promise<void> {
-    const archived = session.archived.get(id);
-    if (!session.shells.has(id) && archived) {
+    if (!session.shells.has(id) && session.archived.has(id)) {
       await this.dispatch(session, id, { type: "thread.unarchive" });
-      session.archived.delete(id);
-      session.shells.set(id, { ...archived, archivedAt: null });
+      this.listAsActive(session, id);
     }
     if (session.shells.get(id)?.["title"] === "#general") {
       const title = name(session.manifest.displayName);
@@ -1374,6 +1373,19 @@ export class EngineBottoService implements BottoService {
       const shell = session.shells.get(id);
       if (shell) session.shells.set(id, { ...shell, title });
     }
+  }
+
+  /**
+   * Lists a Space T3 has just unarchived as active, so the archive refresh and
+   * the shell stream, which can report the move in either order, never leave it
+   * out in between. True when it moved.
+   */
+  private listAsActive(session: Session, id: string): boolean {
+    const archived = session.archived.get(id);
+    if (session.shells.has(id) || !archived) return false;
+    session.archived.delete(id);
+    session.shells.set(id, { ...archived, archivedAt: null });
+    return true;
   }
 
   /** Reads bot.json again, after the work already queued on it. */
