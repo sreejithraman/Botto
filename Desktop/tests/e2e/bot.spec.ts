@@ -373,8 +373,19 @@ test("a routine is created, paused and deleted, and a workflow routine asks in p
   await tabTo(page, form.getByRole("radio", { name: "Every day" }));
   await page.keyboard.press("ArrowRight");
   await expect(form.getByRole("radio", { name: "Weekdays" })).toBeChecked();
-  await tabTo(page, form.getByRole("textbox", { name: "Time" }).or(form.getByLabel("Time")));
+  const time = form.getByRole("textbox", { name: "Time" }).or(form.getByLabel("Time"));
+  await tabTo(page, time);
   await page.keyboard.type("0745AM");
+  // A slow machine can drop keys typed the moment the time field takes focus; type them again.
+  if ((await time.inputValue()) !== "07:45") {
+    // Back out of the field's segments, then in again at the hour.
+    for (let i = 0; i < 4 && (await time.evaluate((element) => element === document.activeElement)); i++) {
+      await page.keyboard.press("Shift+Tab");
+    }
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("0745AM");
+  }
+  await expect(time).toHaveValue("07:45");
   await shoot(page, testInfo, "13-routine-form", form);
   await tabTo(page, form.getByRole("button", { name: "Add" }));
   await page.keyboard.press("Enter");
