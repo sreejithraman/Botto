@@ -106,6 +106,19 @@ struct BotAvatarMaterialTests {
         }
     }
 
+    @Test(canvasReadback) func everyShapeRendersInEveryMaterial() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let renderer = BotAvatarMaterialRenderer(directory: directory)
+        for texture in [BotAvatarTexture.fluffy, .glass] {
+            for shape in BotLook.catalog {
+                let request = BotAvatarMaterialStill(definition: BotLook.definition(for: shape.id), color: "#1f7cf2",
+                                                     texture: texture, state: .idle, mood: .neutral, points: 44, scale: 2)
+                #expect(await renderer.still(request) != nil, "\(shape.id) \(texture)")
+            }
+        }
+    }
+
     @Test func requestsDifferByEverythingTheyDraw() {
         let base = BotAvatarMaterialStill(definition: BotLook.definition(for: "bot"), color: "#8b5cf6", texture: .fluffy,
                                           state: .idle, mood: .neutral, points: 64, scale: 3)

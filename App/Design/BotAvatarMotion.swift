@@ -44,6 +44,7 @@ struct BotAvatarMotion: View {
     @State private var materialStill: UIImage?
     @State private var liveID = UUID()
     @State private var live = false
+    @State private var liveReady = false
     @Environment(\.displayScale) private var displayScale
 
     private var look: BotLook { profile.look ?? .fallback }
@@ -75,12 +76,13 @@ struct BotAvatarMotion: View {
         }
         .task(id: wantsLive) {
             live = wantsLive && BotAvatarLiveMaterialSlots.shared.claim(liveID)
-            if !live { BotAvatarLiveMaterialSlots.shared.release(liveID) }
+            if !live { BotAvatarLiveMaterialSlots.shared.release(liveID); liveReady = false }
         }
         .onDisappear {
             model.retire()
             BotAvatarLiveMaterialSlots.shared.release(liveID)
             live = false
+            liveReady = false
         }
     }
 
@@ -91,7 +93,7 @@ struct BotAvatarMotion: View {
 
     /// Lists, thumbnails and the picker show cached stills of fluffy and glass faces.
     private var materialRequest: BotAvatarMaterialStill? {
-        guard texture.isMaterial, !live else { return nil }
+        guard texture.isMaterial, !(live && liveReady) else { return nil }
         let pose = materialState
         return BotAvatarMaterialStill(definition: look.displayDefinition, color: look.displayColor, texture: texture,
                                       state: pose.state, mood: pose.mood, points: size, scale: displayScale)
@@ -114,15 +116,25 @@ struct BotAvatarMotion: View {
     @ViewBuilder private func face(asset: BotAvatarNativeAsset, frame: BotAvatarRenderFrame) -> some View {
         let color = look.displayColor
         if texture.isMaterial {
-            if live {
-                let pose = materialState
-                BotAvatarLiveMaterial(definition: look.displayDefinition, color: color, texture: texture,
-                                      state: pose.state, mood: pose.mood) { live = false; BotAvatarLiveMaterialSlots.shared.release(liveID) }
-            } else if let materialStill {
-                Image(uiImage: materialStill).resizable().interpolation(.high)
-            } else {
-                // Until the still arrives, or if the material can't be drawn, the face is flat.
-                BotAvatarCanvas(asset: asset, frame: frame, color: color)
+            ZStack {
+                if !(live && liveReady) {
+                    if let materialStill {
+                        Image(uiImage: materialStill).resizable().interpolation(.high)
+                    } else {
+                        // Until the still arrives, or if the material can't be drawn, the face is flat.
+                        BotAvatarCanvas(asset: asset, frame: frame, color: color)
+                    }
+                }
+                if live {
+                    let pose = materialState
+                    BotAvatarLiveMaterial(definition: look.displayDefinition, color: color, texture: texture,
+                                          state: pose.state, mood: pose.mood, onReady: { liveReady = true }) {
+                        live = false
+                        liveReady = false
+                        BotAvatarLiveMaterialSlots.shared.release(liveID)
+                    }
+                    .opacity(liveReady ? 1 : 0)
+                }
             }
         } else {
             let finish = BotAvatarFinish(texture: texture, color: color)

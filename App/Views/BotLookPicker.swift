@@ -47,9 +47,10 @@ struct BotLookPicker: View {
             .accessibilityHint("Rolls a new random look")
             .accessibilityIdentifier("\(identifier)-surprise")
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { keepToggles }
-                VStack(alignment: .leading, spacing: 8) { keepToggles }
+                HStack(spacing: 6) { keepLabel; keepToggles }
+                VStack(alignment: .leading, spacing: 6) { keepLabel; keepToggles }
             }
+            .accessibilityElement(children: .contain)
             let earlier = rolls.filter { !Self.same($0, look) }
             if !earlier.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -75,17 +76,22 @@ struct BotLookPicker: View {
         }
     }
 
-    @ViewBuilder private var keepToggles: some View {
-        keepToggle("Keep shape", isOn: $keep.shape, id: "shape")
-        keepToggle("Keep color", isOn: $keep.color, id: "color")
-        keepToggle("Keep texture", isOn: $keep.texture, id: "texture")
+    private var keepLabel: some View {
+        Text("Keep").bottoFont(.footnote).foregroundStyle(.secondary).accessibilityHidden(true)
     }
 
-    private func keepToggle(_ title: LocalizedStringKey, isOn: Binding<Bool>, id: String) -> some View {
+    @ViewBuilder private var keepToggles: some View {
+        keepToggle("Shape", label: "Keep shape", isOn: $keep.shape, id: "shape")
+        keepToggle("Color", label: "Keep color", isOn: $keep.color, id: "color")
+        keepToggle("Texture", label: "Keep texture", isOn: $keep.texture, id: "texture")
+    }
+
+    private func keepToggle(_ title: LocalizedStringKey, label: LocalizedStringKey, isOn: Binding<Bool>, id: String) -> some View {
         Toggle(isOn: isOn) {
             Text(title).bottoFont(.footnote).lineLimit(1)
         }
         .toggleStyle(KeepChipStyle())
+        .accessibilityLabel(label)
         .accessibilityIdentifier("\(identifier)-keep-\(id)")
     }
 
@@ -183,7 +189,7 @@ struct BotLookPicker: View {
     }
 
     private var textures: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: largeText ? 120 : 60), spacing: 8)], spacing: 8) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: largeText ? 120 : 56), spacing: 8)], spacing: 8) {
             ForEach(BotAvatarTexture.allCases, id: \.self) { option in
                 let selected = texture == option
                 Button {
@@ -240,7 +246,7 @@ private struct KeepChipStyle: ToggleStyle {
                     .font(.system(size: 12, weight: .semibold)).accessibilityHidden(true)
                 configuration.label
             }
-            .padding(.horizontal, 12).frame(minHeight: 36)
+            .padding(.horizontal, 10).frame(minHeight: 34)
             .foregroundStyle(configuration.isOn ? BottoTheme.onSelection : BottoTheme.ink)
             .background(configuration.isOn ? BottoTheme.selection : BottoTheme.surface, in: Capsule())
             .overlay { if configuration.isOn { Capsule().strokeBorder(BottoTheme.onSelection.opacity(0.35)) } }

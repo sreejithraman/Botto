@@ -17,7 +17,11 @@ observations. See [avatars](../../../avatars.md). These checks are draft.
   second client then shows the same face.
 - `avatars.textures` — Show one bot in each texture at list-row and header
   sizes, light and dark. Fluffy and glass draw flat until their still arrives
-  and never rewrite the stored look on failure.
+  and never rewrite the stored look on failure. In the picker's shape grid,
+  every fluffy or glass still arrives within a few seconds.
+- `avatars.greeting` — Tap the Botto greeting in first run and in Settings.
+  The festival coat opens below each bot's eyes and the headband sits above
+  them, in light and dark.
 - `avatars.motion` — Observe a resting Space, thinking (three dots in place of
   the body), a working Space, a request awaiting input (a "?" in place of the
   body), and a completed turn. Verify the face and cue remain

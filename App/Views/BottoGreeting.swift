@@ -231,7 +231,7 @@ private struct FestivalAttire: View {
             var clothing = context
             clothing.clip(to: BotAvatarBody(shape: shape).path(in: CGRect(x: 0, y: 0, width: 100, height: 100)))
 
-            let artwork = shape == "flame" ? Artwork.drop : Artwork.round
+            let artwork = Artwork(shape: shape)
             let coat = facingFront ? artwork.coat : artwork.back
             clothing.fill(coat, with: .color(Self.indigo))
             var fabric = clothing
@@ -268,8 +268,15 @@ private struct FestivalAttire: View {
     }
 
     private struct Artwork {
-        static let round = Artwork(isDrop: false)
-        static let drop = Artwork(isDrop: true)
+        /// Fitted to the shape's resting face: the coat opens below the eyes and the headband
+        /// sits above them.
+        @MainActor init(shape: String) {
+            let asset = BotAvatarRenderCache.shared.asset(for: BotLook.definition(for: shape))
+            let body = asset?.restingBounds ?? CGRect(x: 8, y: 8, width: 84, height: 84)
+            let eyes = asset?.restingEyeBounds ?? CGRect(x: 36, y: 40, width: 28, height: 12)
+            let top = min(eyes.maxY + 5, body.maxY - 16)
+            self.init(top: top, hemY: top + (body.maxY - top) * 0.55, bandY: max(body.minY + 4, eyes.minY - 17))
+        }
 
         let coat: Path
         let back: Path
@@ -306,8 +313,7 @@ private struct FestivalAttire: View {
             }
         }
 
-        init(isDrop: Bool) {
-            let top: CGFloat = isDrop ? 64 : 58
+        private init(top: CGFloat, hemY: CGFloat, bandY: CGFloat) {
             back = Path(CGRect(x: 8, y: top, width: 84, height: 100 - top))
             coat = Path { path in
                 path.move(to: CGPoint(x: 8, y: top))
@@ -331,10 +337,9 @@ private struct FestivalAttire: View {
                 path.addLine(to: CGPoint(x: 58, y: top + 9))
                 path.addLine(to: CGPoint(x: 58, y: 100))
             }
-            let hemY: CGFloat = isDrop ? 76 : 80
             hem = Path(CGRect(x: 0, y: hemY, width: 100, height: 100 - hemY))
-            headband = [Strand(index: 0, bandY: isDrop ? 25 : 20, color: .white),
-                        Strand(index: 1, bandY: isDrop ? 25 : 20, color: FestivalAttire.indigo)]
+            headband = [Strand(index: 0, bandY: bandY, color: .white),
+                        Strand(index: 1, bandY: bandY, color: FestivalAttire.indigo)]
         }
     }
 

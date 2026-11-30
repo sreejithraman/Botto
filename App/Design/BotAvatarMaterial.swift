@@ -105,8 +105,9 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
 
 /// One hidden `WKWebView` that runs the unmodified engine's material bundle and answers with PNG
 /// stills of fluffy and glass faces (ADR 0018). It loads no network content and allows no
-/// navigation. A still that fails or takes longer than two seconds is drawn flat, and is tried
-/// again once on a later appearance.
+/// navigation. Stills render one at a time; one that fails or takes longer than two seconds, twice,
+/// is drawn flat and tried again on a later appearance. The view sits invisibly in the key window,
+/// because WebKit barely loads a page outside one.
 @MainActor final class BotAvatarMaterialRenderer: NSObject, WKNavigationDelegate {
     static let shared = BotAvatarMaterialRenderer()
     static let world = WKContentWorld.world(name: "BottoAvatarMaterial")
@@ -116,6 +117,7 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
     private let directory: URL?
     private var pending: [String: Task<UIImage?, Never>] = [:]
     private var failures: [String: Int] = [:]
+    private var queue: Task<Void, Never>?
     private var web: WKWebView?
     private var ready: Task<WKWebView?, Never>?
     private var navigated = false
@@ -143,8 +145,16 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
         let key = request.key
         guard failures[key, default: 0] < 2 else { return nil }
         if let task = pending[key] { return await task.value }
-        let task = Task { await render(request) }
+        // One still at a time: the timeout measures a render, not its wait behind a full grid.
+        let previous = queue
+        let task = Task { () -> UIImage? in
+            await previous?.value
+            // A fresh renderer's first frame can outlast the timeout, so one retry comes at once.
+            if let image = await render(request) { return image }
+            return await render(request)
+        }
         pending[key] = task
+        queue = Task { _ = await task.value }
         let image = await task.value
         pending[key] = nil
         if let image {
@@ -204,8 +214,16 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
             guard let view = Self.makeWebView(live: false, delegate: self) else { return nil }
             navigated = false
             web = view
+            // WebKit throttles a web view outside any window until it barely loads, so the renderer
+            // sits in the key window: one invisible point that takes no touches and no accessibility.
+            if let window = UIApplication.shared.connectedScenes.lazy.compactMap({ $0 as? UIWindowScene })
+                .flatMap(\.windows).first(where: \.isKeyWindow) {
+                view.alpha = 0
+                window.insertSubview(view, at: 0)
+            }
             view.loadHTMLString(Self.page, baseURL: nil)
-            for _ in 0..<100 where view.isLoading || !navigated {
+            // Loading happens once, so it may take longer than one still.
+            for _ in 0..<250 where view.isLoading || !navigated {
                 try? await Task.sleep(for: .milliseconds(20))
             }
             return view.isLoading ? nil : view
@@ -218,6 +236,7 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
 
     private func reset() {
         web?.stopLoading()
+        web?.removeFromSuperview()
         web = nil
         ready = nil
     }
@@ -227,8 +246,7 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
     static let page = """
         <!doctype html><meta charset="utf-8">\
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'">\
-        <meta name="viewport" content="width=device-width,initial-scale=1">\
-        <style>html,body{margin:0;background:transparent;overflow:hidden}</style><body></body>
+        <meta name="viewport" content="width=device-width,initial-scale=1"><body></body>
         """
 
     /// A web view that runs only the bundled engine, in its own content world.
@@ -248,7 +266,12 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
             window.cancelAnimationFrame = clearTimeout;
             Object.defineProperty(document, 'hidden', {value: false});
             """
-        configuration.userContentController.addUserScript(WKUserScript(source: clock + script,
+        // The page allows no style sheets, so the script clears the margins itself.
+        let layout = """
+            for (const element of [document.documentElement, document.body])
+                element.style.cssText = 'margin:0;background:transparent;overflow:hidden';
+            """
+        configuration.userContentController.addUserScript(WKUserScript(source: layout + clock + script,
             injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: world))
         let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: configuration)
         view.navigationDelegate = delegate
@@ -301,6 +324,7 @@ struct BotAvatarLiveMaterial: UIViewRepresentable {
     let texture: BotAvatarTexture
     let state: BotAvatarFrameOptions.State
     let mood: BotAvatarFrameOptions.Mood
+    var onReady: () -> Void = {}
     var onFailure: () -> Void = {}
 
     private var input: [String: Any] {
@@ -315,6 +339,7 @@ struct BotAvatarLiveMaterial: UIViewRepresentable {
         host.isUserInteractionEnabled = false
         host.backgroundColor = .clear
         context.coordinator.onFailure = onFailure
+        context.coordinator.onReady = onReady
         guard let web = BotAvatarMaterialRenderer.makeWebView(live: true, delegate: context.coordinator) else {
             DispatchQueue.main.async(execute: onFailure)
             return host
@@ -341,6 +366,7 @@ struct BotAvatarLiveMaterial: UIViewRepresentable {
         weak var web: WKWebView?
         var input: [String: Any] = [:]
         var onFailure: () -> Void = {}
+        var onReady: () -> Void = {}
         private var mounted = false
         private var navigated = false
         private var sent = ""
@@ -390,6 +416,12 @@ struct BotAvatarLiveMaterial: UIViewRepresentable {
                         """, arguments: ["input": initial], in: nil, contentWorld: BotAvatarMaterialRenderer.world)
                     mounted = true
                     if Self.signature(input) != sent { update(input) }
+                    // Shown once the engine has painted, so the face never blinks out while it loads.
+                    _ = try await webView.callAsyncJavaScript("""
+                        for (let i = 0; i < 60 && !document.querySelector('canvas')?.width; i++)
+                            await new Promise(requestAnimationFrame);
+                        """, arguments: [:], in: nil, contentWorld: BotAvatarMaterialRenderer.world)
+                    onReady()
                 } catch {
                     onFailure()
                 }

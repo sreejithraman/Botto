@@ -20,12 +20,16 @@ which always has WebGL2 on iOS 18:
 - **Fluffy and glass go through one shared, hidden material renderer.** It loads
   a local page with the engine's DOM bundle, no network (`default-src 'none'`),
   no navigation, and no message handlers. Swift asks it for a still of a look in
-  a state and mood at a pixel size, and it answers with PNG bytes.
+  a state and mood at a pixel size, and it answers with PNG bytes, one still at
+  a time. The renderer sits invisibly in the key window, without touches or
+  accessibility, because WebKit barely loads a page in a web view outside any
+  window.
 - **Stills are cached.** The key is a hash of the drawn definition, colour,
   texture, state, mood and pixel size, in memory and in `Caches/AvatarStills`.
   Until a still arrives, and whenever the renderer fails (a crashed web content
-  process, a lost WebGL context, or two seconds without an answer), the face is
-  drawn flat. The stored look never changes because of a drawing failure.
+  process, a lost WebGL context, or two seconds without an answer, twice), the
+  face is drawn flat. A live face shows its still or flat face until the engine
+  has painted. The stored look never changes because of a drawing failure.
 - **Large faces can be live.** The bot's page and a Space's header may mount a
   visible, transparent web view that plays the material, at most two at once.
   Everywhere else, and under Reduce Motion or Low Power Mode, the face is a

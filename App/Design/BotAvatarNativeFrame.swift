@@ -15,6 +15,8 @@ nonisolated final class BotAvatarNativeAsset: Sendable {
     let paths: [String: Path]
     let restingBounds: CGRect
     @MainActor private(set) lazy var restingBodyPath = mergedBodyPath(in: source.restingFrame)
+    /// Where the resting eyes sit, so artwork worn on the body can stay clear of them.
+    @MainActor private(set) lazy var restingEyeBounds = eyeBounds(in: source.restingFrame)
 
     init(_ asset: BotAvatarDrawingAsset) {
         source = asset
@@ -30,6 +32,21 @@ nonisolated final class BotAvatarNativeAsset: Sendable {
                   let path = paths[identifier], let source = source.paths[identifier] else { return nil }
             return (path.applying(matrix.native).applying(frame.root.native), source.evenOdd)
         }
+    }
+
+    private func eyeBounds(in frame: BotAvatarRenderFrame) -> CGRect? {
+        let bounds = frame.shapes.reduce(CGRect.null) { bounds, shape in
+            guard case .eye(_, let matrix, let mark) = shape else { return bounds }
+            let rect: CGRect = switch mark {
+            case .path(let path): path.native.boundingRect
+            case .pill(let x, let y, let width, let height, _): CGRect(x: x, y: y, width: width, height: height)
+            case .arc(let x0, let y0, let cx, let cy, let x1, let y1, _):
+                CGRect(x: min(x0, x1, cx), y: min(y0, y1, cy), width: 0, height: 0)
+                    .union(CGRect(x: max(x0, x1, cx), y: max(y0, y1, cy), width: 0, height: 0))
+            }
+            return bounds.union(rect.applying(matrix.native).applying(frame.root.native))
+        }
+        return bounds.isNull ? nil : bounds
     }
 
     private func mergedBodyPath(in frame: BotAvatarRenderFrame) -> Path {
