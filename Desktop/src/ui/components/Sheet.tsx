@@ -40,8 +40,9 @@ function useModal(open: boolean, onClose: () => void) {
       onClose();
     };
     // Closed from outside, as the shell does when a window-wide problem covers the screen.
+    // The event comes a task after `close()`: if the dialog was opened again meanwhile, it's stale.
     const closed = () => {
-      if (wanted.current) onClose();
+      if (wanted.current && !dialog.open) onClose();
     };
     dialog.addEventListener("cancel", cancel);
     dialog.addEventListener("close", closed);

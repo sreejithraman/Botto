@@ -78,6 +78,7 @@ test("an always choice asks first; Cancel sends nothing, and confirming sends it
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
+  await expect(choice).toBeFocused();
   expect(await answers(app)).toEqual([]);
 
   await page.keyboard.press("Enter");
@@ -87,7 +88,8 @@ test("an always choice asks first; Cancel sends nothing, and confirming sends it
   await expect(card).toBeHidden();
   await page.waitForTimeout(300);
   expect(await answers(app)).toEqual([
-    expect.objectContaining({ spaceId: "thread-garden", requestId: "request-folder", response: { kind: "choice", choiceId: "acceptForSession" } }),
+    // The window passes the request as the person read it, so the service can refuse a newer one.
+    expect.objectContaining({ spaceId: "thread-garden", requestId: "request-folder", response: { kind: "choice", choiceId: "acceptForSession" }, revision: always }),
   ]);
 });
 
@@ -97,7 +99,7 @@ test("a one-time choice on the same card sends without asking", async ({ app, pa
   await page.keyboard.press("Enter");
   await expect(card).toBeHidden();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
-  expect(await answers(app)).toEqual([expect.objectContaining({ requestId: "request-folder", response: { kind: "choice", choiceId: "accept" } })]);
+  expect(await answers(app)).toEqual([expect.objectContaining({ requestId: "request-folder", response: { kind: "choice", choiceId: "accept" }, revision: always })]);
 });
 
 test("a request asked again in new words mid-confirm sends nothing, and the dialog says so", async ({ app, page }, testInfo) => {
@@ -159,7 +161,9 @@ test("a dropped connection mid-confirm sends nothing", async ({ app, page }) => 
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(card).toBeHidden();
-  expect(await answers(app)).toEqual([expect.objectContaining({ requestId: "request-folder", response: { kind: "choice", choiceId: "acceptForSession" } })]);
+  expect(await answers(app)).toEqual([
+    expect.objectContaining({ requestId: "request-folder", response: { kind: "choice", choiceId: "acceptForSession" }, revision: always }),
+  ]);
 });
 
 test("Home's Needs you confirms an always choice answered in place", async ({ app, page }) => {
@@ -180,6 +184,11 @@ test("Home's Needs you confirms an always choice answered in place", async ({ ap
   await expect(page.getByRole("status").filter({ hasText: "Answer sent. Pip’s on it in Tax documents." })).toBeVisible();
   await page.waitForTimeout(300);
   expect(await answers(app)).toEqual([
-    expect.objectContaining({ spaceId: "thread-taxes", requestId: "request-folder", response: { kind: "choice", choiceId: "acceptForSession" } }),
+    expect.objectContaining({
+      spaceId: "thread-taxes",
+      requestId: "request-folder",
+      response: { kind: "choice", choiceId: "acceptForSession" },
+      revision: { ...always, title: "Edit files in Tax documents" },
+    }),
   ]);
 });
