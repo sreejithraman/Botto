@@ -118,23 +118,45 @@ describe("guardLeaving", () => {
     expect(app.quits).toBe(1);
   });
 
-  it("stays open when the page reloads mid-question, then asks the reloaded page", async () => {
+  it("stays open when the page is replaced mid-question, then asks the new page", async () => {
     const { app, ipcMain, makeWindow } = world();
     const window = makeWindow();
     app.quit();
     expect(window.webContents.asked).toHaveLength(1);
-    // A hash change is the same document and changes nothing.
-    window.webContents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: true });
-    await settle();
-    expect(app.quits).toBe(0);
+    // A hash change, a refused navigation or an aborted load leaves the page, so the question stands.
+    window.webContents.emit("did-navigate-in-page");
     window.webContents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+    window.webContents.emit("did-fail-load", {}, -3, "ERR_ABORTED", "file:///x", true);
     await settle();
     expect(app.quits).toBe(0);
-    // While it loads, a quit doesn't wait on it; once loaded, it's asked again.
+    window.webContents.emit("did-navigate", {}, "botto-app://app/index.html");
+    await settle();
+    expect(app.quits).toBe(0);
+    // While the new page loads, a quit doesn't wait on it; once it's listening, it's asked.
     ipcMain.emit(ipcChannels.leaveReady, { sender: window.webContents });
     app.quit();
     expect(window.webContents.asked).toHaveLength(2);
     window.answer(true);
+    await settle();
+    expect(app.quits).toBe(1);
+  });
+
+  it("keeps asking a page whose navigation was refused", async () => {
+    const { app, makeWindow } = world();
+    const window = makeWindow();
+    window.webContents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+    app.quit();
+    expect(window.webContents.asked).toHaveLength(1);
+  });
+
+  it("stops waiting on a page whose reload failed", async () => {
+    const { app, makeWindow } = world();
+    const window = makeWindow();
+    app.quit();
+    window.webContents.emit("did-fail-load", {}, -6, "ERR_FILE_NOT_FOUND", "botto-app://app/index.html", true);
+    await settle();
+    expect(app.quits).toBe(0);
+    app.quit();
     await settle();
     expect(app.quits).toBe(1);
   });

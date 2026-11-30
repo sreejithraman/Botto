@@ -71,6 +71,8 @@ export function Routines(props: { readonly connected: boolean }): ReactNode {
   /** Runs one change to a routine, one at a time per routine, and shows what went wrong in place. */
   const update = (id: string, action: () => Promise<unknown>) => {
     if (updating.has(id)) return;
+    // A read already underway predates this change; the read after it shows the result.
+    reads.current += 1;
     setUpdating((current) => new Set(current).add(id));
     setFailure(undefined);
     action()

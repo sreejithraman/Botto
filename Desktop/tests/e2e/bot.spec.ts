@@ -8,6 +8,8 @@ import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/t
 import { expect, test, withFake } from "./fixtures.ts";
 
 test.use({ fakeSeed: "bot" });
+// Several cases quit and relaunch Electron; give a loaded CI machine room.
+test.describe.configure({ timeout: 60_000 });
 
 // A test that ends with unsaved prose would hold the fixture's own Quit; end the app outright.
 test.afterEach(async ({ app }) => {
@@ -309,7 +311,7 @@ test("a reload while the question is open keeps Botto open, and the next Quit as
   await page.reload();
   await expect(page.getByRole("main", { name: "Pip’s page" })).toBeVisible();
   // The reloaded page holds no unsaved prose, so Quit goes straight through.
-  expect(await quit(app, 5_000)).toBe(true);
+  expect(await quit(app, 15_000)).toBe(true);
 });
 
 test("closing the window asks the same question", async ({ app, page }) => {

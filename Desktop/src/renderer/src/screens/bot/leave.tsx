@@ -43,8 +43,9 @@ async function decide(reason: LeaveReason, botName: () => string): Promise<boole
         root.unmount();
         host.remove();
       });
-      // Kept open: the bot's page is where the text can be saved or copied.
-      if (!go) window.location.hash = "/bot";
+      // Kept open: the bot's page is where the text can be saved or copied. Another bot's
+      // drafts stay where they are, since opening this bot's page would replace them.
+      if (!go && !botProse.orphaned()) window.location.hash = "/bot";
       resolve(go);
     };
     root.render(<LeaveQuestion reason={reason} botName={botName()} onDone={done} />);
@@ -72,8 +73,9 @@ function LeaveQuestion(props: { readonly reason: LeaveReason; readonly botName: 
   const [copied, setCopied] = useState<"copied" | "failed">();
   const names = unsaved.map(({ part }) => proseTitle(part, botName));
   const conflicted = unsaved.filter(({ state }) => isConflict(state));
+  const orphaned = botProse.orphaned();
   const reasons = [
-    ...new Set(unsaved.flatMap(({ state }) => (state.kind === "failed" && !isConflict(state) ? [state.message] : []))),
+    ...new Set(unsaved.flatMap(({ state }) => (state.kind === "failed" && !isConflict(state) && !orphaned ? [state.message] : []))),
   ];
   const leave = reason === "quit" ? "Quit without saving" : "Close without saving";
   // The safe answer has focus, rather than the first control in the dialog.
@@ -109,7 +111,7 @@ function LeaveQuestion(props: { readonly reason: LeaveReason; readonly botName: 
           <Button variant="soft" onClick={() => onDone(true)}>
             {leave}
           </Button>
-          {conflicted.length === 0 && (
+          {conflicted.length === 0 && !orphaned && (
             <Button variant="primary" busy={trying} onClick={() => void retry()}>
               Try again
             </Button>
@@ -120,7 +122,9 @@ function LeaveQuestion(props: { readonly reason: LeaveReason; readonly botName: 
       <p>
         {joinNames(names)} {names.length === 1 ? "hasn’t" : "haven’t"} saved yet.{" "}
         {reasons.length > 0 && <>{reasons.join(" ")} </>}
-        {conflicted.length > 0
+        {orphaned
+          ? "It was written for a bot this Mac no longer has, so it can’t be saved here. Copy it before you go."
+          : conflicted.length > 0
           ? `${joinNames(conflicted.map(({ part }) => proseTitle(part, botName)))} changed somewhere else too. Keep Botto open to choose which version to keep.`
           : "Keep Botto open to try again, or copy the text before you go."}
       </p>

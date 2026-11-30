@@ -60,11 +60,13 @@ export class BotProse {
       for (const listener of this.listeners) listener();
       return this.drafts;
     }
-    this.liveBotId = botId;
-    this.watching?.();
-    this.watching = service.subscribe((event) => {
-      if (event.type === "bot") this.liveBotId = event.bot?.id;
-    });
+    // Watched from the first read on; a later read can't overrule a newer event.
+    if (!this.watching) {
+      this.liveBotId = botId;
+      this.watching = service.subscribe((event) => {
+        if (event.type === "bot") this.liveBotId = event.bot?.id;
+      });
+    }
     const owned = <T>(save: () => Promise<T>) => {
       if (this.drafts?.scope !== scope || this.liveBotId !== botId) {
         return Promise.reject(new BottoServiceError({ code: "disconnected", message: "This is another bot's page now." }));
@@ -82,6 +84,11 @@ export class BotProse {
     };
     for (const listener of this.listeners) listener();
     return this.drafts;
+  }
+
+  /** Drafts written for a bot the host no longer has: they can be copied, but never saved. */
+  orphaned(): boolean {
+    return this.drafts !== undefined && this.liveBotId !== this.drafts.botId;
   }
 
   /** The parts with edits not yet saved. */
