@@ -704,6 +704,7 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   async renameSpace(spaceId: string, title: string): Promise<void> {
     this.begin("renameSpace");
+    this.listed(spaceId);
     const trimmed = title.trim();
     if (!trimmed) throw invalid("A Space needs a name.");
     this.updateSpace(spaceId, { title: trimmed });
@@ -711,22 +712,26 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   async setSpacePinned(spaceId: string, pinned: boolean): Promise<void> {
     this.begin("setSpacePinned");
+    this.listed(spaceId);
     this.updateSpace(spaceId, { isPinned: pinned });
   }
 
   async setSpaceArchived(spaceId: string, archived: boolean): Promise<void> {
     this.begin("setSpaceArchived");
+    this.listed(spaceId);
     if (this.space(spaceId).isMain && archived) throw invalid("The Main Space can't be archived.");
     this.updateSpace(spaceId, { isArchived: archived });
   }
 
   async markSpaceRead(spaceId: string): Promise<void> {
     this.begin("markSpaceRead");
+    this.listed(spaceId);
     this.updateSpace(spaceId, { isUnread: false });
   }
 
   async setSpaceModel(spaceId: string, model: ModelOption): Promise<void> {
     this.begin("setSpaceModel");
+    this.listed(spaceId);
     this.updateSpace(spaceId, { model: { providerInstanceId: model.providerInstanceId, model: model.modelId } });
   }
 
@@ -1284,6 +1289,11 @@ export class FakeBottoService implements BottoService, FakeControls {
     const found = this.spaces.find((space) => space.id === spaceId);
     if (!found) throw notFound("That Space is gone.");
     return found;
+  }
+
+  /** As the engine's, a Space off the list takes no changes from the person, though its own work goes on. */
+  private listed(spaceId: string): void {
+    if (this.away.has(spaceId)) throw notFound("This Space is no longer available.");
   }
 
   /** ADR 0003: a conversation action needs the opening it was taken on. */

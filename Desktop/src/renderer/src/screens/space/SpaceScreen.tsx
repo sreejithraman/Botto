@@ -83,7 +83,8 @@ function SpaceScreen(props: { readonly spaceId: string }): ReactNode {
   // and the draft stays put (App/Views/AGENTS.md). Its actions belong to that opening, so the host refuses them.
   const lastSeen = useRef<Conversation>(undefined);
   if (live) lastSeen.current = live;
-  const conversation = live ?? (opening.failure ? undefined : lastSeen.current);
+  // A Space off the list can't open; until the hold ends, that isn't a failure to show.
+  const conversation = live ?? (opening.failure && !missing ? undefined : lastSeen.current);
 
   if (!space) {
     return (
@@ -112,7 +113,7 @@ function SpaceScreen(props: { readonly spaceId: string }): ReactNode {
     }
     return <LoadingState label={`Opening ${spaceTitle(space)}…`} fill />;
   }
-  return <Room space={space} conversation={conversation} live={conversation === live} held={missing} />;
+  return <Room space={space} conversation={conversation} live={conversation === live && !missing} held={missing} />;
 }
 
 function Room(props: {
@@ -138,15 +139,22 @@ function Room(props: {
     unarchiving.current = false;
   }, [archived]);
   // "Open again" goes away once the Space is live; keyboard focus moves to the composer instead of being lost.
+  // So it does when a held room, which focus had to leave, is live again.
   const reopening = useRef(false);
+  const wasHeld = useRef(false);
+  if (held) wasHeld.current = true;
   useEffect(() => {
-    if (isLive && reopening.current) dockControl()?.focus();
+    // Unless the person has put focus somewhere else meanwhile.
+    const active = document.activeElement;
+    const returning = reopening.current || wasHeld.current;
+    if (isLive && returning && (focusIsFree() || active?.closest(".room__stalled"))) dockControl()?.focus();
     reopening.current = false;
+    if (isLive) wasHeld.current = false;
     setStalled(false);
-    if (!connected || isLive) return;
+    if (!connected || isLive || held) return;
     const timer = setTimeout(() => setStalled(true), 2000);
     return () => clearTimeout(timer);
-  }, [connected, isLive]);
+  }, [connected, isLive, held]);
   const room = useRef<HTMLDivElement>(null);
   /** Where keyboard focus goes when nothing else should take it: the composer, or Unarchive. */
   function dockControl(): HTMLElement | null {
@@ -197,6 +205,8 @@ function Room(props: {
     <div
       ref={room}
       className="room"
+      // Shown as last seen while it's off the list: readable, but nothing in it can be used or sent.
+      inert={held}
       // An archived Space takes no files until it's unarchived.
       {...(archived
         ? {}
@@ -295,7 +305,7 @@ function Room(props: {
         </div>
       </div>
       <div className="room__dock">
-        {stalled && (
+        {stalled && !held && (
           <div className="room__stalled" role="status">
             <span>{spaceTitle(space)} isn’t following along right now.</span>
             <Button
@@ -313,7 +323,6 @@ function Room(props: {
         {archived ? (
           <ArchivedBar
             space={space}
-            held={held}
             onUnarchiving={(started) => {
               unarchiving.current = started;
             }}
@@ -330,12 +339,10 @@ function Room(props: {
 /** In place of the composer: the Space is archived, and Unarchive brings it back here. */
 function ArchivedBar(props: {
   readonly space: Space;
-  /** The Space has left the list for now, as mid-unarchive: Unarchive waits until it's back. */
-  readonly held: boolean;
   /** True as Unarchive starts, false if it fails. */
   readonly onUnarchiving: (started: boolean) => void;
 }): ReactNode {
-  const { space, held, onUnarchiving } = props;
+  const { space, onUnarchiving } = props;
   const { service, botName, snapshot } = useShell();
   const connected = snapshot.connection.state === "connected";
   const [busy, setBusy] = useState(false);
@@ -350,7 +357,7 @@ function ArchivedBar(props: {
   }, [connected, offlineProblem]);
   const title = spaceTitle(space);
   const unarchive = () => {
-    if (inFlight.current || held) return;
+    if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
     setProblem(undefined);
@@ -378,7 +385,7 @@ function ArchivedBar(props: {
     <Card tone="raised" className="room__archived">
       <div className="room__archived-row">
         <p className="room__archived-text">This Space is archived.</p>
-        <Button variant="soft" size="small" busy={busy || held} onClick={unarchive}>
+        <Button variant="soft" size="small" busy={busy} onClick={unarchive}>
           Unarchive
         </Button>
       </div>

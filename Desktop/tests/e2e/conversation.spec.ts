@@ -567,12 +567,23 @@ test("while an archived Space is off the list, Unarchive sends nothing", async (
   await page.keyboard.press("Enter");
   await tabTo(page, page.getByRole("list", { name: "Archived Spaces" }).getByRole("button", { name: /^Old ideas/u }));
   await page.keyboard.press("Enter");
-  const room = page.getByRole("main", { name: "Old ideas" });
+  // While it's off the list the screen's title can't name it, so find the room by role alone.
+  const room = page.getByRole("main");
   const unarchive = room.getByRole("button", { name: "Unarchive" });
   await tabTo(page, unarchive);
   await withFake(app, (fake) => fake.setSpaceAway("thread-old", true));
+  // Held as last seen: still in view, but nothing in it can be reached.
+  await expect(page.locator(".room[inert]").getByText("This Space is archived.")).toBeVisible();
+  await expect(unarchive).not.toBeFocused();
   await page.keyboard.press("Enter");
   await page.waitForTimeout(300);
-  expect((await withFake(app, (fake) => fake.mutationLog())).filter((call) => call.method === "setSpaceArchived")).toEqual([]);
-  await expect(room.getByRole("alert")).toHaveCount(0);
+  const archiving = async () =>
+    (await withFake(app, (fake) => fake.mutationLog())).filter((call) => call.method === "setSpaceArchived");
+  expect(await archiving()).toEqual([]);
+  // Back on the list, it opens again with focus on Unarchive, which now works.
+  await withFake(app, (fake) => fake.setSpaceAway("thread-old", false));
+  await expect(unarchive).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(room.getByRole("textbox", { name: "Message Pip" })).toBeFocused();
+  expect(await archiving()).toHaveLength(1);
 });
