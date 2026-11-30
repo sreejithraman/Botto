@@ -304,9 +304,23 @@ test("while a send is unconfirmed, nothing else sends until the person checks or
 test("a Space that stops following along stays readable, holds sends and opens again", async ({ app, page }) => {
   const room = await open(page, "Lisbon trip");
   const field = room.getByRole("textbox", { name: "Message Pip" });
+  await withFake(app, (fake) =>
+    fake.receiveRequest("thread-lisbon", {
+      id: "ask-train",
+      kind: "approval",
+      title: "Book the 8:12 train",
+      detail: "Spend €4.60.",
+      choices: [{ id: "accept", label: "Allow" }],
+    }),
+  );
+  const card = room.getByRole("article", { name: "Book the 8:12 train" });
+  await expect(card.getByRole("button", { name: "Allow" })).toBeEnabled();
   // The host closes the open Space by itself while the connection stays up.
   await withFake(app, (fake) => fake.selectSpace(null));
   await expect(room.getByRole("list", { name: "Messages" })).toContainText("Plan three days in Lisbon.");
+  // The Needs-you card holds its answer the same way the composer holds a send.
+  await expect(card.getByRole("button", { name: "Allow" })).toBeDisabled();
+  await expect(card).toContainText("You can answer once this Space opens again.");
   await field.fill("Still there?");
   await field.press("Enter");
   await expect(room.getByText("This Space is opening again. Your message is kept.")).toBeVisible();
@@ -315,6 +329,8 @@ test("a Space that stops following along stays readable, holds sends and opens a
   await room.getByRole("button", { name: "Open again" }).click();
   await expect(room.getByRole("button", { name: "Open again" })).toBeHidden();
   await expect(field).toBeFocused();
+  await expect(card.getByRole("button", { name: "Allow" })).toBeEnabled();
+  await expect(card).not.toContainText("You can answer once this Space opens again.");
   await expect(room.getByText("This Space is opening again. Your message is kept.")).toBeHidden();
   await field.press("Enter");
   await expect(field).toHaveValue("");

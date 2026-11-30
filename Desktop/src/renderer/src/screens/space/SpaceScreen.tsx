@@ -189,10 +189,11 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
             {...(repeated.has(request.id)
               ? { withdrawn: `This request shows up more than once, so ${botName} can’t tell which one an answer is for.` }
               : {})}
+            {...(isLive
+              ? {}
+              : { paused: connected ? "You can answer once this Space opens again." : `You can answer once ${botName} is connected again.` })}
             onRespond={(response) =>
-              isLive
-                ? service.respondToRequest({ spaceId: space.id, selection: conversation.selection, requestId: request.id, response })
-                : Promise.reject(new Error("This Space isn’t open right now."))
+              service.respondToRequest({ spaceId: space.id, selection: conversation.selection, requestId: request.id, response })
             }
           />
         ))}
