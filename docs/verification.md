@@ -30,9 +30,10 @@ these checks again. Each row compares Botto Desktop with BottoMac.
   opt-in DNS check. Under heavy load, one of the timing checks in
   `src/main/engine/leftover.test.ts` and `supervisor.test.ts` can time out.
   Each passed when run again.
-- **Engine suite:** `npm run test:e2e:parity` passes 26 cases. Five of those
+- **Engine suite:** `npm run test:e2e:parity` passes 26 cases. Three of those
   pass by failing as expected: they are the gaps marked below, and each will
-  fail its run once its gap is closed. Five are skipped. Earlier, on
+  fail its run once its gap is closed. Five are skipped. W36 reran it at
+  `0a811b8c`, when `desktop.spaces.a6` and `desktop.settings.a1` closed. Earlier, on
   `389c2e99`, `npm run check:live` passed 10 cases and `npm run test:e2e:engine`
   passed 5.
 
@@ -118,7 +119,7 @@ lands, and **untested**. A fake pass covers the screen, not the engine path.
 | `desktop.pairing.a2` Pair a Phone command | pending (W26) | |
 | `desktop.notifications.a1` bridge | passed (Vitest) | The bridge tests, plus BottoCore's five observer tests ported to `activity.test.ts` |
 | `desktop.notifications.a2` Settings code | passed (engine) | A relay on a free port, and Copy Code per route |
-| `desktop.settings.a1` t3, port, data folder | passed (engine) | The t3 in use, the engine's port and its data folder show, and the folder can be selected (W36). Show in Finder for it waits for W35's file bridge (W36-F1). |
+| `desktop.settings.a1` t3, port, data folder | passed (engine, fake) | The t3 in use, the engine's port and its data folder show on the engine. Selecting the folder passes on the fake (`settings.spec`). Show in Finder for it waits for W35's file bridge (W36-F1). |
 | `desktop.settings.a2` updates | failed (W16-F7, routed to W26) | Stable, Beta and Check for Updates show in Settings on the engine. Switching channels and checking pass on the fake (`settings.spec`). The app menu has no Check for Updates item. |
 | `desktop.settings.a3` ⌘, | passed (engine) | |
 | `desktop.quit.a1` quit saves prose | passed (engine) | |
