@@ -15,6 +15,11 @@ import { useWindowProviders } from "./useProviders.tsx";
 export interface ProviderHelp {
   /** Nothing on this Mac can answer for the set-up bot. */
   readonly shows: boolean;
+  /**
+   * This connection's check found a provider that works: help that goes now goes
+   * because of that, not because the connection dropped.
+   */
+  readonly solved: boolean;
   /** One of the providers Botto explains only needs a sign-in. */
   readonly signInNeeded: boolean;
 }
@@ -29,7 +34,8 @@ export function useProviderHelp(): ProviderHelp {
     providers,
   });
   const signInNeeded = shows && providerCards(providersNeedingSetup(providers ?? [])).some((card) => card.state === "needsSignIn");
-  return { shows, signInNeeded };
+  const solved = providers?.some((provider) => provider.state === "ready") === true;
+  return { shows, solved, signInNeeded };
 }
 
 /**
@@ -78,13 +84,13 @@ export function ProviderSheet(props: { readonly open: boolean; readonly onClose:
   const toast = useToast();
   const wasShowing = useRef(help.shows);
   useEffect(() => {
-    const solved = wasShowing.current && !help.shows && checks.providers !== undefined;
+    const went = wasShowing.current && !help.shows;
     wasShowing.current = help.shows;
     if (!open || help.shows) return;
     onClose();
-    if (solved) toast.show({ text: `${botName} can think now.` });
+    if (went && help.solved) toast.show({ text: `${botName} can think now.` });
     document.querySelector<HTMLElement>("main:not([hidden])")?.focus({ preventScroll: true });
-  }, [open, help.shows, checks.providers, onClose, toast, botName]);
+  }, [open, help.shows, help.solved, onClose, toast, botName]);
   return (
     <Sheet
       open={open && help.shows}

@@ -136,10 +136,44 @@ test.describe("while nothing on this Mac can answer", () => {
     await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
     await expect(sheet).toBeHidden();
     await expect(home(page)).toBeFocused();
-    await expect(page.getByRole("status").getByText("Pip can think now.")).toHaveCount(0);
+    // Nothing was solved, so nothing says so (counted at once: a toast leaves after 4 seconds).
+    expect(await page.getByText("Pip can think now.").count()).toBe(0);
     await withFake(app, (fake) => fake.setConnection({ state: "connected" }));
     await expect(home(page).getByText("Pip can’t think until you sign in to Claude or Codex.")).toBeVisible();
     await expect(sheet).toBeHidden();
+  });
+
+  test("in an empty Space, a dropped connection takes the guide away without claiming it was solved", async ({ app, page }) => {
+    await withFake(app, (fake) => fake.createSpace({ title: "Packing list" }));
+    await openFromHome(page, "Packing list");
+    const packing = room(page, "Packing list");
+    const check = packing.getByRole("button", { name: "Check again" });
+    await tabTo(page, check);
+    await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
+    await expect(packing.getByRole("heading", { name: "Pip needs a brain" })).toBeHidden();
+    expect(await page.getByText("Pip can think now.").count()).toBe(0);
+    // Its buttons went with it; the keyboard stays in the room.
+    await expect(field(page, "Packing list")).toBeFocused();
+    await withFake(app, (fake) => fake.setConnection({ state: "connected" }));
+    await expect(packing.getByRole("heading", { name: "Pip needs a brain" })).toBeVisible();
+  });
+
+  test("a provider that starts working brings its models to the open Space", async ({ app, page }) => {
+    await openFromHome(page, "Lisbon trip");
+    const lisbon = room(page, "Lisbon trip");
+    // Nothing can answer, so there is no model to pick.
+    await expect(lisbon.getByRole("button", { name: /^Model: /u })).toHaveCount(0);
+    await withFake(app, (fake) => {
+      fake.setProviders([{ id: "claude", driver: "claudeAgent", state: "ready" }]);
+      fake.setModels([{ id: "claude:opus", providerInstanceId: "claude", providerName: "Claude", modelId: "claude-opus", label: "Claude Opus" }]);
+    });
+    await tabTo(page, lisbon.getByRole("button", { name: "Show me how" }));
+    await page.keyboard.press("Enter");
+    const sheet = page.getByRole("dialog", { name: "Pip needs a brain" });
+    await tabTo(page, sheet.getByRole("button", { name: "Check again" }));
+    await page.keyboard.press("Enter");
+    await expect(sheet).toBeHidden();
+    await expect(lisbon.getByRole("button", { name: "Model: Claude Opus" })).toBeVisible();
   });
 
   test("a failure that isn't about the provider keeps the line above, with its own words", async ({ app, page }) => {
@@ -249,7 +283,15 @@ test.describe("after first run on a fresh install", () => {
     await expect(nameField).toBeFocused();
     await page.keyboard.type("Juno");
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("heading", { level: 1, name: "Juno needs a brain" })).toBeVisible();
+    const guide = page.getByRole("heading", { level: 1, name: "Juno needs a brain" });
+    await expect(guide).toBeVisible();
+    // A dropped connection keeps first run's guide under the banner, as it keeps the draft.
+    await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
+    await expect(page.getByText(/^Lost connection to Juno/u)).toBeVisible();
+    await expect(guide).toBeVisible();
+    await expect(home(page)).toHaveCount(0);
+    await withFake(app, (fake) => fake.setConnection({ state: "connected" }));
+    await expect(guide).toBeVisible();
     await withFake(app, (fake) => fake.setProviders([{ id: "claude", driver: "claudeAgent", state: "ready" }]));
     await tabTo(page, page.getByRole("button", { name: "Check again" }));
     await page.keyboard.press("Enter");

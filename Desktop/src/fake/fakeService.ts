@@ -128,6 +128,8 @@ export interface FakeControls {
   holdEnginePort(holder: EnginePortHolder | undefined): void;
   /** What the next `checkProviders` finds, as when someone signs in or installs one. */
   setProviders(providers: readonly ProviderStatus[]): void;
+  /** What the next `listModels` finds, as when a provider starts working and brings its models. */
+  setModels(models: readonly ModelOption[]): void;
   /**
    * The next turn to start fails instead of replying, as the engine's would:
    * `text` is the engine's own words, and `failure` says why.
@@ -384,6 +386,10 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   setProviders(providers: readonly ProviderStatus[]): void {
     this.providers = clone([...providers]);
+  }
+
+  setModels(models: readonly ModelOption[]): void {
+    this.models = clone([...models]);
   }
 
   failNextTurn(failure: RunFailure & { readonly text: string }): void {

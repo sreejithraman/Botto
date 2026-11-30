@@ -11,7 +11,7 @@
  */
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import type { Bot } from "../../../../contract/model.ts";
+import type { Bot, ProviderStatus } from "../../../../contract/model.ts";
 import type { BottoService } from "../../../../contract/service.ts";
 import { BotSays, Button, TextField } from "../../../../ui/components/index.ts";
 import type { ShellState } from "../../../../ui/shell/index.ts";
@@ -52,14 +52,20 @@ export function useFirstRun(options: {
   const [notNow, setNotNow] = useState(false);
   const savingNow = useRef(false);
   const { check } = checks;
-  const providers = checks.providers ?? (unchecked ? [] : undefined);
+  const [finished, setFinished] = useState(false);
+  // The guide keeps what the last check found while the connection is down, as it keeps the draft.
+  const [seen, setSeen] = useState<readonly ProviderStatus[]>();
+  if (!finished && checks.providers !== undefined && checks.providers !== seen) setSeen(checks.providers);
+  const providers = checks.providers ?? seen ?? (unchecked ? [] : undefined);
 
   // Coming back from Terminal or a download page re-checks for the whole window (useProviders).
-  const next = state.loaded && !state.error ? firstRunStep({ bot, spaces, saving, saved, providers, notNow }) : undefined;
+  const shown = state.loaded && !state.error && bot !== undefined;
+  const next = shown ? firstRunStep({ bot, spaces, saving, saved, providers, notNow }) : undefined;
   // Once first run hands the window over after setup, it stays over: a later check that finds no
   // provider, after a reconnect say, is Home's and the Space's help to show, not first run's.
-  const [finished, setFinished] = useState(false);
-  if (saved && !saving && next === undefined && !finished) setFinished(true);
+  // Only an answer ends it: a dropped connection, a reload or a check still out never do.
+  const answered = notNow || unchecked || providers !== undefined;
+  if (shown && saved && !saving && answered && next === undefined && !finished) setFinished(true);
   const step = finished ? undefined : next;
 
   if (!step || !bot) return undefined;

@@ -20,7 +20,7 @@ export interface ProviderHost {
 }
 
 export interface Providers {
-  /** The last check's answer for this connection, or undefined before one has answered. */
+  /** The last check's answer for this connection; undefined before one has answered, or while disconnected. */
   readonly providers: readonly ProviderStatus[] | undefined;
   readonly checking: boolean;
   /** Why the last check didn't answer, in the host's words. */
@@ -71,7 +71,10 @@ export function useProviders(service: BottoService, connected: boolean, host: Pr
           return found;
         },
         (error: unknown) => {
-          if (asked === connection.current) setProblem(error instanceof Error ? error.message : String(error));
+          if (asked !== connection.current) return undefined;
+          setProblem(error instanceof Error ? error.message : String(error));
+          // A look that couldn't answer knows of nothing that works, so one that later finds a provider brings its models.
+          latest.current ??= [];
           return undefined;
         },
       )
@@ -105,7 +108,9 @@ export function useProviders(service: BottoService, connected: boolean, host: Pr
     return () => window.removeEventListener("focus", again);
   }, [wantsCheck, check]);
 
-  return { providers, checking, problem, check, becameReady, host };
+  // Until the effect above clears it, the last connection's answer would still show for a render
+  // after the connection drops; nothing may read it as this connection's.
+  return { providers: connected ? providers : undefined, checking, problem, check, becameReady, host };
 }
 
 const ProvidersContext = createContext<Providers | undefined>(undefined);

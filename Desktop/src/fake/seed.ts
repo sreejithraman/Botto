@@ -28,7 +28,7 @@ export type FakeSeedName =
   | "legacy"
   /** The default world plus a workflow routine waiting on a question, for the bot's page. */
   | "bot"
-  /** The default world on a Mac where nothing can answer: Claude signed out, Codex not installed (W34). */
+  /** The default world on a Mac where nothing can answer: Claude signed out, Codex not installed, no models (W34). */
   | "noProvider";
 
 export interface FakeSeed {
@@ -358,6 +358,8 @@ export const fakeSeeds: Readonly<Record<FakeSeedName, FakeSeed>> = {
   bot: botSeed,
   noProvider: {
     ...defaultSeed,
+    // Nothing can answer, so the engine lists no models.
+    models: [],
     providers: [
       { id: "claude", driver: "claudeAgent", state: "needsSignIn" },
       { id: "codex", driver: "codex", state: "notInstalled" },

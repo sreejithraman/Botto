@@ -6,7 +6,7 @@
  */
 import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { Conversation, Message, Space } from "../../../../contract/model.ts";
+import type { Conversation, Message, RunFailure, Space } from "../../../../contract/model.ts";
 import {
   activityWords,
   BotFace,
@@ -126,17 +126,16 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
     conversation.pendingRequests.length === 0 &&
     !composer.unconfirmed &&
     !conversation.isWorking;
-  // The guide filling an empty Space goes once a provider works: say so, and keep the keyboard in the room.
+  // The guide filling an empty Space goes once a provider works, or the connection drops. Either way
+  // its buttons go with it, so the keyboard stays in the room; only a working provider is news.
   const toast = useToast();
-  const checked = useWindowProviders().providers !== undefined;
   const guideFills = empty && providerHelp.shows;
   const guideFilled = useRef(guideFills);
   useEffect(() => {
-    // Not when the connection dropped: that hides the help too, but nothing was solved.
-    const solved = guideFilled.current && !guideFills && empty && checked;
+    const went = guideFilled.current && !guideFills && empty;
     guideFilled.current = guideFills;
-    if (!solved) return;
-    toast.show({ text: `${botName} can think now.` });
+    if (!went) return;
+    if (providerHelp.solved) toast.show({ text: `${botName} can think now.` });
     if (!document.activeElement || document.activeElement === document.body) composer.field.current?.focus();
   }, [guideFills]);
 
@@ -151,7 +150,7 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
     >
       <div className="room__column">
         {/* A failure that already points to the guide says it where it happened. */}
-        {!empty && !pointsToProviderHelp(latestFailure?.failure, providerHelp.shows) && (
+        {!empty && !pointsToProviderHelp(latestFailure && failureOf(latestFailure), providerHelp.shows) && (
           <ProviderBanner className="room__provider" onShowGuide={openGuide} />
         )}
         {conversation.hasEarlierMessages && <p className="room__earlier">Earlier messages aren’t shown here.</p>}
@@ -301,7 +300,7 @@ function FailureView(props: { readonly message: Message; readonly latest: boolea
   const { look } = useShell();
   const { providers } = useWindowProviders();
   const help = useProviderHelp();
-  const failure = message.failure ?? { reason: "unknown" };
+  const failure = failureOf(message);
   const guide = guideForInstance(failure.providerInstanceId, providers);
   const words = failureWords({
     failure,
@@ -343,6 +342,11 @@ function FailureView(props: { readonly message: Message; readonly latest: boolea
       </TurnFailureNotice>
     </li>
   );
+}
+
+/** A failure message's reason; one without a reason reads as unknown, wherever it is read. */
+function failureOf(message: Message): RunFailure {
+  return message.failure ?? { reason: "unknown" };
 }
 
 function Files(props: { readonly names: readonly string[] }): ReactNode {
