@@ -49,7 +49,8 @@ test("quitting mid-flow writes nothing; setup saves the name, the face and the M
     // The disposable engine runs with no provider CLI on its PATH: the guide comes next.
     await expect(window.getByRole("heading", { level: 1, name: "Juno needs a brain" })).toBeVisible({ timeout: 30_000 });
     const saved = JSON.parse(readFileSync(botFile, "utf8"));
-    expect(saved).toMatchObject({ displayName: "Juno", avatar: { custom: true } });
+    // Look v2, with the v1 mirror older clients draw.
+    expect(saved).toMatchObject({ displayName: "Juno", look: { v: 2 }, avatar: { custom: true } });
     await shoot(window, testInfo, "engine-provider-guide");
 
     await window.getByRole("button", { name: "Not now" }).focus();

@@ -46,7 +46,7 @@ describe("FakeBottoService", () => {
     const service = new FakeBottoService({ seed: "fresh", now });
     const snapshot = await service.snapshot();
     expect(snapshot.bot).toMatchObject({ name: "Botto" });
-    expect(snapshot.bot?.appearance).toBeUndefined();
+    expect(snapshot.bot?.look).toBeUndefined();
     expect(snapshot.spaces).toEqual([]);
     const providers = await service.checkProviders();
     expect(providers.every((provider) => provider.state !== "ready")).toBe(true);

@@ -45,6 +45,7 @@
 }
 .first-run__look {
   margin-top: var(--space-6);
+  text-align: start;
 }
 .first-run__picker {
   display: flex;
@@ -59,7 +60,7 @@
   color: var(--color-error);
 }
 .first-run__go {
-  margin-top: var(--space-6);
+  margin: var(--space-6) 0 var(--space-10);
 }
 
 /* Providers */

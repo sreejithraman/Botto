@@ -6,9 +6,29 @@ import type { Page, TestInfo } from "@playwright/test";
 import { expect, launchBotto, test, withFake } from "./fixtures.ts";
 
 async function shoot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
+  // The window scrolls its content; shoot all of it.
+  const scroller = page.locator("main.b-shell__main");
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-    await page.screenshot({ path: testInfo.outputPath(`${name}-${colorScheme}.png`), animations: "disabled" });
+    const tall = await scroller.evaluate((element) => element.scrollHeight > element.clientHeight).catch(() => false);
+    const path = testInfo.outputPath(`${name}-${colorScheme}.png`);
+    if (!tall) await page.screenshot({ path, animations: "disabled" });
+    else {
+      // Let the window's content grow for the shot, then put it back. CSSOM, as the CSP allows.
+      const grow = (on: boolean) =>
+        page.evaluate((on) => {
+          for (const selector of ["html", "body", "#root", ".b-shell", "main.b-shell__main"]) {
+            const element = document.querySelector<HTMLElement>(selector);
+            if (!element) continue;
+            element.style.height = on ? "auto" : "";
+            element.style.overflow = on ? "visible" : "";
+            element.style.position = on && selector === ".b-shell" ? "static" : "";
+          }
+        }, on);
+      await grow(true);
+      await page.screenshot({ path, animations: "disabled", fullPage: true });
+      await grow(false);
+    }
   }
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
 }
@@ -237,5 +257,15 @@ test.describe("for someone returning", () => {
     await tabTo(page, "Try again");
     await page.keyboard.press("Enter");
     await expect(home(page)).toBeVisible();
+  });
+});
+
+test.describe("for a bot set up before look v2", () => {
+  test.use({ fakeSeed: "legacy" });
+
+  test("goes straight Home with its migrated look, and first run writes nothing", async ({ app, page }) => {
+    await expect(home(page)).toBeVisible();
+    await expect(meet(page)).toHaveCount(0);
+    expect((await writes(app)).filter((method) => method === "setUpBot" || method === "renameBot")).toEqual([]);
   });
 });

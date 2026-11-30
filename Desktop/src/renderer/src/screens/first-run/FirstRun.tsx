@@ -15,7 +15,7 @@ import type { ProviderStatus } from "../../../../contract/model.ts";
 import type { BottoService } from "../../../../contract/service.ts";
 import { BotSays, Button, Card, TextField } from "../../../../ui/components/index.ts";
 import type { ShellState } from "../../../../ui/shell/index.ts";
-import { faceOf, LookPicker, proposeLook, type ProposedLook, setupInput } from "./look.tsx";
+import { LookPicker, proposeLook, type ProposedLook, setupInput } from "./look.tsx";
 import {
   firstRunStep,
   type ProviderCard,
@@ -224,7 +224,7 @@ function ProvidersStep(props: {
   useEffect(() => page.current?.focus({ preventScroll: true }), []);
   return (
     <div className="first-run first-run--providers" ref={page} tabIndex={-1}>
-      <BotSays look={faceOf(look)} activity={checking ? "thinking" : "needsYou"} size="large" title={`${botName} needs a brain`}>
+      <BotSays look={look} activity={checking ? "thinking" : "needsYou"} size="large" title={`${botName} needs a brain`}>
         <p>
           {botName} thinks with Claude or Codex, using your own account. Set up either one and {botName} wakes right up.
         </p>

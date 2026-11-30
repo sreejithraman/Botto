@@ -13,7 +13,7 @@ import {
 
 const fresh: Bot = { id: "project-fresh", name: "Botto", description: "", status: "idle" };
 const named: Bot = { ...fresh, name: "Pip" };
-const drawn: Bot = { ...fresh, appearance: { shape: "squircle", color: "teal", custom: true } };
+const drawn: Bot = { ...fresh, look: { v: 2, shape: "squircle", color: "#2bb6a8", texture: "flat", origin: "migrated" } };
 
 function space(fields: Partial<Space> = {}): Space {
   return {
@@ -41,14 +41,14 @@ describe("needsBotSetup (T3FirstRun)", () => {
 
   it("is never a bot someone named, drew or talked to", () => {
     expect(needsBotSetup(named, [])).toBe(false);
-    // A v1 avatar, which W22 migrates to a look, is a bot someone set up.
+    // A v1 avatar reads as its migrated look: a bot someone set up.
     expect(needsBotSetup(drawn, [])).toBe(false);
-    expect(needsBotSetup({ ...fresh, look: { v: 2, shape: "mug" } } as Bot, [])).toBe(false);
+    expect(needsBotSetup({ ...fresh, look: { v: 2, shape: "mug", origin: "random" } }, [])).toBe(false);
     expect(needsBotSetup(fresh, [space({ hasMessages: true, isMain: false, id: "thread-trip" })])).toBe(false);
   });
 
   it("keeps the default name as a choice once a look is saved", () => {
-    expect(needsBotSetup({ ...fresh, appearance: { shape: "mug", color: "#ff6a1a", custom: true } }, [])).toBe(false);
+    expect(needsBotSetup({ ...fresh, look: { v: 2, shape: "mug", color: "#ff6a1a", origin: "chosen" } }, [])).toBe(false);
   });
 });
 

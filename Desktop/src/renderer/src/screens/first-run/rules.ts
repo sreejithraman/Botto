@@ -11,17 +11,11 @@ export const defaultBotName = "Botto";
 
 /**
  * A bot nobody has named, drawn or talked to yet. Everything it reads is
- * shared on the host, so every device agrees. A saved look or a v1 avatar
- * (which W21-D2 migrates to a look) is a bot someone set up.
+ * shared on the host, so every device agrees. A saved look is a bot someone
+ * set up; so is one with a v1 avatar, which reads with its migrated look (W21-D2).
  */
 export function needsBotSetup(bot: Bot, spaces: readonly Space[]): boolean {
-  const saved = bot as { readonly look?: unknown; readonly appearance?: unknown };
-  return (
-    bot.name === defaultBotName &&
-    saved.look === undefined &&
-    saved.appearance === undefined &&
-    !spaces.some((space) => space.hasMessages)
-  );
+  return bot.name === defaultBotName && bot.look === undefined && !spaces.some((space) => space.hasMessages);
 }
 
 /** The two providers Botto explains how to set up. */

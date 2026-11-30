@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import type { FakeBottoService } from "../../src/fake/fakeService.ts";
 import { EngineBottoService } from "../../src/core/engineService.ts";
+import { rollLook } from "../../src/core/look.ts";
 import { type EngineSandbox, engineSandbox, MemoryCredentials, startDisposableEngine } from "../engine/disposableEngine.ts";
 import type { FakeSeedName } from "../../src/fake/seed.ts";
 import type { ServiceKind } from "../../src/main/serviceHost.ts";
@@ -118,7 +119,7 @@ async function setUpBot(engine: EngineSandbox): Promise<void> {
   });
   await client.connect();
   try {
-    await client.setUpBot({ name: "Botto", face: { shape: "squircle", color: "#ff6a1a" } });
+    await client.setUpBot({ name: "Botto", look: rollLook() });
   } finally {
     await client.disconnect();
   }
