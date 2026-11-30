@@ -102,6 +102,16 @@
   color: var(--color-ink-secondary);
   font: 600 12.5px/1 var(--font-text);
 }
+.room__provider {
+  max-width: 560px;
+  margin: 0 0 var(--space-5);
+}
+.room__failure {
+  max-width: 560px;
+}
+.room__aside--failure {
+  color: var(--color-ink-tertiary);
+}
 .room__notice {
   margin: var(--space-5) 0 0;
   max-width: 560px;

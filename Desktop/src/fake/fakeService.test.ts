@@ -148,6 +148,34 @@ describe("FakeBottoService", () => {
     }
   });
 
+  it("a turn set to fail ends with the engine's words and why, then the next one replies (W34)", async () => {
+    vi.useFakeTimers();
+    try {
+      const service = new FakeBottoService({ now, replyDelayMs: 100 });
+      service.failNextTurn({ reason: "usageLimit", providerInstanceId: "claude", resetAt: "2026-11-29T15:40:00.000Z", text: "rate_limit_exceeded" });
+      const selection = await opened(service, mainSpaceId);
+      await service.send({ spaceId: mainSpaceId, selection, text: "Hi there", attachments: [] });
+      await vi.advanceTimersByTimeAsync(100);
+      let { conversation, spaces } = await service.snapshot();
+      expect(conversation?.isWorking).toBe(false);
+      expect(conversation?.activity?.reaction).toBe("failed");
+      expect(conversation?.messages.at(-1)).toMatchObject({
+        role: "failure",
+        text: "rate_limit_exceeded",
+        failure: { reason: "usageLimit", providerInstanceId: "claude", resetAt: "2026-11-29T15:40:00.000Z" },
+      });
+      // The preview stays the person's words, not the engine's.
+      expect(spaces.find((space) => space.id === mainSpaceId)).toMatchObject({ status: "idle", preview: "Hi there" });
+
+      await service.send({ spaceId: mainSpaceId, selection, text: "Again", attachments: [] });
+      await vi.advanceTimersByTimeAsync(100);
+      ({ conversation } = await service.snapshot());
+      expect(conversation?.messages.at(-1)).toMatchObject({ role: "assistant", text: "You said: Again" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("stops only the Space it is asked to stop", async () => {
     vi.useFakeTimers();
     try {

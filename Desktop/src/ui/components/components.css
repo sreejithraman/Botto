@@ -619,6 +619,17 @@
   font: 11.5px/1.6 var(--font-mono);
   white-space: pre-wrap;
 }
+/* Room for the fix, Open Settings and Show details on one line. */
+.b-engine-problem .b-says__bubble {
+  max-width: 540px;
+}
+.b-turn-failure .b-says__actions {
+  margin-top: var(--space-3);
+}
+.b-turn-failure .b-log {
+  margin-top: var(--space-3);
+  background: var(--color-raised);
+}
 .b-connection__problem {
   flex-basis: 100%;
   color: var(--color-error);

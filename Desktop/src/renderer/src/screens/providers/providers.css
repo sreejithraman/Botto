@@ -1,0 +1,107 @@
+/* W8's provider guide, shared by first run, Home and a Space (W34). */
+.provider-guide {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  text-align: center;
+}
+.provider-guide__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-4);
+  width: min(720px, 100%);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.provider-guide__cards > li {
+  display: flex;
+}
+.provider-guide__card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  text-align: left;
+}
+.provider-guide__head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+}
+/* On a surface card, soft actions sit raised, as the composer's do on paper. */
+.provider-guide__card .b-button--soft {
+  background: var(--color-raised);
+  box-shadow: var(--elevation-1);
+}
+.provider-guide__card .b-button--soft:hover:not(:disabled, .is-busy) {
+  background: var(--color-surface-strong);
+}
+.provider-guide__name {
+  margin: 0;
+  font: var(--type-title3);
+  letter-spacing: var(--type-title3-tracking);
+}
+.provider-guide__state {
+  margin: 0;
+  font: var(--type-subheadline);
+  color: var(--color-ink-secondary);
+}
+.provider-guide__state--close {
+  color: var(--color-action);
+  font-weight: 600;
+}
+.provider-guide__step {
+  margin: 0;
+  font: var(--type-callout);
+  color: var(--color-ink-secondary);
+}
+.provider-guide__command {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
+  border-radius: var(--radius-medium);
+  background: var(--color-raised);
+}
+.provider-guide__command code {
+  font: var(--type-code);
+  font-family: var(--font-mono);
+  user-select: all;
+}
+.provider-guide__check {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+}
+.provider-guide__hint {
+  margin: 0;
+  max-width: 420px;
+  font: var(--type-footnote);
+  font-weight: 400;
+  color: var(--color-ink-tertiary);
+}
+.provider-guide__problem {
+  margin: 0;
+  max-width: 420px;
+  font: var(--type-callout);
+  color: var(--color-error);
+}
+/* The whole guide in an empty Space, in place of its empty state. */
+.provider-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-4) 0 var(--space-6);
+}
+.provider-banner .b-says__actions {
+  margin-top: var(--space-1);
+}

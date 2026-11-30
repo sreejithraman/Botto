@@ -16,6 +16,8 @@ import type {
   PendingRequestSummary,
   QueuedMessage,
   RequestChoice,
+  RunFailure,
+  RunFailureReason,
   Space,
   WorkPhase,
 } from "../contract/model.ts";
@@ -23,6 +25,8 @@ import { asObject, type JsonObject, list, objects, text } from "./wire.ts";
 
 const toolTypes = new Set(["command_execution", "file_change", "file_search", "web_search"]);
 const activeStatuses = new Set(["preparing", "starting", "running", "waiting"]);
+/** Run endings that aren't failures, so an error inside one isn't why the turn stopped. */
+const settledWithoutFailing = new Set(["completed", "cancelled", "interrupted"]);
 /** T3's request kinds Botto answers as approvals; the push observer reads them too. */
 export const approvalKinds: ReadonlySet<string> = new Set(["command", "file-read", "file-change", "permission", "mcp-elicitation"]);
 
@@ -122,6 +126,7 @@ export function chatMessage(item: JsonObject, messagesByID: ReadonlyMap<string, 
   let role: Message["role"];
   let body: string;
   let toolName: string | undefined;
+  let failure: RunFailure | undefined;
   switch (type) {
     case "user_message":
     case "assistant_message":
@@ -148,6 +153,18 @@ export function chatMessage(item: JsonObject, messagesByID: ReadonlyMap<string, 
       toolName = nonempty(item["title"]) ?? type.replaceAll("_", " ");
       break;
     }
+    case "error": {
+      // Why a turn stopped. The engine's words are diagnostics, so they stay the text and the class says why.
+      const raw = asObject(item["failure"]) ?? {};
+      role = "failure";
+      body = text(raw["message"]) ?? "";
+      const resetAt = date(raw["resetAt"]);
+      failure = {
+        reason: failureReason(raw["class"]),
+        ...(resetAt !== undefined ? { resetAt: new Date(resetAt).toISOString() } : {}),
+      };
+      break;
+    }
     default:
       return undefined;
   }
@@ -162,7 +179,26 @@ export function chatMessage(item: JsonObject, messagesByID: ReadonlyMap<string, 
       const attachment = chatAttachment(value);
       return attachment ? [attachment] : [];
     }),
+    ...(failure !== undefined ? { failure } : {}),
   };
+}
+
+/** T3's provider failure class as Botto's reason. A class a newer engine adds reads as unknown. */
+export function failureReason(failureClass: unknown): RunFailureReason {
+  switch (failureClass) {
+    case "usage_limit":
+      return "usageLimit";
+    case "provider_error":
+      return "provider";
+    case "transport_error":
+      return "connection";
+    case "permission_error":
+      return "permission";
+    case "validation_error":
+      return "request";
+    default:
+      return "unknown";
+  }
 }
 
 /** The prefix that marks an attachment's path as a T3 upload rather than a workspace file. */
@@ -435,9 +471,11 @@ export class ThreadProjection {
     });
     return {
       spaceId: this.threadID ?? "",
-      messages: this.shownItems().flatMap((item) => {
+      messages: this.failuresShown(this.shownItems()).flatMap((item) => {
         const message = chatMessage(item, messagesByID);
-        return message ? [message] : [];
+        if (!message?.failure) return message ? [message] : [];
+        const instance = nonempty(this.runs.find((run) => run["id"] === item["runId"])?.["providerInstanceId"]);
+        return [instance ? { ...message, failure: { ...message.failure, providerInstanceId: instance } } : message];
       }),
       hasEarlierMessages: this.hasMoreHistory,
       pendingRequests: this.pendingRequests,
@@ -511,6 +549,27 @@ export class ThreadProjection {
         return !removed.has(run) && !(isHeldInput(row.item) && undelivered.has(run));
       })
       .map((row) => row.item);
+  }
+
+  /**
+   * The errors that ended a turn: one per run, its last. An error the provider is retrying through
+   * stays out unless its run then failed, and one in a run that finished or was stopped never shows.
+   */
+  private failuresShown(items: readonly JsonObject[]): JsonObject[] {
+    const status = (run: string | undefined) => text(this.runs.find((candidate) => candidate["id"] === run)?.["status"]);
+    const lastOfRun = new Map<string, JsonObject>();
+    for (const item of items) {
+      const run = text(item["runId"]);
+      if (item["type"] === "error" && run !== undefined) lastOfRun.set(run, item);
+    }
+    return items.filter((item) => {
+      if (item["type"] !== "error") return true;
+      const run = text(item["runId"]);
+      if (run !== undefined && lastOfRun.get(run) !== item) return false;
+      const ended = status(run);
+      if (ended === "failed") return true;
+      return item["retry"] == null && !settledWithoutFailing.has(ended ?? "");
+    });
   }
 
   private undeliveredRuns(): Set<string> {

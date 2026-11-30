@@ -1,10 +1,11 @@
 - region "Problems the bot speaks":
   - heading "Problems the bot speaks" [level=2]
-  - paragraph: Engine, connection and uncertain send. Each has one fix.
+  - paragraph: Engine, connection, uncertain send and a failed turn. Each has one fix.
   - alert:
     - heading "Pip couldn’t start" [level=1]
-    - paragraph: Another app is using port 3774.
+    - paragraph: The t3 path in Botto Settings must point to an executable file.
     - button "Try again"
+    - button "Open Settings"
     - button "Show details"
   - status:
     - paragraph: Lost connection to Pip. Your draft is safe.
@@ -18,3 +19,7 @@
     - paragraph: Pip may not have received this. Check before sending again.
     - button "Check"
     - button "Send again"
+  - paragraph: Plan day two in Lisbon.
+  - paragraph: I couldn’t reach Claude.
+  - paragraph: Check this Mac’s internet connection, then send your message again.
+  - button "Show details"

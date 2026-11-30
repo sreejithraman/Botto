@@ -40,6 +40,7 @@ import {
   Tile,
   Toast,
   ToastProvider,
+  TurnFailureNotice,
   UncertainSendNotice,
   useToast,
 } from "../components/index.ts";
@@ -425,15 +426,28 @@ function SpaceMenu(props: { readonly title: string }): ReactNode {
 
 function Problems(): ReactNode {
   return (
-    <Block id="problems" title="Problems the bot speaks" note="Engine, connection and uncertain send. Each has one fix.">
+    <Block id="problems" title="Problems the bot speaks" note="Engine, connection, uncertain send and a failed turn. Each has one fix.">
       <div className="gallery__stack">
-        <EngineProblem look={look} botName="Pip" reason="Another app is using port 3774." onRetry={() => {}} loadDetails={async () => sampleLog} />
+        <EngineProblem
+          look={look}
+          botName="Pip"
+          reason="The t3 path in Botto Settings must point to an executable file."
+          onRetry={() => {}}
+          onOpenSettings={() => {}}
+          loadDetails={async () => sampleLog}
+        />
         <ConnectionBanner look={look} botName="Pip" state="disconnected" onReconnect={() => {}} />
         <ConnectionBanner look={look} botName="Pip" state="connecting" onReconnect={() => {}} />
         <div className="gallery__conversation">
           <p className="gallery__bubble">Book the Kyoto ryokan for April 8–11, please.</p>
           <Tag tone="unsure">Not confirmed</Tag>
           <UncertainSendNotice look={look} botName="Pip" onCheck={() => {}} onSendAgain={() => {}} />
+        </div>
+        <div className="gallery__conversation">
+          <p className="gallery__bubble">Plan day two in Lisbon.</p>
+          <TurnFailureNotice look={look} title="I couldn’t reach Claude." details="fetch failed: ECONNRESET">
+            <p>Check this Mac’s internet connection, then send your message again.</p>
+          </TurnFailureNotice>
         </div>
       </div>
     </Block>

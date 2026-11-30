@@ -124,7 +124,24 @@ export interface Attachment {
   readonly byteCount?: number;
 }
 
-export type MessageRole = "user" | "assistant" | "tool" | "system";
+/** `failure` is why a turn stopped: the engine's own words are its `text`, and `failure` classes them. */
+export type MessageRole = "user" | "assistant" | "tool" | "system" | "failure";
+
+/**
+ * Why a turn failed, as the engine classes it (T3's provider failure class):
+ * the provider's usage limit, the provider itself, the connection to it, its
+ * permission, a request it refused, or something else.
+ */
+export type RunFailureReason = "usageLimit" | "provider" | "connection" | "permission" | "request" | "unknown";
+
+/** A failed turn's reason. The engine's diagnostic words stay in the message's `text`, never the main words. */
+export interface RunFailure {
+  readonly reason: RunFailureReason;
+  /** The provider instance the turn ran on, such as `claudeAgent`, when the host knows. */
+  readonly providerInstanceId?: string;
+  /** When a usage limit resets, when the provider said. */
+  readonly resetAt?: IsoDate;
+}
 
 /** `ChatMessage`. `text` is canonical and never rewritten; replies render through the reply-content slot. */
 export interface Message {
@@ -134,6 +151,8 @@ export interface Message {
   readonly timestamp?: IsoDate;
   readonly toolName?: string;
   readonly attachments: readonly Attachment[];
+  /** Set exactly when `role` is `failure`. */
+  readonly failure?: RunFailure;
 }
 
 export interface RequestChoice {

@@ -1,1 +1,1 @@
-export { type FirstRunHost, useFirstRun } from "./FirstRun.tsx";
+export { useFirstRun } from "./FirstRun.tsx";

@@ -1533,7 +1533,7 @@ export class EngineBottoService implements BottoService {
   private conversationChanged(session: Session, selection: Selection): void {
     const conversation = this.conversationOf(selection);
     if (conversation) {
-      const latest = [...conversation.messages].reverse().find((message) => message.role !== "tool" && message.text.trim());
+      const latest = [...conversation.messages].reverse().find((message) => message.role !== "tool" && message.role !== "failure" && message.text.trim());
       if (latest) session.previews.set(selection.spaceId, latest.text.trim().split("\n")[0]?.slice(0, 200) ?? "");
     }
     if (session.ready && selection.synchronized) this.sync();

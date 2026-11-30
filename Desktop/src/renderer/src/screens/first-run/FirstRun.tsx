@@ -9,29 +9,18 @@
  * shows the step in place of the routed screen, after its loading and engine
  * states, and keeps its connection banner over it.
  */
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { Bot, ProviderStatus } from "../../../../contract/model.ts";
 import type { BottoService } from "../../../../contract/service.ts";
-import { BotSays, Button, Card, TextField } from "../../../../ui/components/index.ts";
+import { BotSays, Button, TextField } from "../../../../ui/components/index.ts";
 import type { ShellState } from "../../../../ui/shell/index.ts";
+import { ProviderGuide } from "../providers/ProviderGuide.tsx";
+import { guideIntro } from "../providers/ProviderHelp.tsx";
+import type { Providers } from "../providers/useProviders.tsx";
 import { LookPicker, proposeLook, type ProposedLook, setupInput } from "./look.tsx";
-import {
-  firstRunStep,
-  type ProviderCard,
-  providerCards,
-  providersNeedingSetup,
-  providerStatusWords,
-  providerStep,
-  setupMessage,
-} from "./rules.ts";
+import { firstRunStep, type ProviderCard, providerCards, providersNeedingSetup, setupMessage } from "./rules.ts";
 import "./firstRun.css";
-
-/** What first run needs from the desktop beyond the service. */
-export interface FirstRunHost {
-  readonly openExternal: (url: string) => void;
-  readonly openTerminal: () => void;
-}
 
 interface Draft {
   readonly name: string;
@@ -45,9 +34,10 @@ interface Draft {
 export function useFirstRun(options: {
   readonly service: BottoService;
   readonly state: ShellState;
-  readonly host: FirstRunHost;
+  /** The window's provider checks, which first run shares with the help on Home and in a Space. */
+  readonly providers: Providers;
 }): ReactNode | undefined {
-  const { service, state, host } = options;
+  const { service, state, providers: checks } = options;
   const { snapshot } = state;
   const { bot, spaces } = snapshot;
   const connected = snapshot.connection.state === "connected";
@@ -57,40 +47,26 @@ export function useFirstRun(options: {
   /** What setup saved: the host's answer, which wins over the draft (another device may have set up first). */
   const [savedBot, setSavedBot] = useState<Bot>();
   const [problem, setProblem] = useState<string>();
-  const [providers, setProviders] = useState<readonly ProviderStatus[]>();
-  const [checking, setChecking] = useState(false);
-  const [checkProblem, setCheckProblem] = useState<string>();
+  /** The check right after setup couldn't look, so first run ends rather than wait on it. */
+  const [unchecked, setUnchecked] = useState(false);
   const [notNow, setNotNow] = useState(false);
-
-  const checkingNow = useRef(false);
   const savingNow = useRef(false);
-  const check = useCallback(async (): Promise<readonly ProviderStatus[] | undefined> => {
-    if (checkingNow.current) return undefined;
-    checkingNow.current = true;
-    setChecking(true);
-    setCheckProblem(undefined);
-    try {
-      const found = await service.checkProviders();
-      setProviders(found);
-      return found;
-    } catch (error) {
-      setCheckProblem(error instanceof Error ? error.message : String(error));
-      return undefined;
-    } finally {
-      checkingNow.current = false;
-      setChecking(false);
-    }
-  }, [service]);
+  const { check } = checks;
+  const [finished, setFinished] = useState(false);
+  // The guide keeps what the last check found while the connection is down, as it keeps the draft.
+  const [seen, setSeen] = useState<readonly ProviderStatus[]>();
+  if (!finished && checks.providers !== undefined && checks.providers !== seen) setSeen(checks.providers);
+  const providers = checks.providers ?? seen ?? (unchecked ? [] : undefined);
 
-  const step = state.loaded && !state.error ? firstRunStep({ bot, spaces, saving, saved, providers, notNow }) : undefined;
-
-  // Coming back from Terminal or a download page is when a provider has usually just been set up.
-  useEffect(() => {
-    if (step !== "providers" || !connected) return;
-    const again = () => void check();
-    window.addEventListener("focus", again);
-    return () => window.removeEventListener("focus", again);
-  }, [step, connected, check]);
+  // Coming back from Terminal or a download page re-checks for the whole window (useProviders).
+  const shown = state.loaded && !state.error && bot !== undefined;
+  const next = shown ? firstRunStep({ bot, spaces, saving, saved, providers, notNow }) : undefined;
+  // Once first run hands the window over after setup, it stays over: a later check that finds no
+  // provider, after a reconnect say, is Home's and the Space's help to show, not first run's.
+  // Only an answer ends it: a dropped connection, a reload or a check still out never do.
+  const answered = notNow || unchecked || providers !== undefined;
+  if (shown && saved && !saving && answered && next === undefined && !finished) setFinished(true);
+  const step = finished ? undefined : next;
 
   if (!step || !bot) return undefined;
   const name = draft.name.trim() || bot.name;
@@ -113,7 +89,7 @@ export function useFirstRun(options: {
       setSaved(true);
       // Straight on to the provider, while the button still shows progress.
       const found = await check();
-      if (found === undefined) setProviders((known) => known ?? []);
+      if (found === undefined) setUnchecked(true);
       savingNow.current = false;
       setSaving(false);
     };
@@ -138,11 +114,8 @@ export function useFirstRun(options: {
       botName={current.name}
       look={current.look ?? draft.look}
       cards={providerCards(providersNeedingSetup(providers ?? []))}
-      checking={checking}
+      checks={checks}
       connected={connected}
-      problem={checkProblem}
-      host={host}
-      onCheck={() => void check()}
       onNotNow={() => setNotNow(true)}
     />
   );
@@ -208,92 +181,32 @@ function ProvidersStep(props: {
   readonly botName: string;
   readonly look: ProposedLook;
   readonly cards: readonly ProviderCard[];
-  readonly checking: boolean;
+  readonly checks: Providers;
   readonly connected: boolean;
-  readonly problem: string | undefined;
-  readonly host: FirstRunHost;
-  readonly onCheck: () => void;
   readonly onNotNow: () => void;
 }): ReactNode {
-  const { botName, look, cards, checking, connected, problem, host, onCheck, onNotNow } = props;
+  const { botName, look, cards, checks, connected, onNotNow } = props;
   // A new step: the keyboard starts at its top.
   const page = useRef<HTMLDivElement>(null);
   useEffect(() => page.current?.focus({ preventScroll: true }), []);
   return (
     <div className="first-run first-run--providers" ref={page} tabIndex={-1}>
-      <BotSays look={look} activity={checking ? "thinking" : "needsYou"} size="large" title={`${botName} needs a brain`}>
-        <p>
-          {botName} thinks with Claude or Codex, using your own account. Set up either one and {botName} wakes right up.
-        </p>
+      <BotSays look={look} activity={checks.checking ? "thinking" : "needsYou"} size="large" title={`${botName} needs a brain`}>
+        <p>{guideIntro(botName)}</p>
       </BotSays>
-      <ul className="first-run__providers" aria-label="Providers">
-        {cards.map((card) => (
-          <li key={card.guide.driver}>
-            <ProviderCardView card={card} host={host} />
-          </li>
-        ))}
-      </ul>
-      <div className="first-run__check">
-        <Button variant="primary" size="large" busy={checking} disabled={!connected} onClick={onCheck}>
-          Check again
-        </Button>
-        {problem ? (
-          <p className="first-run__problem" role="alert">
-            {problem}
-          </p>
-        ) : (
-          <p className="first-run__hint">Signed in already? Check again. Botto also checks whenever you come back to this window.</p>
-        )}
-        <Button variant="ghost" onClick={onNotNow}>
-          Not now
-        </Button>
-      </div>
+      <ProviderGuide
+        cards={cards}
+        checking={checks.checking}
+        connected={connected}
+        problem={checks.problem}
+        host={checks.host}
+        onCheck={() => void checks.check()}
+        after={
+          <Button variant="ghost" onClick={onNotNow}>
+            Not now
+          </Button>
+        }
+      />
     </div>
-  );
-}
-
-function ProviderCardView(props: { readonly card: ProviderCard; readonly host: FirstRunHost }): ReactNode {
-  const { card, host } = props;
-  const { guide, state } = card;
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 2_000);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  const copy = () => {
-    void navigator.clipboard.writeText(guide.signInCommand).then(
-      () => setCopied(true),
-      () => setCopied(false),
-    );
-  };
-  return (
-    <Card className="first-run__provider" aria-labelledby={`provider-${guide.driver}`}>
-      <div className="first-run__provider-head">
-        <h2 className="first-run__provider-name" id={`provider-${guide.driver}`}>
-          {guide.name}
-        </h2>
-        <p className={state === "needsSignIn" ? "first-run__state first-run__state--close" : "first-run__state"}>
-          {providerStatusWords(state)}
-        </p>
-      </div>
-      <p className="first-run__step">{providerStep(state)}</p>
-      {state === "needsSignIn" && (
-        <>
-          <div className="first-run__command">
-            <code>{guide.signInCommand}</code>
-            <Button size="small" onClick={copy} aria-label={copied ? "Copied sign-in command" : `Copy ${guide.name}’s sign-in command`}>
-              {copied ? "Copied" : "Copy"}
-            </Button>
-          </div>
-          <Button onClick={host.openTerminal}>Open Terminal</Button>
-        </>
-      )}
-      {state === "notInstalled" && (
-        <Button onClick={() => host.openExternal(guide.installPage)} aria-description="Opens the install page in your browser">
-          Get {guide.name}
-        </Button>
-      )}
-    </Card>
   );
 }

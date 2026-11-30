@@ -184,12 +184,17 @@ test.describe("on a fresh install", () => {
     await expect(problem.getByText("T3 exited with status 1.")).toBeVisible();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Try again" })).toBeFocused();
+    // W34: Settings holds the engine's fix, so the problem offers it next.
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Open Settings" })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Show details" })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.getByLabel("Server log")).toBeVisible();
     await shoot(page, testInfo, "06-engine-failed");
 
+    await page.keyboard.press("Shift+Tab");
+    await expect(page.getByRole("button", { name: "Open Settings" })).toBeFocused();
     await page.keyboard.press("Shift+Tab");
     await expect(page.getByRole("button", { name: "Try again" })).toBeFocused();
     await page.keyboard.press("Enter");

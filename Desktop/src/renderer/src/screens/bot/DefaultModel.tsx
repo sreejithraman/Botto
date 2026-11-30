@@ -4,11 +4,14 @@ import { type ReactNode, useEffect, useId, useState } from "react";
 import type { ModelOption } from "../../../../contract/model.ts";
 import { MenuButton } from "../../../../ui/components/index.ts";
 import { useShell } from "../../../../ui/shell/index.ts";
+import { useWindowProviders } from "../providers/useProviders.tsx";
 import { defaultModelOf } from "./words.ts";
 
 export function DefaultModel(props: { readonly connected: boolean }): ReactNode {
   const { connected } = props;
   const { service, bot } = useShell();
+  // A provider that just started working brings its models.
+  const { becameReady } = useWindowProviders();
   const heading = useId();
   const [models, setModels] = useState<readonly ModelOption[]>();
   const [saving, setSaving] = useState(false);
@@ -24,7 +27,7 @@ export function DefaultModel(props: { readonly connected: boolean }): ReactNode 
     return () => {
       current = false;
     };
-  }, [service, connected]);
+  }, [service, connected, becameReady]);
 
   const chosen = defaultModelOf(bot?.defaultModel, models ?? []);
   const choose = (model: ModelOption | null) => {

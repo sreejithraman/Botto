@@ -4,11 +4,13 @@ import type { Bot, ProviderStatus, Space } from "../../../../contract/model.ts";
 import { BottoServiceError } from "../../../../contract/service.ts";
 import {
   firstRunStep,
+  guideForInstance,
   needsBotSetup,
   providerCards,
   providerSummary,
   providersNeedingSetup,
   setupMessage,
+  showsProviderHelp,
 } from "./rules.ts";
 
 const fresh: Bot = { id: "project-fresh", name: "Botto", description: "", status: "idle", needsSetup: true };
@@ -142,5 +144,46 @@ describe("firstRunStep", () => {
   it("never shows a returning bot first run", () => {
     expect(firstRunStep({ ...base, bot: named, spaces: [space({ hasMessages: true })] })).toBeUndefined();
     expect(firstRunStep({ ...base, bot: drawn, spaces: [] })).toBeUndefined();
+  });
+});
+
+describe("showsProviderHelp (MacProviderBanner, W34)", () => {
+  const signedOut: ProviderStatus[] = [
+    { id: "claude", driver: "claudeAgent", state: "needsSignIn" },
+    { id: "codex", driver: "codex", state: "notInstalled" },
+  ];
+  const ready: ProviderStatus[] = [...signedOut, { id: "other", driver: "opencode", state: "ready" }];
+  const base = { bot: named, spaces: [space({ hasMessages: true })], connected: true, providers: signedOut };
+
+  it("helps a set-up bot that nothing can answer for, on Home and in a Space", () => {
+    expect(showsProviderHelp(base)).toBe(true);
+    expect(showsProviderHelp({ ...base, spaces: [] })).toBe(true);
+  });
+
+  it("goes once any provider works, or when the host reports none it can explain", () => {
+    expect(showsProviderHelp({ ...base, providers: ready })).toBe(false);
+    expect(showsProviderHelp({ ...base, providers: [] })).toBe(false);
+  });
+
+  it("waits for the connection's check, and says nothing while disconnected", () => {
+    expect(showsProviderHelp({ ...base, providers: undefined })).toBe(false);
+    expect(showsProviderHelp({ ...base, connected: false })).toBe(false);
+  });
+
+  it("leaves a bot nobody has set up to first run", () => {
+    expect(showsProviderHelp({ ...base, bot: fresh, spaces: [] })).toBe(false);
+    expect(showsProviderHelp({ ...base, bot: undefined })).toBe(false);
+  });
+});
+
+describe("guideForInstance (W34)", () => {
+  it("names the provider a turn ran on, by driver or through the host's providers", () => {
+    expect(guideForInstance("claudeAgent")?.name).toBe("Claude");
+    expect(guideForInstance("work-codex", [{ id: "work-codex", driver: "codex", state: "ready" }])?.name).toBe("Codex");
+  });
+
+  it("names none it doesn't explain", () => {
+    expect(guideForInstance(undefined)).toBeUndefined();
+    expect(guideForInstance("opencode", [{ id: "opencode", driver: "opencode", state: "ready" }])).toBeUndefined();
   });
 });

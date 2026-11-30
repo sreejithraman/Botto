@@ -42,6 +42,16 @@ export const providerGuides: readonly ProviderGuide[] = [
 
 const guideFor = (driver: string) => providerGuides.find((guide) => guide.driver === driver);
 
+/**
+ * The guide for the provider a turn ran on: its instance ID names a driver
+ * Botto explains, either itself (`claudeAgent`) or through the providers the
+ * host reported. Undefined for one Botto doesn't explain.
+ */
+export function guideForInstance(instanceId: string | undefined, providers: readonly ProviderStatus[] = []): ProviderGuide | undefined {
+  if (!instanceId) return undefined;
+  return guideFor(instanceId) ?? guideFor(providers.find((provider) => provider.id === instanceId)?.driver ?? "");
+}
+
 /** Providers to walk someone through, or none while any provider works. A host that reports nothing isn't asking for help. */
 export function providersNeedingSetup(providers: readonly ProviderStatus[]): readonly ProviderStatus[] {
   if (providers.some((provider) => provider.state === "ready")) return [];
@@ -133,4 +143,21 @@ export function firstRunStep(input: FirstRunInput): FirstRunStep | undefined {
   if (input.saving || (!input.saved && needsBotSetup(bot, spaces))) return "meet";
   if (!input.saved || input.notNow) return undefined;
   return input.providers && providersNeedingSetup(input.providers).length > 0 ? "providers" : undefined;
+}
+
+/**
+ * Whether the window offers provider help on Home and in a Space (BottoMac's
+ * `MacProviderBanner`, W34): the bot is set up, the connection's check has
+ * answered, and nothing can answer yet. It goes the moment one provider works.
+ * First run, while it shows, has its own guide.
+ */
+export function showsProviderHelp(input: {
+  readonly bot: Bot | undefined;
+  readonly spaces: readonly Space[];
+  readonly connected: boolean;
+  readonly providers: readonly ProviderStatus[] | undefined;
+}): boolean {
+  const { bot, spaces, connected, providers } = input;
+  if (!bot || !connected || !providers || needsBotSetup(bot, spaces)) return false;
+  return providersNeedingSetup(providers).length > 0;
 }
