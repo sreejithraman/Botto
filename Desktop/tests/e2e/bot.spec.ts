@@ -237,8 +237,15 @@ test("quitting is refused while prose can't save, until it saves", async ({ app,
     fake.setConnection({ state: "disconnected", reason: "The engine stopped answering." });
   });
   await retype(page, personality(page), "Gentle, and asks before acting.");
+  // W15 installs a staged update on will-quit; a refused Quit must never reach it.
+  await app.evaluate(({ app: electronApp }) => {
+    const count = globalThis as unknown as { willQuits: number };
+    count.willQuits = 0;
+    electronApp.on("will-quit", () => (count.willQuits += 1));
+  });
 
   expect(await quit(app)).toBe(false);
+  expect(await app.evaluate(() => (globalThis as unknown as { willQuits: number }).willQuits)).toBe(0);
   const question = page.getByRole("alertdialog", { name: "Botto couldn’t save your changes" });
   await expect(question).toContainText("Personality hasn’t saved yet. Botto isn't connected.");
   await expect(question.getByRole("button", { name: "Keep Botto open" })).toBeFocused();
