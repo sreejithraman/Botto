@@ -402,7 +402,7 @@ describe("the engine service", () => {
     const shown = "2026-11-24T12:01:00.000Z";
     const newer = "2026-11-24T12:02:00.000Z";
     engine.projections.set("lisbon", { thread: { id: "lisbon", createdAt: shown } });
-    const { service } = await connected(engine);
+    const { service } = await connected(engine, [5]);
     try {
       const opened = await service.selectSpace("lisbon");
       const { socket, id } = engine.request("orchestration.subscribeThread", "lisbon");
@@ -424,10 +424,21 @@ describe("the engine service", () => {
       const visited = engine.commands.length;
       await expect(service.markSpaceReadThrough({ ...visit, through: "2026-11-24T12:03:00.000Z" })).rejects.toMatchObject({ code: "invalid" });
       expect(engine.commands).toHaveLength(visited);
-      await service.selectSpace("lisbon");
+      const reopened = await service.selectSpace("lisbon");
       const before = engine.commands.length;
       await expect(service.markSpaceReadThrough(visit)).rejects.toMatchObject({ code: "invalid" });
       expect(engine.commands).toHaveLength(before);
+
+      engine.sockets.at(-1)!.drop();
+      await waitFor(async () => {
+        const snapshot = await service.snapshot();
+        expect(snapshot.connection.state).toBe("connected");
+        expect(snapshot.conversation).toMatchObject({ spaceId: "lisbon" });
+        expect(snapshot.conversation?.selection).not.toBe(reopened?.selection);
+      });
+      const reconnected = engine.commands.length;
+      await expect(service.markSpaceReadThrough({ ...visit, selection: reopened!.selection })).rejects.toMatchObject({ code: "invalid" });
+      expect(engine.commands).toHaveLength(reconnected);
     } finally {
       await service.disconnect();
     }

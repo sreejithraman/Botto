@@ -395,8 +395,19 @@ describe("FakeBottoService", () => {
     expect(await unread()).toBe(true);
     await service.markSpaceReadThrough({ ...visit, through: latest });
     expect(await unread()).toBe(false);
+
+    service.setConnection({ state: "disconnected" });
+    service.setConnection({ state: "connected" });
+    time += 1000;
+    service.receiveReply(spaceId, "The first reply after reconnecting.");
+    const reconnected = (await service.snapshot()).conversation!;
+    await expect(service.markSpaceReadThrough({ ...visit, through: reconnected.visitMark! })).rejects.toMatchObject({ code: "invalid" });
+    expect(await unread()).toBe(true);
+    await service.markSpaceReadThrough({ ...visit, selection: reconnected.selection, through: reconnected.visitMark! });
+    expect(await unread()).toBe(false);
+
     await service.selectSpace(null);
-    await expect(service.markSpaceReadThrough(visit)).rejects.toMatchObject({ code: "invalid" });
+    await expect(service.markSpaceReadThrough({ ...visit, selection: reconnected.selection })).rejects.toMatchObject({ code: "invalid" });
   });
 
   it("creates, renames, pins and archives Spaces", async () => {

@@ -26,6 +26,29 @@ async function open(page: Page, title: string) {
 const sends = (app: ElectronApplication) =>
   withFake(app, (fake) => fake.mutationLog().filter((call) => call.method === "send").map((call) => call.args[0]));
 
+const readVisits = (app: ElectronApplication) => withFake(app, (fake) =>
+  fake.mutationLog().filter((call) => call.method === "markSpaceReadThrough" || call.method === "markSpaceRead").length,
+);
+
+async function afterConversationPaint(page: Page): Promise<void> {
+  // Give the read effect a paint and its IPC a round trip before counting calls.
+  const replied = await page.evaluate(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    return (await window.botto.call("snapshot", [])).ok;
+  });
+  expect(replied).toBe(true);
+}
+
+// Playwright can keep a hidden or unfocused Electron window reporting active. Deliver Chromium's state changes.
+async function windowState(page: Page, visible: boolean, focused: boolean): Promise<void> {
+  await page.evaluate(({ visible, focused }) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visible ? "visible" : "hidden" });
+    Object.defineProperty(document, "hasFocus", { configurable: true, value: () => focused });
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event(focused ? "focus" : "blur"));
+  }, { visible, focused });
+}
+
 test("a lost acknowledgment asks the person to check, and nothing sends it again", async ({ app, page }, testInfo) => {
   const room = await open(page, "Lisbon trip");
   const field = room.getByRole("textbox", { name: "Message Pip" });
@@ -154,6 +177,39 @@ test.describe("while Pip works", () => {
     await expect(queued).toHaveCount(1);
     await expect(queued).toBeVisible();
     await expect(stop).toBeVisible();
+  });
+
+  test("a reply stays unread while a turn works and if focus leaves as it stops", async ({ app, page }) => {
+    const room = await open(page, "Lisbon trip");
+    const messages = room.getByRole("list", { name: "Messages" });
+    const field = room.getByRole("textbox", { name: "Message Pip" });
+    const stop = room.getByRole("button", { name: "Stop" });
+    await windowState(page, true, true);
+    await field.fill("Find a train.");
+    await field.press("Enter");
+    await expect(stop).toBeVisible();
+
+    const before = await readVisits(app);
+    const reply = "The train leaves from platform seven.";
+    await withFake(app, (fake, text: string) => fake.receiveReply("thread-lisbon", text), reply);
+    await expect(messages).toContainText(reply);
+    await afterConversationPaint(page);
+    expect(await readVisits(app)).toBe(before);
+
+    // Report focus loss when the stopped turn reaches the DOM, before the read effect sends.
+    await room.evaluate((main) => {
+      Object.defineProperty(document, "hasFocus", {
+        configurable: true,
+        value: () => main.querySelector('button[aria-label="Stop"]') !== null,
+      });
+    });
+    await stop.click();
+    await expect(stop).toBeHidden();
+    await afterConversationPaint(page);
+    expect(await readVisits(app)).toBe(before);
+
+    await windowState(page, true, true);
+    await expect.poll(() => readVisits(app)).toBe(before + 1);
   });
 });
 
@@ -593,15 +649,7 @@ test("new replies are read in the focused visible Space and stay unread elsewher
   const room = await open(page, "Lisbon trip");
   const unread = (id: string) => withFake(app, async (fake, spaceId: string) => (await fake.snapshot()).spaces.find((space) => space.id === spaceId)?.isUnread, id);
   const messages = room.getByRole("list", { name: "Messages" });
-  // Playwright can keep a hidden or unfocused Electron window reporting active. Deliver Chromium's state changes.
-  const windowState = (visible: boolean, focused: boolean) =>
-    page.evaluate(({ visible, focused }) => {
-      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visible ? "visible" : "hidden" });
-      Object.defineProperty(document, "hasFocus", { configurable: true, value: () => focused });
-      document.dispatchEvent(new Event("visibilitychange"));
-      window.dispatchEvent(new Event(focused ? "focus" : "blur"));
-    }, { visible, focused });
-  await windowState(true, true);
+  await windowState(page, true, true);
   await withFake(app, (fake) => {
     fake.receiveReply("thread-lisbon", "The Alfama tour has room on Friday.");
     fake.receiveReply("thread-taxes", "One more receipt came in.");
@@ -611,23 +659,21 @@ test("new replies are read in the focused visible Space and stay unread elsewher
   expect(await unread("thread-taxes")).toBe(true);
   await shootBoth(page, testInfo, "unread-open-space-read");
 
-  const visits = () => withFake(app, (fake) =>
-    fake.mutationLog().filter((call) => call.method === "markSpaceReadThrough" || call.method === "markSpaceRead").length,
-  );
   for (const [visible, focused, reply] of [
     [true, false, "Trams run late on Saturdays."],
     [false, true, "The museum also opens on Sundays."],
   ] as const) {
-    const before = await visits();
-    await windowState(visible, focused);
+    const before = await readVisits(app);
+    await windowState(page, visible, focused);
     await withFake(app, (fake, text: string) => fake.receiveReply("thread-lisbon", text), reply);
     await expect(messages).toContainText(reply);
+    await afterConversationPaint(page);
     expect(await unread("thread-lisbon")).toBe(true);
-    expect(await visits()).toBe(before);
+    expect(await readVisits(app)).toBe(before);
 
-    await windowState(true, true);
+    await windowState(page, true, true);
     await expect.poll(() => unread("thread-lisbon")).toBe(false);
-    expect(await visits()).toBe(before + 1);
+    expect(await readVisits(app)).toBe(before + 1);
   }
 
   // After leaving, news is news again.
@@ -637,6 +683,32 @@ test("new replies are read in the focused visible Space and stay unread elsewher
   await expect(page.getByRole("main", { name: "Home" }).getByRole("button", { name: "Lisbon trip, unread" }).first()).toBeVisible();
   expect(await unread("thread-lisbon")).toBe(true);
   await shootBoth(page, testInfo, "unread-after-leaving");
+});
+
+test("new replies stay unread while a modal or a hidden main covers the Space", async ({ app, page }) => {
+  const room = await open(page, "Lisbon trip");
+  await windowState(page, true, true);
+  const before = await readVisits(app);
+  const dialog = await page.evaluateHandle(() => {
+    const dialog = document.createElement("dialog");
+    document.body.append(dialog);
+    dialog.showModal();
+    return dialog;
+  });
+  const reply = "The museum opens at nine.";
+  await withFake(app, (fake, text: string) => fake.receiveReply("thread-lisbon", text), reply);
+  await expect(room.getByText(reply, { exact: true })).toBeVisible();
+  await afterConversationPaint(page);
+  expect(await readVisits(app)).toBe(before);
+  await dialog.evaluate((modal) => modal.close());
+  await expect.poll(() => readVisits(app)).toBe(before + 1);
+
+  await room.evaluate((main) => { (main as HTMLElement).hidden = true; });
+  const hiddenReply = "Tickets are half price on Sunday.";
+  await withFake(app, (fake, text: string) => fake.receiveReply("thread-lisbon", text), hiddenReply);
+  await expect(page.getByText(hiddenReply, { exact: true })).toHaveCount(1);
+  await afterConversationPaint(page);
+  expect(await readVisits(app)).toBe(before + 1);
 });
 
 /** Dispatches drag events carrying one file, as the system does while a file is dragged over the window. */

@@ -361,7 +361,9 @@ function useSeenWhileShown(room: RefObject<HTMLDivElement | null>, unread: boole
   const active = useSyncExternalStore(onReadingWindowChange, readingWindowIsActive);
   const { spaceId, selection, visitMark, isWorking } = conversation;
   useEffect(() => {
-    if (!live || !active || isWorking || !unread || visitMark === undefined || room.current?.closest("main[hidden]")) return;
+    if (!live || isWorking || !unread || visitMark === undefined || room.current?.closest("main[hidden]")) return;
+    // Window focus can change after React renders this conversation.
+    if (!readingWindowIsActive()) return;
     void service.markSpaceReadThrough({ spaceId, selection, through: visitMark }).catch(() => {});
   }, [service, room, live, active, isWorking, unread, spaceId, selection, visitMark]);
 }
