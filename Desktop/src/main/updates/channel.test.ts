@@ -212,3 +212,20 @@ it("answers a person whose channel switches away and back during their check", a
   beta.resolve(null);
   await expect(answer).resolves.toEqual({ state: "upToDate" });
 });
+
+it("answers a person when a download starts on a check their channel switch overtook and then rejoined", async () => {
+  const { updater, updates } = fixture();
+  const checking = Promise.withResolvers<UpdateCheckResult | null>();
+  const download = Promise.withResolvers<string[]>();
+  updater.checkForUpdates.mockReturnValueOnce(checking.promise);
+  updater.downloadUpdate.mockReturnValueOnce(download.promise);
+  updates.check();
+  await vi.waitFor(() => expect(updater.checkForUpdates).toHaveBeenCalledTimes(1));
+  // The person asks on beta, then goes back to stable while stable's check is still asking the feed.
+  updates.write("beta");
+  const answer = updates.checkNow();
+  updates.write("stable");
+  checking.resolve({ isUpdateAvailable: true, updateInfo: { version: "1.1.0" }, cancellationToken: { cancel: vi.fn() } } as unknown as UpdateCheckResult);
+  await expect(answer).resolves.toEqual({ state: "downloading", version: "1.1.0" });
+  download.resolve([]);
+});

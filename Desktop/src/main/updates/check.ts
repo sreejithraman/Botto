@@ -23,6 +23,15 @@ export function desktopUpdates(
   /** The version macOS has staged to install on Quit. */
   let staged: string | undefined;
   const ready = () => handedOver ?? staged;
+  /** What a person asking now hears at once: a build waiting for Quit, or one downloading. */
+  const known = (): UpdateCheck | undefined => {
+    const waiting = ready();
+    if (waiting) return { state: "ready", version: waiting };
+    return downloading === undefined ? undefined : { state: "downloading", version: downloading };
+  };
+  /** People still waiting on the feed, told whenever a download starts or a build is handed over. */
+  const asking = new Set<() => void>();
+  const tell = () => asking.forEach((hear) => hear());
   /** Turns on the feed that don't yet know what they found, in the order they run. */
   const unsettled = new Set<{ readonly channel: UpdateChannel; readonly found: Promise<UpdateCheck | undefined> }>();
   updater.autoDownload = false;
@@ -30,6 +39,7 @@ export function desktopUpdates(
     // A download cancelled by a channel switch can still finish; it isn't handed to macOS.
     if (!updater.autoInstallOnAppQuit) return;
     handedOver = version;
+    tell();
     // On Mac this event immediately precedes handing the ZIP to Squirrel, which cannot unstage it.
     if (version.includes("-")) betaHandoff = "pending";
   });
@@ -82,6 +92,7 @@ export function desktopUpdates(
       found.resolve({ state: "downloading", version });
       download = result.cancellationToken;
       downloading = version;
+      tell();
       updater.autoInstallOnAppQuit = true;
       try {
         await updater.downloadUpdate(download);
@@ -105,14 +116,22 @@ export function desktopUpdates(
    * answers at once, and a turn already on its way for this channel is joined.
    */
   function checkNow(): Promise<UpdateCheck> {
-    const waiting = ready();
-    if (waiting) return Promise.resolve({ state: "ready", version: waiting });
-    if (downloading !== undefined) return Promise.resolve({ state: "downloading", version: downloading });
+    const now = known();
+    if (now) return Promise.resolve(now);
     // Turns run in order, so the earliest one for this channel answers first.
     const joined = [...unsettled].find((turn) => turn.channel === preferences.read());
     const answer = joined ? joined.found : lookup(true);
     // An automatic turn that skipped, or one a channel switch overtook, leaves the person's question open.
-    return answer.then((result) => result ?? checkNow());
+    const looked = answer.then((result) => result ?? checkNow());
+    // A download any turn starts meanwhile answers at once, so no one waits behind it.
+    const heard = Promise.withResolvers<UpdateCheck>();
+    const hear = () => {
+      const news = known();
+      if (news) heard.resolve(news);
+    };
+    asking.add(hear);
+    looked.catch(() => {});
+    return Promise.race([looked, heard.promise]).finally(() => asking.delete(hear));
   }
 
   function check(): void {
