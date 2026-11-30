@@ -1,0 +1,401 @@
+// The bot's page on the fake, by keyboard alone (W12): every section; a rename
+// and a look change that survive a reload; personality and memory saving
+// themselves; an expected-text conflict that keeps both versions; quitting
+// refused while prose can't save; routines created, answered and deleted; and
+// the default model.
+import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
+
+import { expect, test, withFake } from "./fixtures.ts";
+
+test.use({ fakeSeed: "bot" });
+
+/** Screenshots of `target` (or the window) in light and dark. */
+async function shoot(page: Page, testInfo: TestInfo, name: string, target?: Locator): Promise<void> {
+  for (const theme of ["light", "dark"] as const) {
+    await page.evaluate((value) => (document.documentElement.dataset["theme"] = value), theme);
+    await page.waitForTimeout(150);
+    const path = testInfo.outputPath(`${name}-${theme}.png`);
+    if (target) await target.screenshot({ path, animations: "disabled" });
+    else await page.screenshot({ path, animations: "disabled" });
+  }
+  await page.evaluate(() => delete document.documentElement.dataset["theme"]);
+}
+
+/** Presses Tab until `target` has focus, as a keyboard user would. */
+async function tabTo(page: Page, target: Locator, limit = 80): Promise<void> {
+  for (let i = 0; i < limit; i++) {
+    if (await target.evaluate((element) => element === document.activeElement).catch(() => false)) return;
+    await page.keyboard.press("Tab");
+  }
+  await expect(target).toBeFocused();
+}
+
+/** Opens the bot's page. W26 puts it on the bot's own menu; here the route is enough. */
+async function openBotPage(page: Page): Promise<void> {
+  await page.setViewportSize({ width: 1180, height: 860 });
+  await page.evaluate(() => (window.location.hash = "/bot"));
+  await expect(page.getByRole("main", { name: "Pip’s page" })).toBeVisible();
+  await expect(section(page, "Personality").getByRole("textbox")).toBeVisible();
+}
+
+const section = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
+const personality = (page: Page) => section(page, "Personality").getByRole("textbox", { name: "Personality" });
+const memory = (page: Page) => section(page, "What Pip remembers").getByRole("textbox", { name: "What Pip remembers" });
+
+/** Replaces a field's text by keyboard. */
+async function retype(page: Page, field: Locator, text: string): Promise<void> {
+  await tabTo(page, field);
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type(text);
+}
+
+const brain = (app: ElectronApplication) => withFake(app, (fake) => fake.loadBrain());
+const bot = (app: ElectronApplication) => withFake(app, async (fake) => (await fake.snapshot()).bot);
+
+test("every section of the bot's page, reached by keyboard", async ({ page }, testInfo) => {
+  await openBotPage(page);
+  const hero = page.getByRole("complementary", { name: "Pip’s name and look" });
+  await expect(hero.getByRole("img", { name: "Pip, waiting on you" })).toBeVisible();
+  await shoot(page, testInfo, "01-page");
+
+  // Tab order follows the page: name, look, personality, memory, skills, routines, model.
+  await tabTo(page, hero.getByRole("textbox", { name: "Name" }));
+  await tabTo(page, hero.getByRole("button", { name: "Change look" }));
+  await tabTo(page, personality(page));
+  await tabTo(page, memory(page));
+  await shoot(page, testInfo, "02-personality-memory", page.locator(".bot-page__main"));
+
+  const skills = section(page, "Skills");
+  await tabTo(page, skills.getByRole("button", { name: "Trip Planner" }));
+  await page.keyboard.press("Enter");
+  const sheet = page.getByRole("dialog", { name: "Trip Planner" });
+  await expect(sheet.getByRole("heading", { name: "Trip planner", exact: true })).toBeVisible();
+  await expect(sheet).toContainText("Build day-by-day plans with travel times.");
+  await shoot(page, testInfo, "03-skill");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect(skills.getByRole("button", { name: "Trip Planner" })).toBeFocused();
+  await shoot(page, testInfo, "04-skills", skills);
+
+  const routines = section(page, "Routines");
+  await tabTo(page, routines.getByRole("button", { name: "Add a routine" }));
+  await expect(routines.getByRole("switch", { name: "Weekly review active" })).toBeChecked();
+  await expect(routines).toContainText("Fri · 5:00 PM");
+  await expect(routines).toContainText("Mon, Wed, Fri · 7:30 AM · asks in Garden plan");
+  await routines.getByRole("article", { name: "Rain is likely today. Water the seedlings anyway?" }).scrollIntoViewIfNeeded();
+  await shoot(page, testInfo, "05-routines", routines);
+
+  const model = section(page, "Default model");
+  await tabTo(page, model.getByRole("button", { name: "Default model: Claude Opus" }));
+  await shoot(page, testInfo, "06-default-model", model);
+});
+
+test("a rename and a look change survive a reload", async ({ app, page }, testInfo) => {
+  await openBotPage(page);
+  const hero = page.getByRole("complementary", { name: /’s name and look$/u });
+  const name = hero.getByRole("textbox", { name: "Name" });
+  await retype(page, name, "Pippa");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await bot(app))?.name).toBe("Pippa");
+  await expect(page.getByRole("main", { name: "Pippa’s page" })).toBeVisible();
+
+  // An empty name isn't a name: the field goes back to the bot's.
+  await retype(page, name, " ");
+  await page.keyboard.press("Tab");
+  await expect(name).toHaveValue("Pippa");
+
+  const hero2 = page.getByRole("complementary", { name: "Pippa’s name and look" });
+  await expect(hero2).toBeVisible();
+  await tabTo(page, hero2.getByRole("button", { name: "Change look" }));
+  await page.keyboard.press("Enter");
+  // W22's picker: into the Shape group, Home to Bot, one right to Cat, Space picks it.
+  const shapes = hero2.getByRole("radiogroup", { name: "Shape" });
+  await tabTo(page, shapes.locator('[role="radio"][tabindex="0"]'));
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowRight");
+  await expect(shapes.getByRole("radio", { name: "Cat" })).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect.poll(async () => (await bot(app))?.look?.shape).toBe("cat");
+  expect((await bot(app))?.look).toMatchObject({ v: 2, shape: "cat", origin: "chosen" });
+  await expect(shapes.getByRole("radio", { name: "Cat" })).toHaveAttribute("aria-checked", "true");
+  await shoot(page, testInfo, "07-renamed-new-look", hero2);
+
+  // A failed look change says so where it happened, and the saved look stays.
+  await withFake(app, (fake) => fake.failNext("setLook", { code: "failed", message: "The engine said no." }));
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Space");
+  await expect(hero2.getByRole("alert")).toHaveText("The look didn’t change: The engine said no.");
+  expect((await bot(app))?.look?.shape).toBe("cat");
+
+  await page.reload();
+  await expect(page.getByRole("main", { name: "Pippa’s page" })).toBeVisible();
+  const reloaded = page.getByRole("complementary", { name: "Pippa’s name and look" });
+  await expect(reloaded.getByRole("textbox", { name: "Name" })).toHaveValue("Pippa");
+  await reloaded.getByRole("button", { name: "Change look" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(reloaded.getByRole("radiogroup", { name: "Shape" }).getByRole("radio", { name: "Cat" })).toHaveAttribute("aria-checked", "true");
+  await shoot(page, testInfo, "08-after-reload", reloaded);
+});
+
+test("personality and memory save themselves a moment after typing stops", async ({ app, page }, testInfo) => {
+  await openBotPage(page);
+  await retype(page, personality(page), "Cheerful and brief. Always offers one next step.");
+  const soulStatus = section(page, "Personality").getByRole("status");
+  await expect(soulStatus).toHaveText("Saving…");
+  await expect(soulStatus).toHaveText("Saved");
+  await retype(page, memory(page), "- Prefers metric units.\n- Has a cat called Miso.");
+  await expect(section(page, "What Pip remembers").getByRole("status")).toHaveText("Saved");
+  expect(await brain(app)).toMatchObject({
+    soulMarkdown: "Cheerful and brief. Always offers one next step.",
+    memoryMarkdown: "- Prefers metric units.\n- Has a cat called Miso.",
+  });
+  // Each save expected the text the host held before it: nothing else was replaced.
+  const saves = (await withFake(app, (fake) => fake.mutationLog())).filter((call) => call.method === "saveSoul");
+  expect(saves).toEqual([
+    {
+      method: "saveSoul",
+      args: ["Cheerful and brief. Always offers one next step.", { expected: "# Pip\n\nWarm, brief and practical. Asks before doing anything irreversible.\n" }],
+    },
+  ]);
+  await shoot(page, testInfo, "09-autosaved", page.locator(".bot-page__main"));
+
+  // A save that fails says why, keeps the text, and tries again on request.
+  await withFake(app, (fake) => fake.failNext("saveMemory", { code: "failed", message: "The disk is full." }));
+  await retype(page, memory(page), "- Has a cat called Miso.");
+  const memorySection = section(page, "What Pip remembers");
+  await expect(memorySection.getByRole("status")).toHaveText("Couldn’t save yet: The disk is full.");
+  await shoot(page, testInfo, "10-save-failed", memorySection);
+  await tabTo(page, memorySection.getByRole("button", { name: "Try again" }));
+  await page.keyboard.press("Enter");
+  await expect(memorySection.getByRole("status")).toHaveText("Saved");
+  expect((await brain(app)).memoryMarkdown).toBe("- Has a cat called Miso.");
+
+  // Leaving and coming back shows what was saved.
+  await page.reload();
+  await openBotPage(page);
+  await expect(personality(page)).toHaveValue("Cheerful and brief. Always offers one next step.");
+});
+
+test("a conflict keeps both versions until the person chooses", async ({ app, page }, testInfo) => {
+  await openBotPage(page);
+  // Someone changes the personality on their phone while it's open here.
+  await withFake(app, (fake) => fake.changeBrain({ soulMarkdown: "Formal and thorough. Cites sources." }));
+  await retype(page, personality(page), "Playful, and keeps it short.");
+  const soul = section(page, "Personality");
+  await expect(soul.getByRole("status")).toHaveText("Not saved: this changed somewhere else.");
+  const other = soul.getByRole("group", { name: "The other version of Personality" });
+  await expect(other).toContainText("Formal and thorough. Cites sources.");
+  await expect(personality(page)).toHaveValue("Playful, and keeps it short.");
+  expect((await brain(app)).soulMarkdown).toBe("Formal and thorough. Cites sources.");
+  await shoot(page, testInfo, "11-conflict", soul);
+
+  await tabTo(page, other.getByRole("button", { name: "Keep mine" }));
+  await page.keyboard.press("Enter");
+  await expect(soul.getByRole("status")).toHaveText("Saved");
+  await expect(other).toBeHidden();
+  expect((await brain(app)).soulMarkdown).toBe("Playful, and keeps it short.");
+
+  // The other way: take the version saved elsewhere.
+  await withFake(app, (fake) => fake.changeBrain({ memoryMarkdown: "- Lives in Porto." }));
+  await retype(page, memory(page), "- Lives in Lisbon.");
+  const remembers = section(page, "What Pip remembers");
+  const theirs = remembers.getByRole("group", { name: "The other version of What Pip remembers" });
+  await tabTo(page, theirs.getByRole("button", { name: "Use the other version" }));
+  await page.keyboard.press("Enter");
+  await expect(memory(page)).toHaveValue("- Lives in Porto.");
+  await expect(theirs).toBeHidden();
+  expect((await brain(app)).memoryMarkdown).toBe("- Lives in Porto.");
+});
+
+/** Asks the app to quit, as ⌘Q does, and says whether it ended within `ms`. */
+async function quit(app: ElectronApplication, ms = 3_000): Promise<boolean> {
+  const closed = app.waitForEvent("close", { timeout: ms }).then(
+    () => true,
+    () => false,
+  );
+  await app.evaluate(({ app: electronApp }) => electronApp.quit());
+  return closed;
+}
+
+test("quitting is refused while prose can't save, until it saves", async ({ app, page }, testInfo) => {
+  await openBotPage(page);
+  await withFake(app, (fake) => {
+    fake.setConnection({ state: "disconnected", reason: "The engine stopped answering." });
+  });
+  await retype(page, personality(page), "Gentle, and asks before acting.");
+
+  expect(await quit(app)).toBe(false);
+  const question = page.getByRole("alertdialog", { name: "Botto couldn’t save your changes" });
+  await expect(question).toContainText("Personality hasn’t saved yet. Botto isn't connected.");
+  await expect(question.getByRole("button", { name: "Keep Botto open" })).toBeFocused();
+  await shoot(page, testInfo, "12-quit-refused");
+
+  // Copy keeps the text safe; the app stays open.
+  await tabTo(page, question.getByRole("button", { name: "Copy unsaved text" }));
+  await page.keyboard.press("Enter");
+  await expect(question.getByRole("status")).toHaveText("Copied. Paste it somewhere safe before you go.");
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe("Personality\n\nGentle, and asks before acting.");
+
+  // Keep Botto open: back on the bot's page with the text still there.
+  await tabTo(page, question.getByRole("button", { name: "Keep Botto open" }));
+  await page.keyboard.press("Enter");
+  await expect(question).toBeHidden();
+  await expect(personality(page)).toHaveValue("Gentle, and asks before acting.");
+
+  // Connected again, Try again saves it and the quit goes on.
+  expect(await quit(app, 1_000)).toBe(false);
+  await withFake(app, (fake) => fake.setConnection({ state: "connected" }));
+  await tabTo(page, question.getByRole("button", { name: "Try again" }));
+  const closed = app.waitForEvent("close");
+  // The app may be gone before the key press returns.
+  await page.keyboard.press("Enter").catch(() => undefined);
+  await closed;
+});
+
+test("quitting saves waiting prose first, then goes on", async ({ app, page }, testInfo) => {
+  await openBotPage(page);
+  // What the host holds as the app ends, written down before the process goes.
+  const record = testInfo.outputPath("memory-at-quit.txt");
+  await app.evaluate(({ app: electronApp }, path) => {
+    const fake = (globalThis as unknown as { bottoFake: { brain: { memoryMarkdown: string } } }).bottoFake;
+    electronApp.on("will-quit", () => {
+      const fs = process.getBuiltinModule("node:fs");
+      fs.writeFileSync(path, fake.brain.memoryMarkdown);
+    });
+  }, record);
+  await retype(page, memory(page), "- Planning a trip to Porto in May.");
+  // Quit before the pause ends: the edit saves on the way out, and nothing is asked.
+  const closed = app.waitForEvent("close");
+  void app.evaluate(({ app: electronApp }) => electronApp.quit());
+  await closed;
+  const { readFileSync } = await import("node:fs");
+  expect(readFileSync(record, "utf8")).toBe("- Planning a trip to Porto in May.");
+});
+
+test("quitting without saving is the person's choice", async ({ app, page }) => {
+  await openBotPage(page);
+  await withFake(app, (fake) => {
+    for (let i = 0; i < 3; i++) fake.failNext("saveSoul", { code: "failed", message: "The disk is full." });
+  });
+  await retype(page, personality(page), "Never mind.");
+  expect(await quit(app)).toBe(false);
+  const question = page.getByRole("alertdialog", { name: "Botto couldn’t save your changes" });
+  await expect(question).toContainText("The disk is full.");
+  await tabTo(page, question.getByRole("button", { name: "Quit without saving" }));
+  const closed = app.waitForEvent("close");
+  // The app may be gone before the key press returns.
+  await page.keyboard.press("Enter").catch(() => undefined);
+  await closed;
+});
+
+test("closing the window asks the same question", async ({ app, page }) => {
+  await openBotPage(page);
+  await withFake(app, (fake) => fake.failNext("saveSoul", { code: "failed", message: "The disk is full." }));
+  await retype(page, personality(page), "Unsaved.");
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close());
+  const question = page.getByRole("alertdialog", { name: "Botto couldn’t save your changes" });
+  await expect(question.getByRole("button", { name: "Close without saving" })).toBeVisible();
+  await tabTo(page, question.getByRole("button", { name: "Try again" }));
+  await page.keyboard.press("Enter");
+  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(0);
+  expect((await brain(app)).soulMarkdown).toBe("Unsaved.");
+});
+
+test("a routine is created, paused and deleted, and a workflow routine asks in place", async ({ app, page }, testInfo) => {
+  await openBotPage(page);
+  const routines = section(page, "Routines");
+
+  // A workflow routine's question, answered here.
+  const asked = routines.getByRole("article", { name: "Rain is likely today. Water the seedlings anyway?" });
+  await tabTo(page, asked.getByRole("button", { name: "Skip today" }));
+  await page.keyboard.press("Enter");
+  await expect(asked).toBeHidden();
+  expect(await withFake(app, (fake) => fake.listWorkflowRoutineActivity("thread-garden"))).toEqual([
+    { id: "run-water-1", routineName: "Water the seedlings", result: "Skip today" },
+  ]);
+
+  // A scheduled routine.
+  await tabTo(page, routines.getByRole("button", { name: "Add a routine" }));
+  await page.keyboard.press("Enter");
+  const form = routines.getByRole("form", { name: "New routine" });
+  await tabTo(page, form.getByRole("textbox", { name: "Name" }));
+  await page.keyboard.type("Morning brief");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("Summarize the news and my calendar.");
+  await tabTo(page, form.getByRole("radio", { name: "Every day" }));
+  await page.keyboard.press("ArrowRight");
+  await expect(form.getByRole("radio", { name: "Weekdays" })).toBeChecked();
+  await tabTo(page, form.getByRole("textbox", { name: "Time" }).or(form.getByLabel("Time")));
+  await page.keyboard.type("0745AM");
+  await shoot(page, testInfo, "13-routine-form", form);
+  await tabTo(page, form.getByRole("button", { name: "Add" }));
+  await page.keyboard.press("Enter");
+  await expect(form).toBeHidden();
+  const created = routines.getByRole("switch", { name: "Morning brief active" });
+  await expect(created).toBeChecked();
+  await expect(routines).toContainText("Weekdays · 7:45 AM · in Morning brief");
+  expect((await withFake(app, (fake) => fake.listRoutines())).find((routine) => routine.name === "Morning brief")).toMatchObject({
+    prompt: "Summarize the news and my calendar.",
+    schedule: { hour: 7, minute: 45, days: [1, 2, 3, 4, 5] },
+    enabled: true,
+  });
+  await shoot(page, testInfo, "14-routine-created", routines);
+
+  // Paused, then deleted after a confirmation.
+  await tabTo(page, created);
+  await page.keyboard.press("Space");
+  await expect(created).not.toBeChecked();
+  await expect(routines).toContainText("Weekdays · 7:45 AM · in Morning brief · Paused");
+  await tabTo(page, routines.getByRole("button", { name: "Delete Morning brief" }));
+  await page.keyboard.press("Enter");
+  const confirm = page.getByRole("alertdialog", { name: "Delete this routine?" });
+  await expect(confirm).toContainText("“Morning brief” won’t run again. Its Space stays.");
+  await shoot(page, testInfo, "15-routine-delete");
+  await tabTo(page, confirm.getByRole("button", { name: "Delete" }));
+  await page.keyboard.press("Enter");
+  await expect(created).toBeHidden();
+  expect((await withFake(app, (fake) => fake.listRoutines())).some((routine) => routine.name === "Morning brief")).toBe(false);
+
+  // A workflow routine: reviewed, then turned on.
+  await tabTo(page, routines.getByRole("button", { name: "Add a routine" }));
+  await page.keyboard.press("Enter");
+  await tabTo(page, form.getByRole("textbox", { name: "Name" }));
+  await page.keyboard.type("Plan dinner");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("Suggest three dinners from what's in season.");
+  await tabTo(page, form.getByRole("switch", { name: "Ask before each run" }));
+  await page.keyboard.press("Space");
+  await tabTo(page, form.getByRole("button", { name: "Sunday" }));
+  await page.keyboard.press("Space");
+  await tabTo(page, form.getByRole("button", { name: /^Asks in/ }));
+  await page.keyboard.press("Enter");
+  const garden = page.getByRole("menuitemradio", { name: "Garden plan" }).or(page.getByRole("menuitem", { name: "Garden plan" }));
+  await garden.focus();
+  await page.keyboard.press("Enter");
+  await expect(form.getByRole("button", { name: "Asks in Garden plan" })).toBeVisible();
+  await tabTo(page, form.getByRole("button", { name: "Review" }));
+  await page.keyboard.press("Enter");
+  const review = routines.getByRole("form", { name: "Turn on “Plan dinner”?" });
+  await expect(review).toContainText("Mon, Wed, Fri, Sun · 8:00 AM");
+  await expect(review).toContainText("Asks in Garden plan");
+  await shoot(page, testInfo, "16-workflow-review", review);
+  await tabTo(page, review.getByRole("button", { name: "Turn on" }));
+  await page.keyboard.press("Enter");
+  await expect(routines.getByRole("switch", { name: "Plan dinner active" })).toBeChecked();
+  expect((await withFake(app, (fake) => fake.listWorkflowRoutines())).map((routine) => routine.proposal.name)).toContain("Plan dinner");
+});
+
+test("the default model is chosen from a menu", async ({ app, page }, testInfo) => {
+  await openBotPage(page);
+  const model = section(page, "Default model");
+  await tabTo(page, model.getByRole("button", { name: "Default model: Claude Opus" }));
+  await page.keyboard.press("Enter");
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  await shoot(page, testInfo, "17-model-menu", page.locator(".bot-page__main"));
+  const automatic = menu.getByRole("menuitemradio", { name: "Automatic" }).or(menu.getByRole("menuitem", { name: "Automatic" }));
+  await automatic.focus();
+  await page.keyboard.press("Enter");
+  await expect(model.getByRole("button", { name: "Default model: Automatic" })).toBeVisible();
+  await expect.poll(async () => (await bot(app))?.defaultModel).toBeUndefined();
+});

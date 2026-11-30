@@ -60,6 +60,8 @@ export function Kbd(props: { readonly children: ReactNode }): ReactNode {
 
 export function Switch(props: {
   readonly label: string;
+  /** Hide the label visually when the row around the switch names it, such as a routine's "Morning brief active". */
+  readonly labelHidden?: boolean;
   readonly checked: boolean;
   readonly onChange: (checked: boolean) => void;
   readonly disabled?: boolean;
@@ -67,7 +69,7 @@ export function Switch(props: {
   const id = useId();
   return (
     <span className="b-switch-row">
-      <label htmlFor={id} className="b-switch-row__label">
+      <label htmlFor={id} className={cx("b-switch-row__label", props.labelHidden && "b-visually-hidden")}>
         {props.label}
       </label>
       <button

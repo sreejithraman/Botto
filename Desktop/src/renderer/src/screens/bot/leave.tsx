@@ -1,0 +1,138 @@
+/**
+ * Before Botto quits or its window closes, unsaved personality and memory
+ * save first. If they can't, Botto stays open and asks, as BottoMac does: keep
+ * Botto open, copy the text, try again, or leave without saving.
+ *
+ * The question has its own small root on the page, outside the shell, so a
+ * window-wide problem (the engine down, the connection lost) can't cover or
+ * close it, and it works from any place in the app.
+ */
+import { type ReactNode, useState, useSyncExternalStore } from "react";
+import { createRoot } from "react-dom/client";
+
+import type { LeaveReason } from "../../../../contract/bridge.ts";
+import { BottoServiceError } from "../../../../contract/service.ts";
+import type { ProseSaveState } from "../../../../core/proseAutosaver.ts";
+import { Button, Dialog } from "../../../../ui/components/index.ts";
+import { botProse, type ProsePart, proseTitle } from "./prose.ts";
+
+let asking: Promise<boolean> | undefined;
+
+/** Answers the main process: true lets the app quit or the window close. */
+export function askBeforeLeaving(reason: LeaveReason, botName: () => string): Promise<boolean> {
+  // A second Quit, or a close during a quit, gets the same answer.
+  asking ??= decide(reason, botName).finally(() => (asking = undefined));
+  return asking;
+}
+
+async function decide(reason: LeaveReason, botName: () => string): Promise<boolean> {
+  if (botProse.unsaved().length === 0) return true;
+  await botProse.flush();
+  if (botProse.unsaved().length === 0) return true;
+  return new Promise((resolve) => {
+    const host = document.createElement("div");
+    host.className = "bot-leave";
+    document.body.append(host);
+    const root = createRoot(host);
+    let answered = false;
+    const done = (go: boolean) => {
+      // Closing the dialog also reports a close; answer once.
+      if (answered) return;
+      answered = true;
+      queueMicrotask(() => {
+        root.unmount();
+        host.remove();
+      });
+      // Kept open: the bot's page is where the text can be saved or copied.
+      if (!go) window.location.hash = "/bot";
+      resolve(go);
+    };
+    root.render(<LeaveQuestion reason={reason} botName={botName()} onDone={done} />);
+  });
+}
+
+const isConflict = (state: ProseSaveState) => state.kind === "failed" && BottoServiceError.is(state.error, "conflict");
+
+function useUnsaved(): readonly { readonly part: ProsePart; readonly text: string; readonly state: ProseSaveState }[] {
+  const drafts = botProse.current();
+  // Re-render on any draft change.
+  useSyncExternalStore(drafts?.soul.subscribe ?? noSubscribe, drafts?.soul.snapshot ?? noSnapshot);
+  useSyncExternalStore(drafts?.memory.subscribe ?? noSubscribe, drafts?.memory.snapshot ?? noSnapshot);
+  if (!drafts) return [];
+  return botProse.unsaved().map((part) => ({ part, text: drafts[part].text, state: drafts[part].state }));
+}
+
+const noSubscribe = () => () => {};
+const noSnapshot = () => undefined;
+
+function LeaveQuestion(props: { readonly reason: LeaveReason; readonly botName: string; readonly onDone: (go: boolean) => void }): ReactNode {
+  const { reason, botName, onDone } = props;
+  const unsaved = useUnsaved();
+  const [trying, setTrying] = useState(false);
+  const [copied, setCopied] = useState<"copied" | "failed">();
+  const names = unsaved.map(({ part }) => proseTitle(part, botName));
+  const conflicted = unsaved.filter(({ state }) => isConflict(state));
+  const reasons = [
+    ...new Set(unsaved.flatMap(({ state }) => (state.kind === "failed" && !isConflict(state) ? [state.message] : []))),
+  ];
+  const leave = reason === "quit" ? "Quit without saving" : "Close without saving";
+
+  const retry = async () => {
+    setTrying(true);
+    await botProse.flush();
+    setTrying(false);
+    if (botProse.unsaved().length === 0) onDone(true);
+  };
+  const copy = async () => {
+    const text = unsaved.map(({ part, text }) => `${proseTitle(part, botName)}\n\n${text}`).join("\n\n---\n\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied("copied");
+    } catch {
+      setCopied("failed");
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      onClose={() => onDone(false)}
+      title="Botto couldn’t save your changes"
+      actions={
+        <>
+          <Button variant="soft" onClick={() => onDone(false)} autoFocus>
+            Keep Botto open
+          </Button>
+          <Button variant="soft" onClick={() => void copy()}>
+            {copied === "copied" ? "Copied" : "Copy unsaved text"}
+          </Button>
+          <Button variant="soft" onClick={() => onDone(true)}>
+            {leave}
+          </Button>
+          {conflicted.length === 0 && (
+            <Button variant="primary" busy={trying} onClick={() => void retry()}>
+              Try again
+            </Button>
+          )}
+        </>
+      }
+    >
+      <p>
+        {joinNames(names)} {names.length === 1 ? "hasn’t" : "haven’t"} saved yet.{" "}
+        {reasons.length > 0 && <>{reasons.join(" ")} </>}
+        {conflicted.length > 0
+          ? `${joinNames(conflicted.map(({ part }) => proseTitle(part, botName)))} changed somewhere else too. Keep Botto open to choose which version to keep.`
+          : "Keep Botto open to try again, or copy the text before you go."}
+      </p>
+      {copied && (
+        <p role="status">
+          {copied === "copied" ? "Copied. Paste it somewhere safe before you go." : "Botto couldn’t copy the text. Keep Botto open and copy it from the page."}
+        </p>
+      )}
+    </Dialog>
+  );
+}
+
+function joinNames(names: readonly string[]): string {
+  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}

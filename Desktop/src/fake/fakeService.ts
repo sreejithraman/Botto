@@ -137,6 +137,8 @@ export interface FakeControls {
   phoneScans(): boolean;
   /** A phone paired before this window opened, with no event. */
   pairedPhone(): void;
+  /** Personality or memory changes elsewhere, as another device or the bot itself would change it. */
+  changeBrain(change: { readonly soulMarkdown?: string; readonly memoryMarkdown?: string }): void;
 }
 
 /** The engine's words for a Main Space it can't replace (ADR 0014). */
@@ -256,6 +258,10 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   lookWrites(): number {
     return this.writes;
+  }
+
+  changeBrain(change: { readonly soulMarkdown?: string; readonly memoryMarkdown?: string }): void {
+    this.brain = { ...this.brain, ...change };
   }
 
   reset(seed: FakeSeedName | FakeSeed = "default"): void {
@@ -956,8 +962,8 @@ export class FakeBottoService implements BottoService, FakeControls {
       this.files.set(path, { name: file.name, mimeType: file.mimeType, data });
     }
     this.routines = [...seed.routines];
-    this.workflowRoutines = [];
-    this.workflowActivity = new Map();
+    this.workflowRoutines = [...(seed.workflowRoutines ?? [])];
+    this.workflowActivity = new Map(Object.entries(seed.workflowActivity ?? {}).map(([spaceId, runs]) => [spaceId, [...runs]]));
     this.providers = [...seed.providers];
     this.models = [...seed.models];
   }

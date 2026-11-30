@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, session } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, session } from "electron";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -9,6 +9,7 @@ import { stopEngineWhenAppEnds } from "./engine/lifetime.ts";
 import { engineSettingsFile } from "./engine/settings.ts";
 import { EngineSupervisor } from "./engine/supervisor.ts";
 import { exposeBridge } from "./ipc.ts";
+import { guardLeaving } from "./leaveGuard.ts";
 import { createPreviewHost, hostResolverRules } from "./preview.ts";
 import { hardenWebContents } from "./security.ts";
 import { createService, serviceSettings } from "./serviceHost.ts";
@@ -82,6 +83,8 @@ async function start(): Promise<void> {
     windowOptions: platform.windowOptions,
   });
   exposeBridge({ service: host.service, preview, platform, isAppURL });
+  // Unsaved prose holds Quit and window close until it saves or the person decides.
+  guardLeaving({ app, ipcMain, windows: () => BrowserWindow.getAllWindows(), isAppURL });
   // While the engine stops on the way out, no new window opens.
   const ending = engine ? stopEngineWhenAppEnds(app, engine, host.closeNotifications) : { exiting: false };
   if (engine) {
