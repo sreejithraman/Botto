@@ -215,6 +215,19 @@ test("a bare open that can't restore the Main Space says how to recover (ADR 001
   await expect(problem).toContainText("mainThreadID");
 });
 
+test("Home offers Main Space recovery again after visiting another Space", async ({ app, page }) => {
+  await expect(cardNames(page).first()).toHaveText("Pip");
+  await withFake(app, (fake) => fake.reserveMainSpace());
+  const recovery = home(page).getByRole("alert").filter({ hasText: "I can’t find my Main Space" });
+  await expect(recovery).toBeVisible();
+
+  await cardNames(page).filter({ hasText: "Lisbon trip" }).click();
+  const room = page.getByRole("main", { name: "Lisbon trip" });
+  await expect(room.getByRole("textbox", { name: "Message Pip" })).toBeVisible();
+  await page.keyboard.press("Meta+Shift+H");
+  await expect(recovery).toBeVisible();
+});
+
 test("Home keeps an in-place answer open through reconnect when Main is missing", async ({ app, page }) => {
   await expect(cardNames(page).first()).toHaveText("Pip");
   await withFake(app, (fake) => fake.reserveMainSpace());

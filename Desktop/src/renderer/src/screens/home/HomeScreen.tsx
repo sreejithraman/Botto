@@ -4,7 +4,7 @@
  * (W6-D1). Finding and starting Spaces lives in the sidebar (W6-D2), which
  * mounts `FindOrStart` from the design system.
  */
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { BottoService } from "../../../../contract/service.ts";
 import { greeting, placeOrder } from "../../../../core/shelf.ts";
@@ -106,6 +106,7 @@ function HomeScreen(): ReactNode {
 function useBareOpen(service: BottoService, connected: boolean, mainMissing: boolean) {
   const [failure, setFailure] = useState<string>();
   const [trying, setTrying] = useState(false);
+  const attemptedRecovery = useRef(false);
   const open = useCallback(() => {
     setTrying(true);
     service
@@ -117,9 +118,18 @@ function useBareOpen(service: BottoService, connected: boolean, mainMissing: boo
       .finally(() => setTrying(false));
   }, [service]);
   useEffect(() => {
-    if (!connected || !mainMissing) return;
+    if (!mainMissing) {
+      attemptedRecovery.current = false;
+      return;
+    }
+    if (!connected) return;
+    if (!attemptedRecovery.current) {
+      attemptedRecovery.current = true;
+      open();
+      return;
+    }
     let cancelled = false;
-    // The connected event can reach Home before the restored selection does.
+    // On reconnect, the connected event can reach Home before the restored selection does.
     void service.snapshot().then(
       (snapshot) => {
         if (!cancelled && snapshot.connection.state === "connected" && !snapshot.selectedSpaceId) open();
