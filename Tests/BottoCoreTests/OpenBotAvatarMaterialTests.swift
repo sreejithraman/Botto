@@ -1,5 +1,5 @@
 #if os(macOS)
-import Foundation
+import AppKit
 import Testing
 import WebKit
 @testable import BottoCore
@@ -7,6 +7,18 @@ import WebKit
 @MainActor struct OpenBotAvatarMaterialTests {
     private func renderer() async throws -> WKWebView {
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 320))
+        // Temporary hosted-runner diagnostic using only the standard canvas APIs.
+        let control = try await web.callAsyncJavaScript("""
+            const c = document.createElement('canvas');
+            c.width = c.height = 320;
+            const ctx = c.getContext('2d');
+            ctx.fillRect(0, 0, 320, 320);
+            const probe = fn => { try { return fn(); } catch (e) { return String(e); } };
+            return JSON.stringify({readAlpha: probe(() => ctx.getImageData(160,160,1,1).data[3]),
+                png: probe(() => c.toDataURL().slice(0,32)), dpr: devicePixelRatio,
+                webgl2: Boolean(document.createElement('canvas').getContext('webgl2'))});
+            """, contentWorld: .page)
+        print("W21 standalone canvas before loading Botto", control ?? "nil")
         let script = try String(contentsOf: #require(BotAvatarEngine.materialScriptURL), encoding: .utf8)
         let fixture = try #require(Bundle.module.url(forResource: "cat", withExtension: "json", subdirectory: "Fixtures/OpenBotAvatar"))
         let definition = try String(contentsOf: fixture, encoding: .utf8)
@@ -43,21 +55,7 @@ import WebKit
 
     @Test func stillUsesTheMountedCanvasRectangleAtExportScale() async throws {
         let web = try await renderer()
-        let matches = try await web.callAsyncJavaScript("""
-            // Include the failing operation when WebKit drops the JavaScript stack at the Swift boundary.
-            for (const [prototype, name] of [[CanvasRenderingContext2D.prototype, 'getImageData'],
-                                             [CanvasRenderingContext2D.prototype, 'drawImage'],
-                                             [HTMLCanvasElement.prototype, 'toDataURL']]) {
-                const original = prototype[name];
-                prototype[name] = function(...args) {
-                    try { return original.apply(this, args); }
-                    catch (error) {
-                        const canvas = this.canvas ?? this, source = args[0];
-                        throw new Error(name + ' on ' + canvas.width + 'x' + canvas.height +
-                            ', source ' + source?.width + 'x' + source?.height + ': ' + error + ' ' + error.stack);
-                    }
-                };
-            }
+        let result = try await web.callAsyncJavaScript("""
             const copy = CanvasRenderingContext2D.prototype.drawImage;
             let matches = 0;
             CanvasRenderingContext2D.prototype.drawImage = function(source, ...args) {
@@ -66,20 +64,27 @@ import WebKit
                     const expected = [parseFloat(source.style.left) * dpr, parseFloat(source.style.top) * dpr,
                                       source.width, source.height];
                     const actual = args.length === 2 ? [...args, source.width, source.height] : args;
-                    const pixels = source.getContext('2d').getImageData(0, 0, source.width, source.height).data;
                     if (expected.some((n, i) => n !== [0, 0, 320, 320][i]) &&
-                        actual.every((n, i) => n === expected[i]) &&
-                        pixels.some((byte, i) => i % 4 === 3 && byte > 0)) matches++;
+                        actual.every((n, i) => n === expected[i])) matches++;
                 }
                 return copy.call(this, source, ...args);
             };
             const renders = ['fluffy', 'glass'].map(texture =>
-                BottoAvatarMaterial.render({definition, texture, size: 160, scale: 2})
-                    .catch(error => { throw new Error(texture + ': ' + error + ' ' + error.stack); }));
+                BottoAvatarMaterial.render({definition, texture, size: 160, scale: 2}));
             const images = await Promise.all(renders);
-            return matches === 2 && images.every(png => png.startsWith('iVBOR'));
+            if (matches !== 2) throw new Error('Expected both stills at their fitted offsets, got ' + matches);
+            return images;
             """, contentWorld: .page)
-        #expect(matches as? Bool == true)
+        let images = try #require(result as? [String])
+        try #require(images.count == 2)
+        for png in images {
+            try #require(png.hasPrefix("iVBOR"))
+            let data = try #require(Data(base64Encoded: png))
+            let image = try #require(NSBitmapImageRep(data: data))
+            try #require(image.pixelsWide == 320 && image.pixelsHigh == 320)
+            // The cat's body covers the center of each exported still.
+            #expect((image.colorAt(x: 160, y: 160)?.alphaComponent ?? 0) > 0)
+        }
     }
 }
 #endif
