@@ -1,9 +1,9 @@
 // W35 on a real engine: a file sent in a message opens from it; the bot's page
 // lists what the bot made from the engine's own bot folder; Show in Finder gets
-// exactly that file's path, and Open with Default App a private copy of it.
+// exactly that file's path, and so does Open with Default App.
 // Run with `npm run test:e2e:engine`.
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { expect, previewFrom, shellCalls, stubShell, test } from "./fixtures.ts";
 
@@ -50,11 +50,7 @@ test("the bot's page shows the engine's outputs, and Finder and the default app 
 
   await made.getByRole("button", { name: "More for plan.md" }).click();
   await page.getByRole("menuitem", { name: "Open with Default App" }).click();
-  let opened = "";
-  await expect.poll(async () => (opened = (await shellCalls(app))[0]?.[1] ?? opened)).not.toBe("");
-  expect(basename(opened)).toBe("plan.md");
-  expect(opened.startsWith(real)).toBe(false);
-  expect(readFileSync(opened, "utf8")).toBe("# Plan\n");
+  await expect.poll(() => shellCalls(app)).toEqual([["open", join(real, "outputs", "trip", "plan.md")]]);
 
   await made.getByRole("button", { name: "Show in Finder: Botto’s folder" }).click();
   await expect.poll(() => shellCalls(app)).toEqual([["show", real]]);

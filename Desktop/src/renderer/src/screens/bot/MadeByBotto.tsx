@@ -27,7 +27,7 @@ export function MadeByBotto(props: {
   const { connected, folder } = props;
   const { service, botName, bot } = useShell();
   const heading = useId();
-  const actions = useOutputActions(service);
+  const actions = useOutputActions(service, connected);
   const [outputs, setOutputs] = useState<readonly OutputFile[]>();
   const [failure, setFailure] = useState<string>();
   const [seeingAll, setSeeingAll] = useState(false);
@@ -90,16 +90,16 @@ export function MadeByBotto(props: {
         subtitle={files.length === 1 ? "1 file" : `${files.length} files`}
         width="wide"
       >
-        {seeingAll && <EveryFile files={files} />}
+        {seeingAll && <EveryFile files={files} connected={connected} />}
       </Sheet>
     </section>
   );
 }
 
 /** Every file, in the See all sheet. Its own actions, so a failure here says so here, once. */
-function EveryFile(props: { readonly files: readonly OutputFile[] }): ReactNode {
+function EveryFile(props: { readonly files: readonly OutputFile[]; readonly connected: boolean }): ReactNode {
   const { service, botName } = useShell();
-  const actions = useOutputActions(service);
+  const actions = useOutputActions(service, props.connected);
   return <FileCards className="bot-files__all" files={cards(props.files)} actions={actions} label={`Every file made by ${botName}`} />;
 }
 

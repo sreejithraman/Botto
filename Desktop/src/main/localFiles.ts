@@ -1,5 +1,8 @@
 /**
  * Finds a file on this computer for Show in Finder and Open with Default App.
+ * Open opens the bot's own file, so an edit stays in its folder, as BottoMac
+ * opened it; a link swapped in after this check is the one gap, and only a
+ * writer already inside the bot's folder can race it.
  * The renderer names the file only as the service handed it over (an output's
  * `relativePath`, or the bot's folder); the path comes from the service again,
  * here, and only a file inside the bot's folder after following links passes,
@@ -46,6 +49,6 @@ export async function findLocalFile(service: LocalFileService, value: unknown): 
   if (!path) throw failure("notFound", "That file isn’t in Botto’s folder anymore.");
   // A link may point anywhere; what it reaches must still be inside the folder.
   if (!path.startsWith(root + sep)) throw failure("invalid", "That file isn’t in Botto’s folder.");
-  if (!(await stat(path)).isFile()) throw failure("invalid", "Only files open from Botto’s folder.");
+  if (!(await stat(path)).isFile()) throw failure("invalid", "That isn’t a file in Botto’s folder.");
   return { path, kind: "file" };
 }

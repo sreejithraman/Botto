@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, type Open
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { ipcChannels, menuAnchorIn, type PreviewRequest, type ServiceResult } from "../contract/bridge.ts";
+import { ipcChannels, menuAnchorIn, opensWithDefaultApp, type PreviewRequest, type ServiceResult } from "../contract/bridge.ts";
 import type { DownloadedFile } from "../contract/model.ts";
 import { type BottoService, BottoServiceError } from "../contract/service.ts";
 import { dispatchServiceCall, toErrorInfo } from "../contract/transport.ts";
@@ -64,11 +64,19 @@ export function exposeBridge(host: BridgeHost): () => void {
     if (!window) throw invalid("Share from Botto’s window.");
     await host.copies.share(window, checkFile(raw), menuAnchorIn(at));
   });
-  // It finds the file from the service again; the renderer never sends a path (localFiles.ts).
+  // Both find the file from the service again; the renderer never sends a path (localFiles.ts).
   handle(ipcChannels.showInFolder, async (_event, raw) => {
     shell.showItemInFolder((await findLocalFile(host.service, raw)).path);
   });
-  handle(ipcChannels.openWithDefaultApp, (_event, raw) => host.copies.open(checkFile(raw)));
+  handle(ipcChannels.openWithDefaultApp, async (_event, raw) => {
+    const found = await findLocalFile(host.service, raw);
+    // The real file decides, after every link: a document, never a program, script or shortcut.
+    if (found.kind !== "file" || !opensWithDefaultApp(found.path)) {
+      throw invalid("Botto opens documents, pictures and media this way. Save it to open it another way.");
+    }
+    const failure = await shell.openPath(found.path);
+    if (failure) throw new BottoServiceError({ code: "failed", message: failure });
+  });
   handle(ipcChannels.openTerminal, () => host.platform.openTerminal());
   handle(ipcChannels.chooseExecutable, async (event) => {
     const window = BrowserWindow.fromWebContents(event.sender);

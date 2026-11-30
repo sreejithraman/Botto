@@ -6,7 +6,7 @@
  */
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { LocalFile, MenuAnchor } from "../../../contract/bridge.ts";
+import { type LocalFile, type MenuAnchor, opensWithDefaultApp } from "../../../contract/bridge.ts";
 import type { Attachment, DownloadedFile, OutputFile } from "../../../contract/model.ts";
 import type { BottoService } from "../../../contract/service.ts";
 import { cx, LinkButton, type MenuEntry, MenuButton, useToast } from "../../../ui/components/index.ts";
@@ -15,7 +15,7 @@ import {
   previewFile,
   saveFile,
   shareFile,
-  openWithDefaultApp as openCopy,
+  openLocalFile,
   showInFolderLabel,
   showLocalFile,
 } from "../previews/host.ts";
@@ -80,8 +80,11 @@ export function outputAttachment(output: OutputFile): Attachment {
   return { name: output.name, path: output.relativePath, mimeType: output.mimeType };
 }
 
-/** Opens, saves and shows the bot's outputs, which live in its folder on this computer. */
-export function useOutputActions(service: BottoService): FileActions {
+/**
+ * Opens, saves and shows the bot's outputs, which live in its folder on this
+ * computer. A failure from before a reconnect goes once `connected` is back.
+ */
+export function useOutputActions(service: BottoService, connected: boolean): FileActions {
   const source = useMemo<FileSource>(
     () => ({
       download: (file) => service.downloadOutput(file.path),
@@ -89,11 +92,16 @@ export function useOutputActions(service: BottoService): FileActions {
     }),
     [service],
   );
-  return useFileSource(source);
+  const actions = useFileSource(source);
+  const { clearFailure } = actions;
+  useEffect(() => {
+    if (connected) clearFailure();
+  }, [connected, clearFailure]);
+  return actions;
 }
 
 /** The actions for files from one source. A new source retires what the last one had under way. */
-function useFileSource(source: FileSource): FileActions {
+function useFileSource(source: FileSource): FileActions & { readonly clearFailure: () => void } {
   const toast = useToast();
   const [busy, setBusy] = useState<ReadonlyMap<string, Busy>>(new Map());
   const [failure, setFailure] = useState<FileActions["failure"]>();
@@ -135,6 +143,8 @@ function useFileSource(source: FileSource): FileActions {
     [],
   );
 
+  const clearFailure = useCallback(() => setFailure(undefined), []);
+
   const { download, local } = source;
 
   const save = useCallback(
@@ -173,7 +183,7 @@ function useFileSource(source: FileSource): FileActions {
 
   const share = useCallback(
     (attachment: Attachment, at?: MenuAnchor) => {
-      const retry = () => share(attachment);
+      const retry = () => share(attachment, at);
       run(attachment.path, attachment.name, "sharing", async (live) => {
         const file = await download(attachment);
         if (live()) await shareFile(file, at);
@@ -195,13 +205,9 @@ function useFileSource(source: FileSource): FileActions {
     (attachment: Attachment) => {
       if (!local) return;
       const retry = () => openWithDefaultApp(attachment);
-      // A private copy of what Botto downloads opens, never the file in the folder (src/main/share.ts).
-      run(attachment.path, attachment.name, "opening", async (live) => {
-        const file = await download(attachment);
-        if (live()) await openCopy(file);
-      }, retry);
+      run(attachment.path, attachment.name, "opening", () => openLocalFile(local(attachment)), retry);
     },
-    [download, local, run],
+    [local, run],
   );
 
   return {
@@ -212,6 +218,7 @@ function useFileSource(source: FileSource): FileActions {
     openBytes,
     ...(canShare ? { share } : {}),
     ...(local ? { showInFolder, openWithDefaultApp } : {}),
+    clearFailure,
   };
 }
 
@@ -257,7 +264,7 @@ export function FileCard(props: FileCardProps): ReactNode {
   };
   const items: MenuEntry[] = [
     ...(previewable ? [{ id: "preview", label: "Preview", disabled, onSelect: () => actions.open(attachment) }] : []),
-    ...(actions.openWithDefaultApp
+    ...(actions.openWithDefaultApp && opensWithDefaultApp(name)
       ? [{ id: "open", label: "Open with Default App", disabled, onSelect: () => actions.openWithDefaultApp?.(attachment) }]
       : []),
     ...(actions.showInFolder ? [{ id: "show", label: showInFolderLabel, disabled, onSelect: () => actions.showInFolder?.(attachment) }] : []),

@@ -117,7 +117,7 @@ function Block(props: { readonly block: ReplyBlock; readonly files: Files; reado
         <div className="rich-reply__feature">
           <FileCard file={file} actions={actions} feature disabled={disabled || !block.isComplete} />
           {!block.isComplete && <p className="rich-reply__note">It opens once this work finishes.</p>}
-          <FileFailure actions={actions} paths={[file.attachment.path]} disabled={disabled} />
+          <FileFailure actions={actions} paths={[file.attachment.path]} disabled={disabled || !block.isComplete} />
         </div>
       );
     }

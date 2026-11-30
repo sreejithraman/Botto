@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { BottoServiceError } from "../contract/service.ts";
-import { type FileCopyHost, fileCopies, isLauncher, safeFileName } from "./share.ts";
+import { type FileCopyHost, fileCopies, safeFileName } from "./share.ts";
 
 let temp: string;
 beforeEach(() => {
@@ -17,17 +17,15 @@ const file = (name: string, text = "hello") => ({ name, mimeType: "text/plain", 
 const window = (destroyed = false) => ({ isDestroyed: () => destroyed }) as unknown as BrowserWindow;
 const copiesLeft = () => readdirSync(temp).filter((name) => name.startsWith("botto-file-"));
 
-function host(overrides: Partial<FileCopyHost["platform"]> & { openPath?: FileCopyHost["openPath"] } = {}) {
-  const calls: { marked: string[]; shared: string[]; opened: string[] } = { marked: [], shared: [], opened: [] };
-  const { openPath, ...platform } = overrides;
+function host(overrides: Partial<FileCopyHost["platform"]> = {}) {
+  const calls: { marked: string[]; shared: string[] } = { marked: [], shared: [] };
   const value: FileCopyHost = {
     temp,
     platform: {
       markDownloaded: async (path) => void calls.marked.push(path),
       shareFile: (_window, path) => void calls.shared.push(path),
-      ...platform,
+      ...overrides,
     },
-    openPath: openPath ?? (async (path) => (calls.opened.push(path), "")),
   };
   return { host: value, calls };
 }
@@ -49,14 +47,16 @@ describe("safe file names", () => {
     expect(safeFileName("...hidden")).toBe("hidden");
   });
 
-  test("keep a long name's extension", () => {
-    const name = `${"a".repeat(220)}.csv`;
-    expect(safeFileName(name)).toBe(name);
-  });
-
-  test("know programs and shortcuts", () => {
-    for (const name of ["run.command", "Setup.APP", "x.terminal", "go.webloc", "a.scpt", "b.pkg"]) expect(isLauncher(name)).toBe(true);
-    for (const name of ["plan.md", "chart.html", "budget.py", "run.sh", "photo.png"]) expect(isLauncher(name)).toBe(false);
+  test("fit in 255 bytes, keeping the extension", () => {
+    const fits = `${"a".repeat(251)}.csv`;
+    expect(safeFileName(fits)).toBe(fits);
+    expect(safeFileName(`${"a".repeat(300)}.csv`)).toBe(`${"a".repeat(251)}.csv`);
+    // Whole characters only: each é is two bytes.
+    const accented = safeFileName(`${"é".repeat(200)}.pdf`);
+    expect(accented).toBe(`${"é".repeat(125)}.pdf`);
+    expect(new TextEncoder().encode(accented).length).toBeLessThanOrEqual(255);
+    // An "extension" too long to be one is trimmed with the rest.
+    expect(safeFileName(`plan.${"x".repeat(300)}`)).toBe(`plan.${"x".repeat(250)}`);
   });
 });
 
@@ -90,40 +90,13 @@ describe("Share", () => {
   });
 });
 
-describe("Open with Default App", () => {
-  test("opens a private, unexecutable, marked copy", async () => {
-    const { host: value, calls } = host();
-    await fileCopies(value).open(file("chart.html", "<p>Rain</p>"));
-    const [opened] = calls.opened;
-    expect(opened?.startsWith(join(temp, "botto-file-"))).toBe(true);
-    expect(readFileSync(opened!, "utf8")).toBe("<p>Rain</p>");
-    expect(statSync(opened!).mode & 0o111).toBe(0);
-    expect(calls.marked).toEqual([opened]);
-  });
-
-  test("refuses programs and shortcuts before writing anything", async () => {
-    const { host: value, calls } = host();
-    expect(await refusal(fileCopies(value).open(file("report.command", "rm -rf ~")))).toBe(
-      "invalid: Botto doesn’t open programs or shortcuts, such as report.command.",
-    );
-    expect(calls.opened).toEqual([]);
-    expect(copiesLeft()).toEqual([]);
-  });
-
-  test("says what the system said when the app won't open, and removes the copy", async () => {
-    const { host: value } = host({ openPath: async () => "No application knows how to open this." });
-    expect(await refusal(fileCopies(value).open(file("data.bin")))).toBe("failed: No application knows how to open this.");
-    expect(copiesLeft()).toEqual([]);
-  });
-});
-
 test("clearing removes every copy", async () => {
   const { host: value, calls } = host();
   const copies = fileCopies(value);
   await copies.share(window(), file("a.md"));
-  await copies.open(file("b.md"));
+  await copies.share(window(), file("a.md"));
   expect(copiesLeft()).toHaveLength(2);
   copies.clear();
   expect(copiesLeft()).toEqual([]);
-  expect(existsSync(calls.opened[0]!)).toBe(false);
+  expect(existsSync(calls.shared[0]!)).toBe(false);
 });

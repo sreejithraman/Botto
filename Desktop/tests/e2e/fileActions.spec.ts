@@ -3,12 +3,12 @@
 // with See all, preview, Open with Default App, Show in Finder and Share; and
 // the bot's folder in Finder. Finder, the default app and the share menu can't
 // be watched, so they're stubbed and what each was given is checked: the
-// output's own path for Finder, a private copy for the others. Nothing a page
-// makes up reaches them.
+// output's own path for Finder and the default app, a private copy for Share.
+// Nothing a page makes up reaches them, and only a document opens.
 import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { join } from "node:path";
 
 import { expect, previewFrom, shellCalls, shootThemes as shoot, stubShell, tabTo, test, withFake } from "./fixtures.ts";
 
@@ -172,7 +172,7 @@ async function nextCalls(app: ElectronApplication) {
   return calls;
 }
 
-test("a file the bot made shows in Finder, opens a private copy in its default app, and shares one, from its own path only", async ({ app, page }, testInfo) => {
+test("a file the bot made shows in Finder, opens in its default app, and shares a copy, from its own path only", async ({ app, page }, testInfo) => {
   const root = await realFolder(app, testInfo);
   await stubShell(app);
   const made = await openBotPage(page);
@@ -185,16 +185,16 @@ test("a file the bot made shows in Finder, opens a private copy in its default a
   await choose(page, menu, "Show in Finder");
   expect(await nextCalls(app)).toEqual([["show", join(root, "outputs", "lisbon-plan.md")]]);
 
-  // Open with Default App gets a private copy of what Botto read: unexecutable, in a folder of its own.
+  // Open with Default App opens the document itself, so what the person changes in it stays.
   await choose(page, await openMenu(page, "lisbon-plan.md"), "Open with Default App");
-  const [[openAction, opened = ""] = []] = await nextCalls(app);
-  expect(openAction).toBe("open");
-  expect(realpathSync(dirname(dirname(opened)))).toBe(temp);
-  expect(basename(dirname(opened))).toMatch(/^botto-file-/u);
-  expect(basename(opened)).toBe("lisbon-plan.md");
-  expect(readFileSync(opened, "utf8")).toBe(outputs[0].text);
+  expect(await nextCalls(app)).toEqual([["open", join(root, "outputs", "lisbon-plan.md")]]);
 
-  // Share offers another private copy, under the card's menu button.
+  // A web page, which could run when opened, isn't offered to the default app at all.
+  const script = await openMenu(page, "chart.html");
+  await expect(script.getByRole("menuitem")).toHaveText(["Preview", "Show in Finder", "Share…", "Save…"]);
+  await page.keyboard.press("Escape");
+
+  // Share offers a private copy, under the card’s menu button.
   const before = new Set(readdirSync(temp));
   await choose(page, await openMenu(page, "lisbon-plan.md"), "Share…");
   expect((await nextCalls(app)).map(([action, detail]) => `${action} ${detail.replace(/-?\d+,-?\d+$/u, "x,y")}`)).toEqual(["share main window at x,y"]);
@@ -223,27 +223,35 @@ test("a file the bot made shows in Finder, opens a private copy in its default a
   await openBotPage(page);
   await choose(page, await openMenu(page, "notes.txt"), "Show in Finder");
   await expect(made.getByRole("alert")).toHaveText("notes.txt didn’t show in Finder. That file isn’t in Botto’s folder. Try again");
-  await choose(page, await openMenu(page, "setup.command"), "Open with Default App");
-  await expect(made.getByRole("alert")).toHaveText("setup.command didn’t open. Botto doesn’t open programs or shortcuts, such as setup.command. Try again");
+  const program = await openMenu(page, "setup.command");
+  await expect(program.getByRole("menuitem")).toHaveText(["Preview", "Show in Finder", "Share…", "Save…"]);
+  await page.keyboard.press("Escape");
   expect(await shellCalls(app)).toEqual([]);
 
-  // Nor does a path the page itself makes up: the bridge passes on only an output's name, or a file's bytes.
+  // Nor does a path the page itself makes up: the bridge passes on only an
+  // output's name, and the main process opens only a document, whatever the page asks.
   const refused = await page.evaluate(async (secret) => [
     await window.botto.showInFolder(secret as never),
     await window.botto.showInFolder({ kind: "output", relativePath: "outputs/../SOUL.md" }),
     await window.botto.showInFolder({ kind: "output", relativePath: "outputs/unlisted.md" }),
     await window.botto.openWithDefaultApp(secret as never),
+    await window.botto.openWithDefaultApp({ kind: "botFolder" }),
+    await window.botto.openWithDefaultApp({ kind: "output", relativePath: "outputs/notes.txt" }),
+    await window.botto.openWithDefaultApp({ kind: "output", relativePath: "outputs/setup.command" }),
   ], join(outside, "secret.txt"));
   expect(refused.map((result) => (result.ok ? "ok" : `${result.error.code}: ${result.error.message}`))).toEqual([
     "invalid: That file isn’t in Botto’s folder.",
     "invalid: That file isn’t in Botto’s folder.",
     "notFound: That file isn’t in Botto’s folder anymore.",
-    "invalid: That isn't a file.",
+    "invalid: That file isn’t in Botto’s folder.",
+    "invalid: That file isn’t in Botto’s folder.",
+    "invalid: That file isn’t in Botto’s folder.",
+    "invalid: Botto opens documents, pictures and media this way. Save it to open it another way.",
   ]);
   expect(await shellCalls(app)).toEqual([]);
 
-  // Quitting takes the copies with it.
+  // Quitting takes the share copy with it, and leaves the bot's own file be.
   await app.close();
-  expect(existsSync(opened)).toBe(false);
   expect(existsSync(shared)).toBe(false);
+  expect(existsSync(join(root, "outputs", "lisbon-plan.md"))).toBe(true);
 });

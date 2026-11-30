@@ -60,12 +60,27 @@ describe("the preload bridge", () => {
     expect(electron.invoke).not.toHaveBeenCalled();
   });
 
-  test("sends Open with Default App the file's bytes, never a path", async () => {
+  test("sends Open with Default App only an output's name in the bot's folder, never bytes, a path or the folder", async () => {
     await import("./index.ts");
     const bridge = electron.exposed.get("botto") as BottoDesktopBridge;
-    const file = { name: "plan.md", mimeType: "text/markdown", data: new Uint8Array([35]) };
-    await bridge.openWithDefaultApp(file);
-    expect(electron.invoke.mock.calls).toEqual([[ipcChannels.openWithDefaultApp, file]]);
+    const raw = (value: unknown) => value as Parameters<BottoDesktopBridge["openWithDefaultApp"]>[0];
+    const refused = { ok: false, error: { code: "invalid", message: "That file isn’t in Botto’s folder." } };
+
+    await bridge.openWithDefaultApp(raw({ kind: "output", relativePath: "outputs/plan.md", path: "/Applications/Calculator.app" }));
+    expect(electron.invoke.mock.calls).toEqual([[ipcChannels.openWithDefaultApp, { kind: "output", relativePath: "outputs/plan.md" }]]);
+
+    electron.invoke.mockClear();
+    for (const value of [
+      { name: "plan.md", mimeType: "text/markdown", data: new Uint8Array([35]) },
+      "/Applications/Calculator.app",
+      { kind: "botFolder" },
+      { kind: "output", relativePath: "/etc/passwd" },
+      { kind: "output", relativePath: "outputs/../run.command" },
+      null,
+    ]) {
+      expect(await bridge.openWithDefaultApp(raw(value))).toEqual(refused);
+    }
+    expect(electron.invoke).not.toHaveBeenCalled();
   });
 
   test("sends Share the file and only a position made of two numbers", async () => {

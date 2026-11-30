@@ -194,18 +194,21 @@ bot's outputs also show in Finder and open in their default app, and the bot's
 page shows the bot's folder in Finder. The preview window keeps no host actions
 (ADR 0004), so these live on the card.
 
-Share and Open with Default App work on a private copy of the bytes Botto
-downloaded: a folder only this user can read, unexecutable, marked as
-downloaded, and gone when Botto exits (`src/main/share.ts`). Opening a copy
-means what opens is what Botto read, and nothing the bot swaps in the folder
-meanwhile. Open refuses programs and shortcuts, such as `.command` or `.app`.
-Nothing opens in another app unless the person picks Open with Default App.
+Share works on a private copy of the bytes Botto downloaded: a folder only
+this user can read, unexecutable, marked as downloaded, and gone when Botto
+exits (`src/main/share.ts`).
 
-Show in Finder never takes a path from the renderer. It names an output by its
-`relativePath`, or the bot's folder, and the preload passes on nothing else
-(`localFileIn`). The main process asks the service for the bot's folder and its
-outputs again, and shows only a listed regular file that is still inside the
-folder once links are followed (`src/main/localFiles.ts`).
+Show in Finder and Open with Default App never take a path from the renderer.
+They name an output by its `relativePath`, or (Show in Finder only) the bot's
+folder, and the preload passes on nothing else (`localFileIn`). The main
+process asks the service for the bot's folder and its outputs again, and uses
+only a listed regular file that is still inside the folder once links are
+followed (`src/main/localFiles.ts`). Open then opens the file itself, so the
+person's changes stay, and only when it is a document, picture or media file
+(`opensWithDefaultApp`, an allowed list checked again on the real path). A
+script, web page, program or shortcut gets no Open item and is refused if asked
+anyway. Nothing opens in another app unless the person picks Open with Default
+App.
 `tests/e2e/fileActions.spec.ts` stubs `shell` and the share menu and checks
 what each was given.
 

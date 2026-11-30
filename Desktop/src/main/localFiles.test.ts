@@ -122,7 +122,7 @@ describe("finding a local file", () => {
   test("refuses a folder, such as an app bundle, as an output", async () => {
     mkdirSync(join(root, "outputs", "Tool.app", "Contents"), { recursive: true });
     expect(await refusal(findLocalFile(service(["outputs/Tool.app"]), { kind: "output", relativePath: "outputs/Tool.app" }))).toBe(
-      "invalid: Only files open from Botto’s folder.",
+      "invalid: That isn’t a file in Botto’s folder.",
     );
   });
 

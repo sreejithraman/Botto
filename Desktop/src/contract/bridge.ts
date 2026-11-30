@@ -65,7 +65,7 @@ export interface BottoDesktopBridge {
    * Asks where to save a file and saves it, marked as downloaded. False when the
    * person cancels. A bot file leaves the app only this way, by Share, or by
    * Open with Default App: Botto opens a file in another app only when the
-   * person asks for exactly that, and then a private copy.
+   * person asks for exactly that, and then only a document.
    */
   saveFile(file: DownloadedFile): Promise<ServiceResult<{ readonly saved: boolean }>>;
   /**
@@ -76,11 +76,11 @@ export interface BottoDesktopBridge {
   /** Shows the file, or the bot's folder, selected in Finder. Nothing opens or runs. */
   showInFolder(file: LocalFile): Promise<ServiceResult<void>>;
   /**
-   * Opens a private copy of the file in its default app, when the person asks
-   * for exactly that: unexecutable, marked as downloaded, and never a program
-   * or shortcut. The copy, not the bot's own file, so what opens is what Botto read.
+   * Opens one of the bot's outputs in its default app, when the person asks for
+   * exactly that. Only a listed document inside the bot's folder opens (see
+   * `opensWithDefaultApp`); never a program, script or shortcut.
    */
-  openWithDefaultApp(file: DownloadedFile): Promise<ServiceResult<void>>;
+  openWithDefaultApp(file: LocalFile): Promise<ServiceResult<void>>;
   /**
    * Asks the person to choose the t3 executable in the system's file chooser.
    * The path, or null when they cancel. Nothing is saved until the renderer
@@ -126,6 +126,26 @@ export function localFileIn(value: unknown): LocalFile | undefined {
     parts.length > 1 &&
     parts.every((part) => part !== "" && part !== "." && part !== ".." && !part.includes("\\") && !part.includes("\0"));
   return inside ? { kind: "output", relativePath: file.relativePath } : undefined;
+}
+
+/**
+ * Documents, pictures and media: what Open with Default App opens. Everything
+ * else, such as scripts, code, web pages, programs and shortcuts, could act
+ * when opened, so it stays with Preview and Save… (ADR 0004 treats the bot's
+ * files as untrusted). An allowed list, so a kind nobody thought of stays shut.
+ */
+const documentExtensions = new Set([
+  "pdf", "txt", "md", "markdown", "csv", "tsv", "rtf", "log",
+  "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "tif", "tiff", "bmp",
+  "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "numbers", "key", "odt", "ods", "odp", "epub",
+  "mp3", "m4a", "wav", "aac", "flac", "aif", "aiff", "mp4", "mov", "m4v",
+]);
+
+/** Whether Open with Default App opens a file of this name. */
+export function opensWithDefaultApp(name: string): boolean {
+  const leaf = name.slice(name.lastIndexOf("/") + 1);
+  const dot = leaf.lastIndexOf(".");
+  return dot > 0 && documentExtensions.has(leaf.slice(dot + 1).toLowerCase());
 }
 
 /** A menu position: two finite numbers, or undefined. */

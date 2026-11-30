@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, session } from "electron";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -84,7 +84,7 @@ async function start(): Promise<void> {
     os: platform.os,
     windowOptions: platform.windowOptions,
   });
-  const copies = fileCopies({ temp: app.getPath("temp"), platform, openPath: (path) => shell.openPath(path) });
+  const copies = fileCopies({ temp: app.getPath("temp"), platform });
   // Quit and SIGTERM both end in app.exit, which skips will-quit but not the process's exit.
   process.on("exit", () => copies.clear());
   exposeBridge({ service: host.service, preview, platform, copies, isAppURL });
