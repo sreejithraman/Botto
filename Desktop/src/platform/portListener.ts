@@ -3,9 +3,14 @@ import { promisify } from "node:util";
 
 import type { PortListener } from "./index.ts";
 
-// The C locale keeps `lstart` in one shape; other locales reorder and translate it.
+// Dates in the C locale keep `lstart` in one shape; other locales reorder and translate it.
+// Characters stay UTF-8: in C, `ps` escapes a path such as /Users/José into `M-` sequences.
+function readableEnv(): NodeJS.ProcessEnv {
+  const { LC_ALL: _all, ...inherited } = process.env;
+  return { ...inherited, LANG: "C", LC_TIME: "C", LC_CTYPE: "UTF-8" };
+}
 const run = async (file: string, args: readonly string[]) =>
-  (await promisify(execFile)(file, args, { timeout: 3_000, env: { ...process.env, LC_ALL: "C" } })).stdout;
+  (await promisify(execFile)(file, args, { timeout: 3_000, env: readableEnv() })).stdout;
 
 /**
  * A process as macOS's `ps` reports it. Everything that decides whether Botto

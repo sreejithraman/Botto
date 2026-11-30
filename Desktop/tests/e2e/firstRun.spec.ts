@@ -140,10 +140,17 @@ test.describe("on a fresh install", () => {
     await page.evaluate(() => window.location.replace("#/space/space-elsewhere"));
     await expect(meet(page)).toBeVisible();
     await nameField(page).focus();
+    await expect(page).toHaveTitle("Botto");
+    // Places' shortcuts wait for first run, and leave the keyboard where it is.
+    for (const keys of ["Meta+Shift+H", "Meta+BracketLeft", "Meta+BracketRight"]) await page.keyboard.press(keys);
+    await expect(nameField(page)).toBeFocused();
+    expect(await page.evaluate(() => window.location.hash)).toBe("#/space/space-elsewhere");
     await page.keyboard.press("Enter");
     await page.getByRole("button", { name: "Not now" }).focus();
     await page.keyboard.press("Enter");
     await expect(home(page)).toBeVisible();
+    await expect(home(page)).toBeFocused();
+    await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("#/");
     expect(await writes(app)).toEqual(["setUpBot"]);
   });
 

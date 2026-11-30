@@ -143,7 +143,8 @@ describe.runIf(process.platform === "darwin")("an engine left on the port (W2-F5
 
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "botto-leftover-"));
-    baseDirectory = join(root, "data", "t3-server");
+    // As under a home folder named for someone like José.
+    baseDirectory = join(root, "José", ".botto", "t3-server");
     mkdirSync(join(root, "bin"), { recursive: true });
     mkdirSync(join(root, "engine"), { recursive: true });
     writeFileSync(join(root, "engine", "t3"), holderScript);
@@ -250,7 +251,11 @@ describe.runIf(process.platform === "darwin")("an engine left on the port (W2-F5
     const locale = process.env["LC_ALL"];
     process.env["LC_ALL"] = "en_GB.UTF-8";
     try {
-      expect(await findPortListenerWithLsof(port)).toMatchObject({ pid: leftover.pid, started: leftover.started });
+      expect(await findPortListenerWithLsof(port)).toMatchObject({
+        pid: leftover.pid,
+        started: leftover.started,
+        args: expect.stringContaining(`--base-dir ${baseDirectory}`),
+      });
     } finally {
       if (locale === undefined) delete process.env["LC_ALL"];
       else process.env["LC_ALL"] = locale;

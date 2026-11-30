@@ -3,7 +3,18 @@
  * and title, app-wide items), the window-wide states (loading, can't load,
  * engine down, no bot yet, connection lost), and the routed screen.
  */
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import type { DesktopOS } from "../../contract/bridge.ts";
 import type { Bot, ServiceSnapshot } from "../../contract/model.ts";
@@ -90,7 +101,8 @@ function ShellFrame(props: AppShellProps): ReactNode {
   const [inFirstRun, setInFirstRun] = useState(Boolean(props.setup));
   if (props.setup && !inFirstRun) setInFirstRun(true);
   const leavingFirstRun = inFirstRun && !props.setup;
-  useEffect(() => {
+  // Before paint, so the address is Home's before anyone can act on the window.
+  useLayoutEffect(() => {
     if (!leavingFirstRun) return;
     history.replace(pathOf(routes, home));
     setInFirstRun(false);
@@ -188,16 +200,16 @@ function ShellFrame(props: AppShellProps): ReactNode {
 
   const title = route ? route.title(params, snapshot) : "Botto";
   useEffect(() => {
-    document.title = route?.kind === "home" || !route ? "Botto" : `${title} – Botto`;
-  }, [title, route]);
+    document.title = firstRun || route?.kind === "home" || !route ? "Botto" : `${title} – Botto`;
+  }, [title, route, firstRun]);
 
   // Keyboard: ⇧⌘H goes Home; ⌘[ and ⌘] go back and forward.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const command = os === "darwin" ? event.metaKey : event.ctrlKey;
       if (!command || event.altKey) return;
-      // A modal sheet or dialog keeps the place behind it still.
-      if (document.querySelector("dialog[open]:modal")) return;
+      // First run, and a modal sheet or dialog, keep the place behind them still.
+      if (firstRun || document.querySelector("dialog[open]:modal")) return;
       if (event.shiftKey && event.key.toLowerCase() === "h") go(home);
       else if (!event.shiftKey && event.key === "[") history.back();
       else if (!event.shiftKey && event.key === "]") history.forward();
@@ -206,7 +218,7 @@ function ShellFrame(props: AppShellProps): ReactNode {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [go, history, os]);
+  }, [go, history, os, firstRun]);
 
   // After moving to another place, start keyboard focus in its content.
   const main = useRef<HTMLElement>(null);
@@ -227,8 +239,9 @@ function ShellFrame(props: AppShellProps): ReactNode {
   const shownOnce = useRef(false);
   useEffect(() => {
     if (isBlocked) {
-      // Leaving first run, too, starts the keyboard in the screen it opens on.
-      coveredScreen.current = shownOnce.current || showsSetup;
+      // Leaving first run, too, starts the keyboard in the screen it opens on, even
+      // when another window-wide state came between.
+      coveredScreen.current ||= shownOnce.current || showsSetup;
       routedMain.current?.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach((dialog) => dialog.close());
       return;
     }
