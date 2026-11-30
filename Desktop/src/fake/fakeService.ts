@@ -50,6 +50,7 @@ const fakeEngineLog = ["T3 engine: bundled (fake)", "T3 Code server is ready."];
 const reads: ReadonlySet<BottoServiceMethod> = new Set<BottoServiceMethod>([
   "snapshot",
   "engineLog",
+  "hasPairedPhone",
   "refreshEngineRoutes",
   "downloadAttachment",
   "loadBrain",
@@ -131,6 +132,8 @@ export interface FakeControls {
   setPairingLifetime(ms: number): void;
   /** A phone uses the newest pairing link that still works. False when none does. */
   phoneScans(): boolean;
+  /** A phone paired before this window opened, with no event. */
+  pairedPhone(): void;
 }
 
 /** The engine's words for a Main Space it can't replace (ADR 0014). */
@@ -176,6 +179,8 @@ export class FakeBottoService implements BottoService, FakeControls {
   private pairingTunnel = "";
   private pairingLifetimeMs = pairingMs;
   private pairingLinks: PairingLink[] = [];
+  /** Whether a phone has paired, by a link or by `pairedPhone`. */
+  private phonePaired = false;
   /** The running turn's pending reply, per Space. */
   private replies = new Map<string, ReturnType<typeof setTimeout>>();
   /** Attachments of queued messages, by queued message ID. */
@@ -313,8 +318,13 @@ export class FakeBottoService implements BottoService, FakeControls {
     const link = this.pairingLinks.findLast((candidate) => Date.parse(candidate.expiresAt) > now);
     if (!link) return false;
     this.pairingLinks = this.pairingLinks.filter((candidate) => candidate !== link);
+    this.phonePaired = true;
     for (const listener of this.listeners) listener({ type: "phonePaired", linkId: link.id });
     return true;
+  }
+
+  pairedPhone(): void {
+    this.phonePaired = true;
   }
 
   appendEngineLog(line: string): void {
@@ -383,6 +393,14 @@ export class FakeBottoService implements BottoService, FakeControls {
   }
 
   // Phone pairing
+
+  async hasPairedPhone(): Promise<boolean> {
+    this.take("hasPairedPhone");
+    if (this.connection.state !== "connected") {
+      throw new BottoServiceError({ code: "disconnected", message: "Botto isn't connected to its engine." });
+    }
+    return this.phonePaired;
+  }
 
   async pairPhone(): Promise<PhonePairing> {
     this.take("pairPhone");
@@ -893,6 +911,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.pairingTunnel = "";
     this.pairingLifetimeMs = pairingMs;
     this.pairingLinks = [];
+    this.phonePaired = false;
     this.stored = seed.botFile ?? {};
     this.writes = 0;
     this.attemptedLookMigration = false;

@@ -67,7 +67,7 @@ import {
   untitledWireTitle,
   uploadedAttachmentPrefix,
 } from "./projection.ts";
-import { PhonePairingWatch } from "./phonePairing.ts";
+import { hasPhoneSession, PhonePairingWatch } from "./phonePairing.ts";
 import { agentsMarkdown, failure, providerStatuses, requireName as name, Workspace } from "./workspace.ts";
 import {
   asObject,
@@ -372,6 +372,22 @@ export class EngineBottoService implements BottoService {
   }
   async setPairingTunnel(origin: string): Promise<void> {
     return this.host().setPairingTunnel(origin);
+  }
+
+  /** Read from T3's access stream, which opens with its snapshot of client sessions; bounded like any first read. */
+  async hasPairedPhone(): Promise<boolean> {
+    const session = this.requireSession();
+    const first = asObject(
+      await this.firstStreamValue(session, "subscribeAuthAccess", {}).catch((error: unknown) => {
+        // A read that ran out of time on a live connection is its own failure, not a lost connection.
+        if (BottoServiceError.is(error, "disconnected") && this.session === session && session.ready) {
+          throw failure("failed", "The engine didn't list its paired devices in time.");
+        }
+        throw error;
+      }),
+    );
+    if (first?.["type"] !== "snapshot") throw failure("failed", "The engine's access list didn't open with its snapshot.");
+    return hasPhoneSession(asObject(first["payload"])?.["clientSessions"], this.now().getTime());
   }
 
   /** Follows the session's access stream while a phone link can still be used. Without it, phones still pair; nothing says so. */

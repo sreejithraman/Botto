@@ -222,5 +222,6 @@ run it and then lose the acknowledgment (optionally with the connection),
 `setConnection`, `setEngine` (for example `failed` with a reason),
 `appendEngineLog`, `ask` (the bot waits on an approval or question in a Space),
 `reserveMainSpace` (the Main Space is gone and its replacement ID is reserved,
-ADR 0014) and `reset`. `test.use({ fakeReplyMs })` slows the fake bot's replies,
+ADR 0014), `phoneScans` (a phone uses the newest pairing link), `pairedPhone`
+(a phone paired before the window opened) and `reset`. `test.use({ fakeReplyMs })` slows the fake bot's replies,
 for a turn that stays running.

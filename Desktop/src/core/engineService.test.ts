@@ -188,8 +188,11 @@ class EngineSocket implements Socket {
   closed = false;
   constructor(private readonly engine: ScriptedEngine) {}
   readonly requests: JsonObject[] = [];
+  /** Request IDs of streams the client let go. */
+  readonly interrupts: unknown[] = [];
   send(text: string) {
     const frame = JSON.parse(text) as JsonObject;
+    if (frame["_tag"] === "Interrupt") this.interrupts.push(frame["requestId"]);
     if (frame["_tag"] !== "Request") return;
     this.requests.push(frame);
     queueMicrotask(() => this.engine.answer(this, frame));
@@ -952,6 +955,47 @@ describe("the engine service", () => {
     expect(created.createdAt).toBe(created.updatedAt);
     const listed = (await service.snapshot()).spaces.find((space) => space.id === created.id);
     expect(listed?.createdAt).toBe(created.createdAt);
+  });
+
+  test("says whether a phone is paired from T3's client sessions, and lets the stream go (W13-F3)", async () => {
+    const { engine, service } = await connected();
+    const later = new Date(Date.now() + 60_000).toISOString();
+    const session = (sessionId: string, label: string) => ({ sessionId, subject: "one-time-token", client: { label }, expiresAt: later });
+    const read = async (sessions: unknown[]) => {
+      const before = engine.sockets.at(-1)!.requests.filter((request) => request["tag"] === "subscribeAuthAccess").length;
+      const answer = service.hasPairedPhone();
+      await waitFor(async () =>
+        expect(engine.sockets.at(-1)!.requests.filter((request) => request["tag"] === "subscribeAuthAccess").length).toBe(before + 1),
+      );
+      const { socket, id } = engine.request("subscribeAuthAccess");
+      socket.push({ _tag: "Chunk", requestId: id, values: [{ version: 1, revision: 1, type: "snapshot", payload: { pairingLinks: [], clientSessions: sessions } }] });
+      const paired = await answer;
+      expect(socket.interrupts).toContain(id);
+      return paired;
+    };
+    expect(await read([session("desktop", "t3 pair")])).toBe(false);
+    expect(await read([session("desktop", "t3 pair"), session("phone", phonePairingLabel)])).toBe(true);
+    await service.disconnect();
+    await expect(service.hasPairedPhone()).rejects.toMatchObject({ code: "disconnected" });
+  });
+
+  test("a paired-phone read that gets no snapshot gives up and lets the stream go", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip")];
+    const service = new EngineBottoService({
+      access: { origin, pair: async () => `${origin}/pair#token=code` },
+      credentials: new MemoryCredentials(),
+      workspaceRoot: workspace,
+      http: engine.http(),
+      openSocket: engine.open,
+      subscribeTimeoutMs: 50,
+    });
+    await service.connect();
+    // Still connected: the read failed, not the connection, so Home can still offer pairing.
+    await expect(service.hasPairedPhone()).rejects.toMatchObject({ code: "failed" });
+    expect((await service.snapshot()).connection.state).toBe("connected");
+    const { socket, id } = engine.request("subscribeAuthAccess");
+    expect(socket.interrupts).toContain(id);
   });
 
   test("a new bot gets its manifest and a Main Space named after it", async () => {
