@@ -145,6 +145,12 @@ export interface FakeControls {
   /** A Space's workflow routine runs are now `runs`, as a run that asks or finishes would leave them. */
   setWorkflowActivity(spaceId: string, runs: readonly WorkflowRoutineActivity[]): void;
   /**
+   * A Space leaves the list for now, as T3 moving it out of the archive can
+   * make it, and an open one closes, as the engine's does (ADR 0015). False
+   * brings it back, and nothing opens it again on its own.
+   */
+  setSpaceAway(spaceId: string, away: boolean): void;
+  /**
    * The Main Space is gone and T3 has reserved its replacement's ID, as when
    * someone deletes an unsaved replacement (ADR 0014). A bare open
    * (`selectSpace(null)`) then fails with the recovery steps, as the engine's does.
@@ -219,6 +225,8 @@ export class FakeBottoService implements BottoService, FakeControls {
   private spaces: Space[] = [];
   private conversations = new Map<string, StoredConversation>();
   private selectedSpaceId: string | undefined;
+  /** Spaces off the list for now (`setSpaceAway`). */
+  private readonly away = new Set<string>();
   private mainReserved = false;
   /** The open Space's current opening; a new one on every select and reconnect. */
   private selection = "";
@@ -355,6 +363,17 @@ export class FakeBottoService implements BottoService, FakeControls {
   setWorkflowActivity(spaceId: string, runs: readonly WorkflowRoutineActivity[]): void {
     this.space(spaceId);
     this.workflowActivity.set(spaceId, clone([...runs]));
+    this.sync();
+  }
+
+  setSpaceAway(spaceId: string, away: boolean): void {
+    this.space(spaceId);
+    if (away) {
+      this.away.add(spaceId);
+      if (this.selectedSpaceId === spaceId) this.selectedSpaceId = undefined;
+    } else {
+      this.away.delete(spaceId);
+    }
     this.sync();
   }
 
@@ -614,7 +633,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     return clone({
       engine: this.engine,
       connection: this.connection,
-      spaces: this.spaces,
+      spaces: this.listedSpaces(),
       ...(this.bot ? { bot: this.shownBot(this.bot) } : {}),
       ...(this.selectedSpaceId && conversation ? { selectedSpaceId: this.selectedSpaceId } : {}),
       ...(conversation ? { conversation } : {}),
@@ -640,6 +659,7 @@ export class FakeBottoService implements BottoService, FakeControls {
   async selectSpace(spaceId: string | null): Promise<Conversation | null> {
     this.begin("selectSpace");
     if (spaceId !== null) this.conversation(spaceId);
+    if (spaceId !== null && this.away.has(spaceId)) throw notFound("This Space is no longer available.");
     this.selectedSpaceId = spaceId ?? undefined;
     this.selection = this.makeID("selection");
     this.sync();
@@ -1094,6 +1114,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.spaces = [...seed.spaces];
     this.conversations = new Map(seed.conversations.map((conversation) => [conversation.spaceId, conversation]));
     this.selectedSpaceId = undefined;
+    this.away.clear();
     this.mainReserved = false;
     this.spaces = this.spaces.map((space) => ({ ...space, pendingRequests: summaries(this.conversations.get(space.id)) }));
     this.brain = seed.brain;
@@ -1348,7 +1369,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.ensureLook();
     const spaceId = this.selectedSpaceId ?? null;
     this.deliver({ type: "bot", bot: this.bot ? this.shownBot(this.bot) : null });
-    this.deliver({ type: "spaces", spaces: this.spaces });
+    this.deliver({ type: "spaces", spaces: this.listedSpaces() });
     if (this.deliver({ type: "selection", spaceId })) {
       // A window drops the open conversation when the selection changes; send it again.
       this.delivered.delete("conversation");
@@ -1359,6 +1380,10 @@ export class FakeBottoService implements BottoService, FakeControls {
     if (spaceId !== null) {
       this.deliver({ type: "workflowRoutineActivity", spaceId, activity: this.workflowActivity.get(spaceId) ?? [] });
     }
+  }
+
+  private listedSpaces(): Space[] {
+    return this.spaces.filter((space) => !this.away.has(space.id));
   }
 
   private deliver(event: BottoEvent): boolean {

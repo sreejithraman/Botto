@@ -535,3 +535,44 @@ test("in an archived Space, answering the last card moves focus to Unarchive", a
   await expect(card).toBeHidden();
   await expect(room.getByRole("button", { name: "Unarchive" })).toBeFocused();
 });
+
+test("a Space that leaves the list for a moment stays, opens again when it's back, and is gone only if it stays away", async ({ app, page }) => {
+  await openByKeyboard(page, "Tax documents");
+  // While it's off the list, the window's title can't name it, so find the room without its name.
+  const room = page.getByRole("main");
+  const field = room.getByRole("textbox", { name: "Message Pip" });
+  await tabTo(page, field);
+  await page.keyboard.type("Any refunds this year?");
+
+  // T3 moving it can take it off the list, and the host closes it; the screen keeps it and the draft.
+  await withFake(app, (fake) => fake.setSpaceAway("thread-taxes", true));
+  await page.waitForTimeout(800);
+  await expect(page.getByText("This Space isn’t here")).toHaveCount(0);
+  await expect(field).toHaveValue("Any refunds this year?");
+
+  // Back on the list, it opens again here, so sending works without Open again.
+  await withFake(app, (fake) => fake.setSpaceAway("thread-taxes", false));
+  await expect.poll(async () => (await withFake(app, (fake) => fake.snapshot())).selectedSpaceId).toBe("thread-taxes");
+  await field.press("Enter");
+  await expect(room.getByRole("list", { name: "Messages" }).getByText("Any refunds this year?")).toBeVisible();
+  expect(await sends(app)).toEqual([expect.objectContaining({ spaceId: "thread-taxes", text: "Any refunds this year?" })]);
+
+  // One that stays away is gone.
+  await withFake(app, (fake) => fake.setSpaceAway("thread-taxes", true));
+  await expect(page.getByText("This Space isn’t here")).toBeVisible({ timeout: 5_000 });
+});
+
+test("while an archived Space is off the list, Unarchive sends nothing", async ({ app, page }) => {
+  await tabTo(page, page.getByRole("button", { name: "Archived · 1" }));
+  await page.keyboard.press("Enter");
+  await tabTo(page, page.getByRole("list", { name: "Archived Spaces" }).getByRole("button", { name: /^Old ideas/u }));
+  await page.keyboard.press("Enter");
+  const room = page.getByRole("main", { name: "Old ideas" });
+  const unarchive = room.getByRole("button", { name: "Unarchive" });
+  await tabTo(page, unarchive);
+  await withFake(app, (fake) => fake.setSpaceAway("thread-old", true));
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  expect((await withFake(app, (fake) => fake.mutationLog())).filter((call) => call.method === "setSpaceArchived")).toEqual([]);
+  await expect(room.getByRole("alert")).toHaveCount(0);
+});

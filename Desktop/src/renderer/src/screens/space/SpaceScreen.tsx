@@ -57,12 +57,26 @@ function SpaceScreen(props: { readonly spaceId: string }): ReactNode {
   if (listed) lastSpace.current = listed;
   const [gone, setGone] = useState(false);
   const missing = listed === undefined;
+  const connected = snapshot.connection.state === "connected";
+  // Offline, the list can't say a Space is gone, so the hold waits for the connection.
   useEffect(() => {
-    setGone(false);
-    if (!missing) return;
+    if (!missing) {
+      setGone(false);
+      return;
+    }
+    if (!connected) return;
     const timer = setTimeout(() => setGone(true), spaceGraceMs);
     return () => clearTimeout(timer);
-  }, [missing]);
+  }, [missing, connected]);
+  // The host closes a Space that leaves the list (ADR 0015); once it's back, it opens again here.
+  const wasMissing = useRef(false);
+  useEffect(() => {
+    if (missing) wasMissing.current = true;
+    else if (wasMissing.current && connected) {
+      wasMissing.current = false;
+      opening.retry();
+    }
+  }, [missing, connected]);
   const space = listed ?? (gone ? undefined : lastSpace.current);
   const live = snapshot.conversation?.spaceId === props.spaceId ? snapshot.conversation : undefined;
   // While the connection is down, and until the Space opens again, the last conversation stays readable
@@ -98,11 +112,17 @@ function SpaceScreen(props: { readonly spaceId: string }): ReactNode {
     }
     return <LoadingState label={`Opening ${spaceTitle(space)}…`} fill />;
   }
-  return <Room space={space} conversation={conversation} live={conversation === live} />;
+  return <Room space={space} conversation={conversation} live={conversation === live} held={missing} />;
 }
 
-function Room(props: { readonly space: Space; readonly conversation: Conversation; readonly live: boolean }): ReactNode {
-  const { space, conversation, live: isLive } = props;
+function Room(props: {
+  readonly space: Space;
+  readonly conversation: Conversation;
+  readonly live: boolean;
+  /** The Space has left the list for now and shows as last seen; nothing is sent for it. */
+  readonly held: boolean;
+}): ReactNode {
+  const { space, conversation, live: isLive, held } = props;
   const { service, look, botName, activity, snapshot, opening } = useShell();
   const composer = useComposer(space, conversation, isLive);
   const connected = snapshot.connection.state === "connected";
@@ -120,7 +140,7 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
   // "Open again" goes away once the Space is live; keyboard focus moves to the composer instead of being lost.
   const reopening = useRef(false);
   useEffect(() => {
-    if (isLive && reopening.current) composer.field.current?.focus();
+    if (isLive && reopening.current) dockControl()?.focus();
     reopening.current = false;
     setStalled(false);
     if (!connected || isLive) return;
@@ -128,8 +148,12 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
     return () => clearTimeout(timer);
   }, [connected, isLive]);
   const room = useRef<HTMLDivElement>(null);
+  /** Where keyboard focus goes when nothing else should take it: the composer, or Unarchive. */
+  function dockControl(): HTMLElement | null {
+    return composer.field.current ?? room.current?.querySelector<HTMLElement>(".room__archived button") ?? null;
+  }
   const requests = useRef<HTMLDivElement>(null);
-  useFocusAfterCardLeaves(requests, () => composer.field.current ?? room.current?.querySelector<HTMLElement>(".room__archived button") ?? null);
+  useFocusAfterCardLeaves(requests, dockControl);
   const stickToEnd = useStickToEnd(room, [
     conversation.messages.length,
     conversation.messages.at(-1)?.text.length,
@@ -289,6 +313,7 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
         {archived ? (
           <ArchivedBar
             space={space}
+            held={held}
             onUnarchiving={(started) => {
               unarchiving.current = started;
             }}
@@ -305,10 +330,12 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
 /** In place of the composer: the Space is archived, and Unarchive brings it back here. */
 function ArchivedBar(props: {
   readonly space: Space;
+  /** The Space has left the list for now, as mid-unarchive: Unarchive waits until it's back. */
+  readonly held: boolean;
   /** True as Unarchive starts, false if it fails. */
   readonly onUnarchiving: (started: boolean) => void;
 }): ReactNode {
-  const { space, onUnarchiving } = props;
+  const { space, held, onUnarchiving } = props;
   const { service, botName, snapshot } = useShell();
   const connected = snapshot.connection.state === "connected";
   const [busy, setBusy] = useState(false);
@@ -323,7 +350,7 @@ function ArchivedBar(props: {
   }, [connected, offlineProblem]);
   const title = spaceTitle(space);
   const unarchive = () => {
-    if (inFlight.current) return;
+    if (inFlight.current || held) return;
     inFlight.current = true;
     setBusy(true);
     setProblem(undefined);
@@ -351,7 +378,7 @@ function ArchivedBar(props: {
     <Card tone="raised" className="room__archived">
       <div className="room__archived-row">
         <p className="room__archived-text">This Space is archived.</p>
-        <Button variant="soft" size="small" busy={busy} onClick={unarchive}>
+        <Button variant="soft" size="small" busy={busy || held} onClick={unarchive}>
           Unarchive
         </Button>
       </div>

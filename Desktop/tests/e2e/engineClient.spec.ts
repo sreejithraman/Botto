@@ -127,6 +127,11 @@ test("an archived Space says so and unarchives in place, and Settings names the 
   await tabTo(page, room.getByRole("button", { name: "Unarchive" }));
   await page.keyboard.press("Enter");
   await expect(room.getByRole("textbox", { name: "Message Botto" })).toBeFocused({ timeout: 20_000 });
+  // It opens again as it comes back, so it follows along, with nothing to fix.
+  await page.waitForTimeout(3_000);
+  await expect(room.getByText("Old errands isn’t following along right now.")).toHaveCount(0);
+  await expect(room.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("main", { name: "Old errands" })).toBeVisible();
   const reader = await otherClient(engine!);
   try {
     const { spaces } = await reader.snapshot();
