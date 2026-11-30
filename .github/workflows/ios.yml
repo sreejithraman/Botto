@@ -201,8 +201,8 @@ jobs:
         env:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/parity
         run: npm run test:e2e:parity -- --output=test-results/parity
-      - name: Save disposable T3 logs on failure
-        if: failure()
+      - name: Save disposable T3 logs
+        if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: desktop-engine-t3-logs-${{ github.run_attempt }}

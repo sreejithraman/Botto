@@ -44,6 +44,7 @@ export const test = base.extend<BottoFixtures>({
   engine: [async ({ service, engineModel, engineBotSetUp }, use, testInfo) => {
     if (service !== "engine") return use(undefined);
     const sandbox = await engineSandbox(basename(testInfo.outputDir));
+    let completed = false;
     try {
       if (engineModel || engineBotSetUp) {
         // T3 keeps its settings in the data folder, so the app's engine starts with them.
@@ -56,8 +57,9 @@ export const test = base.extend<BottoFixtures>({
         }
       }
       await use(sandbox);
+      completed = true;
     } finally {
-      sandbox.remove();
+      sandbox.remove(!completed || testInfo.status !== testInfo.expectedStatus);
     }
   }, { timeout: 60_000 }],
   app: async ({ service, fakeSeed, fakeReplyMs, engine }, use, testInfo) => {

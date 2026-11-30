@@ -72,7 +72,7 @@ test("opens a Space and follows live changes from the engine", async ({ page, en
     await expect(page.getByRole("main", { name: "Porto trip" }).getByRole("listitem").first()).toHaveText(
       "Plan three days in Porto.",
     );
-    await page.screenshot({ path: testInfo.outputPath("engine-conversation.png") });
+    await page.screenshot({ path: testInfo.outputPath("engine-conversation.png"), animations: "disabled" });
   } finally {
     await phone.disconnect();
   }
