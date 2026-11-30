@@ -50,7 +50,7 @@ export const spaceRoute: ScreenRoute = {
 };
 
 function SpaceScreen(props: { readonly spaceId: string }): ReactNode {
-  const { snapshot, look, botName, go, opening } = useShell();
+  const { snapshot, look, go, opening } = useShell();
   const listed = snapshot.spaces.find((candidate) => candidate.id === props.spaceId);
   // A Space can leave the list for a moment while T3 moves it, as when it leaves the archive before it
   // shows as active. The last one seen stays a moment longer; only a Space that stays away is gone.
@@ -97,27 +97,30 @@ function SpaceScreen(props: { readonly spaceId: string }): ReactNode {
       </EmptyState>
     );
   }
-  if (!conversation) {
-    if (failure) {
-      const offline = snapshot.connection.state !== "connected";
-      return (
-        <ErrorState
-          look={look}
-          title={`${spaceTitle(space)} didn’t open`}
-          actions={
-            <Button variant="primary" onClick={opening.retry} disabled={offline}>
-              Try again
-            </Button>
-          }
-        >
-          <p>{failure}</p>
-          {offline && <p>It can open again once {botName} is connected.</p>}
-        </ErrorState>
-      );
-    }
-    return <LoadingState label={`Opening ${spaceTitle(space)}…`} fill />;
+  if (conversation) {
+    return <Room space={space} conversation={conversation} live={conversation === live && !missing} held={missing} />;
   }
-  return <Room space={space} conversation={conversation} live={conversation === live && !missing} held={missing} />;
+  if (failure) return <SpaceOpenError title={spaceTitle(space)} message={failure} />;
+  return <LoadingState label={`Opening ${spaceTitle(space)}…`} fill />;
+}
+
+function SpaceOpenError({ title, message }: { readonly title: string; readonly message: string }): ReactNode {
+  const { snapshot, look, botName, opening } = useShell();
+  const offline = snapshot.connection.state !== "connected";
+  return (
+    <ErrorState
+      look={look}
+      title={`${title} didn’t open`}
+      actions={
+        <Button variant="primary" onClick={opening.retry} disabled={offline}>
+          Try again
+        </Button>
+      }
+    >
+      <p>{message}</p>
+      {offline && <p>It can open again once {botName} is connected.</p>}
+    </ErrorState>
+  );
 }
 
 function Room(props: {

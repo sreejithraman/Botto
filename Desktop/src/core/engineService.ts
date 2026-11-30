@@ -230,6 +230,7 @@ class Session {
   archiveSequence: number | undefined;
   configRead = 0;
   appliedConfigRead = 0;
+  providerCheckVersion = 0;
   lookRevision = 0;
   attemptedLookMigration = false;
   look: BotLook | undefined;
@@ -804,13 +805,12 @@ export class EngineBottoService implements BottoService {
   async listModels(): Promise<readonly ModelOption[]> {
     const session = this.requireSession();
     const read = ++session.configRead;
-    const before = session.config["providers"];
+    const checked = session.providerCheckVersion;
     const config = (await this.call(session, "server.getConfig", {})) as unknown as JsonObject;
     if (read > session.appliedConfigRead) {
       session.appliedConfigRead = read;
-      const providers = session.config["providers"];
       // A provider check can finish while this read is out. Keep its newer provider list.
-      session.config = providers === before ? config : { ...config, providers };
+      session.config = session.providerCheckVersion === checked ? config : { ...config, providers: session.config["providers"] };
     }
     if (!this.currentMain(session)) await this.ensureMain(session).catch(() => {});
     this.checkSession(session);
@@ -821,6 +821,7 @@ export class EngineBottoService implements BottoService {
   async checkProviders(): Promise<readonly ProviderStatus[]> {
     const session = this.requireSession();
     const { providers } = await this.call(session, "server.refreshProviders", {});
+    session.providerCheckVersion += 1;
     session.config = { ...session.config, providers };
     return providerStatuses(providers);
   }

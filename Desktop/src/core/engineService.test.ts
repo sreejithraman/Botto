@@ -367,6 +367,36 @@ describe("the engine service", () => {
     }
   });
 
+  test("overlapping model reads that finish in order use the newer provider list", async () => {
+    const engine = new ScriptedEngine();
+    const { service } = await connected(engine);
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    const requested = Promise.withResolvers<void>();
+    engine.holdConfigReply = first.promise;
+    engine.onRequest = (tag) => {
+      if (tag === "server.getConfig") requested.resolve();
+    };
+    try {
+      const older = service.listModels();
+      await requested.promise;
+      engine.holdConfigReply = second.promise;
+      engine.providers = [{
+        instanceId: "claude", driver: "claudeAgent", enabled: true, installed: true,
+        auth: { status: "authenticated" }, models: [{ slug: "sonnet", name: "Claude Sonnet" }],
+      }];
+      const newer = service.listModels();
+      first.resolve();
+      await expect(older).resolves.toEqual([]);
+      second.resolve();
+      await expect(newer).resolves.toEqual([expect.objectContaining({ modelId: "sonnet" })]);
+    } finally {
+      first.resolve();
+      second.resolve();
+      await service.disconnect();
+    }
+  });
+
   test("an automatic visit sends the rendered watermark and refuses a retired opening", async () => {
     const engine = new ScriptedEngine();
     const shown = "2026-11-24T12:01:00.000Z";
