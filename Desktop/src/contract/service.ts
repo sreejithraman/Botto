@@ -27,6 +27,22 @@ import type {
 
 export type UpdateChannel = "stable" | "beta";
 
+/** The running build, and whether it can update itself. */
+export interface UpdateStatus {
+  /** This build's version, such as `0.3.0` or `0.3.0-beta.2`. */
+  readonly version: string;
+  /** False for a build that can't update itself, such as one run from source. */
+  readonly canCheck: boolean;
+}
+
+/** What a check for updates found. A newer build installs when Botto quits. */
+export type UpdateCheck =
+  | { readonly state: "upToDate" }
+  /** A newer build was found and is downloading. */
+  | { readonly state: "downloading"; readonly version: string }
+  /** A newer build has downloaded. */
+  | { readonly state: "ready"; readonly version: string };
+
 /**
  * Everything Botto Desktop's UI asks of a bot host. It mirrors the operations
  * `Mac/MacBottoStore.swift` performs for BottoMac, so the desktop app reaches
@@ -43,6 +59,13 @@ export type UpdateChannel = "stable" | "beta";
 export interface BottoService {
   getUpdateChannel(): Promise<UpdateChannel>;
   setUpdateChannel(channel: UpdateChannel): Promise<void>;
+  updateStatus(): Promise<UpdateStatus>;
+  /**
+   * Looks for a newer build on the chosen channel now, even with automatic
+   * checks off, and downloads one it finds. It only reads the release feed.
+   * Rejects with `unavailable` when `updateStatus` says it can't check.
+   */
+  checkForUpdates(): Promise<UpdateCheck>;
 
   // Engine
 
@@ -83,6 +106,8 @@ export interface BottoService {
    * carry it. Rejects with `invalid` for anything but an HTTPS origin.
    */
   setPairingTunnel(origin: string): Promise<void>;
+  /** The saved HTTPS tunnel origin; empty when there is none. Reads only, and mints nothing. */
+  pairingTunnel(): Promise<string>;
   /**
    * Whether a phone is paired: T3 lists a live client session under the phone
    * label. Reads only. Rejects with `disconnected` while the window isn't
@@ -305,6 +330,8 @@ export type BottoServiceMethod = Exclude<keyof BottoService, "subscribe">;
 export const bottoServiceMethods = Object.keys({
   getUpdateChannel: true,
   setUpdateChannel: true,
+  updateStatus: true,
+  checkForUpdates: true,
   startEngine: true,
   stopEngine: true,
   restartEngine: true,
@@ -315,6 +342,7 @@ export const bottoServiceMethods = Object.keys({
   createNotificationPairingCode: true,
   pairPhone: true,
   setPairingTunnel: true,
+  pairingTunnel: true,
   hasPairedPhone: true,
   snapshot: true,
   connect: true,

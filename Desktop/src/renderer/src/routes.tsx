@@ -6,6 +6,7 @@ import { checkRoutes, type ScreenRoute } from "../../ui/shell/index.ts";
 import { botRoute } from "./screens/bot/BotScreen.tsx";
 import { homeRoute } from "./screens/home/HomeScreen.tsx";
 import { pairingRoute } from "./screens/pairing/PairingScreen.tsx";
+import { settingsRoute } from "./screens/settings/SettingsScreen.tsx";
 import { spaceRoute } from "./screens/space/SpaceScreen.tsx";
 
 export const routes: readonly ScreenRoute[] = checkRoutes([
@@ -13,4 +14,5 @@ export const routes: readonly ScreenRoute[] = checkRoutes([
   spaceRoute,
   pairingRoute,
   botRoute,
+  settingsRoute,
 ]);

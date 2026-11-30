@@ -7,7 +7,19 @@ export function otherPlatform(os: Exclude<DesktopOS, "darwin">): DesktopPlatform
     os,
     quitsWithLastWindow: true,
     windowOptions: { autoHideMenuBar: true },
-    applicationMenu: () => [{ role: "fileMenu" }, { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" }],
+    applicationMenu: (_appName, command) => [
+      {
+        label: "File",
+        submenu: [
+          { id: "settings", label: "Settings…", accelerator: "Control+,", click: () => command("settings") },
+          { type: "separator" },
+          { role: "quit" },
+        ],
+      },
+      { role: "editMenu" },
+      { role: "viewMenu" },
+      { role: "windowMenu" },
+    ],
     hasSecretStore: () => true,
     markDownloaded: async () => {},
     openTerminal: async () => {

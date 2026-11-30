@@ -198,10 +198,17 @@ function ShellFrame(props: AppShellProps): ReactNode {
     opening,
   };
 
+  const standsAlone = route?.standsAlone === true;
+  const blocking = windowState(props, look, botName, standsAlone);
+  const isBlocked = Boolean(blocking);
+  const showsSetup = isBlocked && blocking === props.setup;
+  // First run holds the window, unless a route that stands alone shows over an engine that can't start.
+  const firstRunHolds = firstRun && !(standsAlone && !isBlocked);
+
   const title = route ? route.title(params, snapshot) : "Botto";
   useEffect(() => {
-    document.title = firstRun || route?.kind === "home" || !route ? "Botto" : `${title} – Botto`;
-  }, [title, route, firstRun]);
+    document.title = firstRunHolds || route?.kind === "home" || !route ? "Botto" : `${title} – Botto`;
+  }, [title, route, firstRunHolds]);
 
   // Keyboard: ⇧⌘H goes Home; ⌘[ and ⌘] go back and forward.
   useEffect(() => {
@@ -209,7 +216,7 @@ function ShellFrame(props: AppShellProps): ReactNode {
       const command = os === "darwin" ? event.metaKey : event.ctrlKey;
       if (!command || event.altKey) return;
       // First run, and a modal sheet or dialog, keep the place behind them still.
-      if (firstRun || document.querySelector("dialog[open]:modal")) return;
+      if (firstRunHolds || document.querySelector("dialog[open]:modal")) return;
       if (event.shiftKey && event.key.toLowerCase() === "h") go(home);
       else if (!event.shiftKey && event.key === "[") history.back();
       else if (!event.shiftKey && event.key === "]") history.forward();
@@ -218,7 +225,7 @@ function ShellFrame(props: AppShellProps): ReactNode {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [go, history, os, firstRun]);
+  }, [go, history, os, firstRunHolds]);
 
   // After moving to another place, start keyboard focus in its content.
   const main = useRef<HTMLElement>(null);
@@ -229,9 +236,6 @@ function ShellFrame(props: AppShellProps): ReactNode {
     main.current?.focus({ preventScroll: true });
   }, [path]);
 
-  const blocking = windowState(props, look, botName);
-  const isBlocked = Boolean(blocking);
-  const showsSetup = isBlocked && blocking === props.setup;
   // A window-wide problem closes any sheet or dialog in the screen it covers, so the
   // problem's own buttons work; when it clears, focus returns to the screen.
   const routedMain = useRef<HTMLElement>(null);
@@ -253,12 +257,16 @@ function ShellFrame(props: AppShellProps): ReactNode {
   // (a draft, an open form) is still there when the problem clears.
   const hasContent = Boolean(bot) || snapshot.spaces.length > 0;
   // First run comes before any screen: nothing behind it may act for a bot that isn't set up.
-  const routed = state.loaded && !state.error && hasContent && !props.setup;
+  // A route that stands alone shows whenever no window-wide state covers it.
+  const routed = state.loaded && !state.error && (standsAlone ? !blocking : hasContent && !props.setup);
   const atHome = route?.kind === "home";
   const current = spaces.current;
   const room = route?.kind === "space";
   const roomActivity = room ? activity(spaceId) : undefined;
   const engineDown = snapshot.engine.state === "stopped" || snapshot.engine.state === "starting";
+  // A route that stands alone over a failed engine says so itself, with the fix; reconnecting can't help.
+  const showsBanner =
+    (!blocking || showsSetup) && !connected && hasContent && !(standsAlone && snapshot.engine.state === "failed");
 
   return (
     <ShellContext.Provider value={shell}>
@@ -300,7 +308,7 @@ function ShellFrame(props: AppShellProps): ReactNode {
             <div className="b-toolbar__end">{toolbarEnd}</div>
           </header>
         )}
-        {(!blocking || showsSetup) && !connected && hasContent && (
+        {showsBanner && (
           <div className="b-shell__banner">
             <Reconnect service={service} look={look} botName={botName} snapshot={snapshot} engineDown={engineDown} />
           </div>
@@ -314,7 +322,7 @@ function ShellFrame(props: AppShellProps): ReactNode {
             tabIndex={-1}
             hidden={isBlocked}
             inert={isBlocked}
-            className={cx("b-shell__main", "b-scroll", !connected && "has-banner")}
+            className={cx("b-shell__main", "b-scroll", showsBanner && "has-banner")}
             aria-label={room ? (current ? spaceTitle(current) : title) : title}
           >
             {route?.render(params)}
@@ -366,7 +374,7 @@ function Reconnect(props: {
 }
 
 /** A state that takes the whole window, or undefined when the routed screen shows. */
-function windowState(props: AppShellProps, look: BotLook, botName: string): ReactNode {
+function windowState(props: AppShellProps, look: BotLook, botName: string, standsAlone: boolean): ReactNode {
   const { state, service, setup, reload } = props;
   const { snapshot } = state;
   if (state.error) {
@@ -390,10 +398,13 @@ function windowState(props: AppShellProps, look: BotLook, botName: string): Reac
   if (!state.loaded) return <LoadingState label="Opening Botto…" fill />;
   const hasContent = Boolean(snapshot.bot) || snapshot.spaces.length > 0;
   const engine = snapshot.engine.state;
-  if (engine === "failed" || (engine === "stopped" && !hasContent)) {
-    return <EngineRetry service={service} look={look} botName={botName} snapshot={snapshot} />;
-  }
+  const engineDown = engine === "failed" || (engine === "stopped" && !hasContent);
+  // Standing alone, a route shows over an engine that won't run: it holds that fix.
+  if (standsAlone && engineDown) return undefined;
+  if (engineDown) return <EngineRetry service={service} look={look} botName={botName} snapshot={snapshot} />;
+  // First run still owns the window while it runs.
   if (setup) return setup;
+  if (standsAlone) return undefined;
   if (!hasContent && snapshot.connection.state !== "connected") {
     return <LoadingState label={engine === "starting" ? `Starting ${botName}…` : `Connecting to ${botName}…`} fill />;
   }

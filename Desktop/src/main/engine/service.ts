@@ -56,6 +56,7 @@ export function engineOperations(supervisor: EngineSupervisor): Pick<BottoServic
         throw error;
       }
     },
+    pairingTunnel: async () => supervisor.pairingTunnel,
   };
 }
 
