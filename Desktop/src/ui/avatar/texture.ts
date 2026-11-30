@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 
 import type { MaterialName } from "./catalog.ts";
 
@@ -13,7 +13,8 @@ export const texturePolicy = {
   /**
    * Most animating textured faces at once; later ones draw flat until one
    * leaves. Still faces, and faces held still by Reduce Motion, paint once and
-   * don't count. Offscreen faces keep their place.
+   * don't count. A face that scrolls offscreen gives up its place, so faces
+   * the person can see win; it asks again, at the back, when it returns.
    */
   maxLive: 12,
 };
@@ -56,11 +57,36 @@ function place(token: object): number {
   return claims.length + [...pending.keys()].indexOf(token);
 }
 
-/** The finish a face draws: its own, or flat when the policy says so. */
-export function useTexture(material: MaterialName, size: number, animated: boolean): MaterialName {
+/**
+ * Whether `host` is on screen, watched only while `watch` holds. Until it's
+ * measured, and where it can't be, it counts as shown.
+ */
+function useOnScreen(host: RefObject<Element | null> | undefined, watch: boolean): boolean {
+  const [shown, setShown] = useState(true);
+  useEffect(() => {
+    const element = host?.current;
+    if (!watch || !element || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      const last = entries.at(-1);
+      if (last) setShown(last.isIntersecting);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [host, watch]);
+  return shown;
+}
+
+/** The finish a face draws: its own, or flat when the policy says so. `host` lets an offscreen face give way. */
+export function useTexture(
+  material: MaterialName,
+  size: number,
+  animated: boolean,
+  host?: RefObject<Element | null>,
+): MaterialName {
   const [token] = useState(() => ({}));
   const wants = material !== "flat" && size >= texturePolicy.minSize;
-  const competes = wants && animated;
+  const onScreen = useOnScreen(host, wants && animated);
+  const competes = wants && animated && onScreen;
   // Claim before paint, so no face shows a texture it doesn't keep.
   useLayoutEffect(() => {
     if (!competes) return;
@@ -75,6 +101,8 @@ export function useTexture(material: MaterialName, size: number, animated: boole
   useSyncExternalStore(competes ? subscribe : ignore, competes ? () => version : () => 0);
   if (!wants) return "flat";
   if (!animated) return material;
+  // Out of view, a face holds no place, so it draws flat until it's back.
+  if (!onScreen) return "flat";
   return place(token) < texturePolicy.maxLive ? material : "flat";
 }
 

@@ -311,6 +311,27 @@ test.describe("bot avatar", () => {
     expectResponsive(result);
   });
 
+  test("faces on screen win texture places from faces scrolled away (W5-F3)", async ({ page }) => {
+    await page.goto(`${gallery}?mode=many&count=90&size=120&material=fluffy`);
+    const textured = page.locator('.botto-avatar:not([data-still])[data-finish="fluffy"]');
+    await expect(textured).toHaveCount(12);
+    /** Animating textured faces that are out of view, and those in view. */
+    const census = () =>
+      page.evaluate(() => {
+        const faces = [...document.querySelectorAll('.botto-avatar:not([data-still])[data-finish="fluffy"]')];
+        const shown = (face: Element) => {
+          const box = face.getBoundingClientRect();
+          return box.bottom > 0 && box.top < innerHeight;
+        };
+        return { offscreen: faces.filter((face) => !shown(face)).length, onScreen: faces.filter(shown).length };
+      });
+    const before = await census();
+    expect(before.offscreen).toBe(0);
+    // The last faces were flat while the first held every place; on screen now, they take the places over.
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect.poll(census).toEqual({ offscreen: 0, onScreen: 12 });
+  });
+
   test("changes look as the activity changes, celebrates a turn once and never replays an old one", async ({ page }) => {
     const avatar = page.locator(".botto-avatar");
     const choose = (name: string) => page.getByRole("group", { name: "Activity" }).getByRole("button", { name, exact: true }).click();

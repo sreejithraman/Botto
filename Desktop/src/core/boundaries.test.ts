@@ -16,6 +16,10 @@ describe("the T3 client's boundaries", () => {
     }
   });
 
+  test("the shelf reads only the contract, so the window can use its rules", () => {
+    expect(imports("shelf.ts")).toEqual(["../contract/model.ts"]);
+  });
+
   test("only the wire module reaches T3's contracts", () => {
     for (const name of sources) {
       const reaches = imports(name).some((source) => source.includes("vendor/t3-contracts") || source.startsWith("effect"));

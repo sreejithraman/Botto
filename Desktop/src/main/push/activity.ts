@@ -1,9 +1,8 @@
 import type { SpaceActivitySession } from "../../core/engineService.ts";
-import { date } from "../../core/projection.ts";
+import { approvalKinds, date } from "../../core/projection.ts";
 import { asObject, type JsonObject, objects, text } from "../../core/wire.ts";
 import { type PushActivity, type PushScope, sameScope } from "./protocol.ts";
 
-const approvalKinds = new Set(["command", "file-read", "file-change", "permission", "mcp-elicitation"]);
 const closedRequests = new Set(["resolved", "expired", "cancelled"]);
 
 function isListed(shell: JsonObject): boolean {

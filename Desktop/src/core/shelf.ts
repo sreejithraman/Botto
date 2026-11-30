@@ -2,10 +2,28 @@
  * How the Spaces list, the new-Space page and launch read one bot's Spaces,
  * ported from BottoCore's `T3ChatShelf` so the phone and the desktop order and
  * summarize Spaces the same way. Pure, and free of T3: it reads only Botto's
- * own `Space` values.
+ * own `Space` values, so the window's screens use it too.
  */
 import type { OutputFile, Space } from "../contract/model.ts";
-import { compareSpaces, untitledWireTitle } from "./projection.ts";
+
+/** The title T3 gives a thread until its first message names it. */
+export const untitledWireTitle = "New thread";
+
+/** Live Spaces first: the Main Space, then pinned ones, then the most recently active. */
+export function compareSpaces(lhs: Space, rhs: Space): number {
+  if (lhs.isArchived !== rhs.isArchived) return lhs.isArchived ? 1 : -1;
+  if (lhs.isMain !== rhs.isMain) return lhs.isMain ? -1 : 1;
+  if (lhs.isPinned !== rhs.isPinned) return lhs.isPinned ? -1 : 1;
+  const left = lhs.updatedAt === undefined ? Number.NEGATIVE_INFINITY : instant(lhs.updatedAt);
+  const right = rhs.updatedAt === undefined ? Number.NEGATIVE_INFINITY : instant(rhs.updatedAt);
+  if (left !== right) return right - left;
+  return lhs.id < rhs.id ? -1 : lhs.id > rhs.id ? 1 : 0;
+}
+
+function instant(iso: string): number {
+  const parsed = Date.parse(iso);
+  return Number.isNaN(parsed) ? Number.NEGATIVE_INFINITY : parsed;
+}
 
 export const untitledDisplayTitle = "New space";
 
@@ -39,6 +57,44 @@ export function shelf(all: readonly Space[]): Shelf {
     spaces: others.filter((space) => !space.isPinned),
     archived: ordered.filter((space) => space.isArchived),
   };
+}
+
+export interface PlaceOrder {
+  /** Live Spaces: the Main Space, pinned Spaces, then the rest. */
+  readonly live: readonly Space[];
+  readonly archived: readonly Space[];
+}
+
+/**
+ * Where Home's cards and the sidebar list each Space. Places keep still:
+ * within the pinned and the other Spaces, the order they were made, never
+ * activity, so a Space that starts needing you doesn't jump. A Space whose
+ * host gave no creation time keeps the service's order, after the dated ones.
+ * (`shelf` above orders by activity, as BottoCore's list does.)
+ */
+export function placeOrder(spaces: readonly Space[]): PlaceOrder {
+  const sorted = shelf(spaces);
+  const served = new Map(spaces.map((space, index) => [space.id, index]));
+  const made = (lhs: Space, rhs: Space) => {
+    const left = created(lhs);
+    const right = created(rhs);
+    if (left !== undefined && right !== undefined) {
+      if (left !== right) return left - right;
+    } else if (left !== right) {
+      return left === undefined ? 1 : -1;
+    }
+    return (served.get(lhs.id) ?? 0) - (served.get(rhs.id) ?? 0);
+  };
+  return {
+    live: [...(sorted.main ? [sorted.main] : []), ...[...sorted.pinned].sort(made), ...[...sorted.spaces].sort(made)],
+    archived: sorted.archived,
+  };
+}
+
+function created(space: Space): number | undefined {
+  if (space.createdAt === undefined) return undefined;
+  const at = instant(space.createdAt);
+  return at === Number.NEGATIVE_INFINITY ? undefined : at;
 }
 
 /** Live Spaces in the order the list shows them. */
@@ -93,7 +149,7 @@ export function search(query: string, spaces: readonly Space[], files: readonly 
 }
 
 /** Case- and accent-insensitive, like Foundation's `localizedStandardContains`. */
-function fold(value: string): string {
+export function fold(value: string): string {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
 }
 

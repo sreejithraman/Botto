@@ -2,7 +2,7 @@
 import { describe, expect, test } from "vitest";
 
 import type { BotStatus, OutputFile, Space } from "../contract/model.ts";
-import { displayTitle, greeting, initialSpace, liveSpaces, search, shelf, whileYouWereAway } from "./shelf.ts";
+import { displayTitle, greeting, initialSpace, liveSpaces, placeOrder, search, shelf, whileYouWereAway } from "./shelf.ts";
 
 const now = Date.UTC(2026, 10, 18, 12);
 
@@ -22,6 +22,7 @@ function space(
     preview: options.preview ?? "",
     ...(hoursAgo === undefined ? {} : { updatedAt: new Date(now - hoursAgo * 3_600_000).toISOString() }),
     hasMessages: false,
+    pendingRequests: [],
   };
 }
 
@@ -103,3 +104,43 @@ describe("the Spaces shelf", () => {
     expect(displayTitle({ title: "  " })).toBe("New space");
   });
 });
+
+const placed = (id: string, fields: Partial<Space> = {}): Space => ({
+  id,
+  title: id,
+  isMain: false,
+  isPinned: false,
+  isArchived: false,
+  isUnread: false,
+  status: "idle",
+  preview: "",
+  hasMessages: true,
+  pendingRequests: [],
+  ...fields,
+});
+const day = (n: number) => `2026-11-${String(n).padStart(2, "0")}T12:00:00.000Z`;
+
+describe("places: Home's cards and the sidebar", () => {
+  test("Main, then pinned, then the order they were made; activity and needing you never move a card", () => {
+    const spaces = [
+      placed("busy", { createdAt: day(20), updatedAt: day(29), status: "waiting" }),
+      placed("old", { createdAt: day(2), updatedAt: day(3) }),
+      placed("pinned-late", { createdAt: day(25), isPinned: true }),
+      placed("main", { isMain: true, createdAt: day(1) }),
+      placed("pinned-early", { createdAt: day(5), isPinned: true, updatedAt: day(28) }),
+      placed("gone", { isArchived: true, createdAt: day(3) }),
+    ];
+    const { live: cards, archived } = placeOrder(spaces);
+    expect(ids(cards)).toEqual(["main", "pinned-early", "pinned-late", "old", "busy"]);
+    expect(ids(archived)).toEqual(["gone"]);
+    // The same world with different activity keeps the same order.
+    const later = spaces.map((entry) => ({ ...entry, updatedAt: day(30), status: "idle" as const }));
+    expect(ids(placeOrder(later).live)).toEqual(ids(cards));
+  });
+
+  test("Spaces with no creation time keep the service's order, after dated ones", () => {
+    const { live: cards } = placeOrder([placed("b"), placed("dated", { createdAt: day(9) }), placed("a")]);
+    expect(ids(cards)).toEqual(["dated", "b", "a"]);
+  });
+});
+

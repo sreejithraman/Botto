@@ -44,8 +44,8 @@ test("opens a Botto window on the engine's Main Space and Spaces", async ({ page
     await phone.setSpacePinned(created[2]!.id, true);
     const archived = await phone.createSpace({ title: "Old errands" });
     await phone.setSpaceArchived(archived.id, true);
-    // Pinned first, then the most recently active; archived Spaces stay out of the list.
-    await expect(spaceTiles(page)).toHaveText(["Botto", "Lisbon trip", "Garden plan", "Tax documents"]);
+    // Main, then pinned, then the order they were made (W9); archived Spaces stay out of the list.
+    await expect(spaceTiles(page)).toHaveText(["Botto", "Lisbon trip", "Tax documents", "Garden plan"]);
   } finally {
     await phone.disconnect();
   }
@@ -57,7 +57,7 @@ test("opens a Space and follows live changes from the engine", async ({ page, en
   const phone = await otherClient(engine!);
   try {
     const space = await phone.createSpace({ title: "Lisbon trip" });
-    await page.getByRole("button", { name: "Lisbon trip" }).click();
+    await page.getByRole("button", { name: "Lisbon trip", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Lisbon trip" })).toBeVisible();
     const conversation = page.getByRole("main", { name: "Lisbon trip" });
     await expect(conversation.getByRole("list", { name: "Messages" }).getByRole("listitem")).toHaveCount(0);

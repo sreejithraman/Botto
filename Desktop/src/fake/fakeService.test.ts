@@ -59,7 +59,8 @@ describe("FakeBottoService", () => {
     const events = record(service);
     const conversation = await service.selectSpace("thread-garden");
     expect(conversation?.pendingRequests.map((request) => request.id)).toEqual(["request-trays"]);
-    expect(events.map((event) => event.type)).toEqual(["selection", "conversation", "workflowRoutineActivity"]);
+    // Garden was unread; opening it is a visit that marks it read.
+    expect(events.map((event) => event.type)).toEqual(["selection", "conversation", "workflowRoutineActivity", "spaces"]);
     expect((await service.snapshot()).selectedSpaceId).toBe("thread-garden");
   });
 
@@ -412,6 +413,50 @@ function seededRandom(seed: number): () => number {
     return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+describe("FakeBottoService Spaces on Home", () => {
+  it("opening a Space marks it read (W7-F2)", async () => {
+    const service = new FakeBottoService({ now });
+    const unread = (await service.snapshot()).spaces.find((space) => space.id === "thread-garden");
+    expect(unread?.isUnread).toBe(true);
+    await service.selectSpace("thread-garden");
+    expect((await service.snapshot()).spaces.find((space) => space.id === "thread-garden")?.isUnread).toBe(false);
+  });
+
+  it("every Space lists what it waits on, and answering clears it (W7-F1)", async () => {
+    const service = new FakeBottoService({ now });
+    const events = record(service);
+    const garden = () => service.snapshot().then((snapshot) => snapshot.spaces.find((space) => space.id === "thread-garden"));
+    expect((await garden())?.pendingRequests).toEqual([{ id: "request-trays", kind: "approval", title: "Order seed trays" }]);
+    expect((await service.snapshot()).spaces.find((space) => space.id === "thread-lisbon")?.pendingRequests).toEqual([]);
+
+    service.ask("thread-lisbon", { id: "request-day", kind: "question", title: "Which day?", detail: "", choices: [] });
+    const lisbon = (await service.snapshot()).spaces.find((space) => space.id === "thread-lisbon");
+    expect(lisbon).toMatchObject({ status: "waiting", isUnread: true, pendingRequests: [{ id: "request-day", kind: "question", title: "Which day?" }] });
+
+    await service.respondToRequest({ spaceId: "thread-garden", requestId: "request-trays", response: { kind: "choice", choiceId: "accept" } });
+    expect(await garden()).toMatchObject({ status: "idle", pendingRequests: [] });
+    const spaces = events.filter((event) => event.type === "spaces").at(-1);
+    expect(spaces?.type === "spaces" && spaces.spaces.find((space) => space.id === "thread-garden")?.pendingRequests).toEqual([]);
+  });
+
+  it("a new Space records when it was made", async () => {
+    const service = new FakeBottoService({ now });
+    expect((await service.createSpace({ title: "Kyoto" })).createdAt).toBe("2026-11-29T12:00:00.000Z");
+  });
+
+  it("a bare open with the Main Space's replacement ID reserved fails with the recovery steps (ADR 0014)", async () => {
+    const service = new FakeBottoService({ now });
+    await expect(service.selectSpace(null)).resolves.toBeNull();
+    service.reserveMainSpace();
+    const error = await rejection(service.selectSpace(null));
+    expect(error.code).toBe("failed");
+    expect(error.message).toMatch(/mainThreadID/u);
+    expect((await service.snapshot()).spaces.some((space) => space.isMain)).toBe(false);
+    service.reset();
+    await expect(service.selectSpace(null)).resolves.toBeNull();
+  });
+});
 
 describe("FakeBottoService engine", () => {
   it("starts with a running engine and its server log", async () => {

@@ -1,13 +1,18 @@
 /**
- * Home, as the shell first ships it: the bot's big face and greeting, and
- * every live Space as a card. W9 (Spaces) and W10 (Needs-you answers, the
- * "What are we getting into?" field) grow it into the full hub.
+ * Home: the bot's big live face and greeting, what needs you, what happened
+ * while you were away, and every Space as a card. The window opens here
+ * (W6-D1). Finding and starting Spaces lives in the sidebar (W6-D2), which
+ * mounts `FindOrStart` from the design system.
  */
-import type { ReactNode } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 
-import type { Space } from "../../../../contract/model.ts";
-import { BotFace, BotSays, Section, Tag, Tile } from "../../../../ui/components/index.ts";
+import type { BottoService } from "../../../../contract/service.ts";
+import { greeting, placeOrder } from "../../../../core/shelf.ts";
+import { Beads, BotFace, BotSays, Button, ListRow, Section } from "../../../../ui/components/index.ts";
 import { type ScreenRoute, spacePlace, spaceTitle, useShell } from "../../../../ui/shell/index.ts";
+import { awayNotes, homeSummary, needsYouItems, shortTime } from "../spaces/order.ts";
+import { SpaceCards } from "../spaces/SpaceCards.tsx";
+import { NeedsYou } from "./NeedsYou.tsx";
 import "./home.css";
 
 export const homeRoute: ScreenRoute = {
@@ -19,61 +24,106 @@ export const homeRoute: ScreenRoute = {
 };
 
 function HomeScreen(): ReactNode {
-  const { botName, look, spaces, go, activity } = useShell();
-  const archived = useShell().snapshot.spaces.filter((space) => space.isArchived).length;
+  const { snapshot, look, activity, service, go } = useShell();
+  const now = useNow();
+  // The same order as the sidebar's, from the shelf both use.
+  const { live: cards, archived } = useMemo(() => placeOrder(snapshot.spaces), [snapshot.spaces]);
+  const items = needsYouItems(cards, snapshot.conversation);
+  const notes = awayNotes(snapshot.spaces);
+  const connected = snapshot.connection.state === "connected";
+  const mainMissing = !cards.some((space) => space.isMain);
+  const bareOpen = useBareOpen(service, connected, mainMissing);
+
   return (
     <div className="home">
       <div className="home__hero">
-        <BotSays look={look} activity={activity()} size="large" title={greeting(new Date().getHours())}>
-          <p>{summary(spaces.order)}</p>
+        <BotSays look={look} activity={activity()} size="large" title={`Good ${greeting(now.getHours()).slice(0, -1).toLowerCase()}`}>
+          <p>{homeSummary(cards)}</p>
         </BotSays>
       </div>
-      <Section title="Spaces" className="home__spaces">
-        <div className="home__tiles">
-          {spaces.order.map((space) => (
-            <Tile
-              key={space.id}
-              title={space.isMain ? botName : spaceTitle(space)}
-              {...(space.isMain
-                ? { hero: true, kicker: "Main Space", face: <BotFace look={look} size={72} activity={activity(space.id)} /> }
-                : {})}
-              preview={space.preview}
-              unread={space.isUnread}
-              footer={<SpaceMarks space={space} />}
-              onOpen={() => go(spacePlace(space.id))}
-            />
-          ))}
+      {bareOpen.failure && (
+        <div className="home__problem">
+          <BotSays
+            look={look}
+            activity="failed"
+            size="inline"
+            role="alert"
+            title="I can’t find my Main Space"
+            actions={
+              <Button variant="soft" size="small" busy={bareOpen.trying} onClick={bareOpen.retry} disabled={!connected}>
+                Try again
+              </Button>
+            }
+          >
+            <p>{bareOpen.failure}</p>
+          </BotSays>
         </div>
-        {spaces.order.length === 0 && <p className="home__archived">No Spaces yet.</p>}
-        {archived > 0 && <p className="home__archived">Archived · {archived}</p>}
-      </Section>
+      )}
+      <div className="home__band">
+        <NeedsYou items={items} now={now} />
+        <Section title="While you were away" className="home__away">
+          {notes.length === 0 ? (
+            <p className="home__quiet">Nothing new since you looked.</p>
+          ) : (
+            <ul className="home__notes">
+              {notes.map((space) => (
+                <li key={space.id}>
+                  <ListRow
+                    title={space.isMain ? "Main Space" : spaceTitle(space)}
+                    subtitle={space.preview || undefined}
+                    leading={
+                      space.isMain ? (
+                        <BotFace look={look} size={22} still />
+                      ) : space.status === "working" ? (
+                        <Beads />
+                      ) : (
+                        <span />
+                      )
+                    }
+                    trailing={space.isUnread ? undefined : space.status === "working" ? "Working" : shortTime(space.updatedAt, now)}
+                    unread={space.isUnread}
+                    onClick={() => go(spacePlace(space.id))}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+      </div>
+      <SpaceCards cards={cards} archived={archived} now={now} />
     </div>
   );
 }
 
-function SpaceMarks(props: { readonly space: Space }): ReactNode {
-  const { space } = props;
-  if (space.status === "waiting") return <Tag tone="needsYou">Needs you</Tag>;
-  if (space.status === "working") return <Tag tone="working">Working</Tag>;
-  return space.isPinned ? <Tag>Pinned</Tag> : null;
+/**
+ * A bare open whenever Home finds no live Main Space, as at a launch after it
+ * went missing: the host restores it, or says why it can't (ADR 0014).
+ */
+function useBareOpen(service: BottoService, connected: boolean, mainMissing: boolean) {
+  const [failure, setFailure] = useState<string>();
+  const [trying, setTrying] = useState(false);
+  const open = useCallback(() => {
+    setTrying(true);
+    service
+      .selectSpace(null)
+      .then(
+        () => setFailure(undefined),
+        (error: unknown) => setFailure(error instanceof Error ? error.message : String(error)),
+      )
+      .finally(() => setTrying(false));
+  }, [service]);
+  useEffect(() => {
+    if (connected && mainMissing) open();
+  }, [connected, mainMissing, open]);
+  return { failure: mainMissing ? failure : undefined, trying, retry: open };
 }
 
-function greeting(hour: number): string {
-  if (hour >= 4 && hour < 12) return "Good morning";
-  if (hour >= 12 && hour < 17) return "Good afternoon";
-  return "Good evening";
-}
-
-/** What the bot says under its greeting: what needs you, what it's busy with, what's new. */
-function summary(order: readonly Space[]): string {
-  const names = (list: readonly Space[]) => list.slice(0, 2).map(spaceTitle).join(" and ");
-  const waiting = order.filter((space) => space.status === "waiting");
-  const working = order.filter((space) => space.status === "working");
-  const unread = order.filter((space) => space.isUnread && space.status === "idle");
-  const parts = [
-    waiting.length > 0 && `${names(waiting)} ${waiting.length === 1 ? "needs" : "need"} a decision from you.`,
-    unread.length > 0 && `There’s news in ${names(unread)}.`,
-    working.length > 0 && `I’m busy with ${names(working)}.`,
-  ].filter(Boolean);
-  return parts.length > 0 ? parts.join(" ") : "All quiet. What are we getting into?";
+/** The time, a minute at a time, for "5m" and the greeting. */
+function useNow(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
 }

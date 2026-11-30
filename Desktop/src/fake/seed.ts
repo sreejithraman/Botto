@@ -76,6 +76,8 @@ function space(fields: Partial<Space> & Pick<Space, "id" | "title">): Space {
     status: "idle",
     preview: "",
     hasMessages: true,
+    // The fake fills these from each Space's conversation as it loads.
+    pendingRequests: [],
     ...fields,
   };
 }
@@ -94,6 +96,7 @@ const defaultSeed: FakeSeed = {
   spaces: [
     space({
       id: mainSpaceId,
+      createdAt: at(60 * 24 * 60),
       title: "Pip",
       isMain: true,
       preview: "Morning! Your Lisbon flights are on hold until Friday.",
@@ -101,6 +104,7 @@ const defaultSeed: FakeSeed = {
     }),
     space({
       id: "thread-lisbon",
+      createdAt: at(60 * 24 * 20),
       title: "Lisbon trip",
       isPinned: true,
       preview: "Day 2 could start at the Alfama viewpoints.",
@@ -108,6 +112,7 @@ const defaultSeed: FakeSeed = {
     }),
     space({
       id: "thread-garden",
+      createdAt: at(60 * 24 * 30),
       title: "Garden plan",
       isUnread: true,
       status: "waiting",
@@ -116,12 +121,14 @@ const defaultSeed: FakeSeed = {
     }),
     space({
       id: "thread-taxes",
+      createdAt: at(60 * 24 * 10),
       title: "Tax documents",
       preview: "All twelve receipts are filed.",
       updatedAt: at(60 * 26),
     }),
     space({
       id: "thread-old",
+      createdAt: at(60 * 24 * 40),
       title: "Old ideas",
       isArchived: true,
       preview: "Saved for later.",

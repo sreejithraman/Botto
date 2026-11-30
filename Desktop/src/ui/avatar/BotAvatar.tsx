@@ -45,7 +45,7 @@ export function BotAvatar(props: BotAvatarProps): ReactNode {
   const resolved = resolveLook(look);
   const fixed = still || shown.still;
   const systemReduced = usePrefersReducedMotion();
-  const finish = useTexture(resolved.material, size, !fixed && !(reducedMotion === true || (reducedMotion === "system" && systemReduced)));
+  const finish = useTexture(resolved.material, size, !fixed && !(reducedMotion === true || (reducedMotion === "system" && systemReduced)), host);
   const options: AvatarOptions = {
     definition: resolved.definition,
     color: resolved.color,

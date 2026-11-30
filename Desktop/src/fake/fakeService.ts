@@ -14,6 +14,8 @@ import type {
   NotificationBridgeStatus,
   NotificationRoute,
   OutputFile,
+  PendingRequest,
+  PendingRequestSummary,
   ProviderStatus,
   RequestResponse,
   Routine,
@@ -70,7 +72,19 @@ export interface FakeControls {
   appendEngineLog(line: string): void;
   /** The bot says something in a Space, as a reply or a routine would. */
   receiveReply(spaceId: string, text: string): void;
+  /** The bot asks for an approval or an answer in a Space, and waits. */
+  ask(spaceId: string, request: PendingRequest): void;
+  /**
+   * The Main Space is gone and T3 has reserved its replacement's ID, as when
+   * someone deletes an unsaved replacement (ADR 0014). A bare open
+   * (`selectSpace(null)`) then fails with the recovery steps, as the engine's does.
+   */
+  reserveMainSpace(): void;
 }
+
+/** The engine's words for a Main Space it can't replace (ADR 0014). */
+export const reservedMainMessage =
+  "Botto's engine has reserved the Main Space's replacement ID. Set mainThreadID in the bot's bot.json to an active Space's ID, then reopen Botto.";
 
 /** An in-memory `BottoService` that drives every screen without an engine. */
 export class FakeBottoService implements BottoService, FakeControls {
@@ -88,6 +102,7 @@ export class FakeBottoService implements BottoService, FakeControls {
   private spaces: Space[] = [];
   private conversations = new Map<string, Conversation>();
   private selectedSpaceId: string | undefined;
+  private mainReserved = false;
   private brain!: BotBrain;
   private skills = new Map<string, string>();
   private files = new Map<string, DownloadedFile>();
@@ -137,6 +152,23 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   receiveReply(spaceId: string, text: string): void {
     this.reply(spaceId, text);
+  }
+
+  ask(spaceId: string, request: PendingRequest): void {
+    const conversation = this.conversation(spaceId);
+    this.setConversation({ ...conversation, pendingRequests: [...conversation.pendingRequests, request] });
+    this.updateSpace(spaceId, { status: "waiting", isUnread: spaceId !== this.selectedSpaceId, updatedAt: this.now().toISOString() });
+  }
+
+  reserveMainSpace(): void {
+    const main = this.spaces.find((space) => space.isMain);
+    if (main) {
+      this.spaces = this.spaces.filter((space) => space !== main);
+      this.conversations.delete(main.id);
+      if (this.selectedSpaceId === main.id) this.selectedSpaceId = undefined;
+    }
+    this.mainReserved = true;
+    this.sync();
   }
 
   setEngine(state: Engine["state"], reason?: string): void {
@@ -249,6 +281,9 @@ export class FakeBottoService implements BottoService, FakeControls {
     const conversation = spaceId === null ? null : this.conversation(spaceId);
     this.selectedSpaceId = spaceId ?? undefined;
     this.sync();
+    // Opening a Space is a visit, so it reads as seen, as the engine's does.
+    if (spaceId !== null && this.space(spaceId).isUnread) this.updateSpace(spaceId, { isUnread: false });
+    if (spaceId === null && this.mainReserved) throw new BottoServiceError({ code: "failed", message: reservedMainMessage });
     return clone(conversation);
   }
 
@@ -269,6 +304,8 @@ export class FakeBottoService implements BottoService, FakeControls {
       preview: "",
       updatedAt: this.now().toISOString(),
       hasMessages: false,
+      createdAt: this.now().toISOString(),
+      pendingRequests: [],
     };
     this.spaces = [created, ...this.spaces];
     this.conversations.set(created.id, {
@@ -403,6 +440,8 @@ export class FakeBottoService implements BottoService, FakeControls {
       preview: "",
       updatedAt: this.now().toISOString(),
       hasMessages: false,
+      createdAt: this.now().toISOString(),
+      pendingRequests: [],
     };
     this.bot = {
       id: this.bot?.id ?? this.makeID("project"),
@@ -654,6 +693,8 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.spaces = [...seed.spaces];
     this.conversations = new Map(seed.conversations.map((conversation) => [conversation.spaceId, conversation]));
     this.selectedSpaceId = undefined;
+    this.mainReserved = false;
+    this.spaces = this.spaces.map((space) => ({ ...space, pendingRequests: summaries(this.conversations.get(space.id)) }));
     this.brain = seed.brain;
     this.skills = new Map(Object.entries(seed.skills));
     this.outputs = seed.outputs.map(({ text: _text, ...output }) => output);
@@ -826,6 +867,9 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   private setConversation(conversation: Conversation): void {
     this.conversations.set(conversation.spaceId, conversation);
+    // The Space list carries what each Space is waiting on.
+    const pendingRequests = summaries(conversation);
+    this.spaces = this.spaces.map((space) => (space.id === conversation.spaceId ? { ...space, pendingRequests } : space));
     this.sync();
   }
 
@@ -870,6 +914,10 @@ export class FakeBottoService implements BottoService, FakeControls {
   private makeID(prefix: string): string {
     return `${prefix}-fake-${this.nextID++}`;
   }
+}
+
+function summaries(conversation: Conversation | undefined): PendingRequestSummary[] {
+  return (conversation?.pendingRequests ?? []).map(({ id, kind, title }) => ({ id, kind, title }));
 }
 
 function clone<T>(value: T): T {

@@ -98,6 +98,14 @@ export interface Space {
   readonly model?: ModelRef;
   /** Someone, or Botto, has said something here. */
   readonly hasMessages: boolean;
+  /** When the Space was made. Home lists Spaces in the order they were made. */
+  readonly createdAt?: IsoDate;
+  /**
+   * What the bot is waiting on here, oldest first, so Home can show every
+   * Space's requests. The full requests, with their choices, come with the
+   * Space's conversation once `selectSpace` opens it (ADR 0003).
+   */
+  readonly pendingRequests: readonly PendingRequestSummary[];
 }
 
 /** `ChatAttachment`: a file on the host that a message carries. */
@@ -133,6 +141,16 @@ export interface PendingRequest {
   readonly title: string;
   readonly detail: string;
   readonly choices: readonly RequestChoice[];
+}
+
+/** A request a Space is waiting on, as the Space list knows it without opening the Space. */
+export interface PendingRequestSummary {
+  /** The same ID as the full `PendingRequest`. */
+  readonly id: string;
+  readonly kind: PendingRequest["kind"];
+  /** What is asked, in as many words as the host gives without opening the Space, such as "Run a command". */
+  readonly title: string;
+  readonly createdAt?: IsoDate;
 }
 
 /** `RequestResponse`. */

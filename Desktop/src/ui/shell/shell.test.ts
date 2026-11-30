@@ -63,6 +63,7 @@ const space = (id: string, fields: Partial<Space> = {}): Space => ({
   status: "idle",
   preview: "",
   hasMessages: true,
+  pendingRequests: [],
   ...fields,
 });
 

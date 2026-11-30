@@ -5,7 +5,7 @@
  */
 import { type ReactNode, useState } from "react";
 
-import type { RequestResponse, ServiceSnapshot } from "../../contract/model.ts";
+import type { OutputFile, RequestResponse, ServiceSnapshot, Space } from "../../contract/model.ts";
 import { botActivities } from "../avatar/index.ts";
 import {
   BotFace,
@@ -21,6 +21,7 @@ import {
   EmptyState,
   EngineProblem,
   ErrorState,
+  FindOrStart,
   IconButton,
   Kbd,
   LinkButton,
@@ -66,6 +67,7 @@ export function UiGallery(): ReactNode {
         <Measures />
         <Buttons />
         <Fields />
+        <Find />
         <Marks />
         <Faces />
         <NeedsYou />
@@ -206,6 +208,43 @@ function Fields(): ReactNode {
           <SearchField label="Search Spaces and files" placeholder="Search spaces and files" shortcut="⌘K" />
         </div>
       </div>
+    </Block>
+  );
+}
+
+const galleryFiles: readonly OutputFile[] = [
+  { name: "Kitchen quotes.md", relativePath: "outputs/kitchen-quotes.md", mimeType: "text/markdown" },
+  { name: "Kyoto itinerary.md", relativePath: "outputs/kyoto-itinerary.md", mimeType: "text/markdown" },
+];
+
+/** The find-or-start field, live on the gallery's sample Spaces: what each choice would do shows below it. */
+function Find(): ReactNode {
+  const [list, setList] = useState<readonly Space[]>(spaces);
+  const [last, setLast] = useState("Nothing chosen yet.");
+  const started = list.length - spaces.length;
+  const actions = {
+    spaces: list,
+    botName: "Pip",
+    listFiles: async () => galleryFiles,
+    createSpace: async (title: string) => {
+      const made: Space = { ...spaces[2]!, id: `new-${title}`, title, isUnread: false, preview: "", hasMessages: false };
+      setList((current) => [...current, made]);
+      return made;
+    },
+    openSpace: (id: string) => setLast(`Opened ${id.startsWith("new-") ? id.slice(4) : (spaces.find((space) => space.id === id)?.title ?? id)}.`),
+    openFile: async (file: OutputFile) => setLast(`Previewed ${file.name}.`),
+  };
+  return (
+    <Block id="find" title="Find or start" note="Finds Spaces by name or what was said, and the bot's files; Return on a new name starts a Space.">
+      <div className="gallery__split">
+        <FindOrStart {...actions} />
+        <div>
+          <FindOrStart {...actions} size="compact" />
+        </div>
+      </div>
+      <p className="gallery__note" role="status" aria-label="Last choice">
+        {last} Started here: {started}.
+      </p>
     </Block>
   );
 }

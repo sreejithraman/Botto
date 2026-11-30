@@ -5,6 +5,7 @@ export { ConnectionBanner, EngineProblem, UncertainSendNotice } from "./Banners.
 export { Card, Section, type CardProps } from "./Card.tsx";
 export { ComposerFrame, type ComposerFrameProps } from "./Composer.tsx";
 export { cx } from "./cx.ts";
+export { FindOrStart, type FindOrStartProps } from "./FindOrStart.tsx";
 export { SearchField, TextArea, TextField } from "./Field.tsx";
 export { ListRow, Tile, type ListRowProps, type TileProps } from "./ListRow.tsx";
 export { Count, Dot, Kbd, Segmented, Switch, Tag, type SegmentOption, type TagTone } from "./Marks.tsx";
