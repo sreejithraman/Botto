@@ -1,6 +1,6 @@
 import { shell, systemPreferences } from "electron";
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -37,6 +37,10 @@ export const darwinPlatform: DesktopPlatform = {
   hasSecretStore: () => existsSync(join(homedir(), "Library", "Keychains")),
   // The release bundle keeps BottoMac's preference domain.
   notificationRelay: () => systemPreferences.getUserDefault("T3PushRelayURL", "string"),
+  previousEngineSettings: () => ({
+    executableOverride: systemPreferences.getUserDefault("t3ExecutableOverride", "string"),
+    pairingTunnel: systemPreferences.getUserDefault("t3CustomTunnelOrigin", "string"),
+  }),
   markDownloaded: async (path) => {
     // The quarantine flag makes Gatekeeper and apps such as Office open the file as a download.
     const stamp = Math.floor(Date.now() / 1000).toString(16);
@@ -45,6 +49,30 @@ export const darwinPlatform: DesktopPlatform = {
   openTerminal: async () => {
     const failure = await shell.openPath("/System/Applications/Utilities/Terminal.app");
     if (failure) throw new Error(failure);
+  },
+  updatePreferences(version, isolatedUserData) {
+    // Register fallbacks in memory. Existing Sparkle preferences in BottoMac's bundle domain win.
+    const betaKey = "BottoIncludeBetaUpdates";
+    const autoKey = "SUEnableAutomaticChecks";
+    const beta = version.includes("-beta.");
+    if (isolatedUserData) {
+      const path = join(isolatedUserData, betaKey);
+      return {
+        read: () => (existsSync(path) ? readFileSync(path, "utf8") === "true" : beta) ? "beta" : "stable",
+        write: (channel) => {
+          const temp = path + ".tmp";
+          writeFileSync(temp, String(channel === "beta"));
+          renameSync(temp, path);
+        },
+        automaticChecks: () => true,
+      };
+    }
+    systemPreferences.registerDefaults({ [betaKey]: beta, [autoKey]: true });
+    return {
+      read: () => systemPreferences.getUserDefault(betaKey, "boolean") ? "beta" : "stable",
+      write: (channel) => systemPreferences.setUserDefault(betaKey, "boolean", channel === "beta"),
+      automaticChecks: () => systemPreferences.getUserDefault(autoKey, "boolean"),
+    };
   },
   engine: {
     runsBundledEngine: process.arch === "arm64",

@@ -153,7 +153,9 @@ export class EngineSupervisor {
 
   /** Saves the executable override. It applies from the next start, as in BottoMac. */
   setExecutableOverride(path: string): void {
-    this.options.settings.setExecutableOverride(path.trim());
+    const override = path.trim();
+    if (override) resolveEngineExecutable({ override, home: this.options.home ?? homedir(), searchDirectories: [] });
+    this.options.settings.setExecutableOverride(override);
     this.emitEngine();
   }
 

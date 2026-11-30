@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
 import { type Engine, phonePairingLabel, type PhonePairing } from "../contract/model.ts";
-import type { BottoEvent } from "../contract/service.ts";
+import type { BottoEvent, UpdateChannel } from "../contract/service.ts";
 import { PhoneNotifications } from "../main/push/notifications.ts";
 import { type CredentialStore, EngineBottoService, type EngineHost } from "./engineService.ts";
 import { chooseLook, mirrorV1, rollLook } from "./look.ts";
@@ -265,6 +265,19 @@ async function connected(engine = new ScriptedEngine(), reconnectDelaysMs: numbe
 }
 
 describe("the engine service", () => {
+  test("reads the host update channel and refuses malformed writes", async () => {
+    let channel: UpdateChannel = "beta";
+    const service = new EngineBottoService({
+      access: { origin, pair: async () => "" },
+      credentials: new MemoryCredentials(),
+      updates: { read: () => channel, write: (value) => { channel = value; } },
+    });
+    expect(await service.getUpdateChannel()).toBe("beta");
+    await service.setUpdateChannel("stable");
+    await expect(service.setUpdateChannel("preview" as UpdateChannel)).rejects.toMatchObject({ code: "invalid" });
+    expect(channel).toBe("stable");
+  });
+
   test("forwards activity from an unopened Space on the current connection", async () => {
     const directory = mkdtempSync(join(tmpdir(), "botto-push-connection-"));
     const file = join(directory, "bridge.json");

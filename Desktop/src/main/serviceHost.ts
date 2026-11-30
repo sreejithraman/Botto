@@ -1,10 +1,12 @@
-import { app, safeStorage } from "electron";
+import { app, autoUpdater as nativeUpdater, safeStorage } from "electron";
+import updater from "electron-updater";
 import { validateAvatar } from "open-bot-avatar";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 import type { BottoService } from "../contract/service.ts";
-import { EngineBottoService } from "../core/engineService.ts";
+import { EngineBottoService, type EngineServiceOptions } from "../core/engineService.ts";
 import { FakeBottoService } from "../fake/fakeService.ts";
 import { isFakeSeedName } from "../fake/seed.ts";
 import { currentPlatform } from "../platform/index.ts";
@@ -12,6 +14,7 @@ import { type Cipher, encryptedFileCredentials } from "./credentials.ts";
 import { supervisedAccess, supervisedEngine } from "./engine/service.ts";
 import type { EngineSupervisor } from "./engine/supervisor.ts";
 import { PhoneNotifications } from "./push/notifications.ts";
+import { desktopUpdates } from "./updates/check.ts";
 
 /**
  * Which `BottoService` the app runs on. This is the one fixture flag the
@@ -27,8 +30,12 @@ export interface ServiceSettings {
   readonly fakeReplyMs?: number;
   /** The bot workspace a fresh pairing adopts or creates; the engine's default otherwise. */
   readonly workspaceRoot?: string;
-  readonly isolatedEngine?: boolean;
-  readonly notificationRelay?: string;
+  readonly notificationListener?: {
+    readonly relay?: string;
+    readonly file: string;
+    readonly port: number;
+    readonly host?: string;
+  };
 }
 
 /** Reads the flag from the environment. */
@@ -40,15 +47,27 @@ export function serviceSettings(env: NodeJS.ProcessEnv): ServiceSettings {
   const reply = env["BOTTO_DESKTOP_FAKE_REPLY_MS"];
   const seed = env["BOTTO_DESKTOP_FAKE_SEED"];
   const workspaceRoot = env["BOTTO_DESKTOP_WORKSPACE_ROOT"];
-  const notificationRelay = env["BOTTO_DESKTOP_PUSH_RELAY_URL"];
+  const listener = notificationListener(env);
   return {
     kind,
     ...(seed ? { fakeSeed: seed } : {}),
     ...(reply ? { fakeReplyMs: Number(reply) } : {}),
     ...(kind === "engine" && workspaceRoot ? { workspaceRoot } : {}),
-    isolatedEngine: env["BOTTO_DESKTOP_ENGINE_DATA"] !== undefined || env["BOTTO_DESKTOP_ENGINE_PORT"] !== undefined,
-    ...(notificationRelay === undefined ? {} : { notificationRelay }),
+    ...(listener ? { notificationListener: listener } : {}),
   };
+}
+
+function notificationListener(env: NodeJS.ProcessEnv): ServiceSettings["notificationListener"] {
+  const relay = env["BOTTO_DESKTOP_PUSH_RELAY_URL"];
+  const directory = env["BOTTO_DESKTOP_ENGINE_DATA"];
+  if (directory !== undefined || env["BOTTO_DESKTOP_ENGINE_PORT"] !== undefined) {
+    // Side-by-side engines may opt into a bridge with their own file and loopback port.
+    const port = Number(env["BOTTO_DESKTOP_PUSH_PORT"]);
+    if (!directory || !isAbsolute(directory) || !relay || !Number.isInteger(port) ||
+        port < 1 || port > 65535 || port === 3774 || port === 3775) return undefined;
+    return { relay, file: join(directory, "t3-push", "bridge.json"), port, host: "127.0.0.1" };
+  }
+  return { ...(relay === undefined ? {} : { relay }), file: join(homedir(), ".botto", "t3-push", "bridge.json"), port: 3775 };
 }
 
 export interface ServiceHost {
@@ -74,16 +93,31 @@ export function createService(settings: ServiceSettings, engine?: EngineSupervis
     case "engine": {
       if (!engine) throw new Error("The engine service needs the engine supervisor.");
       const platform = currentPlatform();
-      // A disposable engine never reads or listens on the owner's notification bridge.
-      const relay = settings.isolatedEngine ? undefined : settings.notificationRelay ?? platform.notificationRelay?.();
-      const notifications = relay ? new PhoneNotifications({
+      const listener = settings.notificationListener;
+      const relay = listener && (listener.relay ?? platform.notificationRelay?.());
+      const notifications = listener && relay ? new PhoneNotifications({
+        ...listener,
         relay,
-        file: join(homedir(), ".botto", "t3-push", "bridge.json"),
-        port: 3775,
         routes: () => engine.engine.routes,
       }) : undefined;
+      const updates = platform.updatePreferences?.(app.getVersion(), process.env["BOTTO_DESKTOP_USER_DATA"]);
+      let channels: EngineServiceOptions["updates"] = updates;
+      if (updates && app.isPackaged && process.env["BOTTO_DISABLE_UPDATES"] !== "1" &&
+          existsSync(join(process.resourcesPath, "app-update.yml"))) {
+        const releaseUpdater = updater.autoUpdater;
+        releaseUpdater.autoRunAppAfterInstall = false;
+        nativeUpdater.once("update-downloaded", () => {
+          // Complete the updater's local proxy lifecycle on Quit, without reopening Botto.
+          app.once("will-quit", () => releaseUpdater.quitAndInstall());
+        });
+        const automatic = desktopUpdates(releaseUpdater, updates, nativeUpdater);
+        automatic.check();
+        setInterval(automatic.check, 6 * 60 * 60 * 1000).unref();
+        channels = automatic;
+      }
       // It connects when the supervisor reports the engine running.
       const service = new EngineBottoService({
+        ...(channels ? { updates: channels } : {}),
         access: supervisedAccess(engine),
         validateAvatar: (definition) => {
           const result = validateAvatar(definition);

@@ -20,7 +20,7 @@ if (userData) app.setPath("userData", userData);
 
 app.setName("Botto");
 registerAppScheme();
-// Chromium resolves no hostname but localhost, so previews can't leak through DNS; add any host Chromium's own networking needs (e.g. an update feed) to resolvableHosts in preview.ts.
+// Chromium only resolves the fixed hosts required by the app.
 app.commandLine.appendSwitch("host-resolver-rules", hostResolverRules());
 
 // electron-vite sets this only while `npm run dev` serves the renderer.
@@ -49,7 +49,7 @@ async function start(): Promise<void> {
         platform: platform.engine,
         // Packaged, T3Engine/ sits in the app's Resources; from the repo, `npm run engine:stage` puts it in resources/.
         resources: app.isPackaged ? process.resourcesPath : join(app.getAppPath(), "resources"),
-        settings: engineSettingsFile(app.getPath("userData")),
+        settings: engineSettingsFile(app.getPath("userData"), userData ? undefined : platform.previousEngineSettings),
       });
     }
     host = createService(settings, engine);

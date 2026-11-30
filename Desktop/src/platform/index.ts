@@ -4,6 +4,14 @@ import type { DesktopOS } from "../contract/bridge.ts";
 import { darwinPlatform } from "./darwin.ts";
 import { otherPlatform } from "./other.ts";
 
+import type { UpdateChannel } from "../contract/service.ts";
+
+export interface UpdatePreferences {
+  read(): UpdateChannel;
+  write(channel: UpdateChannel): void;
+  automaticChecks(): boolean;
+}
+
 /**
  * Everything that differs between operating systems. No code outside this
  * folder may branch on the platform, so Windows and Linux builds only add a
@@ -25,8 +33,11 @@ export interface DesktopPlatform {
   hasSecretStore(): boolean;
   /** Reads a notification relay from the platform's existing app preferences, when supported. */
   notificationRelay?(): string;
+  /** BottoMac's engine preferences, read during handoff. */
+  previousEngineSettings?(): { readonly executableOverride: string; readonly pairingTunnel: string };
   /** Marks a file Botto wrote as downloaded, so the system and the apps that open it treat it as untrusted. */
   markDownloaded(path: string): Promise<void>;
+  updatePreferences?(version: string, isolatedUserData?: string): UpdatePreferences;
   readonly engine: EnginePlatform;
 }
 

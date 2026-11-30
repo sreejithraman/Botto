@@ -268,9 +268,9 @@ test("an HTML preview can't reach the network or the host", async ({ app, page }
   }
 });
 
-test("no page in the app can resolve a hostname, so a preview can't leak through DNS", async ({ app }) => {
+test("Chromium only resolves the named hosts needed for local services and release updates", async ({ app }) => {
   // Chromium looks up `<link rel="dns-prefetch">` hosts outside the request pipeline;
-  // the app's resolver rules refuse every hostname but loopback.
+  // the app's resolver rules must refuse hostnames chosen by a preview.
   const resolved = await app.evaluate(async ({ app: electronApp, session }) => {
     const probe = session.fromPartition("dns-probe", { cache: false });
     const attempt = async (host: string) =>
@@ -282,13 +282,26 @@ test("no page in the app can resolve a hostname, so a preview can't leak through
       rules: electronApp.commandLine.getSwitchValue("host-resolver-rules"),
       example: await attempt("example.com"),
       made: await attempt("w11-leak-probe.example.org"),
+      otherAssetHost: await attempt("unlisted.release-assets.githubusercontent.com"),
       localhost: await attempt("localhost"),
     };
   });
-  expect(resolved.rules).toBe("MAP * ~NOTFOUND, EXCLUDE localhost");
+  expect(resolved.rules).toBe("MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE github.com, EXCLUDE release-assets.githubusercontent.com");
+  expect(resolved.otherAssetHost).toMatch(/ERR_NAME_NOT_RESOLVED/u);
   expect(resolved.example).toMatch(/ERR_NAME_NOT_RESOLVED/u);
   expect(resolved.made).toMatch(/ERR_NAME_NOT_RESOLVED/u);
   expect(resolved.localhost).toBe("resolved");
+});
+
+test("the updater can resolve both hosts in the public release download", async ({ app }) => {
+  test.skip(process.env["BOTTO_VERIFY_UPDATE_DNS"] !== "1", "Requires DNS for the public release hosts");
+  const addresses = await app.evaluate(async ({ session }) => {
+    const updater = session.fromPartition("electron-updater", { cache: false });
+    const hosts = ["github.com", "release-assets.githubusercontent.com"];
+    return Promise.all(hosts.map(async (host) => (await updater.resolveHost(host)).endpoints.length));
+  });
+  expect(addresses).toHaveLength(2);
+  for (const count of addresses) expect(count).toBeGreaterThan(0);
 });
 
 test("previews refuse files they can't show safely", async ({ page }) => {

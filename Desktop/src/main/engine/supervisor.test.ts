@@ -277,6 +277,10 @@ exit 4
     const { engine, events } = supervisor({ override: "/not/here" });
     await engine.start();
     expect(engine.engine.reason).toBe("The t3 path in Botto Settings must point to an executable file.");
+    await expect(engineOperations(engine).setEngineExecutable(root)).rejects.toMatchObject({ code: "invalid" });
+    expect(engine.engine.executableOverride).toBe("/not/here");
+    engine.setExecutableOverride("");
+    expect(engine.engine.executableOverride).toBe("");
     engine.setExecutableOverride("  ~/tools/t3 ");
     expect(engine.engine.executableOverride).toBe("~/tools/t3");
     expect(events.at(-1)).toMatchObject({ type: "engine", engine: { executableOverride: "~/tools/t3" } });

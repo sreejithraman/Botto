@@ -30,6 +30,22 @@ describe("service transport", () => {
     expect(error).toMatchObject({ code: "conflict", message: "Changed elsewhere.", currentText: "# Old" });
   });
 
+  it("reads and switches the update channel across the bridge", async () => {
+    const service = new FakeBottoService();
+    const client = createServiceClient(loopback(service));
+    expect(await client.getUpdateChannel()).toBe("stable");
+    await client.setUpdateChannel("beta");
+    expect(await client.getUpdateChannel()).toBe("beta");
+    expect(service.mutationLog()).toEqual([{ method: "setUpdateChannel", args: ["beta"] }]);
+    await expect(client.setUpdateChannel("preview" as "beta")).rejects.toMatchObject({ code: "invalid" });
+    expect(await client.getUpdateChannel()).toBe("beta");
+    service.reset();
+    expect(await client.getUpdateChannel()).toBe("stable");
+    await client.setEngineExecutable("/opt/t3");
+    await expect(client.setEngineExecutable("missing")).rejects.toMatchObject({ code: "invalid" });
+    expect((await client.snapshot()).engine.executableOverride).toBe("/opt/t3");
+  });
+
   it("carries bytes both ways", async () => {
     const client = createServiceClient(loopback(new FakeBottoService()));
     const data = new Uint8Array([1, 2, 3]);

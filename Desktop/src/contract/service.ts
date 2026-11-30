@@ -25,6 +25,8 @@ import type {
   WorkflowRoutineQuestion,
 } from "./model.ts";
 
+export type UpdateChannel = "stable" | "beta";
+
 /**
  * Everything Botto Desktop's UI asks of a bot host. It mirrors the operations
  * `Mac/MacBottoStore.swift` performs for BottoMac, so the desktop app reaches
@@ -39,6 +41,9 @@ import type {
  * replay it automatically (ADR 0005).
  */
 export interface BottoService {
+  getUpdateChannel(): Promise<UpdateChannel>;
+  setUpdateChannel(channel: UpdateChannel): Promise<void>;
+
   // Engine
 
   /** Starts the local engine. The `engine` event reports when it is running or why it failed. */
@@ -273,6 +278,12 @@ export class BottoServiceError extends Error implements BottoServiceErrorInfo {
   }
 }
 
+export function validateUpdateChannel(channel: unknown): asserts channel is UpdateChannel {
+  if (channel !== "stable" && channel !== "beta") {
+    throw new BottoServiceError({ code: "invalid", message: "Choose stable or beta updates." });
+  }
+}
+
 /** The request-response operations, everything but `subscribe`. */
 export type BottoServiceMethod = Exclude<keyof BottoService, "subscribe">;
 
@@ -282,6 +293,8 @@ export type BottoServiceMethod = Exclude<keyof BottoService, "subscribe">;
  * so the bridge can never silently miss one.
  */
 export const bottoServiceMethods = Object.keys({
+  getUpdateChannel: true,
+  setUpdateChannel: true,
   startEngine: true,
   stopEngine: true,
   restartEngine: true,

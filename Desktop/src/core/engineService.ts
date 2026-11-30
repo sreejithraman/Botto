@@ -45,6 +45,8 @@ import {
   type BottoService,
   BottoServiceError,
   type BottoServiceErrorCode,
+  type UpdateChannel,
+  validateUpdateChannel,
 } from "../contract/service.ts";
 import { type ValidateDefinition, mergeLook, migrateLook, mirrorV1, prepareLook, readLook, rollLook } from "./look.ts";
 import { operationID, stableID } from "./identity.ts";
@@ -141,6 +143,10 @@ export interface EngineServiceOptions {
   readonly access: EngineAccess;
   /** The engine to follow and control. Without one, the engine at `access.origin` is taken as running. */
   readonly engine?: EngineHost;
+  readonly updates?: {
+    read(): UpdateChannel;
+    write(channel: UpdateChannel): void;
+  };
   readonly credentials: CredentialStore;
   /** The bot workspace a fresh pairing creates or adopts. */
   readonly workspaceRoot?: string;
@@ -315,6 +321,16 @@ export class EngineBottoService implements BottoService {
       for (const listener of this.listeners) listener(event);
       if (event.type === "engine") this.engineChanged(event.engine);
     });
+  }
+
+  async getUpdateChannel(): Promise<UpdateChannel> {
+    return this.options.updates?.read() ?? "stable";
+  }
+
+  async setUpdateChannel(channel: UpdateChannel): Promise<void> {
+    validateUpdateChannel(channel);
+    if (!this.options.updates) throw failure("unavailable", "Updates are unavailable on this platform.");
+    this.options.updates.write(channel);
   }
 
   // Engine
