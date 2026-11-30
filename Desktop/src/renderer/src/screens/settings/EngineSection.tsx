@@ -29,6 +29,8 @@ export function EngineSection(): ReactNode {
   const restartBusy = starting || engine.state === "starting";
   useHeldFocus(restartBusy, restartButton);
   useHeldFocus(choosing, chooseButton);
+  const resetButton = useRef<HTMLButtonElement>(null);
+  useHeldFocus(choosing, resetButton, chooseButton);
   // Reset hides itself once the engine hears of it, so the keyboard goes on from Choose….
   const [resetting, setResetting] = useState(false);
   useEffect(() => {
@@ -57,7 +59,10 @@ export function EngineSection(): ReactNode {
       const chosen = typeof path === "string" ? path : await path();
       if (chosen !== null) await service.setEngineExecutable(chosen);
     })()
-      .catch((error: unknown) => setProblem({ where: "custom", message: messageOf(error) }))
+      .catch((error: unknown) => {
+        setResetting(false);
+        setProblem({ where: "custom", message: messageOf(error) });
+      })
       .finally(() => setChoosing(false));
   };
 
@@ -98,6 +103,7 @@ export function EngineSection(): ReactNode {
                 size="small"
                 variant="ghost"
                 disabled={choosing}
+                ref={resetButton}
                 onClick={() => {
                   setResetting(true);
                   choose("");

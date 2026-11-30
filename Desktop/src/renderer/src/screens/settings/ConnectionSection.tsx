@@ -23,13 +23,14 @@ export function ConnectionSection(): ReactNode {
   const removeButton = useRef<HTMLButtonElement>(null);
   useHeldFocus(saving, saveButton, field);
   useHeldFocus(saving, removeButton, field);
-  const mounted = useRef(true);
-  useEffect(
-    () => () => {
+  const mounted = useRef(false);
+  useEffect(() => {
+    // Set on every mount: StrictMode mounts twice in development.
+    mounted.current = true;
+    return () => {
       mounted.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
 
   useEffect(() => {
     let current = true;
@@ -46,7 +47,8 @@ export function ConnectionSection(): ReactNode {
     };
   }, [service]);
 
-  const save = (origin: string) => {
+  /** Saves `origin`; the field shows the result only if it still holds `typed`, what was there when the person saved. */
+  const save = (origin: string, typed: string = origin) => {
     if (saving) return;
     const problem = tunnelProblem(origin);
     if (problem) {
@@ -64,7 +66,7 @@ export function ConnectionSection(): ReactNode {
           if (!mounted.current) return;
           setSaved(tunnel);
           // Show the address as saved, unless the person has typed on since.
-          if (draft.current === origin) setValue(tunnel);
+          if (draft.current === typed) setValue(tunnel);
           toast.show(tunnel ? "Tunnel saved" : "Tunnel removed");
         },
         (failure: unknown) => {
@@ -111,10 +113,7 @@ export function ConnectionSection(): ReactNode {
               variant="ghost"
               disabled={saving}
               ref={removeButton}
-              onClick={() => {
-                setValue("");
-                save("");
-              }}
+              onClick={() => save("", value)}
             >
               Remove
             </Button>

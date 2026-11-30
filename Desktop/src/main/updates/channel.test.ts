@@ -163,3 +163,19 @@ it("keeps the build macOS staged when it refuses a later one", async () => {
   native.emit("error", new Error("Native staging failed"));
   await expect(updates.checkNow()).resolves.toEqual({ state: "ready", version: "1.0.1" });
 });
+
+it("joins an automatic check already on its way, and answers before its download", async () => {
+  const { updater, updates } = fixture();
+  const checking = Promise.withResolvers<UpdateCheckResult | null>();
+  const download = Promise.withResolvers<string[]>();
+  updater.checkForUpdates.mockReturnValueOnce(checking.promise);
+  updater.downloadUpdate.mockReturnValueOnce(download.promise);
+  // Switching channels starts an automatic check, which is still asking the feed.
+  updates.write("beta");
+  await vi.waitFor(() => expect(updater.checkForUpdates).toHaveBeenCalledTimes(1));
+  const answer = updates.checkNow();
+  checking.resolve({ isUpdateAvailable: true, updateInfo: { version: "1.1.0-beta.1" }, cancellationToken: { cancel: vi.fn() } } as unknown as UpdateCheckResult);
+  await expect(answer).resolves.toEqual({ state: "downloading", version: "1.1.0-beta.1" });
+  expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
+  download.resolve([]);
+});

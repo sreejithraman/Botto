@@ -103,7 +103,8 @@ export function useHeldFocus(
     if (!held.current) return;
     held.current = false;
     const active = document.activeElement;
-    if (active && active !== document.body) return;
+    // The person has moved on. (A control still disabled may hold focus until the browser drops it.)
+    if (active && active !== document.body && active !== control.current) return;
     const ready = control.current && !control.current.matches(":disabled") ? control.current : undefined;
     (ready ?? fallback?.current)?.focus();
   }, [busy]);

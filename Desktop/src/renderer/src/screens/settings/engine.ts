@@ -28,12 +28,17 @@ export function engineInUse(log: readonly string[]): EngineInUse | undefined {
 /** Whether the running engine isn't the one Settings now chooses, so a restart would change it. */
 export function restartChangesEngine(engine: Engine, inUse: EngineInUse | undefined): boolean {
   if (engine.state !== "running" || !inUse) return false;
-  const chosen = engine.executableOverride;
+  // The engine trims the saved path before running it.
+  const chosen = engine.executableOverride.trim();
   if (!chosen) return inUse.kind === "override";
   return inUse.kind !== "override" || !samePath(chosen, inUse.path);
 }
 
 /** A saved path against the one the engine ran, which expands a leading `~/` to the home folder. */
 function samePath(chosen: string, ran: string): boolean {
-  return chosen.startsWith("~/") ? ran.endsWith(chosen.slice(1)) && ran.startsWith("/") : chosen === ran;
+  if (!chosen.startsWith("~/")) return chosen === ran;
+  const rest = chosen.slice(1);
+  if (!ran.endsWith(rest)) return false;
+  // What's left must be a home folder, such as /Users/alice, not any folder that shares the tail.
+  return /^\/(?:Users|home)\/[^/]+$|^\/(?:var\/)?root$/u.test(ran.slice(0, ran.length - rest.length));
 }

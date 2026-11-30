@@ -31,5 +31,8 @@ describe("the engine in use", () => {
     const fromHome = { kind: "override", path: "/Users/alice/bin/t3" } as const;
     expect(restartChangesEngine(engine("~/bin/t3"), fromHome)).toBe(false);
     expect(restartChangesEngine(engine("~/other/t3"), fromHome)).toBe(true);
+    expect(restartChangesEngine(engine(" ~/bin/t3 "), fromHome)).toBe(false);
+    // A shared tail isn't the same file.
+    expect(restartChangesEngine(engine("~/bin/t3"), { kind: "override", path: "/opt/homebrew/bin/t3" })).toBe(true);
   });
 });

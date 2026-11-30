@@ -23,6 +23,8 @@ export function desktopUpdates(
   /** The version macOS has staged to install on Quit. */
   let staged: string | undefined;
   const ready = () => handedOver ?? staged;
+  /** The newest turn on the feed, until it knows what it found. */
+  let latest: { readonly channel: UpdateChannel; readonly found: Promise<UpdateCheck | undefined>; settled: boolean } | undefined;
   updater.autoDownload = false;
   updater.on("update-downloaded", ({ version }) => {
     // A download cancelled by a channel switch can still finish; it isn't handed to macOS.
@@ -50,17 +52,23 @@ export function desktopUpdates(
   function lookup(byPerson: boolean): Promise<UpdateCheck | undefined> {
     const channel = preferences.read();
     const found = Promise.withResolvers<UpdateCheck | undefined>();
+    const turn = { channel, found: found.promise, settled: false };
+    latest = turn;
+    found.promise.then(
+      () => (turn.settled = true),
+      () => (turn.settled = true),
+    );
     work = work.then(async () => {
       const waiting = ready();
       if (byPerson && waiting) return found.resolve({ state: "ready", version: waiting });
-      if (channel !== preferences.read()) return found.resolve(byPerson ? lookup(true) : undefined);
+      if (channel !== preferences.read()) return found.resolve(byPerson ? checkNow() : undefined);
       if ((!byPerson && !preferences.automaticChecks()) || betaHandoff) return found.resolve(undefined);
       updater.channel = channel === "beta" ? "beta" : "latest";
       updater.allowPrerelease = channel === "beta";
       // The channel setter enables downgrades even for a beta-to-stable switch.
       updater.allowDowngrade = false;
       const result = await updater.checkForUpdates();
-      if (preferences.read() !== channel) return found.resolve(byPerson ? lookup(true) : undefined);
+      if (preferences.read() !== channel) return found.resolve(byPerson ? checkNow() : undefined);
       if (!result?.isUpdateAvailable) return found.resolve({ state: "upToDate" });
       // Typed as always present, but a feed's metadata comes from outside.
       const version = (result.updateInfo as typeof result.updateInfo | undefined)?.version ?? "";
@@ -84,6 +92,21 @@ export function desktopUpdates(
     return found.promise;
   }
 
+  /**
+   * A check the person asked for, from Settings. It answers as soon as it
+   * knows, never after a download: what's downloading or waiting for Quit
+   * answers at once, and a turn already on its way for this channel is joined.
+   */
+  function checkNow(): Promise<UpdateCheck> {
+    const waiting = ready();
+    if (waiting) return Promise.resolve({ state: "ready", version: waiting });
+    if (downloading !== undefined) return Promise.resolve({ state: "downloading", version: downloading });
+    const queued = latest;
+    const answer = queued && !queued.settled && queued.channel === preferences.read() ? queued.found : lookup(true);
+    // An automatic turn that skipped, or one a channel switch overtook, leaves the person's question open.
+    return answer.then((result) => result ?? checkNow());
+  }
+
   function check(): void {
     lookup(false).catch(() => {});
   }
@@ -104,15 +127,6 @@ export function desktopUpdates(
       check();
     },
     check,
-    /**
-     * A check the person asked for, from Settings. What's already downloading
-     * or waiting for Quit answers at once, without queueing behind a download.
-     */
-    checkNow(): Promise<UpdateCheck> {
-      const waiting = ready();
-      if (waiting) return Promise.resolve({ state: "ready", version: waiting });
-      if (downloading !== undefined) return Promise.resolve({ state: "downloading", version: downloading });
-      return lookup(true).then((result) => result ?? { state: "upToDate" });
-    },
+    checkNow,
   };
 }

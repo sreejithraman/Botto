@@ -95,13 +95,20 @@ test("chooses a custom t3, restarts into it, then resets to the one Botto comes 
   // The system's file chooser, answered as the person would.
   const chooser = (answer: string | null) =>
     app.evaluate(({ dialog }, path) => {
-      dialog.showOpenDialog = (async () => ({ canceled: path === null, filePaths: path === null ? [] : [path] })) as typeof dialog.showOpenDialog;
+      const shown = globalThis as { choosersShown?: number };
+      dialog.showOpenDialog = (async () => {
+        shown.choosersShown = (shown.choosersShown ?? 0) + 1;
+        return { canceled: path === null, filePaths: path === null ? [] : [path] };
+      }) as typeof dialog.showOpenDialog;
     }, answer);
+  const choosersShown = () => app.evaluate(() => (globalThis as { choosersShown?: number }).choosersShown ?? 0);
 
   // Cancelling changes nothing.
   await chooser(null);
   await tabTo(page, choose);
   await page.keyboard.press("Enter");
+  await expect.poll(choosersShown).toBe(1);
+  await expect(choose).toBeEnabled();
   await expect(engine).toContainText("None. Botto runs the engine it comes with");
   await expect(choose).toBeFocused();
 
@@ -336,8 +343,16 @@ test("refuses a tunnel that isn't an HTTPS origin, with the fix, and saves one t
   expect(await withFake(app, (fake) => fake.pairingTunnel())).toBe("https://botto.example.com");
   await shootBoth(page, connection, testInfo, "settings-connection-saved");
 
+  // A removal the host refuses keeps the saved address in the field, and says why.
+  const remove = connection.getByRole("button", { name: "Remove" });
+  await withFake(app, (fake) => fake.failNext("setPairingTunnel", { code: "failed", message: "Botto couldn’t save its settings." }));
+  await tabTo(page, remove);
+  await page.keyboard.press("Enter");
+  await expect(field).toHaveAccessibleDescription(/^Botto couldn’t save its settings\./u);
+  await expect(field).toHaveValue("https://botto.example.com");
+
   // Remove takes it away again.
-  await tabTo(page, connection.getByRole("button", { name: "Remove" }));
+  await tabTo(page, remove);
   await page.keyboard.press("Enter");
   await expect(field).toHaveValue("");
   expect(await withFake(app, (fake) => fake.pairingTunnel())).toBe("");
