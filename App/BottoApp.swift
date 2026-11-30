@@ -1,4 +1,5 @@
 import SwiftUI
+import BottoCore
 
 @main struct BottoApp: App {
     @UIApplicationDelegateAdaptor(PushNotificationBridge.self) private var pushBridge
@@ -9,6 +10,8 @@ import SwiftUI
                 DeveloperLaunchView()
             } else if ProcessInfo.processInfo.arguments.contains("--bot-motion-lab") {
                 BotMotionPrototype()
+            } else if ProcessInfo.processInfo.arguments.contains("--first-run-preview") {
+                FirstRunPreview()
             } else {
                 BottoWorkspace()
             }
@@ -21,6 +24,14 @@ import SwiftUI
 }
 
 #if DEBUG
+/// Setup's name and look page for a fresh bot, offline and unsaved, to inspect its layout.
+private struct FirstRunPreview: View {
+    @State private var store = AppStore(persistence: .init(load: { nil }, save: { _ in }, remove: {}))
+    var body: some View {
+        T3FirstBotPage(store: store, bot: BotProfile(id: "first-run-preview", name: "Pip"), onSettings: {})
+    }
+}
+
 private struct DeveloperLaunchView: View {
     @State private var showsApp = false
 

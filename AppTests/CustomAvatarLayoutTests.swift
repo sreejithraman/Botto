@@ -37,7 +37,7 @@ struct CustomAvatarLayoutTests {
         let firstID = try #require(failure.requests.first?.instanceID)
         let resumedID = try #require(failure.requests.dropFirst().first?.instanceID)
         #expect(firstID != resumedID)
-        #expect(failure.requests.dropFirst().first?.motion == .idle)
+        #expect(failure.requests.dropFirst().first?.state == .working)
         #expect(failure.releases == [firstID], "The failed instance retires before replacement playback.")
         playback.cancel()
         await playback.value
@@ -120,7 +120,7 @@ struct CustomAvatarLayoutTests {
         let safe = try await BotAvatarRenderCache.shared.prepare(fallback)
         var preparations: [String] = []
         var rendered: [String] = []
-        let model = BotAvatarRenderModel(prepareAsset: { geometry in
+        let model = BotAvatarRenderModel(prepareAsset: { geometry, _ in
             preparations.append(geometry.id)
             if preparations.count == 1 { throw failure }
             return geometry == custom ? ready : safe
@@ -142,7 +142,7 @@ struct CustomAvatarLayoutTests {
         let ready = BotAvatarNativeAsset(try await BotAvatarEngine.shared.prepare(custom))
         let gate = PreparationGate(ready: ready)
         var frames = 0
-        let model = BotAvatarRenderModel(prepareAsset: { try await gate.prepare($0) }, renderFrame: { _, _ in
+        let model = BotAvatarRenderModel(prepareAsset: { geometry, _ in try await gate.prepare(geometry) }, renderFrame: { _, _ in
             frames += 1
             throw CancellationError()
         }, releaseInstance: { _ in })
@@ -176,7 +176,7 @@ struct CustomAvatarLayoutTests {
         let safe = try await BotAvatarRenderCache.shared.prepare(fallback)
         var preparations: [String] = []
         var rendered: [String] = []
-        let model = BotAvatarRenderModel(prepareAsset: { geometry in
+        let model = BotAvatarRenderModel(prepareAsset: { geometry, _ in
             preparations.append(geometry.id)
             if geometry == fallback { return safe }
             if invalid { throw BotAvatarEngineError.invalidDefinition(["Rejected by canonical validator"]) }
@@ -240,15 +240,13 @@ struct CustomAvatarLayoutTests {
         let clock = Task { await model.runClock(presentation: presentation, still: false) }
         await waitWhile { model.date == previousDate }
         #expect(model.date > previousDate)
-        let reaction = BotCharacterFrame.resolve(elapsed: model.date.timeIntervalSince(presentation.enteredAt), activity: .finished)
-        #expect(reaction.tuck < 1 && reaction.lift < 0, "The verified reaction progresses before an engine frame arrives.")
         clock.cancel()
         let runtimeID = gate.lastOptions?.instanceID
         model.updatePresentation(.init(activity: .working, enteredAt: .now))
         gate.complete(turned)
         await gate.nextRequest()
         #expect(gate.lastOptions?.instanceID == runtimeID)
-        #expect(gate.lastOptions?.motion == .idle)
+        #expect(gate.lastOptions?.state == .working)
         changing.cancel()
         gate.complete(turned)
         await changing.value; await clock.value

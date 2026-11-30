@@ -34,20 +34,21 @@ struct BotMotionPrototype: View {
     @State private var experiment = BotMotionExperiment()
     @State private var forceStill = false
     @State private var avatarSize = 88.0
+    @State private var texture = BotAvatarTexture.flat
     @State private var inApp = false
     @State private var demo = AppStore(
         service: DemoBotService(),
         persistence: ConnectionPersistence(load: { nil }, save: { _ in }, remove: {})
     )
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    private let bots = [
-        BotProfile(id: "motion-milo", name: "Milo", preview: "A little company for your day.",
-                   look: BotLook(shape: "bot", color: "#8b5cf6")),
-        BotProfile(id: "motion-scout", name: "Scout", preview: "I've found a few things you'll like.",
-                   look: BotLook(shape: "witch-hat", color: "#f59e0b")),
-        BotProfile(id: "motion-canvas", name: "Canvas", preview: "Ready to make something together?",
-                   look: BotLook(shape: "cloud", color: "#14b8a6"))
-    ]
+    private var bots: [BotProfile] {
+        [BotProfile(id: "motion-milo", name: "Milo", preview: "A little company for your day.",
+                    look: BotLook(shape: "bot", color: "#8b5cf6", texture: texture.rawValue)),
+         BotProfile(id: "motion-scout", name: "Scout", preview: "I've found a few things you'll like.",
+                    look: BotLook(shape: "witch-hat", color: "#f8a01c", texture: texture.rawValue)),
+         BotProfile(id: "motion-canvas", name: "Canvas", preview: "Ready to make something together?",
+                    look: BotLook(shape: "cloud", color: "#14b3a5", texture: texture.rawValue))]
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -117,6 +118,11 @@ struct BotMotionPrototype: View {
                         Text(experiment.activity.detail).font(.subheadline).foregroundStyle(.secondary)
                     }
                     .frame(minHeight: 84, alignment: .topLeading)
+                    Picker("Texture", selection: $texture) {
+                        ForEach(BotAvatarTexture.allCases, id: \.self) { Text($0.name).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("playground-texture")
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Text("Avatar size").font(.subheadline)
@@ -147,13 +153,18 @@ struct BotMotionPrototype: View {
                         }.padding(16).background(BottoTheme.surface, in: RoundedRectangle(cornerRadius: 18))
                     }
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Every shape · 48 pt").font(.caption).foregroundStyle(.secondary)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 56))], spacing: 18) {
-                            ForEach(BotLook.catalog.map(\.id), id: \.self) { shape in
+                        Text("Every shape · 56 pt list row and 30 pt header · \(texture.name)")
+                            .font(.caption).foregroundStyle(.secondary)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 96))], spacing: 18) {
+                            ForEach(BotLook.catalog, id: \.id) { entry in
+                                let profile = BotProfile(id: "motion-\(entry.id)", name: entry.name,
+                                    look: BotLook(shape: entry.id, definition: entry.definition, color: entry.color, texture: texture.rawValue))
                                 VStack(spacing: 6) {
-                                    BotAvatar(profile: BotProfile(id: "motion-\(shape)", name: shape,
-                                              look: BotLook(shape: shape, color: "#8b5cf6")), size: 48)
-                                    Text(shape.capitalized).font(.caption2)
+                                    HStack(alignment: .bottom, spacing: 6) {
+                                        BotAvatar(profile: profile, size: 56)
+                                        BotAvatar(profile: profile, size: 30)
+                                    }
+                                    Text(entry.name).font(.caption2)
                                 }
                             }
                         }

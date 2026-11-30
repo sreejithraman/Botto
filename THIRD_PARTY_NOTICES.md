@@ -71,6 +71,10 @@ Inter Project Authors, under the SIL Open Font License 1.1. The app bundles the 
 network. The complete license is in [LICENSES/Allo.txt](LICENSES/Allo.txt) and ships inside the
 app as `Contents/Resources/licenses/Allo.txt`.
 
+Botto for iPhone and iPad sets its look picker and setup text in the same unmodified
+`AlloVariable.woff2` and registers it from the app itself, never the network. The same
+[LICENSES/Allo.txt](LICENSES/Allo.txt) ships inside that app.
+
 Inline Mermaid diagrams use the bundled official **Pele 1.9.0** distribution,
 upstream commit `e7f092a4de147cc32210913c20e36eaa5fcd0ef1`.
 [Pele](https://github.com/obsidianmd/pele) is copyright (c) 2026 kepano, under

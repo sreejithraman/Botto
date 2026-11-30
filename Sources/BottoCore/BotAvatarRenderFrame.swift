@@ -84,6 +84,8 @@ nonisolated public struct BotAvatarFrameOptions: Codable, Equatable, Sendable {
     public var state: State?
     public var mood: Mood?
     public var stateAge: Double?
+    /// The body colour, `#rrggbb`. The engine derives the ribbons' colours from it.
+    public var color: String?
     public struct View: Codable, Equatable, Sendable {
         public var yaw: Double
         public var pitch: Double
@@ -106,8 +108,8 @@ nonisolated public struct BotAvatarFrameOptions: Codable, Equatable, Sendable {
 
     public init(time: Double = 0, motion: Motion = .idle, reducedMotion: Bool = false, depth: Double = 6,
                 view: View? = nil, gaze: Gaze? = nil, instanceID: String? = nil, now: Double? = nil,
-                state: State? = nil, mood: Mood? = nil, stateAge: Double? = nil) {
-        self.state = state; self.mood = mood; self.stateAge = stateAge
+                state: State? = nil, mood: Mood? = nil, stateAge: Double? = nil, color: String? = nil) {
+        self.state = state; self.mood = mood; self.stateAge = stateAge; self.color = color
         self.time = time; self.motion = motion; self.reducedMotion = reducedMotion; self.depth = depth
         self.view = view; self.gaze = gaze; self.instanceID = instanceID; self.now = now
     }

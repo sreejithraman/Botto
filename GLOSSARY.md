@@ -41,7 +41,7 @@ An artifact provided to a Space or mentioned without a delivery or generation si
 The visible name of the bot.
 
 **Shared avatar**
-The bot's saved appearance across its paired clients.
+The bot's saved look across its paired clients.
 
 **Notification pairing**
 Authorization for one device to receive alerts for a saved workspace.
@@ -50,19 +50,35 @@ Authorization for one device to receive alerts for a saved workspace.
 A provider registration used to deliver alerts for a notification pairing.
 
 **Drawn face**:
-An avatar described by a shape or generated recipe and a color, rather than a
-saved image.
+An avatar drawn from a look rather than a saved image.
 _Avoid_: Uploaded picture
 
-**Shape family**:
-The recognizable silhouette category of a drawn face, independent of its exact
-contour, eyes, motion, or color shade.
-_Avoid_: Exact drawing
+**Look**:
+Everything a bot's drawn face is made of: its shape, color, texture and resting
+mood. A look is chosen or rolled, then saved, so every client shows the same
+face; nothing about it is derived from the bot's name.
+_Avoid_: Appearance, avatar settings
+
+**Shape**:
+The silhouette a bot's face is drawn from: one of Botto's catalog of characters,
+such as Bot, Cat or Jellyfish, or a bot-specific custom character.
+_Avoid_: Shape family, preset
+
+**Texture**:
+The finish a bot's body is drawn in: flat, fluffy, glass, sticker or neon. A
+client that can't draw a texture draws the same look flat.
+_Avoid_: Material, skin
+
+**Surprise me**:
+Rolling a new random look and saving it at once. It never repeats the current
+shape and can keep the shape, color or texture.
+_Avoid_: Randomize, shuffle
 
 **Activity cue**:
-A symbol or prop shown with a bot's avatar to convey its current activity,
-need for attention, or availability. Examples include the question mark,
-lightbulb, wrench, sleeping z marks, no-signal symbol, and error mark.
+What a bot's avatar shows to convey its current activity, need for attention,
+or availability. Some replace the body for a moment, such as the thinking dots
+or the question mark; others are props beside the face, such as the wrench,
+sleeping z marks, no-signal symbol and error mark.
 _Avoid_: Accessory, activity badge, decoration
 
 **Work phase**:
@@ -76,5 +92,5 @@ _Avoid_: Finished state
 
 **Turn reaction**:
 A brief avatar response to a verified outcome of one bot turn, such as a
-completion celebration or a surprised error response.
+completion celebration or an error mark held until the next activity.
 _Avoid_: Permanent outcome state

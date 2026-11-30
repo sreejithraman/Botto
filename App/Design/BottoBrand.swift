@@ -7,12 +7,13 @@ enum BottoBrand {
     struct Avatar: Identifiable, Sendable {
         let id: String
         let shape: String
-        let colorPreset: String
+        /// A swatch id from the catalog's palette.
+        let swatch: String
         let onboardingSize: CGFloat
         let onboardingRoll: Double
 
         var face: BotLook {
-            let color = BotAvatarColors.presets.first { $0.id == colorPreset }!
+            let color = BotLook.palette.first { $0.id == swatch }!
             return BotLook(shape: shape, definition: BotLook.entry(shape)?.definition, color: color.hex)
         }
 
@@ -22,9 +23,9 @@ enum BottoBrand {
         }
     }
 
-    static let squircle = Avatar(id: "squircle", shape: "bot", colorPreset: "orange", onboardingSize: 76, onboardingRoll: -6)
-    static let circle = Avatar(id: "circle", shape: "egg", colorPreset: "blue", onboardingSize: 60, onboardingRoll: 6)
-    static let drop = Avatar(id: "drop", shape: "flame", colorPreset: "purple", onboardingSize: 50, onboardingRoll: -3)
+    static let squircle = Avatar(id: "squircle", shape: "bot", swatch: "orange", onboardingSize: 76, onboardingRoll: -6)
+    static let circle = Avatar(id: "circle", shape: "egg", swatch: "blue", onboardingSize: 60, onboardingRoll: 6)
+    static let drop = Avatar(id: "drop", shape: "flame", swatch: "purple", onboardingSize: 50, onboardingRoll: -3)
 
     static let onboardingAvatars = [squircle, circle, drop]
 }

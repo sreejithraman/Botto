@@ -1,0 +1,144 @@
+import SwiftUI
+import Testing
+import UIKit
+import WebKit
+import BottoCore
+@testable import Botto
+
+/// As W21-D10 settled for the core material tests: skipped only where WebKit can't read a canvas back.
+private let canvasReadback = ConditionTrait.enabled("Canvas readback unavailable in this WKWebView host (plain-canvas control failed)") { @MainActor in
+    let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 320))
+    let result = try await web.callAsyncJavaScript("""
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 320;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return false;
+        ctx.fillRect(0, 0, 320, 320);
+        try { return ctx.getImageData(160, 160, 1, 1).data[3] === 255; }
+        catch (error) { if (error.name === 'InvalidStateError') return false; throw error; }
+        """, contentWorld: .page)
+    return try #require(result as? Bool)
+}
+
+@Suite(.serialized) @MainActor
+struct BotAvatarMaterialTests {
+    @Test func texturesMatchTheCatalog() throws {
+        let script = try #require(BotAvatarEngine.materialScriptURL)
+        let url = script.deletingLastPathComponent().appendingPathComponent("BottoAvatarCatalog.json")
+        let catalog = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let textures = try #require(catalog["textures"] as? [[String: Any]])
+        func texture(_ id: String) throws -> [String: Any] { try #require(textures.first { $0["id"] as? String == id }) }
+        #expect(textures.compactMap { $0["id"] as? String } == BotAvatarTexture.allCases.map(\.rawValue))
+        #expect(BotLook.textures == BotAvatarTexture.allCases.map(\.rawValue))
+        let neon = try #require(try texture("neon")["host"] as? [String: Any])
+        let body = try #require(neon["body"] as? [String: Any]), eyes = try #require(neon["eyes"] as? [String: Any])
+        #expect(body["mix"] as? String == BotAvatarFinish.neonBody && body["amount"] as? Double == BotAvatarFinish.neonBodyAmount)
+        #expect(eyes["mix"] as? String == "#ffffff" && eyes["amount"] as? Double == BotAvatarFinish.neonEyeAmount)
+        #expect(neon["glowUnit"] as? Double == BotAvatarFinish.unit)
+        #expect((neon["glow"] as? [[String: Double]])?.compactMap { $0["radius"] } == [0.8, 2.5])
+        let sticker = try texture("sticker")
+        let host = try #require(sticker["host"] as? [String: Any]), shadow = try #require(host["shadow"] as? [String: Any])
+        #expect(host["outline"] as? String == "#ffffff" && host["outlineUnit"] as? Double == BotAvatarFinish.unit)
+        #expect(shadow["y"] as? Double == 1.5 && shadow["blur"] as? Double == 1.5 && shadow["color"] as? String == "rgba(0,0,0,0.28)")
+        #expect((sticker["engine"] as? [String: Any])?["depth"] as? Double == 0 && BotAvatarTexture.sticker.depth == 0)
+    }
+
+    @Test func neonMixesPerChannelAndUnknownTexturesDrawFlat() {
+        // mix(#8b5cf6, #0b0d14, 0.8): 139 + (11 − 139)·0.8 = 36.6 → 0x25, and so on.
+        #expect(BotAvatarFinish.mix("#8b5cf6", "#0b0d14", 0.8) == "#251d41")
+        #expect(BotAvatarFinish(texture: .neon, color: "#8b5cf6").body == "#251d41")
+        #expect(BotAvatarFinish(texture: .flat, color: "#8b5cf6").body == "#8b5cf6")
+        var look = testLook(shape: "bot")
+        for stored in ["pixel", "holo", "", "FLUFFY"] {
+            look.texture = stored
+            #expect(BotAvatarTexture(look) == .flat)
+        }
+        look.texture = nil
+        #expect(BotAvatarTexture(look) == .flat)
+        look.texture = "glass"
+        #expect(BotAvatarTexture(look) == .glass && BotAvatarTexture(look).isMaterial)
+    }
+
+    @Test func stickerDrawsAWhiteEdgeOutsideTheBody() async throws {
+        let geometry = BotLook.definition(for: "bot")
+        let asset = try await BotAvatarRenderCache.shared.prepare(geometry, depth: 0)
+        let frame = try await BotAvatarEngine.shared.frame(geometry, options: .init(reducedMotion: true, depth: 0))
+        let plain = try pixels(BotAvatarCanvas(asset: asset, frame: frame, color: "#1f7cf2"))
+        let sticker = try pixels(BotAvatarCanvas(asset: asset, frame: frame, color: "#1f7cf2", outline: true))
+        var edge = 0
+        for offset in stride(from: 0, to: plain.count, by: 4) where plain[offset + 3] == 0 && sticker[offset + 3] > 200 {
+            if (0..<3).allSatisfy({ sticker[offset + $0] > 240 }) { edge += 1 }
+        }
+        #expect(edge > 200, "A white edge surrounds the sticker's body")
+        let depth6 = try await BotAvatarRenderCache.shared.prepare(geometry)
+        #expect(depth6.source.key != asset.source.key, "Depth 0 is prepared apart from the bundled depth")
+    }
+
+    @Test func atMostTwoLiveMaterialFacesPlay() {
+        let slots = BotAvatarLiveMaterialSlots()
+        let ids = (0..<3).map { _ in UUID() }
+        #expect(slots.claim(ids[0]) && slots.claim(ids[1]))
+        #expect(!slots.claim(ids[2]))
+        #expect(slots.claim(ids[0]), "A holder keeps its slot")
+        slots.release(ids[0])
+        #expect(slots.claim(ids[2]))
+    }
+
+    @Test(canvasReadback) func materialStillsRenderOnceAndComeFromTheCache() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let renderer = BotAvatarMaterialRenderer(directory: directory)
+        for texture in [BotAvatarTexture.fluffy, .glass] {
+            let request = BotAvatarMaterialStill(definition: BotLook.definition(for: "bear"), color: "#a8693f",
+                                                 texture: texture, state: .idle, mood: .neutral, points: 64, scale: 3)
+            #expect(renderer.cached(request) == nil)
+            let image = try #require(await renderer.still(request), "\(texture) still")
+            let cg = try #require(image.cgImage)
+            #expect(cg.width == 192 && cg.height == 192 && image.size == CGSize(width: 64, height: 64))
+            if let png = image.pngData() { Attachment.record(png, named: "bear-\(texture.rawValue)-64pt.png") }
+            // Fur is opaque; glass lets the ground through, but never vanishes.
+            let center = try alpha(of: cg, x: 96, y: 110), corner = try alpha(of: cg, x: 2, y: 2)
+            #expect(center > (texture == .fluffy ? 200 : 40), "\(texture): the bear's body covers the middle of its still")
+            #expect(corner == 0, "\(texture): the still is transparent around the face")
+            #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent("\(request.key).png").path))
+            let fresh = BotAvatarMaterialRenderer(directory: directory)
+            #expect(fresh.cached(request) != nil, "A still drawn once is read from disk")
+        }
+    }
+
+    @Test func requestsDifferByEverythingTheyDraw() {
+        let base = BotAvatarMaterialStill(definition: BotLook.definition(for: "bot"), color: "#8b5cf6", texture: .fluffy,
+                                          state: .idle, mood: .neutral, points: 64, scale: 3)
+        let variants = [
+            BotAvatarMaterialStill(definition: BotLook.definition(for: "cat"), color: "#8b5cf6", texture: .fluffy, state: .idle, mood: .neutral, points: 64, scale: 3),
+            BotAvatarMaterialStill(definition: base.definition, color: "#1f7cf2", texture: .fluffy, state: .idle, mood: .neutral, points: 64, scale: 3),
+            BotAvatarMaterialStill(definition: base.definition, color: "#8b5cf6", texture: .glass, state: .idle, mood: .neutral, points: 64, scale: 3),
+            BotAvatarMaterialStill(definition: base.definition, color: "#8b5cf6", texture: .fluffy, state: .thinking, mood: .neutral, points: 64, scale: 3),
+            BotAvatarMaterialStill(definition: base.definition, color: "#8b5cf6", texture: .fluffy, state: .idle, mood: .happy, points: 64, scale: 3),
+            BotAvatarMaterialStill(definition: base.definition, color: "#8b5cf6", texture: .fluffy, state: .idle, mood: .neutral, points: 28, scale: 3),
+        ]
+        #expect(Set(variants.map(\.key) + [base.key]).count == variants.count + 1)
+    }
+
+    private func pixels(_ view: some View, size: CGFloat = 96) throws -> [UInt8] {
+        let renderer = ImageRenderer(content: view.frame(width: size, height: size))
+        renderer.scale = 2
+        let image = try #require(renderer.cgImage)
+        return try bytes(of: image)
+    }
+
+    private func bytes(of image: CGImage) throws -> [UInt8] {
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        try bytes.withUnsafeMutableBytes { buffer in
+            let context = try #require(CGContext(data: buffer.baseAddress, width: image.width, height: image.height,
+                bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        return bytes
+    }
+
+    private func alpha(of image: CGImage, x: Int, y: Int) throws -> UInt8 {
+        try bytes(of: image)[(y * image.width + x) * 4 + 3]
+    }
+}

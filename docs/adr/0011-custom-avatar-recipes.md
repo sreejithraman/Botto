@@ -4,7 +4,19 @@ status: accepted
 
 # Store custom drawn faces as shape recipes
 
-## Update
+## Update: look v2
+
+[ADR 0017](0017-botto-looks.md) moves the stored face to `look` in `bot.json`.
+A `botto-path:1:` recipe migrates into `look.definition` with `shape: "custom"`,
+and every look write also writes the drawn definition's recipe to
+`avatar.shape` as a mirror for older clients. The ten premade Hermes-family
+definitions below are gone, replaced by Botto's catalog. The engine is now
+`open-bot-avatar` 0.5.2, and the native painter draws its ribbons, state marks
+and filled eyes; the narrow native adapters for sleeping eyes and one-shot
+outcomes gave way to the engine's own states. Fluffy and glass are drawn as
+[ADR 0018](0018-ios-material-renderer.md) describes.
+
+## Update: T3 Code
 
 In November 2026 Botto moved to T3 Code. Avatar generation had no screen and was
 removed, together with its Hermes `llm.oneshot` path. T3 hosts serve no avatar

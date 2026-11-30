@@ -1,8 +1,13 @@
 ---
-status: accepted
+status: superseded by ADR 0017
 ---
 
 # Share avatar identity with Botto's own rendering
+
+> Superseded in November 2026 by [ADR 0017](0017-botto-looks.md). Botto no
+> longer shares Hermes shape families, palette or automatic rules; looks come
+> from Botto's own catalog, and existing faces migrate to look v2. Kept as
+> history.
 
 The rendering implementation below was extended by
 [ADR 0011](0011-custom-avatar-recipes.md): all drawn faces now use the pinned

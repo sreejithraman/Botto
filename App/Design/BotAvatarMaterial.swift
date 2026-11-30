@@ -1,0 +1,404 @@
+import CryptoKit
+import SwiftUI
+import WebKit
+import BottoCore
+
+/// A look's texture as this device draws it (ADR 0018). Unknown or unsupported textures draw flat
+/// without changing the stored look.
+enum BotAvatarTexture: String, CaseIterable {
+    case flat, fluffy, glass, sticker, neon
+
+    init(_ look: BotLook?) {
+        self = look?.texture.flatMap(Self.init(rawValue:)) ?? .flat
+    }
+
+    /// Fluffy and glass are the engine's WebGL2 materials; the rest are drawn natively.
+    var isMaterial: Bool { self == .fluffy || self == .glass }
+    /// Sticker is a die-cut: no depth.
+    var depth: Double { self == .sticker ? 0 : 6 }
+
+    var name: String {
+        switch self {
+        case .flat: String(localized: "Flat")
+        case .fluffy: String(localized: "Fluffy")
+        case .glass: String(localized: "Glass")
+        case .sticker: String(localized: "Sticker")
+        case .neon: String(localized: "Neon")
+        }
+    }
+}
+
+/// The host treatments for the native textures, with the catalog's constants
+/// (`textures[].host` in `BottoAvatarCatalog.json`). `u` is one edge unit: the avatar's size × 0.025.
+struct BotAvatarFinish: Equatable {
+    var body: String
+    var eyes: Color?
+    var outline = false
+
+    static let unit = 0.025
+    static let neonBody = "#0b0d14", neonBodyAmount = 0.8, neonEyeAmount = 0.35
+    static let stickerShadow = Color.black.opacity(0.28)
+
+    init(texture: BotAvatarTexture, color: String) {
+        switch texture {
+        case .neon:
+            body = Self.mix(color, Self.neonBody, Self.neonBodyAmount)
+            eyes = Color(botHex: Self.mix(color, "#ffffff", Self.neonEyeAmount))
+        case .sticker:
+            body = color
+            outline = true
+        default:
+            body = color
+        }
+    }
+
+    /// Per-channel sRGB byte interpolation, `a + (b − a)·t`, rounded, as the catalog defines `mix`.
+    static func mix(_ a: String, _ b: String, _ t: Double) -> String {
+        func channels(_ hex: String) -> [Double]? {
+            let value = hex.trimmingCharacters(in: .whitespaces)
+            guard value.count == 7, value.first == "#", let rgb = UInt32(value.dropFirst(), radix: 16) else { return nil }
+            return [Double((rgb >> 16) & 0xff), Double((rgb >> 8) & 0xff), Double(rgb & 0xff)]
+        }
+        guard let x = channels(a), let y = channels(b) else { return a }
+        return "#" + zip(x, y).map { String(format: "%02x", Int(($0 + ($1 - $0) * t).rounded())) }.joined()
+    }
+}
+
+extension View {
+    /// Sticker's soft shadow and neon's glow, drawn around the whole face.
+    @ViewBuilder func botAvatarFinish(_ texture: BotAvatarTexture, color: String, size: CGFloat) -> some View {
+        let u = size * BotAvatarFinish.unit
+        switch texture {
+        case .sticker:
+            // CSS blur radii are two standard deviations; SwiftUI's radius is about one.
+            shadow(color: BotAvatarFinish.stickerShadow, radius: u * 0.75, x: 0, y: u * 1.5)
+        case .neon:
+            let glow = Color(botHex: color) ?? .purple
+            shadow(color: glow, radius: u * 0.4).shadow(color: glow, radius: u * 1.25)
+        default:
+            self
+        }
+    }
+}
+
+/// What a material still shows. Equal requests share one cached image.
+struct BotAvatarMaterialStill: Equatable, Sendable {
+    let definition: BotAvatarGeometry
+    let color: String
+    let texture: BotAvatarTexture
+    let state: BotAvatarFrameOptions.State
+    let mood: BotAvatarFrameOptions.Mood
+    let points: Double
+    let scale: Double
+
+    var key: String {
+        let text = [definition.json, color, texture.rawValue, state.rawValue, mood.rawValue,
+                    String(Int((points * scale).rounded()))].joined(separator: "|")
+        return SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    fileprivate var input: [String: Any] {
+        ["definition": definition.json, "color": color, "texture": texture.rawValue,
+         "state": state.rawValue, "mood": mood.rawValue, "size": points, "scale": scale]
+    }
+}
+
+/// One hidden `WKWebView` that runs the unmodified engine's material bundle and answers with PNG
+/// stills of fluffy and glass faces (ADR 0018). It loads no network content and allows no
+/// navigation. A still that fails or takes longer than two seconds is drawn flat, and is tried
+/// again once on a later appearance.
+@MainActor final class BotAvatarMaterialRenderer: NSObject, WKNavigationDelegate {
+    static let shared = BotAvatarMaterialRenderer()
+    static let world = WKContentWorld.world(name: "BottoAvatarMaterial")
+    static let timeout: Duration = .seconds(2)
+
+    private let memory = NSCache<NSString, UIImage>()
+    private let directory: URL?
+    private var pending: [String: Task<UIImage?, Never>] = [:]
+    private var failures: [String: Int] = [:]
+    private var web: WKWebView?
+    private var ready: Task<WKWebView?, Never>?
+    private var navigated = false
+
+    init(directory: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("AvatarStills", isDirectory: true)) {
+        self.directory = directory
+        memory.countLimit = 256
+        super.init()
+    }
+
+    /// A still already drawn, from memory or disk, without starting any work.
+    func cached(_ request: BotAvatarMaterialStill) -> UIImage? {
+        let key = request.key
+        if let image = memory.object(forKey: key as NSString) { return image }
+        guard let url = directory?.appendingPathComponent("\(key).png"),
+              let data = try? Data(contentsOf: url), let image = UIImage(data: data, scale: request.scale) else { return nil }
+        memory.setObject(image, forKey: key as NSString)
+        return image
+    }
+
+    /// The still for `request`, or nil when it can't be drawn now (draw flat instead).
+    func still(_ request: BotAvatarMaterialStill) async -> UIImage? {
+        if let image = cached(request) { return image }
+        let key = request.key
+        guard failures[key, default: 0] < 2 else { return nil }
+        if let task = pending[key] { return await task.value }
+        let task = Task { await render(request) }
+        pending[key] = task
+        let image = await task.value
+        pending[key] = nil
+        if let image {
+            failures[key] = nil
+            memory.setObject(image, forKey: key as NSString)
+            store(image, key: key)
+        } else {
+            failures[key, default: 0] += 1
+        }
+        return image
+    }
+
+    private func render(_ request: BotAvatarMaterialStill) async -> UIImage? {
+        guard let web = await renderer() else { return nil }
+        // WebKit doesn't stop a script for a cancelled task, so whichever finishes first answers.
+        let base64: String? = await withCheckedContinuation { continuation in
+            let answer = FirstAnswer(continuation)
+            Task { @MainActor in
+                let value = try? await web.callAsyncJavaScript("""
+                    const value = JSON.parse(JSON.stringify(input));
+                    value.definition = JSON.parse(value.definition);
+                    return await BottoAvatarMaterial.render(value);
+                    """, arguments: ["input": request.input], in: nil, contentWorld: Self.world)
+                answer.give(value as? String)
+            }
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: Self.timeout)
+                if answer.give(nil) { self?.reset() }
+            }
+        }
+        guard let base64, let data = Data(base64Encoded: base64) else { return nil }
+        return UIImage(data: data, scale: request.scale)
+    }
+
+    /// Resumes once, with the first value given.
+    @MainActor private final class FirstAnswer {
+        private var continuation: CheckedContinuation<String?, Never>?
+        init(_ continuation: CheckedContinuation<String?, Never>) { self.continuation = continuation }
+        /// True when this value was the answer.
+        @discardableResult func give(_ value: String?) -> Bool {
+            guard let continuation else { return false }
+            self.continuation = nil
+            continuation.resume(returning: value)
+            return true
+        }
+    }
+
+    private func store(_ image: UIImage, key: String) {
+        guard let directory, let data = image.pngData() else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? data.write(to: directory.appendingPathComponent("\(key).png"), options: .atomic)
+    }
+
+    private func renderer() async -> WKWebView? {
+        if let ready { return await ready.value }
+        let task = Task { @MainActor () -> WKWebView? in
+            guard let view = Self.makeWebView(live: false, delegate: self) else { return nil }
+            navigated = false
+            web = view
+            view.loadHTMLString(Self.page, baseURL: nil)
+            for _ in 0..<100 where view.isLoading || !navigated {
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            return view.isLoading ? nil : view
+        }
+        ready = task
+        let view = await task.value
+        if view == nil { reset() }
+        return view
+    }
+
+    private func reset() {
+        web?.stopLoading()
+        web = nil
+        ready = nil
+    }
+
+    // MARK: Isolation
+
+    static let page = """
+        <!doctype html><meta charset="utf-8">\
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'">\
+        <meta name="viewport" content="width=device-width,initial-scale=1">\
+        <style>html,body{margin:0;background:transparent;overflow:hidden}</style><body></body>
+        """
+
+    /// A web view that runs only the bundled engine, in its own content world.
+    static func makeWebView(live: Bool, delegate: WKNavigationDelegate) -> WKWebView? {
+        guard let url = BotAvatarEngine.materialScriptURL,
+              let script = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.suppressesIncrementalRendering = false
+        configuration.allowsInlineMediaPlayback = false
+        configuration.mediaTypesRequiringUserActionForPlayback = .all
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        // A hidden renderer gets no display frames, so its single frame wait runs on a timer.
+        let clock = live ? "" : """
+            window.requestAnimationFrame = fn => setTimeout(() => fn(performance.now()), 0);
+            window.cancelAnimationFrame = clearTimeout;
+            Object.defineProperty(document, 'hidden', {value: false});
+            """
+        configuration.userContentController.addUserScript(WKUserScript(source: clock + script,
+            injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: world))
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: configuration)
+        view.navigationDelegate = delegate
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        view.scrollView.backgroundColor = .clear
+        view.scrollView.isScrollEnabled = false
+        view.scrollView.contentInsetAdjustmentBehavior = .never
+        view.isUserInteractionEnabled = false
+        view.isInspectable = false
+        view.accessibilityElementsHidden = true
+        return view
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+        // Only the renderer's own blank page loads; nothing navigates anywhere.
+        guard !navigated, navigationAction.request.url?.absoluteString == "about:blank" else { return .cancel }
+        return .allow
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        navigated = true
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        reset()
+    }
+}
+
+/// At most two live material faces play at once (ADR 0018); every other material face is a still.
+@MainActor final class BotAvatarLiveMaterialSlots {
+    static let shared = BotAvatarLiveMaterialSlots()
+    static let limit = 2
+    private var holders: [UUID] = []
+
+    func claim(_ id: UUID) -> Bool {
+        if holders.contains(id) { return true }
+        guard holders.count < Self.limit else { return false }
+        holders.append(id)
+        return true
+    }
+
+    func release(_ id: UUID) { holders.removeAll { $0 == id } }
+}
+
+/// A visible, transparent web view that plays a fluffy or glass face with the unmodified engine.
+struct BotAvatarLiveMaterial: UIViewRepresentable {
+    let definition: BotAvatarGeometry
+    let color: String
+    let texture: BotAvatarTexture
+    let state: BotAvatarFrameOptions.State
+    let mood: BotAvatarFrameOptions.Mood
+    var onFailure: () -> Void = {}
+
+    private var input: [String: Any] {
+        ["definition": definition.json, "color": color, "texture": texture.rawValue,
+         "state": state.rawValue, "mood": mood.rawValue]
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UIView {
+        let host = UIView()
+        host.isUserInteractionEnabled = false
+        host.backgroundColor = .clear
+        context.coordinator.onFailure = onFailure
+        guard let web = BotAvatarMaterialRenderer.makeWebView(live: true, delegate: context.coordinator) else {
+            DispatchQueue.main.async(execute: onFailure)
+            return host
+        }
+        web.frame = host.bounds
+        web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        host.addSubview(web)
+        context.coordinator.web = web
+        context.coordinator.input = input
+        web.loadHTMLString(BotAvatarMaterialRenderer.page, baseURL: nil)
+        return host
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.onFailure = onFailure
+        context.coordinator.update(input)
+    }
+
+    static func dismantleUIView(_ view: UIView, coordinator: Coordinator) {
+        coordinator.destroy()
+    }
+
+    @MainActor final class Coordinator: NSObject, WKNavigationDelegate {
+        weak var web: WKWebView?
+        var input: [String: Any] = [:]
+        var onFailure: () -> Void = {}
+        private var mounted = false
+        private var navigated = false
+        private var sent = ""
+
+        func update(_ next: [String: Any]) {
+            input = next
+            guard mounted, let web else { return }
+            let key = Self.signature(next)
+            guard key != sent else { return }
+            sent = key
+            Task { _ = try? await web.callAsyncJavaScript("""
+                const value = JSON.parse(JSON.stringify(input));
+                value.definition = JSON.parse(value.definition);
+                window.bottoAvatar?.update(value);
+                """, arguments: ["input": next], in: nil, contentWorld: BotAvatarMaterialRenderer.world) }
+        }
+
+        func destroy() {
+            guard let web else { return }
+            Task { _ = try? await web.callAsyncJavaScript("window.bottoAvatar?.destroy(); window.bottoAvatar = null;",
+                                                           arguments: [:], in: nil, contentWorld: BotAvatarMaterialRenderer.world) }
+            web.navigationDelegate = nil
+            web.stopLoading()
+        }
+
+        private static func signature(_ input: [String: Any]) -> String {
+            ["definition", "color", "texture", "state", "mood"].map { "\(input[$0] ?? "")" }.joined(separator: "|")
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+            guard !navigated, navigationAction.request.url?.absoluteString == "about:blank" else { return .cancel }
+            return .allow
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            navigated = true
+            let initial = input
+            sent = Self.signature(initial)
+            Task {
+                do {
+                    _ = try await webView.callAsyncJavaScript("""
+                        const value = JSON.parse(JSON.stringify(input));
+                        value.definition = JSON.parse(value.definition);
+                        const host = document.body.appendChild(document.createElement('div'));
+                        host.style.cssText = 'position:fixed;inset:0';
+                        window.bottoAvatar = BottoAvatarMaterial.mount(host, value);
+                        """, arguments: ["input": initial], in: nil, contentWorld: BotAvatarMaterialRenderer.world)
+                    mounted = true
+                    if Self.signature(input) != sent { update(input) }
+                } catch {
+                    onFailure()
+                }
+            }
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            mounted = false
+            onFailure()
+        }
+    }
+}
