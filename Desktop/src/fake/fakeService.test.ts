@@ -570,7 +570,11 @@ describe("FakeBottoService engine", () => {
   it("refuses an action taken on an earlier opening of the Space (W3-F11)", async () => {
     const service = new FakeBottoService({ now });
     const first = await opened(service, "thread-garden");
-    await service.selectSpace("thread-lisbon");
+    const lisbon = await opened(service, "thread-lisbon");
+    // ADR 0003 (W9-F4): a request in a Space that isn't selected can't be answered, even with the current opening.
+    expect(
+      (await rejection(service.respondToRequest({ spaceId: "thread-garden", selection: lisbon, requestId: "request-trays", response: { kind: "choice", choiceId: "accept" } }))).code,
+    ).toBe("invalid");
     const again = await opened(service, "thread-garden");
     expect(again).not.toBe(first);
     const answer = { spaceId: "thread-garden", requestId: "request-trays", response: { kind: "choice", choiceId: "accept" } } as const;
