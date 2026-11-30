@@ -158,8 +158,13 @@ test("draws its text in the bundled Allo, from the app itself", async ({ page })
   expect(heading).toMatch(/^"Allo Display"/u);
   const body = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
   expect(body).toMatch(/^"Allo Text"/u);
-  // Counts and keyboard hints line their figures up.
-  for (const selector of [".b-count", ".b-kbd"]) {
+  // The two families are the one file at two roundnesses, so they draw differently.
+  const samples = page.locator("#type .gallery__face-sample");
+  await samples.first().scrollIntoViewIfNeeded();
+  const [display, text] = await Promise.all([samples.nth(0).screenshot(), samples.nth(1).screenshot()]);
+  expect(display.equals(text)).toBe(false);
+  // Counts, keyboard hints and row times line their figures up.
+  for (const selector of [".b-count", ".b-kbd", ".b-row__trailing"]) {
     expect(await page.locator(selector).first().evaluate((node) => getComputedStyle(node).fontVariantNumeric)).toBe("tabular-nums");
   }
 });

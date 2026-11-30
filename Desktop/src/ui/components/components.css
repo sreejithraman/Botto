@@ -835,6 +835,7 @@
   padding-top: 3px;
   color: var(--color-ink-tertiary);
   font: var(--type-caption);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Tiles */

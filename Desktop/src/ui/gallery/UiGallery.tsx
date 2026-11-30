@@ -60,7 +60,7 @@ export function UiGallery(): ReactNode {
       <main className="gallery" aria-label="Botto design system">
         <header className="gallery__header">
           <h1>Botto design system</h1>
-          <p>Direction A · Home: warm paper, action orange, SF Rounded. Tokens and components for every screen.</p>
+          <p>Direction A · Home: warm paper, action orange, Allo. Tokens and components for every screen.</p>
         </header>
         <Colors />
         <Type />
