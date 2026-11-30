@@ -74,6 +74,18 @@ test("opens from the app menu's Settings…, with ⌘, as its shortcut", async (
   await expect(page.getByRole("main", { name: "Settings" })).toBeVisible();
 });
 
+test("hears Settings… chosen while the window is still loading", async ({ app, page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  // Reload, then choose the item at once, before the new page's script runs. W26's shell test
+  // "hears an app-menu command sent while the window is still loading" pins the sender itself.
+  await app.evaluate(({ BrowserWindow, Menu }) => {
+    const window = BrowserWindow.getAllWindows().find((candidate) => candidate.webContents.getURL().startsWith("botto-app:"));
+    window?.webContents.reload();
+    Menu.getApplicationMenu()?.getMenuItemById("settings")?.click();
+  });
+  await expect(page.getByRole("main", { name: "Settings" })).toBeVisible();
+});
+
 test("chooses a custom t3, restarts into it, then resets to the one Botto comes with", async ({ app, page }, testInfo) => {
   const main = await openSettings(app, page);
   const engine = group(page, "Engine");
