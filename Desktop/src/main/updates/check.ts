@@ -121,17 +121,24 @@ export function desktopUpdates(
     // Turns run in order, so the earliest one for this channel answers first.
     const joined = [...unsettled].find((turn) => turn.channel === preferences.read());
     const answer = joined ? joined.found : lookup(true);
-    // An automatic turn that skipped, or one a channel switch overtook, leaves the person's question open.
-    const looked = answer.then((result) => result ?? checkNow());
     // A download any turn starts meanwhile answers at once, so no one waits behind it.
     const heard = Promise.withResolvers<UpdateCheck>();
+    let answered = false;
     const hear = () => {
       const news = known();
-      if (news) heard.resolve(news);
+      if (!news) return;
+      answered = true;
+      heard.resolve(news);
     };
+    // An automatic turn that skipped, or one a channel switch overtook, leaves the person's
+    // question open, unless a download has answered it: then nothing more is asked.
+    const looked = answer.then((result) => result ?? (answered ? heard.promise : checkNow()));
     asking.add(hear);
     looked.catch(() => {});
-    return Promise.race([looked, heard.promise]).finally(() => asking.delete(hear));
+    return Promise.race([looked, heard.promise]).finally(() => {
+      answered = true;
+      asking.delete(hear);
+    });
   }
 
   function check(): void {

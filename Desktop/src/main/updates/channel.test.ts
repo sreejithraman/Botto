@@ -229,3 +229,26 @@ it("answers a person when a download starts on a check their channel switch over
   await expect(answer).resolves.toEqual({ state: "downloading", version: "1.1.0" });
   download.resolve([]);
 });
+
+it("asks the feed nothing more for a person once they have their answer", async () => {
+  const { updater, prefs, updates } = fixture();
+  prefs.automaticChecks = () => false;
+  const checking = Promise.withResolvers<UpdateCheckResult | null>();
+  const download = Promise.withResolvers<string[]>();
+  updater.checkForUpdates.mockReturnValueOnce(checking.promise);
+  updater.downloadUpdate.mockReturnValueOnce(download.promise);
+  const first = updates.checkNow();
+  await vi.waitFor(() => expect(updater.checkForUpdates).toHaveBeenCalledTimes(1));
+  updates.write("beta");
+  const second = updates.checkNow();
+  updates.write("stable");
+  checking.resolve({ isUpdateAvailable: true, updateInfo: { version: "1.1.0" }, cancellationToken: { cancel: vi.fn() } } as unknown as UpdateCheckResult);
+  await expect(first).resolves.toEqual({ state: "downloading", version: "1.1.0" });
+  await expect(second).resolves.toEqual({ state: "downloading", version: "1.1.0" });
+  // Switching away cancels the download; the checks queued meanwhile skip, as automatic checks are off.
+  updates.write("beta");
+  download.reject(new Error("cancelled"));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
+  expect(updater.downloadUpdate).toHaveBeenCalledTimes(1);
+});
