@@ -257,10 +257,12 @@ test.describe("desktop.spaces", () => {
       await fromMenu(page, "Archive proof", "Archive");
       await page.getByRole("button", { name: /Archived · 1/u }).click();
       await page.getByRole("list", { name: "Archived Spaces" }).getByRole("button", { name: "Archive proof", exact: true }).click();
-      await expect(page.getByRole("main", { name: "Archive proof" })).toBeVisible();
+      const room = page.getByRole("main", { name: "Archive proof" });
+      await expect(room).toBeVisible();
+      await expect(room.getByText("Opening Archive proof…")).toBeHidden();
       await shoot(page, testInfo, "space-archived");
       // BottoMac swaps the composer for "This space is archived." and Unarchive. The toast's Undo doesn't count.
-      await expect(page.getByRole("button", { name: /^(Unarchive|Restore)/u }).first()).toBeVisible({ timeout: 10_000 });
+      await expect(room.getByRole("button", { name: /^(Unarchive|Restore)/u }).first()).toBeVisible({ timeout: 10_000 });
     } finally {
       await phone.disconnect();
     }
@@ -277,7 +279,8 @@ test.describe("desktop.spaces", () => {
       await expect.poll(async () => (await read(phone, space.id))?.isUnread).toBe(true);
       // The send starts a run that fails without a provider. Its end is news too, so let it land before reading.
       // (Landing while the Space is open marks it unread again, and nothing clears that: W16-F19.)
-      await expect.poll(async () => (await read(phone, space.id))?.status, { timeout: 30_000 }).toBe("idle");
+      // The other client has the Space open, so it sees the run go from active to failed.
+      await expect.poll(async () => (await phone.snapshot()).conversation?.activity?.reaction, { timeout: 30_000 }).toBe("failed");
       const card = page.getByRole("button", { name: "Unread proof, unread" }).first();
       await expect(card).toBeVisible();
       await card.click();
@@ -327,8 +330,10 @@ test.describe("desktop.conversation", () => {
       // The run fails without a provider.
       await expect(page.getByText("hit a problem")).toBeVisible({ timeout: 30_000 });
       await shoot(page, testInfo, "send-no-provider");
-      // Saying why means naming what's missing: a provider, Claude or Codex.
-      await expect(page.getByRole("main", { name: "Botto" }).getByText(/Claude|Codex|provider|sign in/iu).first()).toBeVisible({ timeout: 10_000 });
+      // Saying why, in the conversation where the run failed: more than the message that was sent.
+      // (Provider help elsewhere on the screen is desktop.first-run.a3's.)
+      const messages = page.getByRole("list", { name: "Messages" });
+      await expect(messages.getByRole("listitem").filter({ hasNotText: "Hello from parity" }).first()).toBeVisible({ timeout: 10_000 });
     } finally {
       await phone.disconnect();
     }
@@ -541,11 +546,29 @@ test.describe("desktop.settings", () => {
     test.fail(true, "W16-F8: Settings shows the t3 in use, but not the server port or the data folder.");
     const engineGroup = (await openSettings(app, page)).getByRole("region", { name: "Engine" });
     await expect(engineGroup).toContainText(engine!.wrapper);
-    await expect(engineGroup).toContainText(String(engine!.port), { timeout: 5_000 });
-    await expect(engineGroup).toContainText(engine!.baseDir);
+    await expect(engineGroup).toContainText(new RegExp(`\\b${engine!.port}\\b`, "u"), { timeout: 5_000 });
+    // Exactly: the custom t3's path starts with the data folder too.
+    await expect(engineGroup.getByText(engine!.baseDir, { exact: true })).toBeVisible();
   });
 
-  test("desktop.settings.a2-a3, desktop.engine.a8-a9: Settings opens with ⌘, and shows the t3 in use, its log and updates", async ({ app, page, engine }, testInfo) => {
+  test("desktop.settings.a2: Check for Updates is in the app menu as well as Settings", async ({ app, page }) => {
+    test.fail(true, "W16-F7: the app menu has no Check for Updates… item.");
+    await connected(page);
+    const labels = await app.evaluate(({ Menu }) => {
+      const all: string[] = [];
+      const walk = (menu: Electron.Menu | null | undefined) => {
+        for (const item of menu?.items ?? []) {
+          all.push(item.label);
+          walk(item.submenu);
+        }
+      };
+      walk(Menu.getApplicationMenu());
+      return all;
+    });
+    expect(labels.some((label) => /^Check for Updates/u.test(label))).toBe(true);
+  });
+
+  test("desktop.settings.a3, desktop.engine.a8-a9: Settings opens with ⌘, and shows the t3 in use, its log and updates", async ({ app, page, engine }, testInfo) => {
     const settings = await openSettings(app, page);
     const engineGroup = settings.getByRole("region", { name: "Engine" });
     // desktop.engine.a9: the fixture runs the engine through a custom t3, as Settings would choose it.

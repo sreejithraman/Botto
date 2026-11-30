@@ -20,15 +20,14 @@ and background APNs delivery require their own evidence.
 The [parity checklist](agents/verification/features/desktop.md) says how to run
 these checks again. Each row compares Botto Desktop with BottoMac.
 
-- **Revision:** the engine checks ran on 30 November 2026 at `53a02ed2`, with
-  the W16 checks added. W25 (`330be1db`) changes nothing under `Desktop/`. W33
-  (`fd745bca`) changes only request cards, and the fake checks were rerun on it.
+- **Revision:** checked on 30 November 2026 at `fd745bca` (with W33), with the
+  W16 checks added.
 - **Engine checks:** the pinned engine runs on a free loopback port with
   temporary data and no provider. That's an unsigned development build on an
   Apple Silicon Mac. No model turn runs.
 - **Fake checks:** `npm run check` at `fd745bca`. Vitest passes 775 tests, and
-  Playwright passes 125 cases, with 36 that need the engine skipped.
-- **Engine suite:** `npm run test:e2e:parity` passes 25 cases. Six of those
+  Playwright passes 125 cases, with 37 that need the engine skipped.
+- **Engine suite:** `npm run test:e2e:parity` passes 26 cases. Seven of those
   pass by failing as expected: they are the gaps marked below, and each will
   fail its run once its gap is closed. Five are skipped. Earlier, on
   `389c2e99`, `npm run check:live` passed 10 cases and `npm run test:e2e:engine`
