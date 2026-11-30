@@ -44,6 +44,20 @@ import WebKit
     @Test func stillUsesTheMountedCanvasRectangleAtExportScale() async throws {
         let web = try await renderer()
         let matches = try await web.callAsyncJavaScript("""
+            // Include the failing operation when WebKit drops the JavaScript stack at the Swift boundary.
+            for (const [prototype, name] of [[CanvasRenderingContext2D.prototype, 'getImageData'],
+                                             [CanvasRenderingContext2D.prototype, 'drawImage'],
+                                             [HTMLCanvasElement.prototype, 'toDataURL']]) {
+                const original = prototype[name];
+                prototype[name] = function(...args) {
+                    try { return original.apply(this, args); }
+                    catch (error) {
+                        const canvas = this.canvas ?? this, source = args[0];
+                        throw new Error(name + ' on ' + canvas.width + 'x' + canvas.height +
+                            ', source ' + source?.width + 'x' + source?.height + ': ' + error + ' ' + error.stack);
+                    }
+                };
+            }
             const copy = CanvasRenderingContext2D.prototype.drawImage;
             let matches = 0;
             CanvasRenderingContext2D.prototype.drawImage = function(source, ...args) {
@@ -60,7 +74,8 @@ import WebKit
                 return copy.call(this, source, ...args);
             };
             const renders = ['fluffy', 'glass'].map(texture =>
-                BottoAvatarMaterial.render({definition, texture, size: 160, scale: 2}));
+                BottoAvatarMaterial.render({definition, texture, size: 160, scale: 2})
+                    .catch(error => { throw new Error(texture + ': ' + error + ' ' + error.stack); }));
             const images = await Promise.all(renders);
             return matches === 2 && images.every(png => png.startsWith('iVBOR'));
             """, contentWorld: .page)
