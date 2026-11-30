@@ -194,7 +194,7 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
               ? {}
               : { paused: connected ? "You can answer once this Space opens again." : `You can answer once ${botName} is connected again.` })}
             onRespond={(response) =>
-              service.respondToRequest({ spaceId: space.id, selection: conversation.selection, requestId: request.id, response })
+              service.respondToRequest({ spaceId: space.id, selection: conversation.selection, requestId: request.id, response, revision: request })
             }
           />
         ))}

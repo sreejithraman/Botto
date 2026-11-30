@@ -12,6 +12,7 @@ import type {
   NotificationBridgeStatus,
   NotificationRoute,
   OutputFile,
+  PendingRequest,
   PhonePairing,
   ProviderStatus,
   RequestResponse,
@@ -169,6 +170,12 @@ export interface BottoService {
     readonly selection: string;
     readonly requestId: string;
     readonly response: RequestResponse;
+    /**
+     * The request as the person read it. When given, an answer to a request
+     * that has changed since is refused with `conflict` and nothing is sent,
+     * as BottoCore's `respond` does. The window always passes it.
+     */
+    readonly revision?: PendingRequest;
   }): Promise<void>;
 
   // Bot setup, name and look
@@ -273,7 +280,7 @@ export type BottoServiceErrorCode =
   | "disconnected"
   /** The host may have applied the change. Do not replay it (ADR 0005). */
   | "uncertain"
-  /** An expected-text save found different text on the host. */
+  /** An expected-text save found different text on the host, or a request changed since it was read. */
   | "conflict"
   /** The Space, file, routine or request no longer exists. */
   | "notFound"

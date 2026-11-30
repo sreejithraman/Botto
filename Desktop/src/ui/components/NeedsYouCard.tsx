@@ -55,6 +55,8 @@ interface Confirming {
   readonly access: string | undefined;
   /** The choice's button, which gets focus back. */
   readonly opener: HTMLElement | null;
+  /** Set once it no longer holds; it stays lapsed even if the request goes back to the words the person read. */
+  readonly lapsed?: "request" | "access";
 }
 
 export function NeedsYouCard(props: NeedsYouCardProps): ReactNode {
@@ -68,13 +70,15 @@ export function NeedsYouCard(props: NeedsYouCardProps): ReactNode {
   const [confirming, setConfirming] = useState<Confirming>();
   // Why a confirmation no longer holds: the request isn't the one the person read,
   // or the answer would go through other access than when they pressed it.
-  const lapsed: "request" | "access" | undefined = !confirming
+  const lapsedNow: "request" | "access" | undefined = !confirming
     ? undefined
     : !hasSameWireRevision(confirming.request, request) || withdrawn !== undefined
       ? "request"
       : confirming.access !== access || paused !== undefined
         ? "access"
         : undefined;
+  if (confirming && lapsedNow && !confirming.lapsed) setConfirming({ ...confirming, lapsed: lapsedNow });
+  const lapsed = confirming?.lapsed ?? lapsedNow;
   const dismiss = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     // The confirm button leaves with the warning; keep focus in the dialog.
@@ -110,8 +114,11 @@ export function NeedsYouCard(props: NeedsYouCardProps): ReactNode {
       setAnswered(true);
       return true;
     } catch (error) {
+      const code = (error as { code?: string }).code;
       setFailure(
-        (error as { code?: string }).code === "uncertain"
+        code === "conflict"
+          ? "This request changed before your answer was sent. Read it again before you answer."
+          : code === "uncertain"
           ? where
             ? "Your answer may not have arrived. Open the Space to check before answering again."
             : "Your answer may not have arrived. Check the conversation before answering again."

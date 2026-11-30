@@ -29,6 +29,7 @@ import type {
   Engine,
   ModelOption,
   OutputFile,
+  PendingRequest,
   ProviderStatus,
   RequestResponse,
   Routine,
@@ -52,6 +53,7 @@ import {
 } from "../contract/service.ts";
 import { type ValidateDefinition, mergeLook, migrateLook, mirrorV1, prepareLook, readLook, rollLook } from "./look.ts";
 import { operationID, stableID } from "./identity.ts";
+import { hasSameWireRevision } from "./requests.ts";
 import {
   defaultManifest,
   defaultModel,
@@ -748,6 +750,7 @@ export class EngineBottoService implements BottoService {
     readonly selection: string;
     readonly requestId: string;
     readonly response: RequestResponse;
+    readonly revision?: PendingRequest;
   }): Promise<void> {
     const { session, selection: open } = this.requireOpening(input.spaceId, input.selection);
     const projection = open.projection;
@@ -756,6 +759,7 @@ export class EngineBottoService implements BottoService {
     if (!projection || !request) throw failure("notFound", "That request was already answered.");
     // ADR 0015: a repeated ID can't say which request it answers.
     if (matches.length > 1) throw ambiguousRequest();
+    if (input.revision && !hasSameWireRevision(input.revision, request)) throw changedRequest();
     switch (request.kind) {
       case "approval": {
         const { response } = input;
@@ -1979,6 +1983,11 @@ function failureOf(code: BottoServiceErrorCode, message: string): never {
 
 function uncertain(): BottoServiceError {
   return failure("uncertain", "Botto may have done this already. Check before trying again.");
+}
+
+/** Like BottoCore's `respond`: an answer goes only to the request the person read. */
+function changedRequest(): BottoServiceError {
+  return failure("conflict", "This request changed since you read it, so your answer wasn't sent.");
 }
 
 function ambiguousRequest(): BottoServiceError {

@@ -112,16 +112,22 @@ test("a request asked again in new words mid-confirm sends nothing, and the dial
 
   const wider = { ...always, detail: "Write anywhere in ~/" };
   await withFake(app, (fake, request) => fake.changeRequest("thread-garden", request), wider);
+  await expect(card).toContainText("Write anywhere in ~/");
   await expect(dialog).toHaveAccessibleName("This request changed");
   await expect(dialog.getByRole("alert")).toHaveText("Nothing was sent. Read the request again before you answer it.");
   await expect(dialog.getByRole("button", { name: "Always allow in this folder" })).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "Close" })).toBeFocused();
   await shoot(page, testInfo, "always-changed");
 
+  // Asked again in the words the person first read: still nothing to confirm from here.
+  await withFake(app, (fake, request) => fake.changeRequest("thread-garden", request), always);
+  await expect(card).toContainText("Write to ~/Garden/plan.md");
+  await expect(dialog).toHaveAccessibleName("This request changed");
+  await expect(dialog.getByRole("button", { name: "Always allow in this folder" })).toHaveCount(0);
+
   // Enter on the focused button closes; nothing reached the engine.
   await page.keyboard.press("Enter");
   await expect(dialog).toBeHidden();
-  await expect(card).toContainText("Write anywhere in ~/");
   await page.waitForTimeout(300);
   expect(await answers(app)).toEqual([]);
 });
@@ -135,12 +141,25 @@ test("a dropped connection mid-confirm sends nothing", async ({ app, page }) => 
   await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
   await expect(dialog).toHaveAccessibleName("The connection changed");
   await expect(dialog.getByRole("button", { name: "Always allow in this folder" })).toHaveCount(0);
-  // Back again under a new selection (ADR 0003): the confirmation still doesn't hold.
+  const paused = card.getByText(/^You can answer once/u);
+  await expect(paused).toHaveCount(1);
+  // Back again under a new selection (ADR 0003): once the card can answer again, the confirmation still doesn't hold.
   await withFake(app, (fake) => fake.setConnection({ state: "connected" }));
+  await expect(paused).toHaveCount(0);
   await expect(dialog).toHaveAccessibleName("The connection changed");
+  await expect(dialog.getByRole("button", { name: "Always allow in this folder" })).toHaveCount(0);
   await page.keyboard.press("Enter");
   await expect(dialog).toBeHidden();
   expect(await answers(app)).toEqual([]);
+
+  // Choosing again on the new opening asks again, and confirming sends once.
+  await expect(card.getByRole("button", { name: "Always allow in this folder" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveAccessibleName("Allow future actions?");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(card).toBeHidden();
+  expect(await answers(app)).toEqual([expect.objectContaining({ requestId: "request-folder", response: { kind: "choice", choiceId: "acceptForSession" } })]);
 });
 
 test("Home's Needs you confirms an always choice answered in place", async ({ app, page }) => {

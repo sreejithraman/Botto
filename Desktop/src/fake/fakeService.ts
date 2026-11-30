@@ -42,6 +42,7 @@ import {
   validateUpdateChannel,
 } from "../contract/service.ts";
 import { validateAvatar } from "open-bot-avatar";
+import { hasSameWireRevision } from "../core/requests.ts";
 import { type AvatarMirror, mergeLook, migrateLook, mirrorV1, prepareLook, readLook, rollLook } from "../core/look.ts";
 import { pairingLinkCode, pairingOrigin, phonePairingLink, phonePairingRoutes } from "../main/engine/pairing.ts";
 import { type FakeSeed, type FakeSeedName, fakeSeeds } from "./seed.ts";
@@ -745,6 +746,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     readonly selection: string;
     readonly requestId: string;
     readonly response: RequestResponse;
+    readonly revision?: PendingRequest;
   }): Promise<void> {
     this.begin("respondToRequest");
     this.requireSelection(input.spaceId, input.selection);
@@ -754,6 +756,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     if (!request) throw notFound("That request was already answered.");
     // ADR 0015: a repeated ID can't say which request it answers.
     if (matches.length > 1) throw invalid("This request shows up twice, so Botto can't tell which one to answer.");
+    if (input.revision && !hasSameWireRevision(input.revision, request)) throw changedRequest();
     if (input.response.kind === "choice") {
       const { choiceId } = input.response;
       if (!request.choices.some((choice) => choice.id === choiceId)) throw invalid("That choice isn't offered.");
@@ -1332,6 +1335,11 @@ function clone<T>(value: T): T {
 
 function invalid(message: string): BottoServiceError {
   return new BottoServiceError({ code: "invalid", message });
+}
+
+/** Like BottoCore's `respond`: an answer goes only to the request the person read. */
+function changedRequest(): BottoServiceError {
+  return new BottoServiceError({ code: "conflict", message: "This request changed since you read it, so your answer wasn't sent." });
 }
 
 function notFound(message: string): BottoServiceError {
