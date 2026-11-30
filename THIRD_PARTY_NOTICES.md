@@ -77,6 +77,13 @@ and `mdast-util-gfm` 3.1.0 (MIT, Titus Wormer), and highlights code with `lowlig
 Ivan Sagalaev and contributors). All of them are pinned in `Desktop/package-lock.json`
 and bundled into the app.
 
+Botto Desktop's text is set in [Allo](https://allo.joshpuckett.me) **1.1.1**, copyright
+2026 Josh Puckett, derived from [Inter](https://github.com/rsms/inter), copyright (c) 2016 The
+Inter Project Authors, under the SIL Open Font License 1.1. The app bundles the unmodified
+`AlloVariable.woff2` from the `allo-font` npm package; it loads from the app itself, never the
+network. The complete license is in [LICENSES/Allo.txt](LICENSES/Allo.txt) and ships inside the
+app as `Contents/Resources/licenses/Allo.txt`.
+
 Inline Mermaid diagrams use the bundled official **Pele 1.9.0** distribution,
 upstream commit `e7f092a4de147cc32210913c20e36eaa5fcd0ef1`.
 [Pele](https://github.com/obsidianmd/pele) is copyright (c) 2026 kepano, under

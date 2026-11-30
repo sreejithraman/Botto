@@ -6,7 +6,7 @@ works differently, and each difference is named below. Mobile isn't the
 baseline; either platform changes when the other shows a better way.
 
 The direction is **A · Home** (program decision W6-D1): your bot is the home
-screen. Warm paper, action orange and SF Rounded. Both apps open on the bot's
+screen. Warm paper, action orange and Allo. Both apps open on the bot's
 big live face with a greeting, what needs you, and every Space. Each Space is a
 focused room you return Home from. The W6 prototypes are the visual reference.
 
@@ -104,10 +104,32 @@ Type. Desktop uses fixed sizes in CSS pixels.
 | `caption` | 11 / 500 | text | Times, keyboard hints. |
 | `code` | 12.5 / 400 | mono | Commands and paths. |
 
-`display` is SF Rounded on Apple platforms. Chromium ignores the
-`ui-rounded` keyword, so Botto Desktop draws SF Pro Rounded only on a Mac
-that has Apple's SF Pro fonts installed, and SF Pro at the same weights
-everywhere else. Apple's font licence doesn't allow bundling it.
+### Typeface
+
+Both apps set text in [Allo](https://allo.joshpuckett.me) (SIL OFL 1.1), a
+variable face derived from Inter. It has weight, optical size and roundness
+(`ROND`, 0–100) axes. Each app bundles the same unmodified `AlloVariable.woff2`
+and never loads it from the network. `tokens.typeface` names the file and draws
+it as two families from that one file:
+
+| Family | `ROND` | Use |
+| --- | --- | --- |
+| `Allo Display` | 100 | `display` styles: the greeting, titles, headlines. Warmer and rounder. |
+| `Allo Text` | 25 | `text` styles: reading text, controls, captions. Calmer. |
+
+Optical size follows the point size automatically. Numbers that line up, such
+as counts, times and keyboard hints, use tabular figures (`tnum`). Code stays in
+the system monospace.
+
+- **Desktop:** `tokens.css` declares both families with `@font-face`, each with
+  its own `font-variation-settings`. The font loads from the app itself, under
+  the renderer's `font-src 'self'`. If it ever failed, text would fall back to
+  the system face.
+- **iOS (W19):** bundle the same file, list it in `UIAppFonts`, and build each
+  `display` or `text` style from Allo with the `ROND` variation from
+  `tokens.json`. Keep Dynamic Type scaling by the style names above.
+
+The licence is in `LICENSES/Allo.txt` and ships inside each app.
 
 ### Space, radius, elevation and motion
 
@@ -188,7 +210,7 @@ shortcuts stay quiet while a sheet or dialog is open.
 | Space actions | A menu button shown on hover and focus. | Touch and hold. | Both. | Pointer versus touch. |
 | Problems | The bot speaks in a bubble: full window, floating banner, or inline. | The same bubbles, with sheets for details. | As desktop. | Same pattern; sheets suit touch. |
 | Sheets and dialogs | Centred modal sheets. | Bottom sheets with detents. | Form sheets. | Platform convention. |
-| Type | Fixed sizes from the type table. | Dynamic Type by the same style names. | Dynamic Type. | iOS text sizing. |
+| Type | Allo at fixed sizes from the type table. | Allo with Dynamic Type by the same style names. | Dynamic Type. | iOS text sizing. |
 | Motion | Hover and press feedback, 150 ms. | Touch feedback and haptics. | Both. | Input. |
 | Shortcuts | ⇧⌘H, ⌘[, ⌘], plus the switcher's. | None. | With a keyboard, the desktop set. | Keyboard. |
 | Drag and drop | Files onto the composer. | The share sheet and the attach button. | Both. | Platform convention. |

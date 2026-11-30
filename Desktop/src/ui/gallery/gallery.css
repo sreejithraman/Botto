@@ -113,6 +113,32 @@ body {
   border-radius: var(--radius-medium);
   box-shadow: inset 0 0 0 1px var(--color-line);
 }
+.gallery__faces {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--space-4);
+  margin-bottom: var(--space-6);
+}
+.gallery__faces p {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.gallery__face-sample {
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+}
+.gallery__figures {
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-secondary);
+}
 .gallery__type {
   display: flex;
   flex-direction: column;

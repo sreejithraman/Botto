@@ -47,7 +47,7 @@ import { Icon, iconNames } from "../icons.tsx";
 import { AppShell } from "../shell/AppShell.tsx";
 import { memoryHistory } from "../shell/history.ts";
 import type { ScreenRoute } from "../shell/routes.ts";
-import { color, elevation, radius, space, type } from "../tokens/tokens.ts";
+import { color, elevation, radius, space, type, typeface } from "../tokens/tokens.ts";
 import { kebab } from "../tokens/render.ts";
 import { approval, idleService, question, sampleLog, snapshot, spaces, unsupported } from "./fixtures.ts";
 
@@ -110,7 +110,19 @@ function Colors(): ReactNode {
 
 function Type(): ReactNode {
   return (
-    <Block id="type" title="Type" note="Named after iOS text styles; iOS maps each onto Dynamic Type.">
+    <Block id="type" title="Type" note="Allo, bundled, at two roundnesses. Styles are named after iOS text styles; iOS maps each onto Dynamic Type.">
+      <div className="gallery__faces">
+        {([typeface.display, typeface.text] as const).map((face) => (
+          <p key={face.family} style={{ fontFamily: `"${face.family}"` }}>
+            <span className="gallery__label">
+              {face.family} · ROND {face.rond}
+            </span>
+            <span className="gallery__face-sample">Good evening</span>
+            <span>Here is a first plan. Day 2 could start at the viewpoints.</span>
+            <span className="gallery__figures">0123456789 · 11:10 · 3 of 12</span>
+          </p>
+        ))}
+      </div>
       <div className="gallery__type">
         {Object.entries(type).map(([name, token]) => (
           <p key={name} style={{ font: `var(--type-${kebab(name)})`, letterSpacing: `var(--type-${kebab(name)}-tracking)` }}>

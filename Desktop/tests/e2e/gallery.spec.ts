@@ -25,7 +25,7 @@ for (const theme of ["light", "dark"] as const) {
     const problems = await open(page, theme);
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(theme);
     await page.screenshot({ path: testInfo.outputPath(`gallery-${theme}.png`), fullPage: true, animations: "disabled" });
-    for (const id of ["colors", "buttons", "fields", "marks", "faces", "needs-you", "lists", "problems", "states", "composer", "overlays", "windows"]) {
+    for (const id of ["colors", "type", "buttons", "fields", "marks", "faces", "needs-you", "lists", "problems", "states", "composer", "overlays", "windows"]) {
       const section = page.locator(`#${id}`);
       await section.scrollIntoViewIfNeeded();
       await section.screenshot({ path: testInfo.outputPath(`${id}-${theme}.png`), animations: "disabled" });
@@ -137,4 +137,29 @@ test("keeps keyboard focus visible", async ({ page }) => {
   // The ring is 2.5px; Chromium rounds it to whole device pixels, so a 1x display draws 2px.
   expect(outline).toMatchObject({ style: "solid", name: "Start" });
   expect(outline.width).toBeGreaterThanOrEqual(2);
+});
+
+test("draws its text in the bundled Allo, from the app itself", async ({ page }) => {
+  const fonts: string[] = [];
+  page.on("request", (request) => {
+    if (request.resourceType() === "font") fonts.push(request.url());
+  });
+  await open(page, "light");
+  const faces = await page.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts].map((face) => `${face.family.replace(/"/gu, "")} ${face.status}`);
+  });
+  expect(faces).toEqual(expect.arrayContaining(["Allo Display loaded", "Allo Text loaded"]));
+  expect(fonts.length).toBeGreaterThan(0);
+  for (const url of fonts) expect(url).toMatch(/^botto-app:\/\/app\/assets\/AlloVariable-[\w-]+\.woff2$/u);
+  const heading = await page
+    .getByRole("heading", { level: 1, name: "Botto design system" })
+    .evaluate((node) => getComputedStyle(node).fontFamily);
+  expect(heading).toMatch(/^"Allo Display"/u);
+  const body = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
+  expect(body).toMatch(/^"Allo Text"/u);
+  // Counts and keyboard hints line their figures up.
+  for (const selector of [".b-count", ".b-kbd"]) {
+    expect(await page.locator(selector).first().evaluate((node) => getComputedStyle(node).fontVariantNumeric)).toBe("tabular-nums");
+  }
 });
