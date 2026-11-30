@@ -2,7 +2,9 @@ import Foundation
 
 /// The saved cross-client look. Unknown fields survive edits and encoding.
 nonisolated public struct BotLook: Codable, Equatable, Sendable {
-    var fields: [String: JSONValue]
+    private var fields: [String: JSONValue]
+    private enum DefinitionKey: String, CodingKey { case definition }
+    private var cachedDefinition: BotAvatarGeometry?
     public var v: Int { get { fields["v"]?.integer ?? 0 } set { fields["v"] = .number(Double(newValue)) } }
     public var shape: String { get { fields["shape"]?.text ?? "" } set { fields["shape"] = .string(newValue) } }
     public var color: String? { get { fields["color"]?.text } set { fields["color"] = newValue.map(JSONValue.string) } }
@@ -10,10 +12,13 @@ nonisolated public struct BotLook: Codable, Equatable, Sendable {
     public var mood: String? { get { fields["mood"]?.text } set { fields["mood"] = newValue.map(JSONValue.string) } }
     public var origin: String? { get { fields["origin"]?.text } set { fields["origin"] = newValue.map(JSONValue.string) } }
     public var definition: BotAvatarGeometry? {
-        get { fields["definition"].flatMap { try? JSONDecoder().decode(BotAvatarGeometry.self, from: JSONEncoder().encode($0)) } }
-        set { fields["definition"] = newValue.flatMap { try? JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode($0)) } }
+        get { cachedDefinition }
+        set {
+            cachedDefinition = newValue
+            fields["definition"] = newValue.flatMap { try? JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode($0)) }
+        }
     }
-    public var isSaved: Bool { v >= 2 && fields["v"]?.integer != nil && fields["shape"]?.text != nil }
+    public var isSaved: Bool { v >= 2 && fields["shape"]?.text != nil }
 
     public init(v: Int = 2, shape: String, definition: BotAvatarGeometry? = nil, color: String? = nil,
                 texture: String? = "flat", mood: String? = "neutral", origin: String? = nil) {
@@ -23,6 +28,8 @@ nonisolated public struct BotLook: Codable, Equatable, Sendable {
     }
     public init(from decoder: any Decoder) throws {
         fields = (try? decoder.singleValueContainer().decode([String: JSONValue].self)) ?? [:]
+        let container = try? decoder.container(keyedBy: DefinitionKey.self)
+        cachedDefinition = try? container?.decode(BotAvatarGeometry.self, forKey: .definition)
     }
     public func encode(to encoder: any Encoder) throws { try fields.encode(to: encoder) }
     public static func decode(_ data: Data) -> BotLook? {
@@ -63,11 +70,12 @@ nonisolated public struct BotLook: Codable, Equatable, Sendable {
     }()
     public static var catalog: [CatalogEntry] { data.looks }
     public static var palette: [Swatch] { data.palette }
-    public static var signature: CatalogEntry { catalog.first { $0.id == data.signature }! }
+    private static let entriesByID = Dictionary(uniqueKeysWithValues: data.looks.map { ($0.id, $0) })
+    public static func entry(_ id: String?) -> CatalogEntry? { id.flatMap { entriesByID[$0] } }
+    public static func definition(for id: String) -> BotAvatarGeometry { entry(id)?.definition ?? signature.definition }
+    public static let signature = entriesByID[data.signature]!
     public static let textures = ["flat", "fluffy", "glass", "sticker", "neon"]
-    public static var fallback: BotLook {
-        BotLook(shape: signature.id, definition: signature.definition, color: "#7a7a7a", texture: "flat")
-    }
+    public static let fallback = BotLook(shape: signature.id, definition: signature.definition, color: "#7a7a7a")
     public struct Resolved: Equatable, Sendable {
         public let definition: BotAvatarGeometry
         public let color: String
@@ -75,15 +83,15 @@ nonisolated public struct BotLook: Codable, Equatable, Sendable {
         public let mood: String
     }
     public var displayDefinition: BotAvatarGeometry {
-        Self.catalog.first { $0.id == shape }?.definition ?? definition ?? Self.signature.definition
+        Self.entry(shape)?.definition ?? definition ?? Self.signature.definition
     }
     public var displayColor: String {
         let hex = color?.lowercased()
         return hex.flatMap { Self.isHex($0) ? $0 : nil }
-            ?? Self.catalog.first { $0.id == shape }?.color ?? Self.signature.color
+            ?? Self.entry(shape)?.color ?? Self.signature.color
     }
     public func resolve(availableTextures: [String] = BotLook.textures) async -> Resolved {
-        let entry = Self.catalog.first { $0.id == shape }
+        let entry = Self.entry(shape)
         var geometry = entry?.definition
         if geometry == nil, let stored = definition { geometry = try? await BotAvatarEngine.shared.validate(stored) }
         return Resolved(definition: geometry ?? Self.signature.definition,
@@ -117,7 +125,7 @@ nonisolated public struct BotLook: Codable, Equatable, Sendable {
     }
     public static func roll<R: RandomNumberGenerator>(using generator: inout R, current: BotLook? = nil, locks: Locks = .init()) -> BotLook {
         let candidates = catalog.filter { $0.id != current?.shape }
-        let kept = locks.shape ? catalog.first { $0.id == current?.shape } : nil
+        let kept = locks.shape ? Self.entry(current?.shape) : nil
         let entry = kept ?? candidates.randomElement(using: &generator)!
         let colors = entry.colors.compactMap { id in palette.first { $0.id == id }?.hex }
         let alternatives = colors.filter { $0 != current?.color }
@@ -127,15 +135,22 @@ nonisolated public struct BotLook: Codable, Equatable, Sendable {
         return BotLook(shape: entry.id, definition: entry.definition, color: color, texture: texture,
                        mood: current?.mood ?? "neutral", origin: "random")
     }
-    public static func migrate(_ avatar: BotAppearance?) async -> BotLook? {
+    public static func migrate(_ avatar: BotAppearance?,
+                               validate: @Sendable (BotAvatarGeometry) async throws -> BotAvatarGeometry = {
+                                   try await BotAvatarEngine.shared.validate($0)
+                               }) async throws -> BotLook? {
         guard let avatar, avatar.custom, let old = avatar.rawShape,
               old != "blobatar", !old.hasPrefix("blobatar:") else { return nil }
-        let entry = data.legacy.shapes[old].flatMap { id in catalog.first { $0.id == id } }
+        let entry = Self.entry(data.legacy.shapes[old])
         var geometry = entry?.definition
         var shape = entry?.id
-        if old.hasPrefix("botto-path:1:"), let recipe = decodeRecipe(old),
-           let checked = try? await BotAvatarEngine.shared.validate(recipe) {
-            geometry = checked; shape = "custom"
+        if old.hasPrefix("botto-path:1:"), let recipe = decodeRecipe(old) {
+            do {
+                geometry = try await validate(recipe)
+                shape = "custom"
+            } catch BotAvatarEngineError.invalidDefinition {
+                return nil
+            }
         }
         guard let geometry, let shape else { return nil }
         let color: String
@@ -150,7 +165,10 @@ nonisolated public struct BotLook: Codable, Equatable, Sendable {
     public static func decodeRecipe(_ raw: String) -> BotAvatarGeometry? { BotAvatarGeometry.fromRecipe(raw) }
     public func mirrorV1() async -> BotAppearance {
         let drawn = await resolve()
-        return BotAppearance(rawShape: Self.encodeRecipe(drawn.definition), color: drawn.color, custom: true, imageKind: "shape")
+        return mirrorV1(definition: drawn.definition)
+    }
+    public func mirrorV1(definition: BotAvatarGeometry) -> BotAppearance {
+        BotAppearance(rawShape: Self.encodeRecipe(definition), color: displayColor, custom: true, imageKind: "shape")
     }
     public static func nearestSwatch(hex: String) -> String {
         guard isHex(hex) else { return signature.color }

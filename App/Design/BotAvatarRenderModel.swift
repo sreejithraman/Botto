@@ -44,7 +44,7 @@ import BottoCore
         let owner = UUID()
         revision = owner
         let requested = (profile.look ?? .fallback).displayDefinition
-        let fallback = BotLook.catalog.first { $0.id == (profile.look ?? .fallback).shape }?.definition ?? BotLook.signature.definition
+        let fallback = BotLook.definition(for: (profile.look ?? .fallback).shape)
         let idle = BotAvatarActivityStyle.options(profile: profile,
             presentation: currentPresentation ?? initialPresentation, at: .now, still: true).motion == .idle
         if still, idle, let ready = BotAvatarRenderCache.shared.asset(for: requested) {

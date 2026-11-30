@@ -52,7 +52,6 @@ enum MacAvatarActivity: Equatable {
 struct MacBotAvatarView: View {
     let profileID: String
     let look: BotLook?
-    @State private var resolved: BotLook.Resolved?
     var activity: MacAvatarActivity = .idle
     /// Small repeated avatars (transcript rows) stay still to keep the eye on the live one.
     var animated = true
@@ -61,7 +60,7 @@ struct MacBotAvatarView: View {
     @Environment(\.controlActiveState) private var controlActiveState
 
     private var geometry: BotAvatarGeometry {
-        resolved?.definition ?? BotLook.signature.definition
+        (look ?? .fallback).displayDefinition
     }
 
     private var still: Bool { !animated || reduceMotion || controlActiveState == .inactive }
@@ -88,11 +87,8 @@ struct MacBotAvatarView: View {
                 .frame(width: proxy.size.width, height: proxy.size.height)
             }
         }
-        .task(id: look) {
-            let drawn = await (look ?? BotLook.fallback).resolve(availableTextures: ["flat"])
-            guard !Task.isCancelled else { return }
-            resolved = drawn
-            let geometry = drawn.definition
+        .task(id: geometry.json) {
+            let geometry = geometry
             guard BotAvatarEngine.bundledAsset(for: geometry) == nil else { return }
             if let drawing = try? await BotAvatarEngine.shared.prepare(geometry), !Task.isCancelled {
                 prepared = drawing
@@ -154,14 +150,14 @@ struct MacBotAvatarView: View {
     }
 
     private func face(blink: Double) -> some View {
-        let color = resolved?.color ?? "#7a7a7a"
+        let color = (look ?? .fallback).displayColor
         let fallback = BotLook.signature.definition
         let geometry = geometry
         let asset = BotAvatarEngine.bundledAsset(for: geometry) ??
             (prepared?.geometry == geometry ? prepared : nil) ?? BotAvatarEngine.bundledAsset(for: fallback)
         return Canvas { context, size in
             guard let asset else { return }
-            let hex = BotAvatarColors.presentation(color) ?? "#8b5cf6"
+            let hex = color
             let rgb = UInt32(hex.dropFirst().prefix(6), radix: 16) ?? 0x8b5cf6
             let red = Double(rgb >> 16) / 255
             let green = Double((rgb >> 8) & 255) / 255

@@ -14,7 +14,7 @@ nonisolated final class BotAvatarNativeAsset: Sendable {
     let source: BotAvatarDrawingAsset
     let paths: [String: Path]
     let restingBounds: CGRect
-    @MainActor private lazy var restingBodyPath = mergedBodyPath(in: source.restingFrame)
+    @MainActor private(set) lazy var restingBodyPath = mergedBodyPath(in: source.restingFrame)
 
     init(_ asset: BotAvatarDrawingAsset) {
         source = asset
@@ -30,10 +30,6 @@ nonisolated final class BotAvatarNativeAsset: Sendable {
                   let path = paths[identifier], let source = source.paths[identifier] else { return nil }
             return (path.applying(matrix.native).applying(frame.root.native), source.evenOdd)
         }
-    }
-
-    @MainActor func bodyPath(in frame: BotAvatarRenderFrame) -> Path {
-        frame == source.restingFrame ? restingBodyPath : mergedBodyPath(in: frame)
     }
 
     private func mergedBodyPath(in frame: BotAvatarRenderFrame) -> Path {
@@ -87,7 +83,10 @@ struct BotAvatarCanvas: View {
     var eyes: BotAvatarEyeTreatment = .normal
     var drawsEyes = true
 
-    private var bodyHex: String { BotAvatarColors.presentation(color) ?? "#8b5cf6" }
+    private var bodyHex: String {
+        let literal = color.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Color(botHex: literal) != nil ? literal : BotAvatarColors.presentation(color) ?? "#8b5cf6"
+    }
     private var bodyAlpha: Double {
         bodyHex.count == 9 ? Double(UInt8(bodyHex.suffix(2), radix: 16) ?? 255) / 255 : 1
     }

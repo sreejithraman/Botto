@@ -23,7 +23,7 @@ struct MacFirstBotPage: View {
     }
     private var look: BotLook { draft.look ?? bot.look ?? BotLook.fallback }
     private var shapesForPicker: [BotLook.CatalogEntry] {
-        ["egg", "jelly", "bot", "popsicle", "witch-hat", "toast", "cloud", "flame"].compactMap { id in BotLook.catalog.first { $0.id == id } }
+        ["egg", "jelly", "bot", "popsicle", "witch-hat", "toast", "cloud", "flame"].compactMap(BotLook.entry)
     }
 
 

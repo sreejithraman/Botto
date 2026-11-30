@@ -267,7 +267,7 @@ struct BotAvatarContourPlacement {
     private let paths: [(Path, Bool)]
     private let center: CGPoint
     @MainActor init(shape: String) {
-        if let asset = BotAvatarRenderCache.shared.asset(for: BotLook.catalog.first { $0.id == shape }?.definition ?? BotLook.signature.definition) {
+        if let asset = BotAvatarRenderCache.shared.asset(for: BotLook.definition(for: shape)) {
             self.init(asset: asset, frame: asset.source.restingFrame)
         } else {
             self.init(paths: [])

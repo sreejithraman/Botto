@@ -217,6 +217,6 @@ nonisolated final class CaptureCommitGate: @unchecked Sendable {
 }
 
 func testLook(shape: String = "bot", color: String = "#7a7a7a", mood: String = "neutral") -> BotLook {
-    let entry = BotLook.catalog.first { $0.id == shape } ?? BotLook.signature
+    let entry = BotLook.entry(shape) ?? BotLook.signature
     return BotLook(shape: shape, definition: entry.definition, color: color, texture: "flat", mood: mood, origin: "chosen")
 }

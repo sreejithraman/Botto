@@ -29,7 +29,7 @@ public struct T3BotManifest: Codable, Equatable, Sendable {
     public var avatar: BotAppearance?
     public var look: BotLook?
     private var unknown: [String: JSONValue] = [:]
-    private enum CodingKeys: String, CodingKey, CaseIterable {
+    private enum CodingKeys: String, CodingKey {
         case displayName, description, avatar, look, mainThreadID, providerInstanceID, model
     }
     /// The bot's main space: its anchor and coordinator. The service sets it; the host thread keeps its name.
@@ -330,17 +330,5 @@ public enum T3BotBootstrap {
     private static func about(_ manifest: T3BotManifest) -> String {
         let about = manifest.description.trimmingCharacters(in: .whitespacesAndNewlines)
         return about.isEmpty ? "" : about + "\n\n"
-    }
-}
-
-extension T3BotManifest {
-    mutating func setValidatedLook(_ value: BotLook) async throws {
-        let resolved = await value.resolve()
-        guard value.v >= 2, value.definition == resolved.definition,
-              value.color == resolved.color, BotLook.textures.contains(value.texture ?? ""),
-              ["random", "chosen"].contains(value.origin ?? "") else {
-            throw ConversationServiceError.invalidAvatar
-        }
-        setLook(value, mirror: BotAppearance(rawShape: resolved.definition.recipe, color: resolved.color, custom: true, imageKind: "shape"))
     }
 }

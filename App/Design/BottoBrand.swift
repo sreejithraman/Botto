@@ -13,7 +13,7 @@ enum BottoBrand {
 
         var face: BotLook {
             let color = BotAvatarColors.presets.first { $0.id == colorPreset }!
-            return BotLook(shape: shape, definition: BotLook.catalog.first { $0.id == shape }?.definition, color: color.hex)
+            return BotLook(shape: shape, definition: BotLook.entry(shape)?.definition, color: color.hex)
         }
 
         var profile: BotProfile {

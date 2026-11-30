@@ -112,6 +112,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
 
     private let http: T3PairingExchange
     private let webSocket: WebSocketFactory
+    private let validateAvatar: @Sendable (BotAvatarGeometry) async throws -> BotAvatarGeometry
     private let reconnectDelays: [Duration]
     private var connectionAttempt = UUID()
     private var connectingRPC: T3RPCClient?
@@ -122,8 +123,12 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
 
     public init(transport: @escaping T3PairingExchange.HTTPTransport = T3PairingExchange.directHTTP,
                 webSocket: @escaping WebSocketFactory = { T3URLSessionWebSocketTransport(request: $0) },
-                reconnectDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(4), .seconds(8), .seconds(16), .seconds(30)]) {
+                reconnectDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(4), .seconds(8), .seconds(16), .seconds(30)],
+                validateAvatar: @escaping @Sendable (BotAvatarGeometry) async throws -> BotAvatarGeometry = {
+                    try await BotAvatarEngine.shared.validate($0)
+                }) {
         http = T3PairingExchange(transport: transport)
+        self.validateAvatar = validateAvatar
         self.webSocket = webSocket
         self.reconnectDelays = reconnectDelays
     }
@@ -305,8 +310,12 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
 
     public func setLook(_ look: BotLook, for bot: BotProfile) async throws -> BotProfile {
         let session = try requireSession(profile: ExactID(bot.id))
+        let mirror = try await validatedMirror(for: look, preserving: bot.look)
         try await editManifest(session) { manifest in
-            try await manifest.setValidatedLook(look)
+            guard manifest.look == bot.look, manifest.avatar == bot.appearance else {
+                throw ConversationServiceError.avatarConflict
+            }
+            manifest.setLook(look, mirror: mirror)
         }
         return profile(session)
     }
@@ -339,12 +348,19 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
     public func saveManifest(_ manifest: T3BotManifest) async throws {
         let session = try requireSession()
         let observed = session.manifest
+        let mirror: BotAppearance?
+        if let look = manifest.look, look != observed.look {
+            mirror = try await validatedMirror(for: look, preserving: observed.look)
+        } else {
+            mirror = nil
+        }
         try await editManifest(session) { current in
-            if current.displayName == observed.displayName { current.displayName = manifest.displayName }
-            if current.description == observed.description { current.description = manifest.description }
-            if manifest.look != observed.look, current.look == observed.look, let look = manifest.look {
-                try await current.setValidatedLook(look)
+            let sameLook = current.look == observed.look && current.avatar == observed.avatar
+            if current.displayName == observed.displayName, mirror == nil || sameLook {
+                current.displayName = manifest.displayName
+                if let look = manifest.look, let mirror { current.setLook(look, mirror: mirror) }
             }
+            if current.description == observed.description { current.description = manifest.description }
             if current.providerInstanceID == observed.providerInstanceID { current.providerInstanceID = manifest.providerInstanceID }
             if current.model == observed.model { current.model = manifest.model }
         }
@@ -1037,16 +1053,19 @@ private extension T3BotService {
     func ensureLook(_ session: Session) async throws {
         func needsLook(_ manifest: T3BotManifest) throws -> Bool {
             guard manifest.look == nil else { return false }
-            if manifest.avatar != nil || manifest.displayName != T3BotBootstrap.defaultManifest.displayName { return true }
-            return try directory(session).channels.contains(where: \.hasMessages)
+            return try !T3FirstRun.needsBotSetup(name: manifest.displayName, look: manifest.look, avatar: manifest.avatar,
+                                                 hasMessages: directory(session).channels.contains(where: \.hasMessages))
         }
 
         guard try needsLook(session.manifest) else { return }
+        let source = session.manifest.avatar
         do {
+            let look = try await BotLook.migrate(source, validate: validateAvatar) ?? BotLook.roll()
+            guard let definition = look.definition else { throw ConversationServiceError.invalidAvatar }
+            let mirror = look.mirrorV1(definition: definition)
             try await editManifest(session) { manifest in
-                guard try needsLook(manifest) else { return }
-                let look = await BotLook.migrate(manifest.avatar) ?? BotLook.roll()
-                manifest.setLook(look, mirror: await look.mirrorV1())
+                guard manifest.avatar == source, try needsLook(manifest) else { return }
+                manifest.setLook(look, mirror: mirror)
             }
         } catch {
             // A read-only workspace shows the signature look until a writer saves.
@@ -1055,16 +1074,32 @@ private extension T3BotService {
         }
     }
 
+    func validatedMirror(for look: BotLook, preserving stored: BotLook?) async throws -> BotAppearance {
+        guard look.isSaved, let definition = look.definition, look.color == look.displayColor,
+              BotLook.textures.contains(look.texture ?? "") || (stored != nil && stored?.texture == look.texture),
+              ["random", "chosen"].contains(look.origin ?? "") else { throw ConversationServiceError.invalidAvatar }
+        let canonical: BotAvatarGeometry
+        if let entry = BotLook.entry(look.shape) {
+            canonical = entry.definition
+        } else {
+            do { canonical = try await validateAvatar(definition) }
+            catch BotAvatarEngineError.invalidDefinition { throw ConversationServiceError.invalidAvatar }
+        }
+        guard definition == canonical else { throw ConversationServiceError.invalidAvatar }
+        return look.mirrorV1(definition: canonical)
+    }
+
     func readManifest(_ session: Session) async throws -> T3BotManifest {
         guard let json = try await readFile("bot.json", in: session) else { throw T3ServiceError.invalidResponse }
         return try JSONDecoder().decode(T3BotManifest.self, from: Data(json.utf8))
     }
 
-    func editManifest(_ session: Session, update: @escaping @MainActor (inout T3BotManifest) async throws -> Void) async throws {
+    func editManifest(_ session: Session, update: @escaping @MainActor (inout T3BotManifest) throws -> Void) async throws {
         try await queueManifest(session) { service in
             var manifest = try await service.readManifest(session)
             let previous = manifest
-            try await update(&manifest)
+            session.manifest = previous
+            try update(&manifest)
             manifest.displayName = try Self.name(manifest.displayName)
             // Looks, models and spaces never touch the prompt; only what it actually says about the bot does.
             // bot.json comes last, so a retry still sees what changed and writes the prompts again.
@@ -1076,8 +1111,6 @@ private extension T3BotService {
             }
             if manifest != previous || service.unsettledPrompts.contains(session.profile) {
                 try await service.persistManifest(manifest, in: session)
-            } else {
-                session.manifest = manifest
             }
             service.unsettledPrompts.remove(session.profile)
         }

@@ -70,7 +70,7 @@ import Testing
         // A failed rename keeps the page up to try again, through a reconnection too. The choices are already safe.
         host.failsRename = true
         await #expect(throws: ConversationServiceError.uncertain) {
-            try await store.setUpBot(name: "Miso", look: BotLook(shape: "flame", definition: BotLook.catalog.first { $0.id == "flame" }!.definition, color: "#38bdf8", origin: "chosen"))
+            try await store.setUpBot(name: "Miso", look: BotLook(shape: "flame", definition: BotLook.entry("flame")!.definition, color: "#38bdf8", origin: "chosen"))
         }
         #expect(host.manifest.displayName == "Miso")
         #expect(store.needsBotSetup)
@@ -80,7 +80,7 @@ import Testing
         #expect(store.needsBotSetup)
 
         host.failsRename = false
-        try await store.setUpBot(name: "  Miso ", look: BotLook(shape: "flame", definition: BotLook.catalog.first { $0.id == "flame" }!.definition, color: "#38bdf8", origin: "chosen"))
+        try await store.setUpBot(name: "  Miso ", look: BotLook(shape: "flame", definition: BotLook.entry("flame")!.definition, color: "#38bdf8", origin: "chosen"))
         #expect(!store.needsBotSetup)
         #expect(store.bot?.name == "Miso")
         #expect(store.bot?.look?.shape == "flame")
@@ -90,7 +90,7 @@ import Testing
         #expect(saved.displayName == "Miso")
         #expect(saved.look?.shape == "flame")
         #expect(saved.avatar?.color == "#38bdf8")
-        #expect(saved.avatar?.rawShape == BotLook.catalog.first { $0.id == "flame" }!.definition.recipe)
+        #expect(saved.avatar?.rawShape == BotLook.entry("flame")!.definition.recipe)
         #expect(saved.mainThreadID == "main-space")
 
         // Launching again finds it all done.
@@ -118,7 +118,7 @@ import Testing
         let store = try await connected(to: host)
         #expect(store.needsBotSetup)
         #expect(store.selectedChannelID == nil)
-        try await store.setUpBot(name: "Miso", look: BotLook(shape: "flame", definition: BotLook.catalog.first { $0.id == "flame" }!.definition, color: "#38bdf8", origin: "chosen"))
+        try await store.setUpBot(name: "Miso", look: BotLook(shape: "flame", definition: BotLook.entry("flame")!.definition, color: "#38bdf8", origin: "chosen"))
         #expect(store.selectedChannelID == "main-space")
         #expect(store.selectedChannel?.displayTitle == "Miso")
     }
@@ -134,7 +134,7 @@ import Testing
         #expect(!store.canStartSpace)
         // The bot can be named before anything can answer.
         #expect(store.needsBotSetup)
-        try await store.setUpBot(name: "Miso", look: BotLook(shape: "flame", definition: BotLook.catalog.first { $0.id == "flame" }!.definition, color: "#38bdf8", origin: "chosen"))
+        try await store.setUpBot(name: "Miso", look: BotLook(shape: "flame", definition: BotLook.entry("flame")!.definition, color: "#38bdf8", origin: "chosen"))
         #expect(!store.needsBotSetup)
         #expect(store.channels.isEmpty)
 
