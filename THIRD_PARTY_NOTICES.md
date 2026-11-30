@@ -70,6 +70,15 @@ commit `e10afe49d46da8ffcc6545f5d6e8ba1de4ea8c5d`. Both are copyright (c) 2026
 Dominik Scholz under the same MIT License in
 [LICENSES/OpenBotAvatar.txt](LICENSES/OpenBotAvatar.txt).
 
+Botto Desktop's file-reference parser (`Desktop/src/renderer/src/replies/references.ts`)
+ports BottoCore's `ArtifactReferences`, and so carries the same Hermex syntax and
+delimiter handling under [LICENSES/Hermex.txt](LICENSES/Hermex.txt). Botto Desktop
+reads Markdown with `mdast-util-from-markdown` 2.1.0, `micromark-extension-gfm` 3.0.0
+and `mdast-util-gfm` 3.1.0 (MIT, Titus Wormer), and highlights code with `lowlight`
+3.3.0 (MIT, Titus Wormer) and the `highlight.js` grammars it bundles (BSD-3-Clause,
+Ivan Sagalaev and contributors). All of them are pinned in `Desktop/package-lock.json`
+and bundled into the app.
+
 Inline Mermaid diagrams use the bundled official **Pele 1.9.0** distribution,
 upstream commit `e7f092a4de147cc32210913c20e36eaa5fcd0ef1`.
 [Pele](https://github.com/obsidianmd/pele) is copyright (c) 2026 kepano, under

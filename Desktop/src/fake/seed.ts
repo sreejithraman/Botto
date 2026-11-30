@@ -8,13 +8,16 @@ import type {
   Routine,
   Space,
 } from "../contract/model.ts";
+import { richConversation, richSeedFiles, richSpace, type SeedFile } from "./richSeed.ts";
 
 /** Which starting world the fake holds. */
 export type FakeSeedName =
   /** A set-up bot with its Main Space and a few Spaces. */
   | "default"
   /** A fresh install: connected, no bot set up yet, no Spaces. */
-  | "fresh";
+  | "fresh"
+  /** The default world plus a Space of rich replies and the files they name (richSeed.ts). */
+  | "rich";
 
 export interface FakeSeed {
   readonly bot?: Bot;
@@ -23,6 +26,8 @@ export interface FakeSeed {
   readonly brain: BotBrain;
   readonly skills: Readonly<Record<string, string>>;
   readonly outputs: readonly (OutputFile & { readonly text: string })[];
+  /** Host files beyond the outputs, by path, such as the files replies name. */
+  readonly files?: Readonly<Record<string, SeedFile>>;
   readonly routines: readonly Routine[];
   readonly providers: readonly ProviderStatus[];
   readonly models: readonly ModelOption[];
@@ -289,9 +294,17 @@ const freshSeed: FakeSeed = {
   models: [],
 };
 
+const richSeed: FakeSeed = {
+  ...defaultSeed,
+  spaces: [richSpace, ...defaultSeed.spaces],
+  conversations: [richConversation, ...defaultSeed.conversations],
+  files: richSeedFiles,
+};
+
 export const fakeSeeds: Readonly<Record<FakeSeedName, FakeSeed>> = {
   default: defaultSeed,
   fresh: freshSeed,
+  rich: richSeed,
 };
 
 export function isFakeSeedName(value: unknown): value is FakeSeedName {

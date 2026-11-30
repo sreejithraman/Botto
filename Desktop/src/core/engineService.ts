@@ -550,10 +550,11 @@ export class EngineBottoService implements BottoService {
     return attachment;
   }
 
-  async downloadAttachment(attachment: Attachment): Promise<DownloadedFile> {
+  async downloadAttachment(attachment: Attachment, options?: { readonly spaceId?: string }): Promise<DownloadedFile> {
     const session = this.requireSession();
     const open = session.selection;
     if (!open?.synchronized) throw stale();
+    if (options?.spaceId !== undefined && options.spaceId !== open.spaceId) throw failure("invalid", "That file isn't in the open Space.");
     const upload = attachment.path.startsWith(uploadedAttachmentPrefix)
       ? attachment.path.slice(uploadedAttachmentPrefix.length)
       : undefined;
