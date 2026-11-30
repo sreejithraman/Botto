@@ -14,6 +14,10 @@ struct BotAvatarPicker: View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Shape").font(.subheadline.weight(.semibold))
+                if look.shape == "custom", let geometry = look.definition {
+                    Text("\(geometry.name) · Choose a shape below to replace this character.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
                 LazyVGrid(columns: columns, spacing: 12) {
                     ForEach(BotLook.catalog, id: \.id) { shape in
                         let selected = look.shape == shape.id
