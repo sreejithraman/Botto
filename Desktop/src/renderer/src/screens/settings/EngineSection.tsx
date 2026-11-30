@@ -6,8 +6,25 @@ import { unwrap } from "../../../../contract/transport.ts";
 import { Button, Dot, Sheet } from "../../../../ui/components/index.ts";
 import { useShell } from "../../../../ui/shell/index.ts";
 import { showInFolderLabel, showLocalFile } from "../../previews/host.ts";
+import { askBeforeLeaving } from "../bot/leave.tsx";
 import { type EngineInUse, engineInUse, restartChangesEngine } from "./engine.ts";
 import { messageOf, SettingRow, SettingsGroup, useHeldFocus } from "./SettingsScreen.tsx";
+
+/**
+ * A Restart underway, kept outside the screen: it saves waiting prose first,
+ * which can take a while, so leaving and reopening Settings meanwhile neither
+ * starts a second one nor hides this one. Once the person has chosen Restart,
+ * it goes on even if Settings closes.
+ */
+let restarting: Promise<void> | undefined;
+
+/** Saves waiting personality and memory before the engine stops; if they can't, the person decides (W41). */
+function restartAfterSaving(restart: () => Promise<void>, botName: () => string): Promise<void> {
+  restarting ??= (async () => {
+    if (await askBeforeLeaving("restart", botName)) await restart();
+  })().finally(() => (restarting = undefined));
+  return restarting;
+}
 
 const stateWords: Record<Engine["state"], string> = {
   running: "Running",
@@ -17,11 +34,14 @@ const stateWords: Record<Engine["state"], string> = {
 };
 
 export function EngineSection(): ReactNode {
-  const { service, snapshot } = useShell();
+  const { service, snapshot, botName } = useShell();
   const engine = snapshot.engine;
   const log = useEngineLog();
   const inUse = engineInUse(log);
-  const [starting, setStarting] = useState(false);
+  // Reopened while a Restart is still underway: busy until it ends, and says if it fails.
+  // Read once, so the busy state and the wait below follow the same Restart.
+  const [underway] = useState(() => restarting);
+  const [starting, setStarting] = useState(underway !== undefined);
   const [choosing, setChoosing] = useState(false);
   const [problem, setProblem] = useState<{ readonly where: "status" | "custom"; readonly message: string }>();
   // The folder's own outcome, so showing it neither clears nor hides the engine's problems.
@@ -30,6 +50,16 @@ export function EngineSection(): ReactNode {
   const folderButton = useRef<HTMLButtonElement>(null);
   useHeldFocus(showingFolder, folderButton);
   const [showingLog, setShowingLog] = useState(false);
+  useEffect(() => {
+    if (!underway) return;
+    let shown = true;
+    void underway
+      .catch((error: unknown) => shown && setProblem({ where: "status", message: messageOf(error) }))
+      .finally(() => shown && setStarting(false));
+    return () => {
+      shown = false;
+    };
+  }, [underway]);
   const chooseButton = useRef<HTMLButtonElement>(null);
   const restartButton = useRef<HTMLButtonElement>(null);
   const restartBusy = starting || engine.state === "starting";
@@ -52,7 +82,7 @@ export function EngineSection(): ReactNode {
   const startOrRestart = () => {
     setStarting(true);
     setProblem(undefined);
-    void (down ? service.startEngine() : service.restartEngine())
+    void (down ? service.startEngine() : restartAfterSaving(() => service.restartEngine(), () => botName))
       .catch((error: unknown) => setProblem({ where: "status", message: messageOf(error) }))
       .finally(() => setStarting(false));
   };

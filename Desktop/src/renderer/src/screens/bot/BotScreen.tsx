@@ -68,7 +68,9 @@ function BotScreen(): ReactNode {
     };
   }, [service, connected, botId, attempt]);
 
-  // Leaving the page saves what's waiting, as closing BottoMac's editor does.
+  // Leaving the page saves what's waiting, as closing BottoMac's editor does, without
+  // holding the person up. The drafts outlive the page, so a save that fails keeps its
+  // text and why, shown here on return; Quit, closing the window and Restart ask first.
   useEffect(() => () => void botProse.flush(), []);
 
   const read = useCallback(

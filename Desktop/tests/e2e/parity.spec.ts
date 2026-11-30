@@ -666,6 +666,38 @@ test("desktop.pairing.a1: a phone pairs with the code the window shows", async (
   }
 });
 
+test("desktop.quit.a3: restarting the engine saves waiting prose first", async ({ app, page, engine }) => {
+  // Putting Botto to sleep waits on W16-D1; Restart is the one way to stop the engine from the app.
+  await openBotPage(page);
+  await page.getByRole("textbox", { name: "Personality" }).fill("Saved before the restart.");
+  // Restart before the pause ends: leaving the page starts the save, and Restart waits for it.
+  // On a fast loopback engine that save may finish before Restart is pressed: this proves
+  // the text survives a real restart. The fake's bot.spec cases hold the save open to prove the order.
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.getMenuItemById("settings")!.click());
+  const engineGroup = page.getByRole("main", { name: "Settings" }).getByRole("region", { name: "Engine" });
+  const restart = engineGroup.getByRole("button", { name: "Restart" });
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (globalThis as unknown as { engineStates: string[] }).engineStates = seen;
+    window.botto.onEvent((event) => {
+      if (event.type === "engine") seen.push(event.engine.state);
+    });
+  });
+  // Settings takes focus as it opens; once it has, move to Restart.
+  await expect(page.getByRole("main", { name: "Settings" })).toBeFocused();
+  await restart.focus();
+  await expect(restart).toBeFocused();
+  await page.keyboard.press("Enter");
+  // The engine really restarted: it went through starting and came back running.
+  await expect
+    .poll(() => page.evaluate(() => (globalThis as unknown as { engineStates: string[] }).engineStates), { timeout: 60_000 })
+    .toEqual(expect.arrayContaining(["starting", "running"]));
+  await expect(restart).not.toHaveAttribute("aria-busy", "true", { timeout: 60_000 });
+  await expect(engineGroup).toContainText("Running", { timeout: 60_000 });
+  await expect(engineGroup.getByRole("alert")).toHaveCount(0);
+  expect(readFileSync(join(engine!.workspaceRoot, "SOUL.md"), "utf8")).toBe("Saved before the restart.");
+});
+
 test("desktop.quit.a1-a2: quitting saves waiting prose, and is refused when it can't", async ({ app, page, engine }, testInfo) => {
   await openBotPage(page);
   await page.getByRole("textbox", { name: "Personality" }).fill("Save on quit.");

@@ -227,7 +227,7 @@ shortcuts stay quiet while a sheet or dialog is open.
 | Shortcuts | ⇧⌘H, ⌘[, ⌘], plus the switcher's. | None. | With a keyboard, the desktop set. | Keyboard. |
 | Drag and drop | Files onto the composer. | The share sheet and the attach button. | Both. | Platform convention. |
 | The bot's page | The face and name in a column beside every section, on one page: personality, memory, skills, routines, default model. | The same sections in the same order, one column. | The desktop layout. | Width. |
-| Unsaved prose on the way out | Quit and closing the window wait for personality and memory to save; if they can't, Botto stays open and asks (keep open, copy, try again, or leave without saving). | Saves when the editor closes; iOS can’t refuse to close an app. | As iPhone. | Platform convention. |
+| Unsaved prose on the way out | Quit, closing the window and Settings' Restart wait for personality and memory to save; if they can't, Botto asks (keep open or don't restart, copy, try again, or go on without saving). Leaving the bot's page saves without waiting; a save that fails keeps its text and shows why when the page opens again. | Saves when the editor closes; iOS can’t refuse to close an app. | As iPhone. | Platform convention. |
 | Settings | A page from the app menu's Settings… (⌘,) that opens even when the engine can't start: the engine and its t3, updates, phone notifications, the phone's tunnel, and About Botto. | A sheet: the connection, appearance, touch, notifications, and About Botto. | As iPhone. | The computer runs the bot and the phone reaches it, so each keeps its own side's settings. About Botto and Open-source licenses read the same. |
 
 Everything else is the same: the words (GLOSSARY.md), the flow, the colours,

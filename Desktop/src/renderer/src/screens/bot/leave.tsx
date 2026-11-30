@@ -1,7 +1,8 @@
 /**
- * Before Botto quits or its window closes, unsaved personality and memory
- * save first. If they can't, Botto stays open and asks, as BottoMac does: keep
- * Botto open, copy the text, try again, or leave without saving.
+ * Before Botto quits, its window closes or the engine restarts, unsaved
+ * personality and memory save first. If they can't, Botto asks, as BottoMac
+ * does for quitting: keep Botto open (or don't restart), copy the text, try
+ * again, or go on without saving.
  *
  * The question has its own small root on the page, outside the shell, so a
  * window-wide problem (the engine down, the connection lost) can't cover or
@@ -16,16 +17,28 @@ import type { ProseSaveState } from "../../../../core/proseAutosaver.ts";
 import { Button, Dialog, LinkButton } from "../../../../ui/components/index.ts";
 import { botProse, type ProseDrafts, type ProsePart, proseTitle } from "./prose.ts";
 
-let asking: Promise<boolean> | undefined;
+/** What would stop this window's prose from saving: quitting, closing the window, or restarting the engine. */
+export type Leaving = LeaveReason | "restart";
 
-/** Answers the main process: true lets the app quit or the window close. */
-export function askBeforeLeaving(reason: LeaveReason, botName: () => string): Promise<boolean> {
-  // A second Quit, or a close during a quit, gets the same answer.
-  asking ??= decide(reason, botName).finally(() => (asking = undefined));
-  return asking;
+let asking: { readonly reason: Leaving; readonly answer: Promise<boolean> } | undefined;
+
+/** True lets the app quit, the window close, or the engine restart. */
+export function askBeforeLeaving(reason: Leaving, botName: () => string): Promise<boolean> {
+  const open = asking;
+  if (open) {
+    // A second Quit, or a close during a quit, gets the same answer.
+    if (open.reason !== "restart" && reason !== "restart") return open.answer;
+    // A Quit or close while Restart saves or asks waits for that, then asks for itself.
+    if (open.reason === "restart" && reason !== "restart") return open.answer.then(() => askBeforeLeaving(reason, botName));
+    // Restart while another question is open doesn't restart; the person answers that one first.
+    return Promise.resolve(false);
+  }
+  const answer = decide(reason, botName).finally(() => (asking = undefined));
+  asking = { reason, answer };
+  return answer;
 }
 
-async function decide(reason: LeaveReason, botName: () => string): Promise<boolean> {
+async function decide(reason: Leaving, botName: () => string): Promise<boolean> {
   // The question is about these drafts, even if another bot's read replaces them meanwhile.
   const drafts = botProse.current();
   if (!drafts || botProse.unsaved(drafts).length === 0) return true;
@@ -45,7 +58,7 @@ async function decide(reason: LeaveReason, botName: () => string): Promise<boole
         root.unmount();
         host.remove();
       });
-      // Kept open: the bot's page is where the text can be saved or copied. Another bot's
+      // Kept open, or not restarted: the bot's page is where the text can be saved or copied. Another bot's
       // drafts stay where they are, since opening this bot's page would replace them.
       if (!go && !botProse.orphaned(drafts)) window.location.hash = "/bot";
       resolve(go);
@@ -68,8 +81,39 @@ function useUnsaved(drafts: ProseDrafts): {
   return { unsaved, orphaned };
 }
 
+/** The question's words for each way of leaving. */
+function wordsFor(reason: Leaving, botName: string) {
+  if (reason === "restart") {
+    return {
+      keep: "Don’t restart",
+      leave: "Restart anyway",
+      next: `Try again, or restart anyway and save it from ${botName}’s page afterwards.`,
+      conflict: (names: string) =>
+        `${names} changed somewhere else too. Choose which version to keep on ${botName}’s page, or restart anyway and choose afterwards.`,
+      orphaned: (one: boolean) =>
+        `${one ? "It was" : "They were"} written for a bot that’s no longer connected, so ${one ? "it" : "they"} can’t be saved here. Copy ${one ? "it" : "them"} before you restart.`,
+      copied: "Copied. Paste it somewhere safe.",
+      copyFailed: (orphaned: boolean) =>
+        orphaned ? "Botto couldn’t copy the text. Try copying it again." : `Botto couldn’t copy the text. Copy it from ${botName}’s page instead.`,
+    };
+  }
+  return {
+    keep: "Keep Botto open",
+    leave: reason === "quit" ? "Quit without saving" : "Close without saving",
+    next: "Keep Botto open to try again, or copy the text before you go.",
+    conflict: (names: string) => `${names} changed somewhere else too. Keep Botto open to choose which version to keep.`,
+    orphaned: (one: boolean) =>
+      `${one ? "It was" : "They were"} written for a bot that’s no longer connected, so ${one ? "it" : "they"} can’t be saved here. Copy ${one ? "it" : "them"} before you go.`,
+    copied: "Copied. Paste it somewhere safe before you go.",
+    copyFailed: (orphaned: boolean) =>
+      orphaned
+        ? "Botto couldn’t copy the text. Try copying it again before you go."
+        : "Botto couldn’t copy the text. Keep Botto open and copy it from the page.",
+  };
+}
+
 function LeaveQuestion(props: {
-  readonly reason: LeaveReason;
+  readonly reason: Leaving;
   readonly botName: string;
   readonly drafts: ProseDrafts;
   readonly onDone: (go: boolean) => void;
@@ -83,7 +127,7 @@ function LeaveQuestion(props: {
   const reasons = [
     ...new Set(unsaved.flatMap(({ state }) => (state.kind === "failed" && !isConflict(state) && !orphaned ? [state.message] : []))),
   ];
-  const leave = reason === "quit" ? "Quit without saving" : "Close without saving";
+  const words = wordsFor(reason, botName);
   // The safe answer has focus, rather than the first control in the dialog.
   const keep = useRef<HTMLButtonElement>(null);
   useEffect(() => keep.current?.focus(), []);
@@ -112,10 +156,10 @@ function LeaveQuestion(props: {
       actions={
         <>
           <Button ref={keep} variant="soft" onClick={() => onDone(false)}>
-            Keep Botto open
+            {words.keep}
           </Button>
           <Button variant="soft" onClick={() => onDone(true)}>
-            {leave}
+            {words.leave}
           </Button>
           {conflicted.length === 0 && !orphaned && (
             <Button variant="primary" busy={trying} onClick={() => void retry()}>
@@ -129,23 +173,17 @@ function LeaveQuestion(props: {
         {joinNames(names)} {names.length === 1 ? "hasn’t" : "haven’t"} saved yet.{" "}
         {reasons.length > 0 && <>{reasons.join(" ")} </>}
         {orphaned
-          ? names.length === 1
-            ? "It was written for a bot that’s no longer connected, so it can’t be saved here. Copy it before you go."
-            : "They were written for a bot that’s no longer connected, so they can’t be saved here. Copy them before you go."
+          ? words.orphaned(names.length === 1)
           : conflicted.length > 0
-          ? `${joinNames(conflicted.map(({ part }) => proseTitle(part, botName)))} changed somewhere else too. Keep Botto open to choose which version to keep.`
-          : "Keep Botto open to try again, or copy the text before you go."}
+          ? words.conflict(joinNames(conflicted.map(({ part }) => proseTitle(part, botName))))
+          : words.next}
       </p>
       <p>
         <LinkButton onClick={() => void copy()}>Copy the unsaved text</LinkButton>
       </p>
       {copied && (
         <p role="status">
-          {copied === "copied"
-            ? "Copied. Paste it somewhere safe before you go."
-            : orphaned
-            ? "Botto couldn’t copy the text. Try copying it again before you go."
-            : "Botto couldn’t copy the text. Keep Botto open and copy it from the page."}
+          {copied === "copied" ? words.copied : words.copyFailed(orphaned)}
         </p>
       )}
     </Dialog>
