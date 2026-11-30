@@ -93,7 +93,7 @@ function supervisor(
     env: { PATH: `${bin}:/usr/bin:/bin`, FAKE_DIR: root, ELECTRON_RUN_AS_NODE: "1", ...env },
     home: join(root, "home"),
     networkInterfaces: () => ({ en0: [ipv4("192.168.1.5")] }),
-    timeouts: { startupMs: 2_000, stopGraceMs: 200, logEventMs: 10, ...timeouts },
+    timeouts: { stopGraceMs: 200, logEventMs: 10, ...timeouts },
     ...rest,
   });
   engine.subscribe((event) => events.push(event));
