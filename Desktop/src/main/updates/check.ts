@@ -23,8 +23,8 @@ export function desktopUpdates(
   /** The version macOS has staged to install on Quit. */
   let staged: string | undefined;
   const ready = () => handedOver ?? staged;
-  /** The newest turn on the feed, until it knows what it found. */
-  let latest: { readonly channel: UpdateChannel; readonly found: Promise<UpdateCheck | undefined>; settled: boolean } | undefined;
+  /** Turns on the feed that don't yet know what they found, in the order they run. */
+  const unsettled = new Set<{ readonly channel: UpdateChannel; readonly found: Promise<UpdateCheck | undefined> }>();
   updater.autoDownload = false;
   updater.on("update-downloaded", ({ version }) => {
     // A download cancelled by a channel switch can still finish; it isn't handed to macOS.
@@ -51,13 +51,20 @@ export function desktopUpdates(
    */
   function lookup(byPerson: boolean): Promise<UpdateCheck | undefined> {
     const channel = preferences.read();
-    const found = Promise.withResolvers<UpdateCheck | undefined>();
-    const turn = { channel, found: found.promise, settled: false };
-    latest = turn;
-    found.promise.then(
-      () => (turn.settled = true),
-      () => (turn.settled = true),
-    );
+    const answer = Promise.withResolvers<UpdateCheck | undefined>();
+    const turn = { channel, found: answer.promise };
+    unsettled.add(turn);
+    // A turn stops being joinable once it decides, even when it hands a person on to another turn.
+    const found = {
+      resolve(value: UpdateCheck | undefined | Promise<UpdateCheck | undefined>) {
+        unsettled.delete(turn);
+        answer.resolve(value);
+      },
+      reject(error: unknown) {
+        unsettled.delete(turn);
+        answer.reject(error);
+      },
+    };
     work = work.then(async () => {
       const waiting = ready();
       if (byPerson && waiting) return found.resolve({ state: "ready", version: waiting });
@@ -89,7 +96,7 @@ export function desktopUpdates(
         message: "Botto couldn’t check for updates. Check your internet connection, then try again.",
       }));
     });
-    return found.promise;
+    return answer.promise;
   }
 
   /**
@@ -101,8 +108,9 @@ export function desktopUpdates(
     const waiting = ready();
     if (waiting) return Promise.resolve({ state: "ready", version: waiting });
     if (downloading !== undefined) return Promise.resolve({ state: "downloading", version: downloading });
-    const queued = latest;
-    const answer = queued && !queued.settled && queued.channel === preferences.read() ? queued.found : lookup(true);
+    // Turns run in order, so the earliest one for this channel answers first.
+    const joined = [...unsettled].find((turn) => turn.channel === preferences.read());
+    const answer = joined ? joined.found : lookup(true);
     // An automatic turn that skipped, or one a channel switch overtook, leaves the person's question open.
     return answer.then((result) => result ?? checkNow());
   }

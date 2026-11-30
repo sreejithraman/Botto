@@ -636,7 +636,9 @@ describe("FakeBottoService engine", () => {
     const { engine, connection } = await service.snapshot();
     expect(engine).toEqual({ state: "running", executableOverride: "", routes: {} });
     expect(connection.state).toBe("connected");
-    expect((await service.engineLog())[0]).toBe("Stopped the engine an earlier Botto run left on port 3774.");
+    const log = await service.engineLog();
+    expect(log[0]).toMatch(/^T3 engine: /u);
+    expect(log[1]).toBe("Stopped the engine an earlier Botto run left on port 3774.");
   });
 
   it("keeps the executable override, routes and log lines, and tells windows while disconnected", async () => {

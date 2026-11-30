@@ -179,3 +179,36 @@ it("joins an automatic check already on its way, and answers before its download
   expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
   download.resolve([]);
 });
+
+it("joins the check in flight, not one queued behind it, and answers before its download", async () => {
+  const { updater, updates } = fixture();
+  const checking = Promise.withResolvers<UpdateCheckResult | null>();
+  const download = Promise.withResolvers<string[]>();
+  updater.checkForUpdates.mockReturnValueOnce(checking.promise);
+  updater.downloadUpdate.mockReturnValueOnce(download.promise);
+  updates.check();
+  await vi.waitFor(() => expect(updater.checkForUpdates).toHaveBeenCalledTimes(1));
+  // Another automatic check queues behind the one still asking the feed.
+  updates.check();
+  const answer = updates.checkNow();
+  checking.resolve({ isUpdateAvailable: true, updateInfo: { version: "1.1.0" }, cancellationToken: { cancel: vi.fn() } } as unknown as UpdateCheckResult);
+  await expect(answer).resolves.toEqual({ state: "downloading", version: "1.1.0" });
+  download.resolve([]);
+});
+
+it("answers a person whose channel switches away and back during their check", async () => {
+  const { updater, updates } = fixture();
+  const stable = Promise.withResolvers<UpdateCheckResult | null>();
+  const beta = Promise.withResolvers<UpdateCheckResult | null>();
+  updater.checkForUpdates.mockReturnValueOnce(stable.promise).mockReturnValueOnce(beta.promise);
+  const answer = updates.checkNow();
+  await vi.waitFor(() => expect(updater.checkForUpdates).toHaveBeenCalledTimes(1));
+  // The person's check follows the switch to beta...
+  updates.write("beta");
+  stable.resolve(null);
+  await vi.waitFor(() => expect(updater.checkForUpdates).toHaveBeenCalledTimes(2));
+  // ...and back to stable, while beta's check is still asking the feed.
+  updates.write("stable");
+  beta.resolve(null);
+  await expect(answer).resolves.toEqual({ state: "upToDate" });
+});

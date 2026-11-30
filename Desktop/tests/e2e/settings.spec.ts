@@ -203,6 +203,44 @@ test("stays open while the engine can't start, where its fix is", async ({ app, 
   await expect(engine).toContainText("Running");
 });
 
+test("names the engine in use after stopping one an earlier run left behind", async ({ app, page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  await withFake(app, (fake) => fake.holdEnginePort({ kind: "leftoverEngine" }));
+  const stop = page.getByRole("button", { name: "Stop it and start again" });
+  await tabTo(page, stop);
+  await page.keyboard.press("Enter");
+  const main = await openSettings(app, page);
+  const engine = main.getByRole("region", { name: "Engine" });
+  await expect(engine).toContainText("Running");
+  await expect(engine).toContainText("The one Botto comes with");
+  await expect(engine).not.toContainText("Botto names it once the engine starts.");
+});
+
+test.describe("on a fresh install", () => {
+  test.use({ fakeSeed: "fresh" });
+
+  test("opens over first run while the engine can't start, and hands back once it runs", async ({ app, page }) => {
+    await expect(page.getByRole("main", { name: "Settings" })).toBeHidden();
+    await withFake(app, (fake) => fake.setEngine("failed", "T3 exited with status 1."));
+    await expect(page.getByRole("alert").filter({ hasText: "Botto couldn’t start" })).toBeVisible();
+    await chooseSettingsMenuItem(app);
+    const main = page.getByRole("main", { name: "Settings" });
+    await expect(main).toBeVisible();
+    // Settings is the place, so the window says so and its shortcuts work.
+    await expect(page).toHaveTitle("Settings – Botto");
+    await page.keyboard.press("Meta+Shift+H");
+    await expect(main).toBeHidden();
+    await expect(page.getByRole("alert").filter({ hasText: "Botto couldn’t start" })).toBeVisible();
+    await expect(page).toHaveTitle("Botto");
+    // Once the engine runs, first run has the window again, even at Settings.
+    await chooseSettingsMenuItem(app);
+    await expect(main).toBeVisible();
+    await withFake(app, (fake) => fake.setEngine("running"));
+    await expect(main).toBeHidden();
+    await expect(page).toHaveTitle("Botto");
+  });
+});
+
 test("switches the update channel, and checks for updates", async ({ app, page }, testInfo) => {
   await openSettings(app, page);
   const updates = group(page, "Updates");

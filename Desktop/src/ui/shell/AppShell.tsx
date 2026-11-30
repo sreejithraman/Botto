@@ -198,10 +198,17 @@ function ShellFrame(props: AppShellProps): ReactNode {
     opening,
   };
 
+  const standsAlone = route?.standsAlone === true;
+  const blocking = windowState(props, look, botName, standsAlone);
+  const isBlocked = Boolean(blocking);
+  const showsSetup = isBlocked && blocking === props.setup;
+  // First run holds the window, unless a route that stands alone shows over an engine that can't start.
+  const firstRunHolds = firstRun && !(standsAlone && !isBlocked);
+
   const title = route ? route.title(params, snapshot) : "Botto";
   useEffect(() => {
-    document.title = firstRun || route?.kind === "home" || !route ? "Botto" : `${title} – Botto`;
-  }, [title, route, firstRun]);
+    document.title = firstRunHolds || route?.kind === "home" || !route ? "Botto" : `${title} – Botto`;
+  }, [title, route, firstRunHolds]);
 
   // Keyboard: ⇧⌘H goes Home; ⌘[ and ⌘] go back and forward.
   useEffect(() => {
@@ -209,7 +216,7 @@ function ShellFrame(props: AppShellProps): ReactNode {
       const command = os === "darwin" ? event.metaKey : event.ctrlKey;
       if (!command || event.altKey) return;
       // First run, and a modal sheet or dialog, keep the place behind them still.
-      if (firstRun || document.querySelector("dialog[open]:modal")) return;
+      if (firstRunHolds || document.querySelector("dialog[open]:modal")) return;
       if (event.shiftKey && event.key.toLowerCase() === "h") go(home);
       else if (!event.shiftKey && event.key === "[") history.back();
       else if (!event.shiftKey && event.key === "]") history.forward();
@@ -218,7 +225,7 @@ function ShellFrame(props: AppShellProps): ReactNode {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [go, history, os, firstRun]);
+  }, [go, history, os, firstRunHolds]);
 
   // After moving to another place, start keyboard focus in its content.
   const main = useRef<HTMLElement>(null);
@@ -229,10 +236,6 @@ function ShellFrame(props: AppShellProps): ReactNode {
     main.current?.focus({ preventScroll: true });
   }, [path]);
 
-  const standsAlone = route?.standsAlone === true;
-  const blocking = windowState(props, look, botName, standsAlone);
-  const isBlocked = Boolean(blocking);
-  const showsSetup = isBlocked && blocking === props.setup;
   // A window-wide problem closes any sheet or dialog in the screen it covers, so the
   // problem's own buttons work; when it clears, focus returns to the screen.
   const routedMain = useRef<HTMLElement>(null);

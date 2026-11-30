@@ -446,7 +446,8 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.startLog();
     if (options?.stopLeftover === true && this.portHeldBy?.kind === "leftoverEngine") {
       this.portHeldBy = undefined;
-      this.engineLines = ["Stopped the engine an earlier Botto run left on port 3774.", ...this.engineLines];
+      // As the supervisor does: the engine's name first, then what Botto did before starting it.
+      this.engineLines = [this.engineLines[0]!, "Stopped the engine an earlier Botto run left on port 3774.", ...this.engineLines.slice(1)];
     }
     if (this.portHeldBy) return this.failForHeldPort();
     this.setEngine("running");
