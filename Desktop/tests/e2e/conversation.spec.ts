@@ -305,7 +305,7 @@ test("a Space that stops following along stays readable, holds sends and opens a
   const room = await open(page, "Lisbon trip");
   const field = room.getByRole("textbox", { name: "Message Pip" });
   await withFake(app, (fake) =>
-    fake.receiveRequest("thread-lisbon", {
+    fake.ask("thread-lisbon", {
       id: "ask-train",
       kind: "approval",
       title: "Book the 8:12 train",

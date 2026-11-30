@@ -71,7 +71,7 @@ export function NeedsYou(props: { readonly items: readonly NeedsYouItem[]; reado
                         const key = itemKey(item);
                         answering.current = { key, index };
                         try {
-                          await service.respondToRequest({ spaceId: item.space.id, requestId: item.request.id, response });
+                          await service.respondToRequest({ spaceId: item.space.id, selection: item.selection, requestId: item.request.id, response });
                         } catch (error) {
                           if (answering.current?.key === key) answering.current = undefined;
                           throw error;

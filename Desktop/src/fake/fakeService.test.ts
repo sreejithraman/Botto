@@ -468,7 +468,8 @@ describe("FakeBottoService Spaces on Home", () => {
     const lisbon = (await service.snapshot()).spaces.find((space) => space.id === "thread-lisbon");
     expect(lisbon).toMatchObject({ status: "waiting", isUnread: true, pendingRequests: [{ id: "request-day", kind: "question", title: "Which day?" }] });
 
-    await service.respondToRequest({ spaceId: "thread-garden", requestId: "request-trays", response: { kind: "choice", choiceId: "accept" } });
+    const selection = await opened(service, "thread-garden");
+    await service.respondToRequest({ spaceId: "thread-garden", selection, requestId: "request-trays", response: { kind: "choice", choiceId: "accept" } });
     expect(await garden()).toMatchObject({ status: "idle", pendingRequests: [] });
     const spaces = events.filter((event) => event.type === "spaces").at(-1);
     expect(spaces?.type === "spaces" && spaces.spaces.find((space) => space.id === "thread-garden")?.pendingRequests).toEqual([]);

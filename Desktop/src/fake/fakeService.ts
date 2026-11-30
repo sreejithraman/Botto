@@ -5,7 +5,6 @@ import type {
   BotFace,
   Connection,
   Conversation,
-  PendingRequest,
   DownloadedFile,
   Engine,
   EngineRoutes,
@@ -1041,7 +1040,7 @@ export class FakeBottoService implements BottoService, FakeControls {
   }
 }
 
-function summaries(conversation: Conversation | undefined): PendingRequestSummary[] {
+function summaries(conversation: StoredConversation | undefined): PendingRequestSummary[] {
   return (conversation?.pendingRequests ?? []).map(({ id, kind, title }) => ({ id, kind, title }));
 }
 

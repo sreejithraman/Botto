@@ -8,8 +8,8 @@ import { displayTitle, needsYou, whileYouWereAway } from "../../../../core/shelf
 
 /** One thing on Home that waits on the person. */
 export type NeedsYouItem =
-  /** A full request, from the Space's open conversation: answerable on the card. */
-  | { readonly kind: "request"; readonly space: Space; readonly request: PendingRequest }
+  /** A full request, from the Space's open conversation: answerable on the card, in that opening (ADR 0003). */
+  | { readonly kind: "request"; readonly space: Space; readonly request: PendingRequest; readonly selection: string }
   /** A request as the Space list knows it: opening it in place shows its choices. */
   | { readonly kind: "summary"; readonly space: Space; readonly summary: PendingRequestSummary }
   /** A Space waiting on the person with no request listed. */
@@ -20,7 +20,7 @@ export function needsYouItems(cards: readonly Space[], conversation: Conversatio
   return cards.flatMap((space): NeedsYouItem[] => {
     const open = conversation?.spaceId === space.id ? conversation : undefined;
     if (open && open.pendingRequests.length > 0) {
-      return open.pendingRequests.map((request) => ({ kind: "request", space, request }));
+      return open.pendingRequests.map((request) => ({ kind: "request", space, request, selection: open.selection }));
     }
     if (space.pendingRequests.length > 0) {
       // The open conversation is fresher than the Space list: an answered request leaves at once.
