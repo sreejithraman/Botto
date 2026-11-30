@@ -275,6 +275,7 @@ test("Chromium only resolves the named hosts needed for local services and relea
   // Chromium looks up `<link rel="dns-prefetch">` hosts outside the request pipeline;
   // the app's resolver rules must refuse hostnames chosen by a preview.
   const resolved = await app.evaluate(async ({ app: electronApp, session }) => {
+    await electronApp.whenReady();
     const probe = session.fromPartition("dns-probe", { cache: false });
     const attempt = async (host: string) =>
       probe.resolveHost(host).then(
