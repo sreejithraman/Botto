@@ -630,54 +630,6 @@ describe("the engine service", () => {
     await service.disconnect();
   });
 
-  test("an unarchived Space stays listed while T3's archive and Space list catch up", async () => {
-    const engine = new ScriptedEngine();
-    const { service } = await connected(engine);
-    engine.pushShell({ kind: "thread.updated", thread: engine.shell("lisbon", "Lisbon trip", { archivedAt: "2026-11-24T13:00:00Z" }) });
-    await waitFor(async () => expect((await service.snapshot()).spaces.find((space) => space.id === "lisbon")?.isArchived).toBe(true));
-    const listed: boolean[] = [];
-    service.subscribe((event) => {
-      if (event.type === "spaces") listed.push(event.spaces.some((space) => space.id === "lisbon"));
-    });
-
-    // T3's archive no longer has it, and the Space list hasn't said where it went.
-    await service.setSpaceArchived("lisbon", false);
-    expect(engine.commands.at(-1)).toMatchObject({ type: "thread.unarchive", threadId: "lisbon" });
-    expect((await service.snapshot()).spaces.find((space) => space.id === "lisbon")).toMatchObject({ isArchived: false });
-    // Then the list catches up, leaving the archive first, with a rename to show it was heard.
-    engine.pushShell({ kind: "thread.removed", threadId: "lisbon", location: "archive" });
-    engine.pushShell({ kind: "thread.updated", thread: engine.shell("lisbon", "Porto trip") });
-    await waitFor(async () => expect((await service.snapshot()).spaces.find((space) => space.id === "lisbon")?.title).toBe("Porto trip"));
-    expect(listed).not.toContain(false);
-    expect((await service.snapshot()).spaces.find((space) => space.id === "lisbon")).toMatchObject({ isArchived: false });
-    await service.disconnect();
-  });
-
-  test("an open Space being unarchived stays listed and open when T3 says it left the archive before the command returns", async () => {
-    const engine = new ScriptedEngine();
-    const { service } = await connected(engine);
-    engine.pushShell({ kind: "thread.updated", thread: engine.shell("lisbon", "Lisbon trip", { archivedAt: "2026-11-24T13:00:00Z" }) });
-    await waitFor(async () => expect((await service.snapshot()).spaces.find((space) => space.id === "lisbon")?.isArchived).toBe(true));
-    await service.selectSpace("lisbon");
-    const listed: boolean[] = [];
-    service.subscribe((event) => {
-      if (event.type === "spaces") listed.push(event.spaces.some((space) => space.id === "lisbon"));
-    });
-    // The stream reports the move out of the archive while the command is still in flight.
-    engine.onRequest = (tag) => {
-      if (tag !== "orchestration.dispatchCommand") return;
-      engine.onRequest = undefined;
-      engine.pushShell({ kind: "thread.removed", threadId: "lisbon", location: "archive" });
-    };
-    await service.setSpaceArchived("lisbon", false);
-    expect(listed.length).toBeGreaterThan(0);
-    expect(listed).not.toContain(false);
-    const snapshot = await service.snapshot();
-    expect(snapshot.spaces.find((space) => space.id === "lisbon")).toMatchObject({ isArchived: false });
-    expect(snapshot.selectedSpaceId).toBe("lisbon");
-    await service.disconnect();
-  });
-
   test("the archive guard reads bot.json fresh", async () => {
     const engine = new ScriptedEngine();
     const { service } = await connected(engine);

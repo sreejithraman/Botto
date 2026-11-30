@@ -36,25 +36,22 @@ export function NeedsYou(props: { readonly items: readonly NeedsYouItem[]; reado
     if (!focusIsFree()) return;
     const cards = list.current?.querySelectorAll<HTMLElement>(":scope > div") ?? [];
     const next = cards[Math.min(card.index, cards.length - 1)];
-    (next?.querySelector<HTMLElement>("button:not([disabled]), input") ?? quiet.current)?.focus();
+    // A card that can't be answered here, such as a withdrawn one, takes focus itself.
+    (next?.querySelector<HTMLElement>("button:not([disabled]), input") ?? focusable(next?.querySelector("article")) ?? quiet.current)?.focus();
   }, [items]);
   useEffect(() => {
     if (!focusing) return;
-    const card = list.current?.querySelector(`[data-request="${CSS.escape(focusing)}"][data-full]`);
+    const card = list.current?.querySelector(`[data-card="${CSS.escape(focusing)}"][data-full]`);
     const first = card?.querySelector<HTMLElement>(".b-needs__answers button:not([disabled]), .b-needs__answers input");
     if (card && !first) {
       // Opened, but it can't be answered here, such as a request whose ID shows twice: focus goes to the card that says why.
-      const article = card.querySelector<HTMLElement>("article");
-      if (article && focusIsFree()) {
-        article.tabIndex = -1;
-        article.focus();
-      }
+      if (focusIsFree()) focusable(card.querySelector("article"))?.focus();
       setFocusing(undefined);
     } else if (first) {
       // Only if the person hasn't gone elsewhere meanwhile, a sibling card included (W9-F10).
       if (focusIsFree()) first.focus();
       setFocusing(undefined);
-    } else if (!items.some((item) => item.kind !== "waiting" && requestId(item) === focusing)) {
+    } else if (!keys.includes(focusing)) {
       // Answered elsewhere, or gone: nothing to focus.
       setFocusing(undefined);
     }
@@ -71,7 +68,7 @@ export function NeedsYou(props: { readonly items: readonly NeedsYouItem[]; reado
             switch (item.kind) {
               case "request":
                 return (
-                  <div key={keys[index]} data-request={item.request.id} data-full="">
+                  <div key={keys[index]} data-card={keys[index]} data-full="">
                     <NeedsYouCard
                       request={item.request}
                       access={`${item.space.id}/${item.selection}`}
@@ -106,7 +103,7 @@ export function NeedsYou(props: { readonly items: readonly NeedsYouItem[]; reado
                 );
               case "summary":
                 return (
-                  <div key={keys[index]} data-request={item.summary.id}>
+                  <div key={keys[index]} data-card={keys[index]}>
                     <WaitingCard
                       space={item.space}
                       title={item.summary.title}
@@ -116,7 +113,8 @@ export function NeedsYou(props: { readonly items: readonly NeedsYouItem[]; reado
                         : {
                             onAnswer: async () => {
                               const attempt = ++answerAttempt.current;
-                              setFocusing(item.summary.id);
+                              // The same card once its choices arrive: copies of a request share its ID, never their key.
+                              setFocusing(keys[index]);
                               await service.selectSpace(item.space.id).catch((error: unknown) => {
                                 if (attempt !== answerAttempt.current) return;
                                 setFocusing(undefined);
@@ -148,6 +146,13 @@ export function NeedsYou(props: { readonly items: readonly NeedsYouItem[]; reado
   );
 }
 
+/** A card that can take focus from script without joining the Tab order. */
+function focusable(article: HTMLElement | null | undefined): HTMLElement | undefined {
+  if (!article) return undefined;
+  article.tabIndex = -1;
+  return article;
+}
+
 /** Keyboard focus is nowhere: the control that had it just left the page. */
 function focusIsFree(): boolean {
   return document.activeElement === null || document.activeElement === document.body;
@@ -169,7 +174,7 @@ function itemKeys(items: readonly NeedsYouItem[]): string[] {
     const key = itemKey(item);
     const copy = seen.get(key) ?? 0;
     seen.set(key, copy + 1);
-    return copy === 0 ? key : `${key}#${copy}`;
+    return `${key}#${copy}`;
   });
 }
 

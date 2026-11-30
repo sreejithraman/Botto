@@ -299,9 +299,11 @@ function ArchivedBar(props: {
   const inFlight = useRef(false);
   const [problem, setProblem] = useState<{ readonly text: string; readonly offline: boolean }>();
   // Guidance about the connection clears once it's back; a later drop needs a new attempt (App/Views/AGENTS.md).
+  // Either may come first: the failure or the reconnect.
+  const offlineProblem = problem?.offline === true;
   useEffect(() => {
-    if (connected) setProblem((current) => (current?.offline ? undefined : current));
-  }, [connected]);
+    if (connected && offlineProblem) setProblem(undefined);
+  }, [connected, offlineProblem]);
   const title = spaceTitle(space);
   const unarchive = () => {
     if (inFlight.current) return;
