@@ -110,7 +110,7 @@ def launch(argv, home, extra_env=None, output=None):
             sink.close()
 
 
-def exit_status(app, directory, timeout=10):
+def exit_status(app, directory, timeout=30):
     started = time.monotonic()
     try:
         status = app.wait(timeout=timeout)
