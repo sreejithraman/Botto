@@ -15,6 +15,153 @@ being reviewed.
 Signed physical iPhone pairing over LAN, Tailscale, or a public HTTPS tunnel
 and background APNs delivery require their own evidence.
 
+## Botto Desktop
+
+The [parity checklist](agents/verification/features/desktop.md) says how to run
+these checks again. Each row compares Botto Desktop with BottoMac.
+
+- **Revision:** checked on 30 November 2026 at `15fd1fcb` (with W33 and W34),
+  with the W16 checks added.
+- **Engine checks:** the pinned engine runs on a free loopback port with
+  temporary data and no provider. That's an unsigned development build on an
+  Apple Silicon Mac. No model turn runs.
+- **Fake checks:** `npm run check`. Vitest passes 808 tests, and
+  Playwright passes 135 cases and skips 38: 37 that need the engine and one
+  opt-in DNS check. Under heavy load, one of the timing checks in
+  `src/main/engine/leftover.test.ts` and `supervisor.test.ts` can time out.
+  Each passed when run again.
+- **Engine suite:** `npm run test:e2e:parity` passes 26 cases. Five of those
+  pass by failing as expected: they are the gaps marked below, and each will
+  fail its run once its gap is closed. Five are skipped. Earlier, on
+  `389c2e99`, `npm run check:live` passed 10 cases and `npm run test:e2e:engine`
+  passed 5.
+
+Verdicts: **passed** (where: engine, fake or packaged), **failed** (with its
+follow-up), **blocked (needs provider)**, **pending (W#)** until that work
+lands, and **untested**. A fake pass covers the screen, not the engine path.
+
+### Engine and window
+
+| Assertion | Verdict | Evidence |
+| --- | --- | --- |
+| `desktop.engine.a1` launch connects | passed (engine) | `parity.spec` a1, [Home](#desktop-screens) |
+| `desktop.engine.a2` waking and opening states | passed (fake) | `shell.spec` and `firstRun.spec` |
+| `desktop.engine.a3` start failure says why | passed (engine, fake) | On the engine, a missing t3 gives "Botto couldn’t start", with Try again and Open Settings (W34). Starting again passes on the fake (`shell.spec`, `settings.spec`). |
+| `desktop.engine.a4` reconnect, pair again | passed (engine, fake) | Desktop pairs again on its own when the engine refuses (`check:live`). A failed reconnect says why (`shell.spec`). |
+| `desktop.engine.a5` restart reconnects | passed (engine) | Stop, then Start, brings back the same Spaces. |
+| `desktop.engine.a6` sleep and wake | pending (W16-D1) | Not in Desktop. Whether to bring it back is the user's call. |
+| `desktop.engine.a7` menu bar item | pending (W16-D1) | Not in Desktop. |
+| `desktop.engine.a8` server log | passed (engine) | Settings, Show Log, Copy Log |
+| `desktop.engine.a9` custom t3 | passed (engine) | Settings shows the custom t3 in use. Choose and Reset pass on the fake (`settings.spec`). |
+| `desktop.engine.a10` Quit and SIGTERM | passed (packaged) | `package:engine-check` covers SIGTERM, Quit, a child that resists, and the leader exiting. The build is ad-hoc signed, not notarized. |
+| `desktop.engine.a11` window close | passed (engine) | |
+
+### First run
+
+| Assertion | Verdict | Evidence |
+| --- | --- | --- |
+| `desktop.first-run.a1` name and face | passed (engine) | `bot.json` gets look v2 and the Main Space gets the name. |
+| `desktop.first-run.a2` provider guide | passed (engine, fake) | The guide shows on the engine. Open Terminal and checking again pass on the fake. |
+| `desktop.first-run.a3` provider help later | passed (engine) | Home says "Botto needs Claude or Codex on this Mac to think.", with Show me how. An empty Space shows the whole guide (W34). |
+
+### Spaces
+
+| Assertion | Verdict | Evidence |
+| --- | --- | --- |
+| `desktop.spaces.a1` order and archived | passed (engine) | |
+| `desktop.spaces.a2` start by typing | passed (fake); field pending (W26) | Home's Start a Space card works on the fake. The find-or-start field comes with W26's sidebar. |
+| `desktop.spaces.a3` New Space ⌘N | failed (W16-F7, routed to W26) | No menu command |
+| `desktop.spaces.a4` rename, Main too | passed (engine) | |
+| `desktop.spaces.a5` pin, not Main | passed (engine) | |
+| `desktop.spaces.a6` archive, archived state | failed (W16-F4, routed to W36) | Archive and Restore pass on the engine. An open archived Space doesn't say it's archived. |
+| `desktop.spaces.a7` unread | passed (engine) | Another client's send marks the Space unread, and opening it clears that on the engine. News that lands while the Space is open marks it unread again, and nothing clears that (W16-F19). |
+| `desktop.spaces.a8` needs you | blocked (needs provider); passed (fake) | No real engine request without a model turn |
+| `desktop.spaces.a9` search | passed (fake); pending (W26) | `findOrStart.spec`, in the gallery |
+| `desktop.spaces.a10` while you were away | passed (fake) | `home.spec` |
+| `desktop.spaces.a11` didn't open, retry | passed (fake) | `shell.spec` |
+
+### Conversation and requests
+
+| Assertion | Verdict | Evidence |
+| --- | --- | --- |
+| `desktop.conversation.a1` history and live | passed (engine) | |
+| `desktop.conversation.a2` send, stop, failed run | failed (W16-F18) | Send passes on the engine, and a failed run says why in the conversation, with Show me how and Show details (W34). Stopping a live run passes on the fake only, because no run starts without a provider, and Stop has no ⌘. shortcut. |
+| `desktop.conversation.a3` drafts per Space | passed (engine) | Like BottoMac, drafts don't survive a relaunch. |
+| `desktop.conversation.a4` attachments | failed (W16-F3, routed to W35) | Picker, drop, remove and send pass on the engine. A sent file can't be opened. |
+| `desktop.conversation.a5` model per Space | blocked (needs provider); passed (fake) | The engine lists no models. |
+| `desktop.conversation.a6` streaming, work, Markdown | blocked (needs provider); passed (fake) | `conversation.spec`, `replies.spec` |
+| `desktop.conversation.a7` queued messages | blocked (needs provider); untested (fake) | They render, but no test covers them (W16-F16, routed to W38). |
+| `desktop.conversation.a8` unknown outcome, no replay | passed (fake) | `conversation.spec` (ADR 0005) |
+| `desktop.conversation.a9` routine runs in their Space | failed (W16-F10, routed to W36) | Workflow-routine runs and their questions show only on the bot's page. |
+| `desktop.requests.a1` approval | blocked (needs provider); passed (fake) | |
+| `desktop.requests.a2` confirm "always" | passed (fake); blocked (needs provider) on the engine | `requests.spec`: Cancel sends nothing, confirming sends once, and Needs you asks too (W33). |
+| `desktop.requests.a3` question | blocked (needs provider); passed (fake) | |
+
+### Files, bot's page, phone, Settings, Quit
+
+| Assertion | Verdict | Evidence |
+| --- | --- | --- |
+| `desktop.files.a1` previews | blocked (needs provider); passed (fake) | Reply files need a model turn, and sent files can't be opened (W16-F3, routed to W35). |
+| `desktop.files.a2` isolated HTML | passed (fake) | `replies.spec`. The packaged preview window isn't driven (W16-F15, routed to W38). |
+| `desktop.files.a3` Show in Finder, Share, Open | failed (W16-F9, routed to W35) | Preview and Save… only |
+| `desktop.files.a4` failed file, Try Again | passed (fake) | `replies.spec` |
+| `desktop.bot.a1` page findable, ⌘I | pending (W26); ⌘I failed (W16-F7, routed to W26) | On `main`, nothing links to the page. |
+| `desktop.bot.a2` name and look | passed (engine) | They survive a relaunch. |
+| `desktop.bot.a3` prose and conflict | passed (engine) | |
+| `desktop.bot.a4` skills | passed (engine) | |
+| `desktop.bot.a5` routines | passed (engine) | Created, paused and deleted, each read back from the engine |
+| `desktop.bot.a6` workflow routines | blocked (needs provider); passed (fake) | Proposals come from a model turn. |
+| `desktop.bot.a7` default model | blocked (needs provider); passed (fake) | Automatic saves on the engine. |
+| `desktop.bot.a8` Made by Botto, folder | failed (W16-F5, routed to W35) | |
+| `desktop.bot.a9` pairing and log links | passed (moved) | Phone is in the toolbar and the log is in Settings. |
+| `desktop.pairing.a1` codes per route | passed (engine) | A second client pairs with the code on screen. |
+| `desktop.pairing.a2` Pair a Phone command | pending (W26) | |
+| `desktop.notifications.a1` bridge | passed (Vitest) | The bridge tests, plus BottoCore's five observer tests ported to `activity.test.ts` |
+| `desktop.notifications.a2` Settings code | passed (engine) | A relay on a free port, and Copy Code per route |
+| `desktop.settings.a1` t3, port, data folder | failed (W16-F8, routed to W36) | The t3 in use shows, but the port and data folder don't. |
+| `desktop.settings.a2` updates | failed (W16-F7, routed to W26) | Stable, Beta and Check for Updates show in Settings on the engine. Switching channels and checking pass on the fake (`settings.spec`). The app menu has no Check for Updates item. |
+| `desktop.settings.a3` ⌘, | passed (engine) | |
+| `desktop.quit.a1` quit saves prose | passed (engine) | |
+| `desktop.quit.a2` refused when unsaved | passed (engine) | Keep Botto open, Quit without saving, Copy, and Try again |
+| `desktop.quit.a3` stopping the engine saves first | failed (W16-F17), from reading the code | Leaving the bot's page starts a save but doesn't wait for it, and Settings' Restart doesn't wait for waiting text (`BotScreen.tsx`, `EngineSection.tsx`). BottoMac saves first (`MacBottoApp.swift`). |
+
+### Desktop screens
+
+Each screen in light and dark, from the engine run at `15fd1fcb`. The pairing
+code and this Mac's addresses are masked.
+
+| Screen | Light | Dark |
+| --- | --- | --- |
+| First run | <img src="screenshots/desktop/first-run-light.png" width="300"> | <img src="screenshots/desktop/first-run-dark.png" width="300"> |
+| Provider guide | <img src="screenshots/desktop/provider-guide-light.png" width="300"> | <img src="screenshots/desktop/provider-guide-dark.png" width="300"> |
+| Home | <img src="screenshots/desktop/home-light.png" width="300"> | <img src="screenshots/desktop/home-dark.png" width="300"> |
+| Provider help on Home | <img src="screenshots/desktop/home-provider-help-light.png" width="300"> | <img src="screenshots/desktop/home-provider-help-dark.png" width="300"> |
+| Spaces, archived open | <img src="screenshots/desktop/spaces-light.png" width="300"> | <img src="screenshots/desktop/spaces-dark.png" width="300"> |
+| A Space | <img src="screenshots/desktop/space-light.png" width="300"> | <img src="screenshots/desktop/space-dark.png" width="300"> |
+| Failed run | <img src="screenshots/desktop/send-no-provider-light.png" width="300"> | <img src="screenshots/desktop/send-no-provider-dark.png" width="300"> |
+| Sent file (W16-F3, routed to W35) | <img src="screenshots/desktop/attachments-light.png" width="300"> | <img src="screenshots/desktop/attachments-dark.png" width="300"> |
+| Archived Space (W16-F4, routed to W36) | <img src="screenshots/desktop/space-archived-light.png" width="300"> | <img src="screenshots/desktop/space-archived-dark.png" width="300"> |
+| Bot's page | <img src="screenshots/desktop/bot-page-light.png" width="300"> | <img src="screenshots/desktop/bot-page-dark.png" width="300"> |
+| Prose conflict | <img src="screenshots/desktop/bot-conflict-light.png" width="300"> | <img src="screenshots/desktop/bot-conflict-dark.png" width="300"> |
+| Routines | <img src="screenshots/desktop/routines-light.png" width="300"> | <img src="screenshots/desktop/routines-dark.png" width="300"> |
+| Pair a phone | <img src="screenshots/desktop/pairing-light.png" width="300"> | <img src="screenshots/desktop/pairing-dark.png" width="300"> |
+| Settings | <img src="screenshots/desktop/settings-light.png" width="300"> | <img src="screenshots/desktop/settings-dark.png" width="300"> |
+| Phone notifications | <img src="screenshots/desktop/settings-notifications-light.png" width="300"> | <img src="screenshots/desktop/settings-notifications-dark.png" width="300"> |
+| Engine can't start | <img src="screenshots/desktop/engine-failed-light.png" width="300"> | <img src="screenshots/desktop/engine-failed-dark.png" width="300"> |
+| Quit refused | <img src="screenshots/desktop/quit-refused-light.png" width="300"> | <img src="screenshots/desktop/quit-refused-dark.png" width="300"> |
+
+### Still open
+
+- Rows marked "needs provider" need a disposable macOS account with a test
+  provider ([shared setup](agents/verification/index.md#shared-setup-and-readiness)).
+  They are approvals, questions, Needs you, streaming, queued messages, model
+  choice, workflow routines, and reply files. W39 waits on that account.
+- The engine checks run only on a developer's Apple Silicon Mac. CI runs the
+  fake (W16-F12, routed to W38).
+- At list-row size, white and grey faces almost vanish on the light
+  background, whatever their texture (W16-F11, routed to W37). Neon on dark and glass on
+  light read clearly at the bot's page size.
+
 ## Open questions
 
 - `ConnectionVault` reads, updates and deletes without an access-group filter.

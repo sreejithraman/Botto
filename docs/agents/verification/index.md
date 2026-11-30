@@ -1,6 +1,6 @@
 # Botto verification map
 
-Use these recipes to verify the T3 workspace and iOS demo. A recipe is draft
+Use these recipes to verify the T3 workspace, the iOS demo and Botto Desktop. A recipe is draft
 until its assertions run on the recorded target and revision. The
 [verification record](../../verification.md) lists the checks actually observed.
 
@@ -23,6 +23,7 @@ until its assertions run on the recorded target and revision. The
 | Settings | [Settings and local data](features/settings.md) | `settings.appearance`, `settings.developer`, `settings.about`, `settings.forget`, `settings.storage-recovery` |
 | Haptics | [Choose haptics and feel feedback](features/haptics.md) | `haptics.preferences`, `haptics.chat`, `haptics.sheets`, `haptics.playground` |
 | Notifications | [Encrypted push verification](features/notifications.md) | `notifications.setup`, `notifications.delivery`, `notifications.previews`, `notifications.routing`, `notifications.visibility`, `notifications.removal`, `notifications.recovery` |
+| Botto Desktop | [Parity with BottoMac](features/desktop.md) | `desktop.engine`, `desktop.first-run`, `desktop.spaces`, `desktop.conversation`, `desktop.requests`, `desktop.files`, `desktop.bot`, `desktop.pairing`, `desktop.notifications`, `desktop.settings`, `desktop.quit` |
 
 Use stable workflow and assertion IDs in the evidence. An assertion ID appends
 `.a1`, `.a2`, and so on to its workflow ID. Record
