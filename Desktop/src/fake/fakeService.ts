@@ -21,6 +21,7 @@ import type {
   ProviderStatus,
   RequestResponse,
   Routine,
+  RunFailure,
   RoutineSchedule,
   ServiceSnapshot,
   Space,
@@ -127,6 +128,11 @@ export interface FakeControls {
   holdEnginePort(holder: EnginePortHolder | undefined): void;
   /** What the next `checkProviders` finds, as when someone signs in or installs one. */
   setProviders(providers: readonly ProviderStatus[]): void;
+  /**
+   * The next turn to start fails instead of replying, as the engine's would:
+   * `text` is the engine's own words, and `failure` says why.
+   */
+  failNextTurn(failure: RunFailure & { readonly text: string }): void;
   /** The bot says something in a Space, as a reply or a routine would. */
   receiveReply(spaceId: string, text: string): void;
   /** The bot asks for an approval or an answer in a Space, and waits. */
@@ -221,6 +227,7 @@ export class FakeBottoService implements BottoService, FakeControls {
   private phonePaired = false;
   /** The running turn's pending reply, per Space. */
   private replies = new Map<string, ReturnType<typeof setTimeout>>();
+  private turnFailures: (RunFailure & { readonly text: string })[] = [];
   /** Attachments of queued messages, by queued message ID. */
   private queuedAttachments = new Map<string, readonly Attachment[]>();
   /**
@@ -377,6 +384,10 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   setProviders(providers: readonly ProviderStatus[]): void {
     this.providers = clone([...providers]);
+  }
+
+  failNextTurn(failure: RunFailure & { readonly text: string }): void {
+    this.turnFailures.push(clone(failure));
   }
 
   holdEnginePort(holder: EnginePortHolder | undefined): void {
@@ -1027,6 +1038,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.notificationBridge = undefined;
     this.cancelReplies();
     this.queuedAttachments.clear();
+    this.turnFailures = [];
     this.failures.clear();
     this.lostAcks.clear();
     this.mutations = [];
@@ -1109,13 +1121,31 @@ export class FakeBottoService implements BottoService, FakeControls {
         ? { title: Array.from(firstLine).slice(0, 40).join("") }
         : {};
     this.updateSpace(spaceId, { ...title, status: "working", hasMessages: true, preview: text, updatedAt: timestamp });
+    const failure = this.turnFailures.shift();
     this.replies.set(
       spaceId,
       setTimeout(() => {
         this.replies.delete(spaceId);
-        this.reply(spaceId, text ? `You said: ${text}` : "Thanks, I have your file.");
+        if (failure) this.failTurn(spaceId, failure);
+        else this.reply(spaceId, text ? `You said: ${text}` : "Thanks, I have your file.");
       }, this.replyDelayMs),
     );
+  }
+
+  /** The turn ends in a failure, which the conversation keeps with the engine's words. */
+  private failTurn(spaceId: string, failure: RunFailure & { readonly text: string }): void {
+    const conversation = this.conversations.get(spaceId);
+    if (!conversation) return;
+    const { text, ...reason } = failure;
+    const timestamp = this.now().toISOString();
+    this.setConversation({
+      ...conversation,
+      messages: [...conversation.messages, { id: this.makeID("message"), role: "failure", text, timestamp, attachments: [], failure: reason }],
+      isWorking: false,
+      activity: { reaction: "failed" },
+    });
+    this.updateSpace(spaceId, { status: conversation.pendingRequests.length > 0 ? "waiting" : "idle", updatedAt: timestamp });
+    this.startQueuedTurn(spaceId);
   }
 
   /** Starts the next queued message once a turn ends. */

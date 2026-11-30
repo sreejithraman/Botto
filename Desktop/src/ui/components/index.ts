@@ -1,7 +1,7 @@
 export { Beads, Button, IconButton, LinkButton, type ButtonProps, type ButtonSize, type ButtonVariant } from "./Button.tsx";
 export { activityWords, BotFace, lookOf, type BotFaceProps } from "./BotFace.tsx";
 export { BotSays, type BotSaysProps, type BotSaysSize } from "./BotSays.tsx";
-export { ConnectionBanner, EngineProblem, UncertainSendNotice } from "./Banners.tsx";
+export { ConnectionBanner, EngineProblem, TurnFailureNotice, UncertainSendNotice, type TurnFailureNoticeProps } from "./Banners.tsx";
 export { Card, Section, type CardProps } from "./Card.tsx";
 export { ComposerFrame, type ComposerFrameProps } from "./Composer.tsx";
 export { cx } from "./cx.ts";

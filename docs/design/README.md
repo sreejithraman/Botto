@@ -165,7 +165,7 @@ The licence is in `LICENSES/Allo.txt` and ships inside each app.
 | `MenuButton` | Row actions and pickers. Arrow keys, Home, End, Escape. |
 | `Toast` | A short confirmation. One with Undo stays until used or closed, so the keyboard reaches it. Never for errors that need a fix. |
 | `ComposerFrame` | Where every message is written. The conversation fills its slots. |
-| `EngineProblem`, `ConnectionBanner`, `UncertainSendNotice` | The shared problems, each with one fix. |
+| `EngineProblem`, `ConnectionBanner`, `UncertainSendNotice`, `TurnFailureNotice` | The shared problems, each with one fix. `EngineProblem` offers Open Settings when the engine couldn't start, since Settings holds its t3. `TurnFailureNotice` says why a turn failed and what to do next, in the conversation, with the provider's own words behind Show details. |
 | `EmptyState`, `LoadingState`, `ErrorState` | A place with nothing yet, waiting that blocks, or a failure that blocks. |
 
 ## The shell
@@ -203,7 +203,10 @@ lands on Home, whatever address it opened at. When the engine can't
 start because something holds its port, the problem says what: an engine an
 earlier Botto run left behind after a crash, which its one fix stops before
 starting again, or another app, which Botto never stops and asks the person
-to quit. While the connection is down the place stays
+to quit. While the bot is set up but nothing on this Mac can answer, Home and
+each Space carry one line from the bot with Show me how, which opens W8's
+provider guide; a Space nobody has talked in holds the guide in place of its
+empty state. It goes the moment a check finds a provider that works. While the connection is down the place stays
 readable under a floating banner, whose fix reconnects, or starts the engine
 when it has stopped. A window-wide problem covers the place without
 unmounting it, so what a screen holds, such as a draft, survives; a sheet or

@@ -80,6 +80,8 @@ export interface AppShellProps {
    */
   readonly setup?: ReactNode;
   readonly os: DesktopOS;
+  /** Opens Settings, which the engine problem offers since Settings holds the engine's fix. */
+  readonly openSettings?: () => void;
   /** Reloads the window, for a snapshot that couldn't load. */
   readonly reload?: () => void;
 }
@@ -375,7 +377,7 @@ function Reconnect(props: {
 
 /** A state that takes the whole window, or undefined when the routed screen shows. */
 function windowState(props: AppShellProps, look: BotLook, botName: string, standsAlone: boolean): ReactNode {
-  const { state, service, setup, reload } = props;
+  const { state, service, setup, reload, openSettings } = props;
   const { snapshot } = state;
   if (state.error) {
     return (
@@ -401,7 +403,9 @@ function windowState(props: AppShellProps, look: BotLook, botName: string, stand
   const engineDown = engine === "failed" || (engine === "stopped" && !hasContent);
   // Standing alone, a route shows over an engine that won't run: it holds that fix.
   if (standsAlone && engineDown) return undefined;
-  if (engineDown) return <EngineRetry service={service} look={look} botName={botName} snapshot={snapshot} />;
+  if (engineDown) {
+    return <EngineRetry service={service} look={look} botName={botName} snapshot={snapshot} openSettings={openSettings} />;
+  }
   // First run still owns the window while it runs.
   if (setup) return setup;
   if (standsAlone) return undefined;
@@ -418,8 +422,14 @@ function windowState(props: AppShellProps, look: BotLook, botName: string, stand
   return undefined;
 }
 
-function EngineRetry(props: { service: BottoService; look: BotLook; botName: string; snapshot: ServiceSnapshot }): ReactNode {
-  const { service, look, botName, snapshot } = props;
+function EngineRetry(props: {
+  service: BottoService;
+  look: BotLook;
+  botName: string;
+  snapshot: ServiceSnapshot;
+  openSettings: (() => void) | undefined;
+}): ReactNode {
+  const { service, look, botName, snapshot, openSettings } = props;
   const [retrying, setRetrying] = useState(false);
   const { state, reason, portHolder } = snapshot.engine;
   const stopped = state === "stopped";
@@ -452,6 +462,8 @@ function EngineRetry(props: { service: BottoService; look: BotLook; botName: str
           .catch(() => {})
           .finally(() => setRetrying(false));
       }}
+      // An engine that couldn't start is fixed in Settings: its t3, its log. A stopped one just starts.
+      {...(openSettings && !stopped ? { onOpenSettings: openSettings } : {})}
       loadDetails={() => service.engineLog()}
     />
   );

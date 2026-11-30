@@ -4,7 +4,7 @@
  * Space's model. A send whose acknowledgment is lost is never sent again on
  * its own (ADR 0005): the person checks, or sends it again themselves.
  */
-import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { Conversation, Message, Space } from "../../../../contract/model.ts";
 import {
@@ -16,11 +16,16 @@ import {
   LoadingState,
   NeedsYouCard,
   Tag,
+  TurnFailureNotice,
   UncertainSendNotice,
 } from "../../../../ui/components/index.ts";
 import { Icon } from "../../../../ui/icons.tsx";
 import { home, type ScreenRoute, spaceTitle, useShell } from "../../../../ui/shell/index.ts";
 import { ReplyContent } from "../../slots/ReplyContent.tsx";
+import { guideForInstance } from "../first-run/rules.ts";
+import { ProviderBanner, ProviderGuidePanel, ProviderSheet, useProviderHelp } from "../providers/ProviderHelp.tsx";
+import { useWindowProviders } from "../providers/useProviders.tsx";
+import { failureWords } from "./failure.ts";
 import { SpaceComposer, useComposer } from "./SpaceComposer.tsx";
 import { repeatedRequestIds } from "./sending.ts";
 import "./space.css";
@@ -107,6 +112,11 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
   const repeated = repeatedRequestIds(conversation.pendingRequests);
   const live = activity(space.id);
   const last = conversation.messages.at(-1);
+  const providerHelp = useProviderHelp();
+  const [guideOpen, setGuideOpen] = useState(false);
+  const closeGuide = useCallback(() => setGuideOpen(false), []);
+  // The newest failure, with nothing said or sent after it, is the one the person acts on.
+  const latestFailure = last?.role === "failure" && !conversation.isWorking && !composer.unconfirmed ? last : undefined;
   const replying = conversation.isWorking && last?.role === "assistant";
   const empty =
     conversation.messages.length === 0 &&
@@ -125,22 +135,35 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
       onDrop={composer.drag.drop}
     >
       <div className="room__column">
+        {/* A failure that already points to the guide says it where it happened. */}
+        {!empty && !(latestFailure && providerHelp.shows) && <ProviderBanner className="room__provider" />}
         {conversation.hasEarlierMessages && <p className="room__earlier">Earlier messages aren’t shown here.</p>}
-        {empty ? (
+        {empty && providerHelp.shows ? (
+          <ProviderGuidePanel />
+        ) : empty ? (
           <EmptyState look={look} title={space.isMain ? `Say hi to ${botName}` : `What should ${botName} do here?`} compact>
             <p>{space.isMain ? `This is your Main Space, where you and ${botName} catch up.` : `Nothing has been said in ${spaceTitle(space)} yet.`}</p>
           </EmptyState>
         ) : (
           <ol className="room__messages" aria-label="Messages">
-            {conversation.messages.map((message, index) => (
-              <MessageView
-                key={`${message.id}-${index}`}
-                message={message}
-                // Botto's face starts each run of its messages.
-                face={conversation.messages[index - 1]?.role !== message.role || message.role === "user" ? <BotFace look={look} size={28} /> : undefined}
-                isStreaming={replying && message === last}
-              />
-            ))}
+            {conversation.messages.map((message, index) =>
+              message.role === "failure" ? (
+                <FailureView
+                  key={`${message.id}-${index}`}
+                  message={message}
+                  latest={message === latestFailure}
+                  onShowGuide={() => setGuideOpen(true)}
+                />
+              ) : (
+                <MessageView
+                  key={`${message.id}-${index}`}
+                  message={message}
+                  // Botto's face starts each run of its messages.
+                  face={conversation.messages[index - 1]?.role !== message.role || message.role === "user" ? <BotFace look={look} size={28} /> : undefined}
+                  isStreaming={replying && message === last}
+                />
+              ),
+            )}
             {conversation.queuedMessages.map((queued) => (
               <li key={`queued-${queued.id}`} className="room__message room__message--user">
                 <div className="room__sent">
@@ -216,6 +239,7 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
         )}
         <SpaceComposer composer={composer} onSent={stickToEnd} />
       </div>
+      <ProviderSheet open={guideOpen} onClose={closeGuide} />
     </div>
   );
 }
@@ -247,6 +271,59 @@ function MessageView(props: { readonly message: Message; readonly face: ReactNod
           )}
         </div>
       </div>
+    </li>
+  );
+}
+
+/**
+ * A turn that failed (W34): the newest says why and what to do, with the
+ * engine's own words behind Show details; earlier ones stay as a quiet line.
+ */
+function FailureView(props: { readonly message: Message; readonly latest: boolean; readonly onShowGuide: () => void }): ReactNode {
+  const { message, latest, onShowGuide } = props;
+  const { look } = useShell();
+  const { providers } = useWindowProviders();
+  const help = useProviderHelp();
+  const failure = message.failure ?? { reason: "unknown" };
+  const guide = guideForInstance(failure.providerInstanceId, providers);
+  const words = failureWords({
+    failure,
+    providerName: guide?.name,
+    signInCommand: guide?.signInCommand,
+    providerHelp: help.shows,
+    signInNeeded: help.signInNeeded,
+    now: new Date(),
+  });
+  if (!latest) {
+    return (
+      <li className="room__message room__message--bot room__message--more">
+        <div className="room__reply">
+          <span aria-hidden="true" />
+          <p className="room__aside room__aside--failure">
+            <Icon name="alert" size={13} />
+            <span>{words.title}</span>
+          </p>
+        </div>
+      </li>
+    );
+  }
+  return (
+    <li className="room__message room__failure">
+      <TurnFailureNotice
+        look={look}
+        title={words.title}
+        details={message.text}
+        role="status"
+        fix={
+          words.fix === "providerHelp" && (
+            <Button variant="primary" size="small" onClick={onShowGuide}>
+              Show me how
+            </Button>
+          )
+        }
+      >
+        <p>{words.next}</p>
+      </TurnFailureNotice>
     </li>
   );
 }

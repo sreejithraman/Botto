@@ -1,7 +1,7 @@
 /**
  * The problems every screen shares, each spoken by the bot with one fix:
- * the engine can't start, the connection dropped, and a send that may not
- * have arrived. They follow App/Views/AGENTS.md: content stays usable, drafts
+ * the engine can't start, the connection dropped, a send that may not have
+ * arrived, and a turn that failed. They follow App/Views/AGENTS.md: content stays usable, drafts
  * are kept, and nothing is retried or replayed without the person's say.
  */
 import { type ReactNode, useId, useState } from "react";
@@ -20,13 +20,15 @@ export interface EngineProblemProps {
   readonly retryLabel?: string | undefined;
   readonly retrying?: boolean;
   readonly onRetry: () => void;
+  /** Opens Settings, where the engine's t3 is chosen. Settings opens while the engine is down. */
+  readonly onOpenSettings?: () => void;
   /** The server log, loaded when the person asks for details. */
   readonly loadDetails?: () => Promise<readonly string[]>;
 }
 
 /** The engine is down: the whole window is this message until it starts. */
 export function EngineProblem(props: EngineProblemProps): ReactNode {
-  const { look, botName, reason, title, retryLabel, retrying = false, onRetry, loadDetails } = props;
+  const { look, botName, reason, title, retryLabel, retrying = false, onRetry, onOpenSettings, loadDetails } = props;
   const [details, setDetails] = useState<readonly string[] | "loading" | "failed">();
   const logId = useId();
   const showDetails = async () => {
@@ -41,12 +43,18 @@ export function EngineProblem(props: EngineProblemProps): ReactNode {
       activity="failed"
       size="large"
       role="alert"
+      className="b-engine-problem"
       title={title ?? `${botName} couldn’t start`}
       actions={
         <>
           <Button variant="primary" size="large" busy={retrying} onClick={onRetry}>
             {retryLabel ?? "Try again"}
           </Button>
+          {onOpenSettings && (
+            <Button variant="soft" size="large" onClick={onOpenSettings}>
+              Open Settings
+            </Button>
+          )}
           {loadDetails && (
             <Button
               variant="ghost"
@@ -145,5 +153,58 @@ export function UncertainSendNotice(props: UncertainSendNoticeProps): ReactNode 
         </>
       }
     />
+  );
+}
+
+export interface TurnFailureNoticeProps {
+  readonly look: BotLook;
+  /** What happened, in plain words. */
+  readonly title: string;
+  /** The next step, in plain words. */
+  readonly children?: ReactNode;
+  /** The one fix, when it's a button rather than words, such as opening the provider guide. */
+  readonly fix?: ReactNode;
+  /** The engine's own words, behind Show details. Never the main text. */
+  readonly details?: string | undefined;
+  /** `status` for a failure that just happened; none for one the conversation already held. */
+  readonly role?: "status";
+}
+
+/** A turn that failed: the bot says why and what to do next, in the conversation where the reply would be. */
+export function TurnFailureNotice(props: TurnFailureNoticeProps): ReactNode {
+  const { look, title, children, fix, details, role } = props;
+  const [open, setOpen] = useState(false);
+  const detailsId = useId();
+  const showsDetails = Boolean(details?.trim());
+  return (
+    <BotSays
+      look={look}
+      activity="failed"
+      size="inline"
+      className="b-turn-failure"
+      title={title}
+      {...(role ? { role } : {})}
+      actions={
+        (fix || showsDetails) && (
+          <>
+            {fix}
+            {showsDetails && (
+              <Button variant="ghost" size="small" aria-expanded={open} aria-controls={detailsId} onClick={() => setOpen(!open)}>
+                {open ? "Hide details" : "Show details"}
+              </Button>
+            )}
+          </>
+        )
+      }
+      footer={
+        open && (
+          <pre id={detailsId} className="b-log" aria-label="What the provider reported">
+            {details}
+          </pre>
+        )
+      }
+    >
+      {children}
+    </BotSays>
   );
 }

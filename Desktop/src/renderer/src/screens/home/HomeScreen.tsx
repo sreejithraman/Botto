@@ -10,6 +10,7 @@ import type { BottoService } from "../../../../contract/service.ts";
 import { greeting, placeOrder } from "../../../../core/shelf.ts";
 import { Beads, BotFace, BotSays, Button, ListRow, Section } from "../../../../ui/components/index.ts";
 import { type ScreenRoute, spacePlace, spaceTitle, useShell } from "../../../../ui/shell/index.ts";
+import { ProviderBanner } from "../providers/ProviderHelp.tsx";
 import { awayNotes, homeSummary, needsYouItems, shortTime } from "../spaces/order.ts";
 import { SpaceCards } from "../spaces/SpaceCards.tsx";
 import { NeedsYou } from "./NeedsYou.tsx";
@@ -42,6 +43,7 @@ function HomeScreen(): ReactNode {
           <p>{homeSummary(cards)}</p>
         </BotSays>
       </div>
+      <ProviderBanner className="home__problem" />
       {bareOpen.failure && (
         <div className="home__problem">
           <BotSays

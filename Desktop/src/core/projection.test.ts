@@ -320,6 +320,105 @@ describe("a thread projection", () => {
   });
 });
 
+describe("a failed run says why (W34)", () => {
+  // The engine's own words for a run that failed without a provider, as the pinned engine writes them.
+  const noProvider =
+    "Claude Code process exited with code 127 before it started. Check the server logs for the provider's output, then retry the turn.";
+  const error = (id: string, failure: string, extra = "") =>
+    `{"id":"${id}","type":"error","runId":"run","status":"failed","title":"Provider error","ordinal":2,
+      "updatedAt":"2026-11-24T12:01:03Z","failure":${failure}${extra}}`;
+  const failedRun = (items: string, status = "failed") =>
+    json(`{"thread":{"id":"thread"},"runs":[{"id":"run","status":"${status}","ordinal":1,"providerInstanceId":"claudeAgent"}],
+      "visibleTurnItems":[{"position":0,"item":{"id":"u","type":"user_message","text":"Hello","runId":"run","ordinal":1}}${items}]}`);
+
+  // BottoCore's one failure case (T3ProjectionMapperTests): a live failed run reacts with "failed".
+  test("a live failed run reacts", () => {
+    const projection = new ThreadProjection(json(`{"thread":{"id":"thread"},"runs":[{"id":"run","status":"running","ordinal":1}]}`), 1, false);
+    projection.apply(event("run.updated", `{"id":"run","status":"failed","ordinal":1,"completedAt":"2026-11-24T12:01:04Z"}`), 2, true);
+    expect(projection.activity.reaction).toBe("failed");
+  });
+
+  test("the engine's error item reads as a failure, its words kept as text and its class as the reason", () => {
+    const projection = new ThreadProjection(
+      failedRun(`,{"position":1,"item":${error("e", `{"class":"provider_error","message":"${noProvider}","code":null,"retryable":null}`)}}`),
+      1,
+      false,
+    );
+    const [, failure] = projection.conversation().messages;
+    expect(failure).toEqual({
+      id: "e",
+      role: "failure",
+      text: noProvider,
+      timestamp: "2026-11-24T12:01:03.000Z",
+      attachments: [],
+      failure: { reason: "provider", providerInstanceId: "claudeAgent" },
+    });
+  });
+
+  test.each([
+    ["usage_limit", "usageLimit"],
+    ["provider_error", "provider"],
+    ["transport_error", "connection"],
+    ["permission_error", "permission"],
+    ["validation_error", "request"],
+    ["unknown", "unknown"],
+    ["a_class_from_a_newer_engine", "unknown"],
+  ])("T3's %s class is the %s reason", (failureClass, reason) => {
+    const projection = new ThreadProjection(
+      failedRun(`,{"position":1,"item":${error("e", `{"class":"${failureClass}","message":"Words","code":null,"retryable":null}`)}}`),
+      1,
+      false,
+    );
+    expect(projection.conversation().messages.at(-1)?.failure?.reason).toBe(reason);
+  });
+
+  test("a usage limit says when it resets", () => {
+    const projection = new ThreadProjection(
+      failedRun(
+        `,{"position":1,"item":${error("e", `{"class":"usage_limit","message":"Limit","code":"rate_limit","retryable":false,"resetAt":"2026-11-24T15:40:00Z"}`)}}`,
+      ),
+      1,
+      false,
+    );
+    expect(projection.conversation().messages.at(-1)?.failure).toEqual({
+      reason: "usageLimit",
+      providerInstanceId: "claudeAgent",
+      resetAt: "2026-11-24T15:40:00.000Z",
+    });
+  });
+
+  test("an error the provider retries through stays out while the run works, and a failed run shows its last error once", () => {
+    const retrying = `,{"position":1,"item":${error(
+      "first",
+      `{"class":"transport_error","message":"Socket closed","code":null,"retryable":true}`,
+      `,"retry":{"attempt":1,"maxAttempts":3,"retryDelayMs":1000}`,
+    )}}`;
+    const working = new ThreadProjection(failedRun(retrying, "running"), 1, false);
+    expect(working.conversation().messages.map((message) => message.role)).toEqual(["user"]);
+    expect(working.conversation().isWorking).toBe(true);
+
+    const last = `,{"position":2,"item":${error("last", `{"class":"transport_error","message":"Gave up","code":null,"retryable":false}`).replace('"ordinal":2', '"ordinal":3')}}`;
+    const failed = new ThreadProjection(failedRun(retrying + last), 1, false);
+    expect(failed.conversation().messages.map((message) => [message.role, message.text])).toEqual([
+      ["user", "Hello"],
+      ["failure", "Gave up"],
+    ]);
+  });
+
+  test.each(["completed", "interrupted", "cancelled"])("an error in a run that %s isn't why it stopped", (status) => {
+    const item = `,{"position":1,"item":${error("e", `{"class":"provider_error","message":"Hiccup","code":null,"retryable":null}`)}}`;
+    expect(new ThreadProjection(failedRun(item, status), 1, false).conversation().messages.map((message) => message.role)).toEqual(["user"]);
+  });
+
+  test("an error that arrives live joins the conversation", () => {
+    const projection = new ThreadProjection(failedRun("", "running"), 1, false);
+    projection.apply(event("turn-item.updated", error("e", `{"class":"permission_error","message":"401","code":"auth","retryable":false}`).replaceAll("\n", "")), 2, true);
+    projection.apply(event("run.updated", `{"id":"run","status":"failed","ordinal":1,"providerInstanceId":"claudeAgent"}`), 3, true);
+    expect(projection.conversation().messages.at(-1)).toMatchObject({ role: "failure", text: "401", failure: { reason: "permission" } });
+    expect(projection.activity.reaction).toBe("failed");
+  });
+});
+
 describe("answers to a question request", () => {
   const questions = JSON.parse(`[
     {"id":"language","options":[{"label":"Swift","value":"swift"},{"label":"Rust","value":"rust"}]},

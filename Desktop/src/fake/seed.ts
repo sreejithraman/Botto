@@ -27,7 +27,9 @@ export type FakeSeedName =
   /** Pip before look v2, with a deliberate teal squircle. */
   | "legacy"
   /** The default world plus a workflow routine waiting on a question, for the bot's page. */
-  | "bot";
+  | "bot"
+  /** The default world on a Mac where nothing can answer: Claude signed out, Codex not installed (W34). */
+  | "noProvider";
 
 export interface FakeSeed {
   readonly bot?: Omit<Bot, "look">;
@@ -354,6 +356,13 @@ export const fakeSeeds: Readonly<Record<FakeSeedName, FakeSeed>> = {
     botFile: { avatar: { shape: "squircle", color: "hsl(180 68% 58%)", custom: true, imageKind: "shape" } },
   },
   bot: botSeed,
+  noProvider: {
+    ...defaultSeed,
+    providers: [
+      { id: "claude", driver: "claudeAgent", state: "needsSignIn" },
+      { id: "codex", driver: "codex", state: "notInstalled" },
+    ],
+  },
 };
 
 export function isFakeSeedName(value: unknown): value is FakeSeedName {
