@@ -14,12 +14,14 @@ import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/t
 import { EngineBottoService } from "../../src/core/engineService.ts";
 import { routePairingURL } from "../../src/main/engine/pairing.ts";
 import { type EngineSandbox, MemoryCredentials } from "../engine/disposableEngine.ts";
-import { expect, launchBotto, test } from "./fixtures.ts";
+import { expect as baseExpect, launchBotto, test } from "./fixtures.ts";
 import { readQRCode } from "./qr.ts";
 
 test.skip(process.env["BOTTO_E2E_ENGINE"] !== "1", "Set BOTTO_E2E_ENGINE=1 (npm run test:e2e:parity) to run against a real engine.");
 test.use({ service: "engine" });
 test.describe.configure({ timeout: 120_000 });
+// A real engine on a shared Mac answers more slowly than the fake.
+const expect = baseExpect.configure({ timeout: 15_000 });
 
 /** The whole window in light and dark, with `mask` covered (pairing codes and this Mac's addresses stay out of proof). */
 async function shoot(page: Page, testInfo: TestInfo, name: string, mask: Locator[] = []): Promise<void> {
@@ -166,10 +168,13 @@ test.describe("desktop.first-run", () => {
 
   test("desktop.first-run.a3: a set-up bot with no working provider gets help outside first run", async ({ page }) => {
     test.fail(true, "W16-F2 (W8-F1): no provider help on Home or in a Space.");
+    // BottoMac's banner, and Desktop's own providerSummary(), name Claude or Codex and offer "Show me how".
+    const help = page.getByText(/Claude or Codex|needs a brain/u).or(page.getByRole("button", { name: "Show me how" }));
     await connected(page);
+    await expect(help.first(), "provider help on Home").toBeVisible({ timeout: 10_000 });
     await page.getByRole("button", { name: "Botto", exact: true }).click();
-    await expect(page.getByRole("textbox", { name: "Message Botto" })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText(/needs a brain|provider/iu).first()).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByRole("main", { name: "Botto" })).toBeVisible({ timeout: 30_000 });
+    await expect(help.first(), "provider help in the Main Space").toBeVisible({ timeout: 10_000 });
   });
 });
 
@@ -252,10 +257,10 @@ test.describe("desktop.spaces", () => {
       await fromMenu(page, "Archive proof", "Archive");
       await page.getByRole("button", { name: /Archived · 1/u }).click();
       await page.getByRole("list", { name: "Archived Spaces" }).getByRole("button", { name: "Archive proof", exact: true }).click();
-      const room = page.getByRole("main", { name: "Archive proof" });
-      await expect(room.getByRole("textbox", { name: "Message Botto" })).toBeVisible();
+      await expect(page.getByRole("main", { name: "Archive proof" })).toBeVisible();
       await shoot(page, testInfo, "space-archived");
-      await expect(room.getByText(/archived/iu).first()).toBeVisible({ timeout: 5_000 });
+      // BottoMac swaps the composer for "This space is archived." and Unarchive. The toast's Undo doesn't count.
+      await expect(page.getByRole("button", { name: /^(Unarchive|Restore)/u }).first()).toBeVisible({ timeout: 10_000 });
     } finally {
       await phone.disconnect();
     }
@@ -269,7 +274,10 @@ test.describe("desktop.spaces", () => {
       await expect(page.getByRole("button", { name: "Unread proof", exact: true })).toBeVisible();
       const opened = await phone.selectSpace(space.id);
       await phone.send({ spaceId: space.id, selection: opened?.selection ?? "", text: "Sent from another client", attachments: [] });
-      await expect.poll(async () => (await read(phone, space.id))?.isUnread, { timeout: 15_000 }).toBe(true);
+      await expect.poll(async () => (await read(phone, space.id))?.isUnread).toBe(true);
+      // The send starts a run that fails without a provider. Its end is news too, so let it land before reading.
+      // (Landing while the Space is open marks it unread again, and nothing clears that: W16-F19.)
+      await expect.poll(async () => (await read(phone, space.id))?.status, { timeout: 30_000 }).toBe("idle");
       const card = page.getByRole("button", { name: "Unread proof, unread" }).first();
       await expect(card).toBeVisible();
       await card.click();
@@ -301,6 +309,7 @@ test.describe("desktop.conversation", () => {
   });
 
   test("desktop.conversation.a2: a sent message lands on the engine; a failed run says so", async ({ page, engine }, testInfo) => {
+    test.fail(true, "W16-F6: a failed run shows only \"hit a problem\", with no reason or fix.");
     await connected(page);
     const phone = await otherClient(engine!);
     try {
@@ -315,9 +324,11 @@ test.describe("desktop.conversation", () => {
           return (await phone.selectSpace(main.id))?.messages.some((message) => message.text === "Hello from parity");
         })
         .toBe(true);
-      // The run fails without a provider. W16-F6: the header says "hit a problem" and nothing says why or what to do.
+      // The run fails without a provider.
       await expect(page.getByText("hit a problem")).toBeVisible({ timeout: 30_000 });
       await shoot(page, testInfo, "send-no-provider");
+      // Saying why means naming what's missing: a provider, Claude or Codex.
+      await expect(page.getByRole("main", { name: "Botto" }).getByText(/Claude|Codex|provider|sign in/iu).first()).toBeVisible({ timeout: 10_000 });
     } finally {
       await phone.disconnect();
     }
@@ -375,13 +386,13 @@ test.describe("desktop.conversation", () => {
       await expect(staged).not.toContainText("Attaching…", { timeout: 30_000 });
       await room.getByRole("button", { name: "Send" }).click();
 
-      const sent = room.getByRole("list", { name: "Attached files" }).last();
-      await expect(sent).toContainText("picked.txt", { timeout: 30_000 });
+      await expect(room.getByRole("list", { name: "Messages" })).toContainText("picked.txt", { timeout: 30_000 });
       await expect
         .poll(async () => (await phone.selectSpace(main.id))?.messages.some((message) => message.attachments.some((file) => file.name === "picked.txt")))
         .toBe(true);
       await shoot(page, testInfo, "attachments");
-      await expect(sent.getByRole("button", { name: /picked\.txt/u })).toBeVisible({ timeout: 5_000 });
+      const opener = room.getByRole("list", { name: "Messages" }).getByRole("button", { name: /^(Preview|Open|Save) picked\.txt/u });
+      await expect(opener.first()).toBeVisible({ timeout: 5_000 });
     } finally {
       await phone.disconnect();
     }
@@ -420,9 +431,11 @@ test.describe("desktop.bot", () => {
     await name.fill("Juno");
     await name.press("Enter");
     await expect.poll(() => botFile(engine).displayName).toBe("Juno");
+    // The bot's first look is random: pick a shape it doesn't have yet.
+    const shape = botFile(engine).look.shape === "cat" ? "Bunny" : "Cat";
     await page.getByRole("button", { name: "Change look" }).click();
-    await page.getByRole("dialog", { name: "Juno’s look" }).getByRole("radio", { name: "Cat" }).click();
-    await expect.poll(() => botFile(engine).look.shape).toBe("cat");
+    await page.getByRole("dialog", { name: "Juno’s look" }).getByRole("radio", { name: shape, exact: true }).click();
+    await expect.poll(() => botFile(engine).look.shape).toBe(shape.toLowerCase());
     await page.keyboard.press("Escape");
     await app.close();
 
@@ -431,7 +444,7 @@ test.describe("desktop.bot", () => {
       const reopened = await again.firstWindow();
       await openBotPage(reopened, "Juno");
       await expect(reopened.getByRole("textbox", { name: "Name" })).toHaveValue("Juno");
-      expect(botFile(engine)).toMatchObject({ displayName: "Juno", look: { v: 2, shape: "cat" } });
+      expect(botFile(engine)).toMatchObject({ displayName: "Juno", look: { v: 2, shape: shape.toLowerCase() } });
     } finally {
       await again.close();
     }
@@ -524,7 +537,15 @@ test.describe("desktop.bot", () => {
 });
 
 test.describe("desktop.settings", () => {
-  test("desktop.settings.a1-a3: Settings opens with ⌘, and shows the t3 in use, its log and updates", async ({ app, page, engine }, testInfo) => {
+  test("desktop.settings.a1: Settings shows the custom t3, the server port and the data folder", async ({ app, page, engine }) => {
+    test.fail(true, "W16-F8: Settings shows the t3 in use, but not the server port or the data folder.");
+    const engineGroup = (await openSettings(app, page)).getByRole("region", { name: "Engine" });
+    await expect(engineGroup).toContainText(engine!.wrapper);
+    await expect(engineGroup).toContainText(String(engine!.port), { timeout: 5_000 });
+    await expect(engineGroup).toContainText(engine!.baseDir);
+  });
+
+  test("desktop.settings.a2-a3, desktop.engine.a8-a9: Settings opens with ⌘, and shows the t3 in use, its log and updates", async ({ app, page, engine }, testInfo) => {
     const settings = await openSettings(app, page);
     const engineGroup = settings.getByRole("region", { name: "Engine" });
     // desktop.engine.a9: the fixture runs the engine through a custom t3, as Settings would choose it.
@@ -544,27 +565,31 @@ test.describe("desktop.settings", () => {
     await expect(updates.getByRole("radio", { name: "Beta" })).toBeVisible();
     await expect(updates.getByRole("button", { name: "Check for Updates" })).toBeVisible();
     await shoot(page, testInfo, "settings", [page.locator(".settings__path")]);
-    // BottoMac's Settings also shows the server port and data folder; Botto Desktop's doesn't (W16-F8).
   });
 });
 
 test.describe("desktop.notifications", () => {
   test("desktop.notifications.a2: with a relay set up, Settings copies a notification code for a route", async ({ engine }, testInfo) => {
     const saved = { relay: process.env["BOTTO_DESKTOP_PUSH_RELAY_URL"], port: process.env["BOTTO_DESKTOP_PUSH_PORT"] };
-    process.env["BOTTO_DESKTOP_PUSH_RELAY_URL"] = "https://relay.invalid";
-    process.env["BOTTO_DESKTOP_PUSH_PORT"] = String(await freePort());
-    const app = await launchBotto({ service: "engine", fakeSeed: "default", engine, userData: testInfo.outputPath("user-data") });
+    let app: ElectronApplication | undefined;
     try {
-      const page = await app.firstWindow();
-      const notifications = (await openSettings(app, page)).getByRole("region", { name: "Phone notifications" });
-      await expect(notifications.getByText("Ready", { exact: true })).toBeVisible({ timeout: 30_000 });
-      await app.evaluate(({ clipboard }) => clipboard.writeText(""));
+      process.env["BOTTO_DESKTOP_PUSH_RELAY_URL"] = "https://relay.invalid";
+      process.env["BOTTO_DESKTOP_PUSH_PORT"] = String(await freePort());
+      const launched = await launchBotto({ service: "engine", fakeSeed: "default", engine, userData: testInfo.outputPath("user-data") });
+      app = launched;
+      const page = await launched.firstWindow();
+      const notifications = (await openSettings(launched, page)).getByRole("region", { name: "Phone notifications" });
+      const ready = notifications.getByText("Ready", { exact: true });
+      const noNetwork = notifications.getByText("No network", { exact: true });
+      await expect(ready.or(noNetwork)).toBeVisible({ timeout: 30_000 });
+      test.skip(await noNetwork.isVisible(), "This Mac has no route a phone could use.");
+      await launched.evaluate(({ clipboard }) => clipboard.writeText(""));
       await notifications.getByRole("button", { name: /^Copy .+ code$/u }).first().click();
-      await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).not.toBe("");
+      await expect.poll(() => launched.evaluate(({ clipboard }) => clipboard.readText())).not.toBe("");
       await notifications.scrollIntoViewIfNeeded();
       await shoot(page, testInfo, "settings-notifications", [page.locator(".settings__path")]);
     } finally {
-      await app.close();
+      await app?.close();
       for (const [key, value] of [["BOTTO_DESKTOP_PUSH_RELAY_URL", saved.relay], ["BOTTO_DESKTOP_PUSH_PORT", saved.port]] as const) {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;
@@ -585,10 +610,18 @@ test("desktop.pairing.a1: a phone pairs with the code the window shows", async (
   const first = await readQRCode(code);
   await pairing.getByRole("button", { name: "Fresh link" }).click();
   await expect.poll(() => readQRCode(code)).not.toBe(first);
-  await pairing.getByRole("button", { name: "Copy link" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Link copied" })).toBeVisible();
   const link = (await readQRCode(code))!;
-  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe(link);
+  const copy = pairing.getByRole("button", { name: "Copy link" });
+  await copy.click();
+  await expect(page.getByRole("status").filter({ hasText: "Link copied" })).toBeVisible();
+  // The clipboard is the Mac's, shared with whatever else runs here: copy again until it holds the link.
+  await expect
+    .poll(async () => {
+      if ((await app.evaluate(({ clipboard }) => clipboard.readText())) === link) return true;
+      await copy.click();
+      return false;
+    })
+    .toBe(true);
 
   const phone = new EngineBottoService({
     access: { origin: engine!.origin, pair: async () => routePairingURL(link, engine!.origin)! },

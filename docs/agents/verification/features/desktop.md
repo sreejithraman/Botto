@@ -15,7 +15,7 @@ Node 22.12 or later. The engine commands download the pinned engine
 | Target | Command | What it proves |
 | --- | --- | --- |
 | Fake | `npm run check` | Typecheck, Vitest and every screen on the in-memory fake, as CI runs them. |
-| Disposable engine | `npm run test:e2e:parity` | This checklist's engine assertions, one Playwright case per ID (`tests/e2e/parity.spec.ts`). |
+| Disposable engine | `npm run test:e2e:parity` | This checklist's engine assertions, in Playwright cases titled with their IDs (`tests/e2e/parity.spec.ts`). |
 | Disposable engine | `npm run test:e2e:engine` and `npm run check:live` | The window and the T3 client against the engine (W2–W4, W8, W13). |
 | Packaged app | `npm run package`, `npm run package:smoke`, `npm run package:engine-check` | The built `Botto.app` starts. Quit and SIGTERM stop its engine and nothing else. |
 
