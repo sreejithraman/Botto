@@ -557,6 +557,22 @@ describe("FakeBottoService Spaces on Home", () => {
     expect(spaces?.type === "spaces" && spaces.spaces.find((space) => space.id === "thread-garden")?.pendingRequests).toEqual([]);
   });
 
+  it("a request asked again in new words replaces the waiting one under its ID", async () => {
+    const service = new FakeBottoService({ now });
+    const selection = await opened(service, "thread-garden");
+    const changed = { id: "request-trays", kind: "approval", title: "Order seed trays", detail: "Spend $40 at the garden store.", choices: [] } as const;
+    service.changeRequest("thread-garden", changed);
+    expect((await service.snapshot()).conversation).toMatchObject({ selection, pendingRequests: [changed] });
+    expect(() => service.changeRequest("thread-garden", { ...changed, id: "request-gone" })).toThrow("That request isn't waiting.");
+
+    // An answer to the words the person first read is refused, and the request keeps waiting.
+    const read = { ...changed, detail: "Spend $18 at the garden store." };
+    await expect(
+      service.respondToRequest({ spaceId: "thread-garden", selection, requestId: "request-trays", response: { kind: "text", text: "ok" }, revision: read }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect((await service.snapshot()).conversation?.pendingRequests).toEqual([changed]);
+  });
+
   it("a new Space records when it was made", async () => {
     const service = new FakeBottoService({ now });
     expect((await service.createSpace({ title: "Kyoto" })).createdAt).toBe("2026-11-29T12:00:00.000Z");

@@ -186,6 +186,7 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
             key={`${request.id}#${conversation.pendingRequests.slice(0, index).filter((other) => other.id === request.id).length}`}
             className="room__request"
             request={request}
+            access={`${space.id}/${conversation.selection}`}
             {...(repeated.has(request.id)
               ? { withdrawn: `This request shows up more than once, so ${botName} can’t tell which one an answer is for.` }
               : {})}
@@ -193,7 +194,7 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
               ? {}
               : { paused: connected ? "You can answer once this Space opens again." : `You can answer once ${botName} is connected again.` })}
             onRespond={(response) =>
-              service.respondToRequest({ spaceId: space.id, selection: conversation.selection, requestId: request.id, response })
+              service.respondToRequest({ spaceId: space.id, selection: conversation.selection, requestId: request.id, response, revision: request })
             }
           />
         ))}

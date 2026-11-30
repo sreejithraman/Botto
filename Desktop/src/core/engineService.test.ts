@@ -1071,6 +1071,29 @@ describe("the engine service", () => {
     expect(engine.commands.at(-1)).toMatchObject({ type: "run.interrupt", threadId: "lisbon", runId: "run" });
   });
 
+  test("refuses an answer to a request that changed since the person read it, and sends nothing", async () => {
+    const engine = new ScriptedEngine();
+    engine.projections.set("lisbon", {
+      runs: [{ id: "run", status: "waiting", ordinal: 1 }],
+      runtimeRequests: [{ id: "approval", kind: "command", status: "pending" }],
+      turnItems: [{ id: "a", type: "approval_request", requestId: "approval", options: [{ decision: "acceptForSession", label: "Always" }] }],
+    });
+    const { service } = await connected(engine);
+    const opened = await service.selectSpace("lisbon");
+    const read = opened!.pendingRequests[0]!;
+    const response = { kind: "choice", choiceId: "acceptForSession" } as const;
+    const before = engine.commands.length;
+    // The window read different words than the host now holds, as when an update is still on its way.
+    await expect(
+      service.respondToRequest({ spaceId: "lisbon", selection: opened!.selection, requestId: "approval", response, revision: { ...read, detail: `${read.detail} (older)` } }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(engine.commands.length).toBe(before);
+    await service.respondToRequest({ spaceId: "lisbon", selection: opened!.selection, requestId: "approval", response, revision: read });
+    expect(engine.commands.filter((command) => command["type"] === "runtime-request.respond")).toMatchObject([
+      { requestId: "approval", decision: "acceptForSession" },
+    ]);
+  });
+
   test("refuses to answer a request whose ID shows twice (ADR 0015)", async () => {
     const engine = new ScriptedEngine();
     engine.projections.set("lisbon", {
