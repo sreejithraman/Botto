@@ -36,6 +36,7 @@ describe("service transport", () => {
     expect(await client.getUpdateChannel()).toBe("stable");
     await client.setUpdateChannel("beta");
     expect(await client.getUpdateChannel()).toBe("beta");
+    expect(service.mutationLog()).toEqual([{ method: "setUpdateChannel", args: ["beta"] }]);
     await expect(client.setUpdateChannel("preview" as "beta")).rejects.toMatchObject({ code: "invalid" });
     expect(await client.getUpdateChannel()).toBe("beta");
     service.reset();

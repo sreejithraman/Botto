@@ -51,6 +51,7 @@ const fakeEngineLog = ["T3 engine: bundled (fake)", "T3 Code server is ready."];
 /** Calls that only read, left out of the mutation log. */
 const reads: ReadonlySet<BottoServiceMethod> = new Set<BottoServiceMethod>([
   "snapshot",
+  "getUpdateChannel",
   "engineLog",
   "refreshEngineRoutes",
   "downloadAttachment",
