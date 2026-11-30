@@ -291,11 +291,19 @@ test.describe("after first run on a fresh install", () => {
     await expect(page.getByText(/^Lost connection to Juno/u)).toBeVisible();
     await expect(guide).toBeVisible();
     await expect(home(page)).toHaveCount(0);
+    // A reconnect with Codex now installed but signed out keeps the guide.
+    await expect(page.getByRole("button", { name: "Get Codex" })).toBeVisible();
+    await withFake(app, (fake) => fake.setProviders([{ id: "codex", driver: "codex", state: "needsSignIn" }]));
     await withFake(app, (fake) => fake.setConnection({ state: "connected" }));
+    await expect(page.getByRole("button", { name: "Copy Codex’s sign-in command" })).toBeVisible();
     await expect(guide).toBeVisible();
+    await expect(home(page)).toHaveCount(0);
+
+    // Sign in while disconnected so the reconnect's provider check sees a ready provider.
+    await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
+    await expect(page.getByText(/^Lost connection to Juno/u)).toBeVisible();
     await withFake(app, (fake) => fake.setProviders([{ id: "claude", driver: "claudeAgent", state: "ready" }]));
-    await tabTo(page, page.getByRole("button", { name: "Check again" }));
-    await page.keyboard.press("Enter");
+    await withFake(app, (fake) => fake.setConnection({ state: "connected" }));
     await expect(home(page)).toBeVisible();
 
     // Claude signs out, and the connection comes back: Home helps, first run stays over.

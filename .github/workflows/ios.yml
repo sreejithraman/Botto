@@ -107,7 +107,8 @@ jobs:
     # A native-only diagnostic run skips the desktop app.
     if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && inputs.native_test == ''
     runs-on: macos-latest
-    timeout-minutes: 20
+    # Hosted fake Playwright alone can take 17 minutes before packaging and artifact upload.
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: Desktop

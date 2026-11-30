@@ -818,8 +818,7 @@ export class FakeBottoService implements BottoService, FakeControls {
       if (!request.choices.some((choice) => choice.id === choiceId)) throw invalid("That choice isn't offered.");
     }
     const pendingRequests = conversation.pendingRequests.filter((candidate) => candidate.id !== input.requestId);
-    this.setConversation({ ...conversation, pendingRequests });
-    if (pendingRequests.length === 0) this.updateSpace(input.spaceId, { status: "idle" });
+    this.setConversation({ ...conversation, pendingRequests }, pendingRequests.length === 0 ? { status: "idle" } : undefined);
   }
 
   // Bot setup, name and look
@@ -1338,11 +1337,11 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.sync();
   }
 
-  private setConversation(conversation: StoredConversation): void {
+  private setConversation(conversation: StoredConversation, spaceStatus?: Pick<Space, "status">): void {
     this.conversations.set(conversation.spaceId, conversation);
     // The Space list carries what each Space is waiting on.
     const pendingRequests = summaries(conversation);
-    this.spaces = this.spaces.map((space) => (space.id === conversation.spaceId ? { ...space, pendingRequests } : space));
+    this.spaces = this.spaces.map((space) => (space.id === conversation.spaceId ? { ...space, ...spaceStatus, pendingRequests } : space));
     this.sync();
   }
 

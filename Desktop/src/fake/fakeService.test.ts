@@ -579,10 +579,11 @@ describe("FakeBottoService Spaces on Home", () => {
     expect(lisbon).toMatchObject({ status: "waiting", isUnread: true, pendingRequests: [{ id: "request-day", kind: "question", title: "Which day?" }] });
 
     const selection = await opened(service, "thread-garden");
+    events.length = 0;
     await service.respondToRequest({ spaceId: "thread-garden", selection, requestId: "request-trays", response: { kind: "choice", choiceId: "accept" } });
     expect(await garden()).toMatchObject({ status: "idle", pendingRequests: [] });
-    const spaces = events.filter((event) => event.type === "spaces").at(-1);
-    expect(spaces?.type === "spaces" && spaces.spaces.find((space) => space.id === "thread-garden")?.pendingRequests).toEqual([]);
+    const updates = events.filter((event) => event.type === "spaces").map((event) => event.spaces.find((space) => space.id === "thread-garden"));
+    expect(updates).toMatchObject([{ status: "idle", pendingRequests: [] }]);
   });
 
   it("a request asked again in new words replaces the waiting one under its ID", async () => {
