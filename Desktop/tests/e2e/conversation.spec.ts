@@ -393,6 +393,22 @@ test("an archived Space says so, and Unarchive brings it back in place", async (
   const unarchive = room.getByRole("button", { name: "Unarchive" });
   await shootBoth(page, testInfo, "space-archived");
 
+  // As on BottoMac, it shows no routine runs, and takes no dropped files.
+  await withFake(app, (fake) =>
+    fake.setWorkflowActivity("thread-old", [
+      { id: "run-old", routineName: "Tidy ideas", question: { routineId: "workflow-old", runId: "run-old", title: "Tidy these ideas now?", choices: ["Tidy", "Skip"] } },
+    ]),
+  );
+  const transfer = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(["Idea\n"], "idea.txt", { type: "text/plain" }));
+    return data;
+  });
+  for (const type of ["dragenter", "dragover", "drop"]) await room.locator(".room").dispatchEvent(type, { dataTransfer: transfer });
+  await page.waitForTimeout(300);
+  await expect(room.getByRole("article", { name: "Tidy these ideas now?" })).toHaveCount(0);
+  expect((await withFake(app, (fake) => fake.mutationLog())).filter((call) => call.method === "uploadAttachment")).toEqual([]);
+
   // A failure says why beside the button, which keeps focus for another try.
   await withFake(app, (fake) => fake.failNext("setSpaceArchived", { code: "failed", message: "The engine refused." }));
   await tabTo(page, unarchive);
@@ -406,7 +422,9 @@ test("an archived Space says so, and Unarchive brings it back in place", async (
   await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
   await page.keyboard.press("Enter");
   await expect(room.getByRole("alert")).toHaveText("You can unarchive Old ideas once Pip is connected.");
+  // Once it's back, that guidance goes.
   await withFake(app, (fake) => fake.setConnection({ state: "connected" }));
+  await expect(room.getByRole("alert")).toHaveCount(0);
 
   // Unarchived: the composer takes the bar's place in the same Space, with focus.
   await expect(page.getByText("Lost connection to Pip. Your draft is safe.")).toBeHidden();

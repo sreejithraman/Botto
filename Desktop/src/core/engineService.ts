@@ -225,6 +225,8 @@ type ShellStreamItem = Reply<"orchestration.subscribeShell">;
 class Session {
   readonly shells = new Map<string, JsonObject>();
   readonly archived = new Map<string, JsonObject>();
+  /** Spaces whose unarchive is in flight, as they were in the archive before it. */
+  readonly unarchiving = new Map<string, JsonObject>();
   readonly previews = new Map<string, string>();
   readonly uploads = new Map<string, { readonly attachment: Attachment; readonly wire: WireAttachment; readonly selection: Selection }>();
   archiveSequence: number | undefined;
@@ -609,8 +611,12 @@ export class EngineBottoService implements BottoService {
     }
     // On the session whose bot.json was just checked.
     this.requireListed(session, spaceId);
-    await this.dispatch(session, spaceId, { type: archived ? "thread.archive" : "thread.unarchive" });
-    if (!archived && this.listAsActive(session, spaceId) && session.ready) this.sync();
+    if (archived) {
+      await this.dispatch(session, spaceId, { type: "thread.archive" });
+    } else {
+      await this.unarchive(session, spaceId);
+      if (session.ready) this.sync();
+    }
     await this.refreshArchive(session).catch(() => {});
   }
 
@@ -1260,6 +1266,7 @@ export class EngineBottoService implements BottoService {
       default:
         return;
     }
+    if (this.keepUnarchiving(session)) changed = true;
     if (!changed) return;
     // A Main Space change or first-run rename can be another Botto's edit to bot.json.
     if (session.ready && !session.manifestRefresh && (!this.currentMain(session) || waitingForSetup)) {
@@ -1287,6 +1294,7 @@ export class EngineBottoService implements BottoService {
     if (sequence < (session.archiveSequence ?? 0)) return;
     session.archiveSequence = sequence;
     index(session, session.archived, snapshot["threads"]);
+    this.keepUnarchiving(session);
     if (session.ready) this.sync();
   }
 
@@ -1363,10 +1371,7 @@ export class EngineBottoService implements BottoService {
 
   /** The anchor stays live, and never keeps the `#general` earlier builds gave it. */
   private async restoreMain(session: Session, id: string): Promise<void> {
-    if (!session.shells.has(id) && session.archived.has(id)) {
-      await this.dispatch(session, id, { type: "thread.unarchive" });
-      this.listAsActive(session, id);
-    }
+    if (!session.shells.has(id) && session.archived.has(id)) await this.unarchive(session, id);
     if (session.shells.get(id)?.["title"] === "#general") {
       const title = name(session.manifest.displayName);
       await this.dispatch(session, id, { type: "thread.metadata.update", title });
@@ -1376,16 +1381,33 @@ export class EngineBottoService implements BottoService {
   }
 
   /**
-   * Lists a Space T3 has just unarchived as active, so the archive refresh and
-   * the shell stream, which can report the move in either order, never leave it
-   * out in between. True when it moved.
+   * Unarchives a Space and lists it as active once T3 accepts. The shell
+   * stream and the archive can each report the move, in either order and even
+   * before the command returns, so no update in between leaves it out.
    */
-  private listAsActive(session: Session, id: string): boolean {
-    const archived = session.archived.get(id);
-    if (session.shells.has(id) || !archived) return false;
-    session.archived.delete(id);
-    session.shells.set(id, { ...archived, archivedAt: null });
-    return true;
+  private async unarchive(session: Session, id: string): Promise<void> {
+    const shell = session.archived.get(id);
+    if (shell) session.unarchiving.set(id, shell);
+    try {
+      await this.dispatch(session, id, { type: "thread.unarchive" });
+      if (shell) {
+        session.archived.delete(id);
+        if (!session.shells.has(id)) session.shells.set(id, { ...shell, archivedAt: null });
+      }
+    } finally {
+      session.unarchiving.delete(id);
+    }
+  }
+
+  /** A Space being unarchived that an update just dropped from the archive lists as active. True when one moved. */
+  private keepUnarchiving(session: Session): boolean {
+    let moved = false;
+    for (const [id, shell] of session.unarchiving) {
+      if (session.shells.has(id) || session.archived.has(id)) continue;
+      session.shells.set(id, { ...shell, archivedAt: null });
+      moved = true;
+    }
+    return moved;
   }
 
   /** Reads bot.json again, after the work already queued on it. */

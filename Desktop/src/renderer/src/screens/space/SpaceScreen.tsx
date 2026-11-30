@@ -247,7 +247,7 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
           />
         ))}
         {/* As BottoMac, an archived Space runs no routines, so it shows none. */}
-        {!archived && <RoutineRuns spaceId={space.id} {...(paused ? { paused } : {})} />}
+        {!archived && <RoutineRuns spaceId={space.id} live={isLive} {...(paused ? { paused } : {})} />}
       </div>
       <div className="room__dock">
         {stalled && (
@@ -288,29 +288,41 @@ function ArchivedBar(props: {
   readonly onUnarchiving: (started: boolean) => void;
 }): ReactNode {
   const { space, onUnarchiving } = props;
-  const { service, botName } = useShell();
+  const { service, botName, snapshot } = useShell();
+  const connected = snapshot.connection.state === "connected";
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string>();
+  // Refuses a second press before the first one's render lands.
+  const inFlight = useRef(false);
+  const [problem, setProblem] = useState<{ readonly text: string; readonly offline: boolean }>();
+  // Guidance about the connection clears once it's back; a later drop needs a new attempt (App/Views/AGENTS.md).
+  useEffect(() => {
+    if (connected) setProblem((current) => (current?.offline ? undefined : current));
+  }, [connected]);
   const title = spaceTitle(space);
   const unarchive = () => {
-    if (busy) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setProblem(undefined);
     onUnarchiving(true);
-    service.setSpaceArchived(space.id, false).then(
-      () => setBusy(false),
-      (error: unknown) => {
-        setBusy(false);
+    service
+      .setSpaceArchived(space.id, false)
+      .catch((error: unknown) => {
         onUnarchiving(false);
-        setProblem(
-          BottoServiceError.is(error, "disconnected")
+        const offline = BottoServiceError.is(error, "disconnected");
+        setProblem({
+          offline,
+          text: offline
             ? `You can unarchive ${title} once ${botName} is connected.`
             : BottoServiceError.is(error, "uncertain")
               ? `${botName} couldn’t confirm ${title} was unarchived. If it still says archived, try again.`
               : `${title} wasn’t unarchived. ${error instanceof Error && error.message ? error.message : "Try again."}`,
-        );
-      },
-    );
+        });
+      })
+      .finally(() => {
+        inFlight.current = false;
+        setBusy(false);
+      });
   };
   return (
     <Card tone="raised" className="room__archived">
@@ -322,7 +334,7 @@ function ArchivedBar(props: {
       </div>
       {problem && (
         <p className="room__archived-problem" role="alert">
-          {problem}
+          {problem.text}
         </p>
       )}
     </Card>

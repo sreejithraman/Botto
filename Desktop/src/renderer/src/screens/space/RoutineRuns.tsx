@@ -11,12 +11,14 @@ import { useShell } from "../../../../ui/shell/index.ts";
 
 export function RoutineRuns(props: {
   readonly spaceId: string;
+  /** The Space is open and following along; each time it is again, the runs are read afresh. */
+  readonly live: boolean;
   /** Why the questions can't be answered just now, such as a lost connection. */
   readonly paused?: string;
 }): ReactNode {
-  const { spaceId, paused } = props;
+  const { spaceId, live, paused } = props;
   const { service } = useShell();
-  const runs = useRoutineRuns(spaceId);
+  const runs = useRoutineRuns(spaceId, live);
   const results = runs.filter((run) => !run.question && run.result);
   return (
     <>
@@ -28,7 +30,7 @@ export function RoutineRuns(props: {
             key={run.id}
             className="room__request"
             request={asRequest(run.id, question.title, question.choices)}
-            where={run.routineName}
+            from={run.routineName}
             {...(paused ? { paused } : {})}
             onRespond={async (response) => {
               if (response.kind === "choice") await service.answerWorkflowRoutineQuestion(question, response.choiceId);
@@ -50,13 +52,16 @@ export function RoutineRuns(props: {
 }
 
 /**
- * The runs the service reports for the open Space: read once, then kept
- * current by its events. An event that arrives first wins over the read.
+ * The runs the service reports for the open Space: read whenever it opens or
+ * opens again, such as after a reconnect, then kept current by its events. An
+ * event that arrives first wins over the read. While the Space isn't live, the
+ * last runs stay in view.
  */
-function useRoutineRuns(spaceId: string): readonly WorkflowRoutineActivity[] {
+function useRoutineRuns(spaceId: string, live: boolean): readonly WorkflowRoutineActivity[] {
   const { service } = useShell();
   const [runs, setRuns] = useState<readonly WorkflowRoutineActivity[]>([]);
   useEffect(() => {
+    if (!live) return;
     let heard = false;
     let current = true;
     const stop = service.subscribe((event) => {
@@ -75,7 +80,7 @@ function useRoutineRuns(spaceId: string): readonly WorkflowRoutineActivity[] {
       current = false;
       stop();
     };
-  }, [service, spaceId]);
+  }, [service, spaceId, live]);
   return runs;
 }
 
