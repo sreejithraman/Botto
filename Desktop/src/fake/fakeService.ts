@@ -882,17 +882,16 @@ export class FakeBottoService implements BottoService, FakeControls {
     choice: string,
   ): Promise<void> {
     this.begin("answerWorkflowRoutineQuestion");
-    for (const [spaceId, activity] of this.workflowActivity) {
-      const run = activity.find((entry) => entry.id === question.runId);
-      if (!run?.question) continue;
-      if (!run.question.choices.includes(choice)) throw invalid("That choice isn't offered.");
-      const answered: WorkflowRoutineActivity = { id: run.id, routineName: run.routineName, result: choice };
-      const next = activity.map((entry) => (entry.id === run.id ? answered : entry));
-      this.workflowActivity.set(spaceId, next);
-      this.sync();
-      return;
-    }
-    throw notFound("That question was already answered.");
+    // As the engine does, a question is answered in the open Space it was asked in (ADR 0003).
+    const spaceId = this.selectedSpaceId;
+    if (spaceId === undefined) throw invalid("Open this Space again to continue.");
+    const activity = this.workflowActivity.get(spaceId) ?? [];
+    const run = activity.find((entry) => entry.id === question.runId);
+    if (!run?.question) throw notFound("That Routine question changed or has already been answered.");
+    if (!run.question.choices.includes(choice)) throw invalid("That choice isn't offered.");
+    const answered: WorkflowRoutineActivity = { id: run.id, routineName: run.routineName, result: choice };
+    this.workflowActivity.set(spaceId, activity.map((entry) => (entry.id === run.id ? answered : entry)));
+    this.sync();
   }
 
   // Providers and models

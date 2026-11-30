@@ -286,24 +286,65 @@ describe("ProseAutosaver on Desktop", () => {
     await saver.flush();
     expect(remote.state.text).toBe("Warm, brief, and asks first.");
 
-    await saver.keepMine("Warm, brief, and asks first.");
+    await saver.keepMine();
     expect(remote.state.text).toBe("Warm and very brief.");
     expect(remote.state.writes.at(-1)).toEqual({ value: "Warm and very brief.", expected: "Warm, brief, and asks first." });
     expect(saver.state.kind).toBe("saved");
     expect(saver.hasUnsavedEdits).toBe(false);
   });
 
-  it("conflicts again when the host changes after the conflict was shown", async () => {
+  it("keeps mine over the latest host text, not the one first shown", async () => {
     const remote = host("one");
     const saver = new ProseAutosaver("one", remote.save, 60_000);
     remote.state.text = "two";
     saver.edit("mine");
     await saver.flush();
     remote.state.text = "three";
-    await saver.keepMine("two");
+    // Typing on shows the newer conflict; keeping mine then replaces "three".
+    saver.edit("mine, still");
+    await saver.flush();
     expect(remote.state.text).toBe("three");
-    const state = saver.state;
-    expect(state.kind === "failed" && (state.error as BottoServiceError).currentText).toBe("three");
+    await saver.keepMine();
+    expect(remote.state.text).toBe("mine, still");
+    expect(remote.state.writes.at(-1)).toEqual({ value: "mine, still", expected: "three" });
+  });
+
+  it("waits for a save underway, and a pause waiting on it, before keeping mine", async () => {
+    const gate = new Gate();
+    const remote = host("one");
+    const save: ProseSave = async (value, expected) => {
+      if (value === "slow") await gate.wait();
+      await remote.save(value, expected);
+    };
+    const saver = new ProseAutosaver("one", save, 20);
+    remote.state.text = "two";
+    saver.edit("mine");
+    await saver.flush(); // Conflict: the host holds "two".
+    saver.edit("slow");
+    const flushing = saver.flush();
+    await gate.entered();
+    saver.edit("slow and steady"); // A pause starts while "slow" is underway.
+    const keeping = saver.keepMine();
+    gate.release();
+    await flushing;
+    await keeping;
+    await sleep(60);
+    // "slow" conflicted against "two"; keeping mine saved the latest text over "two", once.
+    expect(remote.state.text).toBe("slow and steady");
+    expect(remote.state.writes.map((write) => write.value)).toEqual(["mine", "slow", "slow and steady"]);
+    expect(saver.state.kind).toBe("saved");
+  });
+
+  it("counts a save as underway from the moment it shows as saving", async () => {
+    const seen: boolean[] = [];
+    const saver = new ProseAutosaver("", async () => {}, 60_000);
+    saver.subscribe(() => {
+      if (saver.snapshot().state.kind === "saving") seen.push(saver.snapshot().hasUnsavedEdits);
+    });
+    saver.edit("hello");
+    await saver.flush();
+    expect(seen).toEqual([true]);
+    expect(saver.hasUnsavedEdits).toBe(false);
   });
 
   it("tells listeners about each change, with a stable snapshot between them", async () => {

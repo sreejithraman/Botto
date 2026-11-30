@@ -35,10 +35,12 @@ function BotScreen(): ReactNode {
   const { service, bot, snapshot, look } = useShell();
   botName = bot?.name ?? "Botto";
   const connected = snapshot.connection.state === "connected";
-  const drafts = useSyncExternalStore(botProse.subscribe, botProse.current);
+  const stored = useSyncExternalStore(botProse.subscribe, botProse.current);
   const [failure, setFailure] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const botId = bot?.id;
+  // Another bot's drafts never show here; this bot's come with its own read.
+  const drafts = stored?.botId === botId ? stored : undefined;
 
   // Read the brain on opening and on every reconnect. Clean drafts take what the
   // host holds; one being edited keeps the person's text.

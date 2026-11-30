@@ -17,7 +17,7 @@ function world() {
   });
   const ipcMain = new EventEmitter();
   const windows: EventEmitter[] = [];
-  function makeWindow(url = "botto-app://app/index.html") {
+  function makeWindow(url = "botto-app://app/index.html", options: { readonly ready?: boolean } = {}) {
     const contents = Object.assign(new EventEmitter(), {
       asked: [] as { id: number; reason: string }[],
       crashed: false,
@@ -46,6 +46,8 @@ function world() {
     });
     windows.push(window);
     app.emit("browser-window-created", {}, window);
+    // The page's preload reports it can answer, as it does once it loads.
+    if (options.ready ?? true) ipcMain.emit(ipcChannels.leaveReady, { sender: contents });
     return window;
   }
   guardLeaving({
@@ -102,6 +104,36 @@ describe("guardLeaving", () => {
     ipcMain.emit(ipcChannels.leaveAnswer, { sender: preview.webContents }, window.webContents.asked[0]?.id, true);
     await settle();
     expect(app.quits).toBe(0);
+    window.answer(true);
+    await settle();
+    expect(app.quits).toBe(1);
+  });
+
+  it("never waits on a page whose preload hasn't said it can answer", async () => {
+    const { app, makeWindow } = world();
+    const loading = makeWindow("botto-app://app/index.html", { ready: false });
+    app.quit();
+    await settle();
+    expect(loading.webContents.asked).toEqual([]);
+    expect(app.quits).toBe(1);
+  });
+
+  it("stays open when the page reloads mid-question, then asks the reloaded page", async () => {
+    const { app, ipcMain, makeWindow } = world();
+    const window = makeWindow();
+    app.quit();
+    expect(window.webContents.asked).toHaveLength(1);
+    // A hash change is the same document and changes nothing.
+    window.webContents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: true });
+    await settle();
+    expect(app.quits).toBe(0);
+    window.webContents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+    await settle();
+    expect(app.quits).toBe(0);
+    // While it loads, a quit doesn't wait on it; once loaded, it's asked again.
+    ipcMain.emit(ipcChannels.leaveReady, { sender: window.webContents });
+    app.quit();
+    expect(window.webContents.asked).toHaveLength(2);
     window.answer(true);
     await settle();
     expect(app.quits).toBe(1);

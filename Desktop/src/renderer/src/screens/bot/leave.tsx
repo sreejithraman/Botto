@@ -7,13 +7,13 @@
  * window-wide problem (the engine down, the connection lost) can't cover or
  * close it, and it works from any place in the app.
  */
-import { type ReactNode, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 
 import type { LeaveReason } from "../../../../contract/bridge.ts";
 import { BottoServiceError } from "../../../../contract/service.ts";
 import type { ProseSaveState } from "../../../../core/proseAutosaver.ts";
-import { Button, Dialog } from "../../../../ui/components/index.ts";
+import { Button, Dialog, LinkButton } from "../../../../ui/components/index.ts";
 import { botProse, type ProsePart, proseTitle } from "./prose.ts";
 
 let asking: Promise<boolean> | undefined;
@@ -76,6 +76,9 @@ function LeaveQuestion(props: { readonly reason: LeaveReason; readonly botName: 
     ...new Set(unsaved.flatMap(({ state }) => (state.kind === "failed" && !isConflict(state) ? [state.message] : []))),
   ];
   const leave = reason === "quit" ? "Quit without saving" : "Close without saving";
+  // The safe answer has focus, rather than the first control in the dialog.
+  const keep = useRef<HTMLButtonElement>(null);
+  useEffect(() => keep.current?.focus(), []);
 
   const retry = async () => {
     setTrying(true);
@@ -100,11 +103,8 @@ function LeaveQuestion(props: { readonly reason: LeaveReason; readonly botName: 
       title="Botto couldn’t save your changes"
       actions={
         <>
-          <Button variant="soft" onClick={() => onDone(false)} autoFocus>
+          <Button ref={keep} variant="soft" onClick={() => onDone(false)}>
             Keep Botto open
-          </Button>
-          <Button variant="soft" onClick={() => void copy()}>
-            {copied === "copied" ? "Copied" : "Copy unsaved text"}
           </Button>
           <Button variant="soft" onClick={() => onDone(true)}>
             {leave}
@@ -123,6 +123,9 @@ function LeaveQuestion(props: { readonly reason: LeaveReason; readonly botName: 
         {conflicted.length > 0
           ? `${joinNames(conflicted.map(({ part }) => proseTitle(part, botName)))} changed somewhere else too. Keep Botto open to choose which version to keep.`
           : "Keep Botto open to try again, or copy the text before you go."}
+      </p>
+      <p>
+        <LinkButton onClick={() => void copy()}>Copy the unsaved text</LinkButton>
       </p>
       {copied && (
         <p role="status">

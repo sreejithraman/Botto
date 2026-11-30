@@ -28,11 +28,15 @@ export function guardLeaving(host: LeaveGuardHost): void {
     const entry = typeof id === "number" ? waiting.get(id) : undefined;
     if (entry?.contents === event.sender) entry.answer(go === true);
   });
+  // Pages whose preload is listening. A page that navigates, reloads or fails to
+  // load isn't, until its new preload says so.
+  const ready = new WeakSet<WebContents>();
+  ipcMain.on(ipcChannels.leaveReady, (event) => ready.add(event.sender));
 
   const asks = (window: BrowserWindow): boolean => {
     if (window.isDestroyed()) return false;
     const contents = window.webContents;
-    return !contents.isDestroyed() && !contents.isCrashed() && isAppURL(contents.getURL());
+    return !contents.isDestroyed() && !contents.isCrashed() && ready.has(contents) && isAppURL(contents.getURL());
   };
 
   const ask = (window: BrowserWindow, reason: LeaveReason): Promise<boolean> => {
@@ -40,16 +44,25 @@ export function guardLeaving(host: LeaveGuardHost): void {
     const contents = window.webContents;
     return new Promise((resolve) => {
       const id = nextID++;
+      // Nothing is left to save in a page that's gone.
       const gone = () => answer(true);
+      // A page that reloads or navigates mid-question drops it: stay open, and ask the new page next time.
+      const navigating = (details: { readonly isMainFrame: boolean; readonly isSameDocument: boolean }) => {
+        if (!details.isMainFrame || details.isSameDocument) return;
+        ready.delete(contents);
+        answer(false);
+      };
       const answer = (go: boolean) => {
         if (!waiting.delete(id)) return;
         contents.removeListener("render-process-gone", gone);
         contents.removeListener("destroyed", gone);
+        contents.removeListener("did-start-navigation", navigating);
         resolve(go);
       };
       waiting.set(id, { contents, answer });
       contents.once("render-process-gone", gone);
       contents.once("destroyed", gone);
+      contents.on("did-start-navigation", navigating);
       contents.send(ipcChannels.leaveRequest, id, reason);
     });
   };
@@ -73,6 +86,9 @@ export function guardLeaving(host: LeaveGuardHost): void {
   const closeAgreed = new WeakSet<BrowserWindow>();
   const askingToClose = new WeakSet<BrowserWindow>();
   app.on("browser-window-created", (_event, window) => {
+    window.webContents.on("did-start-navigation", (details) => {
+      if (details.isMainFrame && !details.isSameDocument) ready.delete(window.webContents);
+    });
     window.on("close", (event) => {
       if (quitAgreed || closeAgreed.has(window) || !asks(window)) return;
       event.preventDefault();

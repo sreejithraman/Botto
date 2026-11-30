@@ -454,6 +454,11 @@ describe("FakeBottoService", () => {
     expect(routine?.proposal.name).toBe("Water the seedlings");
     const [run] = await service.listWorkflowRoutineActivity(routine?.proposal.spaceId ?? "");
     if (!run?.question) throw new Error("The bot seed asks a question");
+    // Only in the Space it was asked in, once that Space is open, as the engine answers.
+    await expect(service.answerWorkflowRoutineQuestion(run.question, "Skip today")).rejects.toMatchObject({ code: "invalid" });
+    await service.selectSpace(mainSpaceId);
+    await expect(service.answerWorkflowRoutineQuestion(run.question, "Skip today")).rejects.toMatchObject({ code: "notFound" });
+    await service.selectSpace("thread-garden");
     await service.answerWorkflowRoutineQuestion(run.question, "Skip today");
     expect(await service.listWorkflowRoutineActivity("thread-garden")).toEqual([
       { id: run.id, routineName: run.routineName, result: "Skip today" },

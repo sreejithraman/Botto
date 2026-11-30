@@ -3,7 +3,7 @@
  * in a Space before each run. Each can be paused or deleted here, and a
  * workflow routine's question is answered in place (BottoMac's MacRoutinesPage).
  */
-import { type ReactNode, useCallback, useEffect, useId, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import type {
   PendingRequest,
@@ -35,7 +35,7 @@ type Deletion = { readonly kind: "scheduled"; readonly routine: Routine } | { re
 
 export function Routines(props: { readonly connected: boolean }): ReactNode {
   const { connected } = props;
-  const { service, botName, snapshot } = useShell();
+  const { service, botName, snapshot, bot } = useShell();
   const heading = useId();
   const [routines, setRoutines] = useState<readonly Routine[]>();
   const [workflows, setWorkflows] = useState<readonly WorkflowRoutine[]>([]);
@@ -45,22 +45,28 @@ export function Routines(props: { readonly connected: boolean }): ReactNode {
   const [deleting, setDeleting] = useState<Deletion>();
   const [updating, setUpdating] = useState<ReadonlySet<string>>(new Set());
 
+  // Only the latest read shows, so a slow one can't undo a change made after it started.
+  const reads = useRef(0);
   const load = useCallback(async () => {
+    const read = ++reads.current;
     try {
       const [scheduled, workflow] = await Promise.all([service.listRoutines(), service.listWorkflowRoutines()]);
-      setRoutines(scheduled);
-      setWorkflows(workflow);
       const spaces = [...new Set(workflow.map((routine) => routine.proposal.spaceId))];
       const runs = await Promise.all(spaces.map((spaceId) => service.listWorkflowRoutineActivity(spaceId).catch(() => [])));
+      if (read !== reads.current) return;
+      setRoutines(scheduled);
+      setWorkflows(workflow);
       setActivity(Object.fromEntries(spaces.map((spaceId, index) => [spaceId, runs[index] ?? []])));
+      setFailure(undefined);
     } catch (error) {
-      setFailure(`Routines didn’t load: ${message(error)}`);
+      if (read === reads.current) setFailure(`Routines didn’t load: ${message(error)}`);
     }
   }, [service]);
 
+  const botId = bot?.id;
   useEffect(() => {
-    if (connected) void load();
-  }, [connected, load]);
+    if (connected && botId) void load();
+  }, [connected, botId, load]);
 
   /** Runs one change to a routine, one at a time per routine, and shows what went wrong in place. */
   const update = (id: string, action: () => Promise<unknown>) => {
@@ -100,7 +106,11 @@ export function Routines(props: { readonly connected: boolean }): ReactNode {
         Things {botName} does on a schedule. You can also just ask {botName} in a Space, like “every Sunday at 8, plan my week.”
       </p>
       {routines === undefined && !failure ? (
-        <LoadingState label="Looking for routines…" />
+        connected ? (
+          <LoadingState label="Looking for routines…" />
+        ) : (
+          <p className="bot-section__quiet">Routines show here once {botName} is connected.</p>
+        )
       ) : nothing && !adding ? (
         <p className="bot-section__quiet">No routines yet.</p>
       ) : (
@@ -147,6 +157,8 @@ export function Routines(props: { readonly connected: boolean }): ReactNode {
                     {...(connected ? {} : { paused: `${botName} is offline. Answer once it’s back.` })}
                     onRespond={async (response) => {
                       if (response.kind !== "choice") return;
+                      // A question is answered in its own Space (ADR 0003), so open it first.
+                      await service.selectSpace(proposal.spaceId);
                       await service.answerWorkflowRoutineQuestion(question, response.choiceId);
                       await load();
                     }}

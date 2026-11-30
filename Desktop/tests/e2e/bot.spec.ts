@@ -9,6 +9,11 @@ import { expect, test, withFake } from "./fixtures.ts";
 
 test.use({ fakeSeed: "bot" });
 
+// A test that ends with unsaved prose would hold the fixture's own Quit; end the app outright.
+test.afterEach(async ({ app }) => {
+  await app.evaluate(({ app: electronApp }) => electronApp.exit(0)).catch(() => undefined);
+});
+
 /** Screenshots of `target` (or the window) in light and dark. */
 async function shoot(page: Page, testInfo: TestInfo, name: string, target?: Locator): Promise<void> {
   for (const theme of ["light", "dark"] as const) {
@@ -108,8 +113,10 @@ test("a rename and a look change survive a reload", async ({ app, page }, testIn
   await expect(hero2).toBeVisible();
   await tabTo(page, hero2.getByRole("button", { name: "Change look" }));
   await page.keyboard.press("Enter");
-  // W22's picker: into the Shape group, Home to Bot, one right to Cat, Space picks it.
-  const shapes = hero2.getByRole("radiogroup", { name: "Shape" });
+  const sheet = page.getByRole("dialog", { name: "Pippa’s look" });
+
+  // W22's picker: into the Shape group, Home to Bot, one right to Cat, Space picks it and saves.
+  const shapes = sheet.getByRole("radiogroup", { name: "Shape" });
   await tabTo(page, shapes.locator('[role="radio"][tabindex="0"]'));
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowRight");
@@ -118,23 +125,28 @@ test("a rename and a look change survive a reload", async ({ app, page }, testIn
   await expect.poll(async () => (await bot(app))?.look?.shape).toBe("cat");
   expect((await bot(app))?.look).toMatchObject({ v: 2, shape: "cat", origin: "chosen" });
   await expect(shapes.getByRole("radio", { name: "Cat" })).toHaveAttribute("aria-checked", "true");
-  await shoot(page, testInfo, "07-renamed-new-look", hero2);
+  await shoot(page, testInfo, "07-renamed-new-look");
 
   // A failed look change says so where it happened, and the saved look stays.
   await withFake(app, (fake) => fake.failNext("setLook", { code: "failed", message: "The engine said no." }));
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Space");
-  await expect(hero2.getByRole("alert")).toHaveText("The look didn’t change: The engine said no.");
+  await expect(sheet.getByRole("alert")).toHaveText("The look didn’t change: The engine said no.");
   expect((await bot(app))?.look?.shape).toBe("cat");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect(hero2.getByRole("button", { name: "Change look" })).toBeFocused();
 
   await page.reload();
   await expect(page.getByRole("main", { name: "Pippa’s page" })).toBeVisible();
   const reloaded = page.getByRole("complementary", { name: "Pippa’s name and look" });
   await expect(reloaded.getByRole("textbox", { name: "Name" })).toHaveValue("Pippa");
-  await reloaded.getByRole("button", { name: "Change look" }).focus();
-  await page.keyboard.press("Enter");
-  await expect(reloaded.getByRole("radiogroup", { name: "Shape" }).getByRole("radio", { name: "Cat" })).toHaveAttribute("aria-checked", "true");
   await shoot(page, testInfo, "08-after-reload", reloaded);
+  await tabTo(page, reloaded.getByRole("button", { name: "Change look" }));
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("dialog", { name: "Pippa’s look" }).getByRole("radiogroup", { name: "Shape" }).getByRole("radio", { name: "Cat" }),
+  ).toHaveAttribute("aria-checked", "true");
 });
 
 test("personality and memory save themselves a moment after typing stops", async ({ app, page }, testInfo) => {
@@ -231,7 +243,7 @@ test("quitting is refused while prose can't save, until it saves", async ({ app,
   await shoot(page, testInfo, "12-quit-refused");
 
   // Copy keeps the text safe; the app stays open.
-  await tabTo(page, question.getByRole("button", { name: "Copy unsaved text" }));
+  await tabTo(page, question.getByRole("button", { name: "Copy the unsaved text" }));
   await page.keyboard.press("Enter");
   await expect(question.getByRole("status")).toHaveText("Copied. Paste it somewhere safe before you go.");
   expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe("Personality\n\nGentle, and asks before acting.");
@@ -288,6 +300,18 @@ test("quitting without saving is the person's choice", async ({ app, page }) => 
   await closed;
 });
 
+test("a reload while the question is open keeps Botto open, and the next Quit asks the new page", async ({ app, page }) => {
+  await openBotPage(page);
+  await withFake(app, (fake) => fake.failNext("saveSoul", { code: "failed", message: "The disk is full." }));
+  await retype(page, personality(page), "Lost on reload.");
+  expect(await quit(app)).toBe(false);
+  await expect(page.getByRole("alertdialog", { name: "Botto couldn’t save your changes" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("main", { name: "Pip’s page" })).toBeVisible();
+  // The reloaded page holds no unsaved prose, so Quit goes straight through.
+  expect(await quit(app, 5_000)).toBe(true);
+});
+
 test("closing the window asks the same question", async ({ app, page }) => {
   await openBotPage(page);
   await withFake(app, (fake) => fake.failNext("saveSoul", { code: "failed", message: "The disk is full." }));
@@ -296,7 +320,8 @@ test("closing the window asks the same question", async ({ app, page }) => {
   const question = page.getByRole("alertdialog", { name: "Botto couldn’t save your changes" });
   await expect(question.getByRole("button", { name: "Close without saving" })).toBeVisible();
   await tabTo(page, question.getByRole("button", { name: "Try again" }));
-  await page.keyboard.press("Enter");
+  // The window may be gone before the key press returns.
+  await page.keyboard.press("Enter").catch(() => undefined);
   await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(0);
   expect((await brain(app)).soulMarkdown).toBe("Unsaved.");
 });

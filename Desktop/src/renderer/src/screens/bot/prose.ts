@@ -16,7 +16,9 @@ export const proseTitle = (part: ProsePart, botName: string): string =>
   part === "soul" ? "Personality" : `What ${botName} remembers`;
 
 export interface ProseDrafts {
-  /** One bot's workspace: a draft saves only while the window still shows that bot. */
+  /** The bot these drafts belong to. They save only while the host's bot is still this one. */
+  readonly botId: string;
+  /** That bot's workspace. */
   readonly scope: string;
   readonly soul: ProseAutosaver;
   readonly memory: ProseAutosaver;
@@ -27,6 +29,9 @@ export interface ProseDrafts {
 export class BotProse {
   private drafts: ProseDrafts | undefined;
   private readonly listeners = new Set<() => void>();
+  /** The host's bot, kept current from the service's events, even while the page is closed. */
+  private liveBotId: string | undefined;
+  private watching: (() => void) | undefined;
 
   /** The drafts, once a brain has loaded. */
   readonly current = (): ProseDrafts | undefined => this.drafts;
@@ -55,8 +60,13 @@ export class BotProse {
       for (const listener of this.listeners) listener();
       return this.drafts;
     }
+    this.liveBotId = botId;
+    this.watching?.();
+    this.watching = service.subscribe((event) => {
+      if (event.type === "bot") this.liveBotId = event.bot?.id;
+    });
     const owned = <T>(save: () => Promise<T>) => {
-      if (this.drafts?.scope !== scope) {
+      if (this.drafts?.scope !== scope || this.liveBotId !== botId) {
         return Promise.reject(new BottoServiceError({ code: "disconnected", message: "This is another bot's page now." }));
       }
       return save();
@@ -64,6 +74,7 @@ export class BotProse {
     drafts?.soul.dispose();
     drafts?.memory.dispose();
     this.drafts = {
+      botId,
       scope,
       soul: new ProseAutosaver(brain.soulMarkdown, (value, expected) => owned(() => service.saveSoul(value, { expected }))),
       memory: new ProseAutosaver(brain.memoryMarkdown, (value, expected) => owned(() => service.saveMemory(value, { expected }))),

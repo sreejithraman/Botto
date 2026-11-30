@@ -125,14 +125,19 @@ export class ProseAutosaver {
   }
 
   /**
-   * Answers a conflict by keeping the person's text: `current` is what the host
-   * holds now, as the conflict reported it. The next save expects it, so it
-   * replaces that text and nothing newer.
+   * Answers a conflict by keeping the person's text. Once any save underway
+   * ends, the next save expects the text the latest conflict found on the
+   * host, so it replaces that text and nothing newer. Without a conflict by
+   * then, it only saves what's waiting.
    */
-  async keepMine(current: string): Promise<void> {
-    if (this.inFlight !== undefined) await this.inFlight;
-    this.saved = current;
-    this.pending = this.draft.text;
+  async keepMine(): Promise<void> {
+    this.cancelPause();
+    while (this.inFlight !== undefined) await this.inFlight;
+    const current = conflictText(this.draft.state);
+    if (current !== undefined) {
+      this.saved = current;
+      this.pending = this.draft.text;
+    }
     await this.flush();
   }
 
@@ -172,9 +177,10 @@ export class ProseAutosaver {
     this.pending = undefined;
     // A read that started before this save can't replace what it writes.
     this.revision += 1;
-    this.publish(this.draft.text, { kind: "saving" });
     const expected = this.saved;
     const write = (async () => {
+      // As the Swift task does, the save starts once it counts as underway.
+      await Promise.resolve();
       try {
         await this.save(value, expected);
         this.saved = value;
@@ -186,7 +192,7 @@ export class ProseAutosaver {
       }
     })();
     this.inFlight = write;
-    this.publishUnsaved();
+    this.publish(this.draft.text, { kind: "saving" });
     await write;
     if (this.inFlight === write) this.inFlight = undefined;
     this.publishUnsaved();
@@ -208,6 +214,13 @@ export class ProseAutosaver {
 interface Pause {
   handle?: ReturnType<typeof setTimeout>;
   cancelled: boolean;
+}
+
+/** The host's text, when the last save failed because the host held something else. */
+function conflictText(state: ProseSaveState): string | undefined {
+  if (state.kind !== "failed") return undefined;
+  const error = state.error as { readonly code?: unknown; readonly currentText?: unknown } | null;
+  return error?.code === "conflict" && typeof error.currentText === "string" ? error.currentText : undefined;
 }
 
 function failure(error: unknown): ProseSaveState {

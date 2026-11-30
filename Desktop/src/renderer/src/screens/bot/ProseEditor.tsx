@@ -69,7 +69,7 @@ export function ProseEditor(props: ProseEditorProps): ReactNode {
             <Button variant="soft" busy={working === "reload"} disabled={working !== undefined} onClick={() => run("reload", () => draft.reload(async () => conflict))}>
               Use the other version
             </Button>
-            <Button variant="primary" busy={working === "keep"} disabled={working !== undefined} onClick={() => run("keep", () => draft.keepMine(conflict))}>
+            <Button variant="primary" busy={working === "keep"} disabled={working !== undefined} onClick={() => run("keep", () => draft.keepMine())}>
               Keep mine
             </Button>
           </div>

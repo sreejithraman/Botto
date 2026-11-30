@@ -69,6 +69,7 @@ export const ipcChannels = {
   openExternal: "botto:open-external",
   saveFile: "botto:save-file",
   openTerminal: "botto:open-terminal",
+  leaveReady: "botto:leave-ready",
   leaveRequest: "botto:leave-request",
   leaveAnswer: "botto:leave-answer",
 } as const;

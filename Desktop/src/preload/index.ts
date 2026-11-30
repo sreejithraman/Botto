@@ -9,6 +9,8 @@ ipcRenderer.on(ipcChannels.leaveRequest, (_event: IpcRendererEvent, id: unknown,
   const answer = handler ? handler(reason === "close" ? "close" : "quit").catch(() => false) : Promise.resolve(true);
   void answer.then((go) => ipcRenderer.send(ipcChannels.leaveAnswer, id, go === true));
 });
+// This page can answer from now on; until it says so, the main process doesn't wait on it.
+ipcRenderer.send(ipcChannels.leaveReady);
 
 // The renderer is sandboxed with no Node. This object is all it can reach.
 const bridge: BottoDesktopBridge = {

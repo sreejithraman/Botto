@@ -29,10 +29,12 @@ vi.mock("electron", () => ({
 }));
 
 let bridge: BottoDesktopBridge;
+let readySignals: unknown[][] = [];
 
 beforeAll(async () => {
   await import("./index.ts");
   bridge = electron.exposed["botto"] as BottoDesktopBridge;
+  readySignals = electron.sent.filter(([channel]) => channel === ipcChannels.leaveReady);
 });
 
 /** Main asks; resolves with what the preload answered. */
@@ -44,6 +46,11 @@ async function ask(id: number, reason: unknown, event: unknown = { sender: "the 
 }
 
 describe("onLeaveRequest", () => {
+  it("tells the main process once that this page can answer", () => {
+    expect(readySignals).toEqual([[ipcChannels.leaveReady]]);
+  });
+
+
   it("lets the app go when no page holds it", async () => {
     expect(await ask(1, "quit")).toEqual([ipcChannels.leaveAnswer, 1, true]);
   });

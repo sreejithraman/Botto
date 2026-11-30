@@ -5,7 +5,7 @@
  */
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
-import { activityWords, BotFace, Button, LookPicker } from "../../../../ui/components/index.ts";
+import { activityWords, BotFace, Button, LookPicker, Sheet } from "../../../../ui/components/index.ts";
 import { useShell } from "../../../../ui/shell/index.ts";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -20,7 +20,7 @@ export function BotHero(props: { readonly connected: boolean }): ReactNode {
   const [lookOpen, setLookOpen] = useState(false);
   const [lookError, setLookError] = useState<string>();
   const editing = useRef(false);
-  const ids = { name: useId(), nameError: useId(), look: useId(), lookError: useId() };
+  const ids = { name: useId(), nameError: useId() };
   const status = activityWords(activity());
 
   // Another window or device renamed the bot: show it, unless the person is typing.
@@ -85,44 +85,46 @@ export function BotHero(props: { readonly connected: boolean }): ReactNode {
         </p>
       )}
       {status && <p className="bot-hero__status">{status[0]?.toUpperCase() + status.slice(1)}</p>}
-      <Button
-        variant="soft"
-        size="small"
-        aria-expanded={lookOpen}
-        aria-controls={ids.look}
-        disabled={!bot}
-        onClick={() => setLookOpen((open) => !open)}
-      >
-        {lookOpen ? "Done" : "Change look"}
+      <Button variant="soft" size="small" disabled={!bot} onClick={() => setLookOpen(true)}>
+        Change look
       </Button>
-      <div id={ids.look} className="bot-hero__look" hidden={!lookOpen}>
-        {lookOpen && (
-          <LookPicker
-            look={bot?.look}
-            layout="inline"
-            botName={botName}
-            busy={changingLook}
-            headingLevel={3}
-            onChange={(next) => {
-              if (changingLook) return;
-              setChangingLook(true);
-              setLookError(undefined);
-              service.setLook(next).then(
-                () => setChangingLook(false),
-                (error: unknown) => {
-                  setChangingLook(false);
-                  setLookError(`The look didn’t change: ${message(error)}`);
-                },
-              );
-            }}
-          />
-        )}
+      <Sheet
+        open={lookOpen}
+        onClose={() => setLookOpen(false)}
+        title={`${botName}’s look`}
+        subtitle="Each pick saves right away."
+        width="wide"
+        actions={
+          <Button variant="primary" onClick={() => setLookOpen(false)}>
+            Done
+          </Button>
+        }
+      >
+        <LookPicker
+          look={bot?.look}
+          layout="inline"
+          botName={botName}
+          busy={changingLook}
+          headingLevel={3}
+          onChange={(next) => {
+            if (changingLook) return;
+            setChangingLook(true);
+            setLookError(undefined);
+            service.setLook(next).then(
+              () => setChangingLook(false),
+              (error: unknown) => {
+                setChangingLook(false);
+                setLookError(`The look didn’t change: ${message(error)}`);
+              },
+            );
+          }}
+        />
         {lookError && (
-          <p id={ids.lookError} className="bot-hero__error" role="alert">
+          <p className="bot-hero__error" role="alert">
             {lookError}
           </p>
         )}
-      </div>
+      </Sheet>
     </aside>
   );
 }
