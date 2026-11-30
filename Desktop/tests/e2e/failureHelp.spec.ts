@@ -151,9 +151,10 @@ test.describe("while nothing on this Mac can answer", () => {
     await tabTo(page, check);
     await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
     await expect(packing.getByRole("heading", { name: "Pip needs a brain" })).toBeHidden();
-    expect(await page.getByText("Pip can think now.").count()).toBe(0);
-    // Its buttons went with it; the keyboard stays in the room.
+    // Its buttons went with it; the keyboard stays in the room. Once the room has acted on that,
+    // nothing says the bot can think.
     await expect(field(page, "Packing list")).toBeFocused();
+    expect(await page.getByText("Pip can think now.").count()).toBe(0);
     await withFake(app, (fake) => fake.setConnection({ state: "connected" }));
     await expect(packing.getByRole("heading", { name: "Pip needs a brain" })).toBeVisible();
   });
