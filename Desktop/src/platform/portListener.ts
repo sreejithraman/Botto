@@ -3,7 +3,9 @@ import { promisify } from "node:util";
 
 import type { PortListener } from "./index.ts";
 
-const run = async (file: string, args: readonly string[]) => (await promisify(execFile)(file, args, { timeout: 3_000 })).stdout;
+// The C locale keeps `lstart` in one shape; other locales reorder and translate it.
+const run = async (file: string, args: readonly string[]) =>
+  (await promisify(execFile)(file, args, { timeout: 3_000, env: { ...process.env, LC_ALL: "C" } })).stdout;
 
 /**
  * A process as macOS's `ps` reports it. Everything that decides whether Botto

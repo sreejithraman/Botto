@@ -1,6 +1,6 @@
-import { type ReactNode, useCallback } from "react";
+import type { ReactNode } from "react";
 
-import { AppShell, hashHistory, home, pathOf } from "../../ui/shell/index.ts";
+import { AppShell, hashHistory } from "../../ui/shell/index.ts";
 import { RichReplyContent } from "./replies/index.ts";
 import { routes } from "./routes.tsx";
 import { PhoneButton } from "./screens/pairing/PhoneButton.tsx";
@@ -18,9 +18,8 @@ const desktop = {
 /** Botto's window: the design system's shell, first run, the registered screens, and the service. */
 export function App(): ReactNode {
   const state = useServiceSnapshot();
-  // Launch routing: a bot nobody has set up gets first run; everyone else gets the app, Home first.
-  const toHome = useCallback(() => history.replace(pathOf(routes, home)), []);
-  const firstRun = useFirstRun({ service, state, host: desktop, onDone: toHome });
+  // Launch routing: a bot nobody has set up gets first run, and the shell lands on Home when it ends.
+  const firstRun = useFirstRun({ service, state, host: desktop });
   return (
     <ReplyContentProvider renderer={RichReplyContent}>
       <AppShell

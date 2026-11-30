@@ -65,6 +65,7 @@ export interface AppShellProps {
   /**
    * First run, when given: it takes the routed screen's place once the window
    * has loaded and the engine hasn't failed, with the connection banner over it.
+   * When it ends, the window lands on Home.
    */
   readonly setup?: ReactNode;
   readonly os: DesktopOS;
@@ -83,7 +84,18 @@ export function AppShell(props: AppShellProps): ReactNode {
 function ShellFrame(props: AppShellProps): ReactNode {
   const { routes, service, state, history, switcher: Switcher = PlainSwitcher, toolbarEnd, os } = props;
   const { snapshot } = state;
-  const path = useSyncExternalStore(history.subscribe, history.path);
+  const address = useSyncExternalStore(history.subscribe, history.path);
+  // Leaving first run, however it ends, lands on Home: at once, so nothing acts for the
+  // address it began at, and then in the address too.
+  const [inFirstRun, setInFirstRun] = useState(Boolean(props.setup));
+  if (props.setup && !inFirstRun) setInFirstRun(true);
+  const leavingFirstRun = inFirstRun && !props.setup;
+  useEffect(() => {
+    if (!leavingFirstRun) return;
+    history.replace(pathOf(routes, home));
+    setInFirstRun(false);
+  }, [leavingFirstRun, history, routes]);
+  const path = leavingFirstRun ? pathOf(routes, home) : address;
   const matched = matchPath(routes, path);
   const go = useCallback((place: Place) => history.push(pathOf(routes, place)), [history, routes]);
 

@@ -181,7 +181,7 @@ describe.runIf(process.platform === "darwin")("an engine left on the port (W2-F5
     return listener;
   }
 
-  function supervisor(): EngineSupervisor {
+  function supervisor(options: { readonly rereads?: boolean } = {}): EngineSupervisor {
     const engine = new EngineSupervisor({
       port,
       baseDirectory,
@@ -190,7 +190,7 @@ describe.runIf(process.platform === "darwin")("an engine left on the port (W2-F5
         searchDirectories: [],
         isLANInterface: () => true,
         findPortListener: findPortListenerWithLsof,
-        describeProcess: describeProcessWithPs,
+        ...(options.rereads === false ? {} : { describeProcess: describeProcessWithPs }),
       },
       resources: join(root, "resources"),
       settings: memoryEngineSettings(join(root, "bin", "t3")),
@@ -219,6 +219,42 @@ describe.runIf(process.platform === "darwin")("an engine left on the port (W2-F5
     await expect.poll(() => engine.engine.state).toBe("running");
     expect(readFileSync(join(root, "serve-args"), "utf8")).toContain(`serve --port ${port}`);
     expect(engine.log).toContain(`Stopped the engine an earlier Botto run left on port ${port}.`);
+  });
+
+  it("says it's starting from the first moment, and only then that the port is held", async () => {
+    await leaveEngineBehind();
+    const engine = supervisor();
+    const states: string[] = [];
+    engine.subscribe((event) => {
+      if (event.type === "engine") states.push(event.engine.state);
+    });
+    await engine.start();
+    expect(states).toEqual(["starting", "failed"]);
+    // Trying again keeps the failure on screen while it looks.
+    states.length = 0;
+    await engine.start();
+    expect(states.filter((state) => state !== "failed")).toEqual([]);
+    expect(engine.engine.state).toBe("failed");
+  });
+
+  it("only names a leftover it can't read again before each signal", async () => {
+    const leftover = await leaveEngineBehind();
+    const engine = supervisor({ rereads: false });
+    await engine.start({ stopLeftover: true });
+    expect(engine.engine).toMatchObject({ state: "failed", portHolder: { kind: "otherApp" } });
+    expect(alive(leftover.pid)).toBe(true);
+  });
+
+  it("reads processes the same way in any locale", async () => {
+    const leftover = await leaveEngineBehind();
+    const locale = process.env["LC_ALL"];
+    process.env["LC_ALL"] = "en_GB.UTF-8";
+    try {
+      expect(await findPortListenerWithLsof(port)).toMatchObject({ pid: leftover.pid, started: leftover.started });
+    } finally {
+      if (locale === undefined) delete process.env["LC_ALL"];
+      else process.env["LC_ALL"] = locale;
+    }
   });
 
   it("never stops a process that isn't an orphaned engine, even with the same arguments", async () => {

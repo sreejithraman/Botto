@@ -46,10 +46,8 @@ export function useFirstRun(options: {
   readonly service: BottoService;
   readonly state: ShellState;
   readonly host: FirstRunHost;
-  /** First run finished or was put off: show Home. */
-  readonly onDone: () => void;
 }): ReactNode | undefined {
-  const { service, state, host, onDone } = options;
+  const { service, state, host } = options;
   const { snapshot } = state;
   const { bot, spaces } = snapshot;
   const connected = snapshot.connection.state === "connected";
@@ -93,16 +91,6 @@ export function useFirstRun(options: {
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
   }, [step, connected, check]);
-
-  // Leaving first run, however it ends, lands on Home.
-  const shown = useRef(false);
-  useEffect(() => {
-    if (step) shown.current = true;
-    else if (shown.current) {
-      shown.current = false;
-      onDone();
-    }
-  }, [step, onDone]);
 
   if (!step || !bot) return undefined;
   const name = draft.name.trim() || bot.name;

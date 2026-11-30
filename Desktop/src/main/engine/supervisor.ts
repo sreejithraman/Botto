@@ -284,11 +284,11 @@ export class EngineSupervisor {
   private async inspectPort(): Promise<{ readonly holder: EnginePortHolder; readonly stop?: () => Promise<boolean> }> {
     const listener = await this.options.platform.findPortListener?.(this.port).catch(() => undefined);
     const expected = { port: this.port, baseDirectory: this.baseDirectory, uid: this.options.uid ?? process.getuid?.() };
-    const leftover = listener !== undefined && isLeftoverEngine(listener, expected);
-    const holder = portHolder(listener, leftover);
-    if (!listener || !leftover) return { holder };
+    // Stopping one safely means reading it again before each signal; without that, it's only named.
     const describe = this.options.platform.describeProcess;
-    if (!describe) return { holder };
+    const leftover = listener !== undefined && describe !== undefined && isLeftoverEngine(listener, expected);
+    const holder = portHolder(listener, leftover);
+    if (!listener || !leftover || !describe) return { holder };
     return { holder, stop: () => stopLeftover(listener, this.port, this.options.timeouts?.leftoverGraceMs ?? 5_000, describe) };
   }
 
@@ -309,8 +309,9 @@ export class EngineSupervisor {
     const note = this.note;
     this.note = undefined;
     if (note) this.serverLog.append(note);
-    // An engine t3 can't bind fails late and vaguely; say who holds the port instead. The
-    // state stays as it was while this looks, so a window showing why it failed keeps showing it.
+    // An engine t3 can't bind fails late and vaguely; say who holds the port instead. A window
+    // showing why it failed keeps showing it while this looks; any other is told it's starting.
+    if (this.state !== "failed") this.setState("starting");
     if (await portAnswers(this.port)) {
       if (this.server || this.closed) return;
       const { holder } = await this.inspectPort();

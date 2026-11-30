@@ -135,6 +135,18 @@ test.describe("on a fresh install", () => {
     await expect(home(page)).toBeVisible();
   });
 
+  test("lands Home, opening no Space on the way, when it began at a Space's address", async ({ app, page }) => {
+    await ready(page);
+    await page.evaluate(() => window.location.replace("#/space/space-elsewhere"));
+    await expect(meet(page)).toBeVisible();
+    await nameField(page).focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Not now" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(home(page)).toBeVisible();
+    expect(await writes(app)).toEqual(["setUpBot"]);
+  });
+
   test("says when a provider is signed out, and checks again on coming back", async ({ app, page }, testInfo) => {
     await ready(page);
     await withFake(app, (fake) => fake.setProviders([{ id: "codex", driver: "codex", state: "needsSignIn" }]));
@@ -264,6 +276,9 @@ test.describe("for someone returning", () => {
     await shoot(page, testInfo, "09-port-other-app");
     await tabTo(page, "Try again");
     await page.keyboard.press("Enter");
+    // That try is over, and Docker still holds the port.
+    await expect.poll(() => writes(app)).toEqual(["startEngine"]);
+    await expect(page.getByRole("button", { name: "Try again" })).not.toHaveAttribute("aria-busy", "true");
     await expect(problem).toBeVisible();
     // The person quits Docker.
     await withFake(app, (fake) => fake.holdEnginePort(undefined));
