@@ -200,8 +200,9 @@ exits (`src/main/share.ts`).
 
 Show in Finder and Open with Default App never take a path from the renderer.
 They name an output by its `relativePath`, or (Show in Finder only) the bot's
-folder, and the preload passes on nothing else (`localFileIn`). The main
-process asks the service for the bot's folder and its outputs again, and uses
+folder or the engine's data folder (Settings), and the preload passes on
+nothing else (`localFileIn`). The main process asks the service for the bot's
+folder, its outputs or the engine's data folder again, and uses
 only a listed regular file that is still inside the folder once links are
 followed (`src/main/localFiles.ts`). Open then opens the file itself, so the
 person's changes stay, and only when it is a document, picture or media file

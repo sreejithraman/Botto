@@ -10,7 +10,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { Space } from "../../../../contract/model.ts";
 import { Button, NeedsYouCard, Section, useToast } from "../../../../ui/components/index.ts";
 import { spacePlace, spaceTitle, useShell } from "../../../../ui/shell/index.ts";
-import { repeatedRequestIds } from "../space/sending.ts";
+import { repeatedIds } from "../space/sending.ts";
 import { type NeedsYouItem, shortTime } from "../spaces/order.ts";
 
 export function NeedsYou(props: { readonly items: readonly NeedsYouItem[]; readonly now: Date }): ReactNode {
@@ -18,7 +18,7 @@ export function NeedsYou(props: { readonly items: readonly NeedsYouItem[]; reado
   const { service, go, botName, snapshot } = useShell();
   const toast = useToast();
   // As in the Space (ADR 0015): the same ID twice can't say which one an answer is for.
-  const repeated = repeatedRequestIds(snapshot.conversation?.pendingRequests ?? []);
+  const repeated = repeatedIds(snapshot.conversation?.pendingRequests ?? []);
   const keys = itemKeys(items);
   // A request opened with "Answer here": its first answer takes focus once its choices arrive.
   const [focusing, setFocusing] = useState<string>();

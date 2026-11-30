@@ -29,13 +29,14 @@ export type DesktopOS = "darwin" | "win32" | "linux";
 
 /**
  * A file on this computer, named by what the service handed the renderer:
- * one of the bot's outputs by its `relativePath`, or the bot's folder itself.
- * Never a path. The main process finds the file from the service again and
- * refuses anything outside the bot's folder.
+ * one of the bot's outputs by its `relativePath`, the bot's folder itself, or
+ * the engine's data folder. Never a path. The main process finds the file from
+ * the service again and refuses anything outside the bot's folder.
  */
 export type LocalFile =
   | { readonly kind: "output"; readonly relativePath: string }
-  | { readonly kind: "botFolder" };
+  | { readonly kind: "botFolder" }
+  | { readonly kind: "engineData" };
 
 /** Where to show a menu, in the window's content coordinates. */
 export interface MenuAnchor {
@@ -73,7 +74,7 @@ export interface BottoDesktopBridge {
    * pointer. Rejects with `unavailable` where the system has no share menu.
    */
   shareFile(file: DownloadedFile, at?: MenuAnchor): Promise<ServiceResult<void>>;
-  /** Shows the file, or the bot's folder, selected in Finder. Nothing opens or runs. */
+  /** Shows the file, the bot's folder or the engine's data folder, selected in Finder. Nothing opens or runs. */
   showInFolder(file: LocalFile): Promise<ServiceResult<void>>;
   /**
    * Opens one of the bot's outputs in its default app, when the person asks for
@@ -119,6 +120,7 @@ export function localFileIn(value: unknown): LocalFile | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const file = value as { readonly kind?: unknown; readonly relativePath?: unknown };
   if (file.kind === "botFolder") return { kind: "botFolder" };
+  if (file.kind === "engineData") return { kind: "engineData" };
   if (file.kind !== "output" || typeof file.relativePath !== "string") return undefined;
   const parts = file.relativePath.split("/");
   const inside =

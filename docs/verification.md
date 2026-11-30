@@ -119,7 +119,7 @@ lands, and **untested**. A fake pass covers the screen, not the engine path.
 | `desktop.pairing.a2` Pair a Phone command | pending (W26) | |
 | `desktop.notifications.a1` bridge | passed (Vitest) | The bridge tests, plus BottoCore's five observer tests ported to `activity.test.ts` |
 | `desktop.notifications.a2` Settings code | passed (engine) | A relay on a free port, and Copy Code per route |
-| `desktop.settings.a1` t3, port, data folder | passed (engine, fake) | The t3 in use, the engine's port and its data folder show on the engine. Selecting the folder passes on the fake (`settings.spec`). Show in Finder for it waits for W35's file bridge (W36-F1). |
+| `desktop.settings.a1` t3, port, data folder | passed (engine, fake) | The t3 in use, the engine's port and its data folder show on the engine. Selecting the folder passes on the fake (`settings.spec`). Show in Finder for it gets exactly the engine's folder, with Finder stubbed, on the fake (`settings.spec`, W36-F1). |
 | `desktop.settings.a2` updates | failed (W16-F7, routed to W26) | Stable, Beta and Check for Updates show in Settings on the engine. Switching channels and checking pass on the fake (`settings.spec`). The app menu has no Check for Updates item. |
 | `desktop.settings.a3` ⌘, | passed (engine) | |
 | `desktop.quit.a1` quit saves prose | passed (engine) | |

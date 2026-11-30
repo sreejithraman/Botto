@@ -38,10 +38,12 @@ describe("the preload bridge", () => {
     await bridge.showInFolder(raw({ kind: "output", relativePath: "outputs/plan.md", path: "/etc/passwd" }));
     await bridge.showInFolder(raw({ kind: "botFolder", path: "/" }));
     await bridge.showInFolder(raw({ kind: "output", relativePath: "outputs/trip/day 1.md", root: "/" }));
+    await bridge.showInFolder(raw({ kind: "engineData", path: "/etc" }));
     expect(electron.invoke.mock.calls).toEqual([
       [ipcChannels.showInFolder, { kind: "output", relativePath: "outputs/plan.md" }],
       [ipcChannels.showInFolder, { kind: "botFolder" }],
       [ipcChannels.showInFolder, { kind: "output", relativePath: "outputs/trip/day 1.md" }],
+      [ipcChannels.showInFolder, { kind: "engineData" }],
     ]);
 
     electron.invoke.mockClear();
@@ -60,7 +62,7 @@ describe("the preload bridge", () => {
     expect(electron.invoke).not.toHaveBeenCalled();
   });
 
-  test("sends Open with Default App only an output's name in the bot's folder, never bytes, a path or the folder", async () => {
+  test("sends Open with Default App only an output's name in the bot's folder, never bytes, a path or a folder", async () => {
     await import("./index.ts");
     const bridge = electron.exposed.get("botto") as BottoDesktopBridge;
     const raw = (value: unknown) => value as Parameters<BottoDesktopBridge["openWithDefaultApp"]>[0];
@@ -74,6 +76,7 @@ describe("the preload bridge", () => {
       { name: "plan.md", mimeType: "text/markdown", data: new Uint8Array([35]) },
       "/Applications/Calculator.app",
       { kind: "botFolder" },
+      { kind: "engineData" },
       { kind: "output", relativePath: "/etc/passwd" },
       { kind: "output", relativePath: "outputs/../run.command" },
       null,

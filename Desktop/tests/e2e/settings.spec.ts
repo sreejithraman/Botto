@@ -3,7 +3,11 @@
 // notifications, the phone connection's tunnel, and about.
 import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
 
-import { expect, test, withFake } from "./fixtures.ts";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { expect, shellCalls, stubShell, test, withFake } from "./fixtures.ts";
 
 /** A light and a dark picture of one part of the window. */
 async function shootBoth(page: Page, part: Locator, testInfo: TestInfo, name: string): Promise<void> {
@@ -442,4 +446,32 @@ test("shows the engine's port and data folder, the folder selectable", async ({ 
   expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("/Users/fake/.botto/t3-server");
   await page.evaluate(() => window.getSelection()?.removeAllRanges());
   await shootBoth(page, engine, testInfo, "settings-engine-port-folder");
+});
+
+test("shows the engine's data folder in Finder, as the engine names it, never the page", async ({ app, page }, testInfo) => {
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), "botto-w35-data-")));
+  try {
+    await withFake(app, (fake, path: string) => fake.setDataFolder(path), folder);
+    await stubShell(app);
+    await openSettings(app, page);
+    const engine = group(page, "Engine");
+    const show = engine.getByRole("button", { name: "Show in Finder: the engine’s data folder" });
+    await tabTo(page, show);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => shellCalls(app)).toEqual([["show", folder]]);
+    await shootBoth(page, engine, testInfo, "settings-engine-data-folder");
+
+    // A path from the page goes nowhere: the main process asks the engine for its folder.
+    const fromPage = await page.evaluate(() => window.botto.showInFolder({ kind: "engineData", path: "/etc" } as never));
+    expect(fromPage).toEqual({ ok: true, value: undefined });
+    await expect.poll(() => shellCalls(app)).toEqual([["show", folder]]);
+
+    // A folder that's gone says so beside the button, and nothing is shown.
+    rmSync(folder, { recursive: true, force: true });
+    await page.keyboard.press("Enter");
+    await expect(engine.getByRole("alert")).toHaveText("The data folder didn’t show in Finder. The engine’s data folder isn’t on this computer.");
+    expect(await shellCalls(app)).toEqual([]);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });

@@ -42,8 +42,9 @@ few host actions (open a preview, open a link, save or share a file, show one
 of the bot's outputs in Finder or open it in its default app, open the
 terminal). Every call is refused unless it comes from the app's own top-level
 page. A host action never takes a path from the renderer: Show in Finder and
-Open name an output, and the main process finds its path from the service,
-inside the bot's folder. Open opens only a document, picture or media file from
+Open name an output (Show in Finder also the bot's folder or the engine's data
+folder), and the main process finds its path from the service, inside the
+bot's folder. Open opens only a document, picture or media file from
 an allowed list, never a program, script or shortcut. Share hands other apps a
 private, unexecutable copy. Code that only one operating system needs lives in `Desktop/src/platform`.
 

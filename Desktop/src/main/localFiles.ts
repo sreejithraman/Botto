@@ -1,5 +1,7 @@
 /**
  * Finds a file on this computer for Show in Finder and Open with Default App.
+ * The engine's data folder comes from the service's own snapshot, never the
+ * renderer, and is only ever shown.
  * Open opens the bot's own file, so an edit stays in its folder, as BottoMac
  * opened it; a link swapped in after this check is the one gap, and only a
  * writer already inside the bot's folder can race it.
@@ -14,7 +16,7 @@ import { isAbsolute, join, sep } from "node:path";
 import { localFileIn } from "../contract/bridge.ts";
 import { type BottoService, BottoServiceError } from "../contract/service.ts";
 
-export type LocalFileService = Pick<BottoService, "loadBrain" | "listOutputs">;
+export type LocalFileService = Pick<BottoService, "loadBrain" | "listOutputs" | "snapshot">;
 
 export interface FoundFile {
   /** The real path, with every link followed. */
@@ -37,6 +39,12 @@ async function real(path: string): Promise<string | undefined> {
 export async function findLocalFile(service: LocalFileService, value: unknown): Promise<FoundFile> {
   const file = localFileIn(value);
   if (!file) throw failure("invalid", "That file isn’t in Botto’s folder.");
+  if (file.kind === "engineData") {
+    const { dataFolder } = (await service.snapshot()).engine;
+    const folder = dataFolder && isAbsolute(dataFolder) ? await real(dataFolder) : undefined;
+    if (!folder || !(await stat(folder)).isDirectory()) throw failure("notFound", "The engine’s data folder isn’t on this computer.");
+    return { path: folder, kind: "folder" };
+  }
   const { workspaceRoot } = await service.loadBrain();
   const root = isAbsolute(workspaceRoot) ? await real(workspaceRoot) : undefined;
   if (!root || !(await stat(root)).isDirectory()) throw failure("notFound", "Botto’s folder isn’t on this computer.");

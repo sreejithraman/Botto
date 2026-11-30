@@ -186,6 +186,8 @@ export interface FakeControls {
   setUpdates(updates: { readonly version?: string; readonly canCheck?: boolean; readonly found?: UpdateCheck }): void;
   /** What `notificationBridgeStatus` reports instead of its own reading; undefined goes back to it. */
   setNotificationBridge(status: NotificationBridgeStatus | undefined): void;
+  /** Moves the engine's data folder, as another `BOTTO_HOME` would. */
+  setDataFolder(folder: string): void;
   /** Replaces what the bot has made, each with its text. */
   setOutputs(outputs: readonly (OutputFile & { readonly text: string })[]): void;
 }
@@ -399,6 +401,11 @@ export class FakeBottoService implements BottoService, FakeControls {
       if (this.selectedSpaceId === main.id) this.selectedSpaceId = undefined;
     }
     this.mainReserved = true;
+    this.sync();
+  }
+
+  setDataFolder(folder: string): void {
+    this.engine = { ...this.engine, dataFolder: folder };
     this.sync();
   }
 

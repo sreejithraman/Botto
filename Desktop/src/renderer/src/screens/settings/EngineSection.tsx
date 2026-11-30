@@ -5,6 +5,7 @@ import type { Engine } from "../../../../contract/model.ts";
 import { unwrap } from "../../../../contract/transport.ts";
 import { Button, Dot, Sheet } from "../../../../ui/components/index.ts";
 import { useShell } from "../../../../ui/shell/index.ts";
+import { showInFolderLabel, showLocalFile } from "../../previews/host.ts";
 import { type EngineInUse, engineInUse, restartChangesEngine } from "./engine.ts";
 import { messageOf, SettingRow, SettingsGroup, useHeldFocus } from "./SettingsScreen.tsx";
 
@@ -22,7 +23,10 @@ export function EngineSection(): ReactNode {
   const inUse = engineInUse(log);
   const [starting, setStarting] = useState(false);
   const [choosing, setChoosing] = useState(false);
-  const [problem, setProblem] = useState<{ readonly where: "status" | "custom"; readonly message: string }>();
+  const [problem, setProblem] = useState<{ readonly where: "status" | "custom" | "folder"; readonly message: string }>();
+  const [showingFolder, setShowingFolder] = useState(false);
+  const folderButton = useRef<HTMLButtonElement>(null);
+  useHeldFocus(showingFolder, folderButton);
   const [showingLog, setShowingLog] = useState(false);
   const chooseButton = useRef<HTMLButtonElement>(null);
   const restartButton = useRef<HTMLButtonElement>(null);
@@ -68,6 +72,15 @@ export function EngineSection(): ReactNode {
 
   const pick = () => choose(async () => unwrap(await window.botto.chooseExecutable()));
 
+  // The main process finds the folder from the engine itself; the renderer only names it.
+  const showFolder = () => {
+    setShowingFolder(true);
+    setProblem(undefined);
+    showLocalFile({ kind: "engineData" })
+      .catch((error: unknown) => setProblem({ where: "folder", message: messageOf(error) }))
+      .finally(() => setShowingFolder(false));
+  };
+
   return (
     <SettingsGroup id="settings-engine" title="Engine">
       <SettingRow
@@ -100,7 +113,15 @@ export function EngineSection(): ReactNode {
         </SettingRow>
       )}
       {engine.dataFolder !== undefined && (
-        <SettingRow label="Data folder">
+        <SettingRow
+          label="Data folder"
+          actions={
+            <Button size="small" variant="soft" busy={showingFolder} onClick={showFolder} ref={folderButton} aria-label={`${showInFolderLabel}: the engine’s data folder`}>
+              {showInFolderLabel}
+            </Button>
+          }
+          footer={problem?.where === "folder" && <Problem message={`The data folder didn’t ${showInFolderLabel.replace(/^Show/u, "show")}. ${problem.message}`} />}
+        >
           <code className="settings__path settings__path--selectable">{engine.dataFolder}</code>
           <p className="settings__detail">Where the engine keeps your Spaces and its settings.</p>
         </SettingRow>
