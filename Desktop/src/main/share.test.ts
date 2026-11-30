@@ -1,4 +1,6 @@
 import type { BrowserWindow } from "electron";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -61,6 +63,25 @@ describe("safe file names", () => {
 });
 
 describe("Share", () => {
+  test("startup removes copies left by a dead process and keeps another running instance's copies", async () => {
+    const stopped = spawnSync(process.execPath, ["-e", ""], { timeout: 5_000 });
+    expect(stopped.status).toBe(0);
+    const stale = mkdtempSync(join(temp, `botto-file-${stopped.pid}-`));
+    const running = spawn(process.execPath, ["-e", "process.stdin.resume()"], { stdio: ["pipe", "ignore", "ignore"] });
+    const exited = once(running, "exit");
+    try {
+      const live = mkdtempSync(join(temp, `botto-file-${running.pid}-`));
+      const unowned = mkdtempSync(join(temp, "botto-file-"));
+      const unrelated = mkdtempSync(join(temp, "someone-elses-file-"));
+      fileCopies(host().host);
+      await expect.poll(() => existsSync(stale)).toBe(false);
+      for (const folder of [live, unowned, unrelated]) expect(existsSync(folder)).toBe(true);
+    } finally {
+      running.stdin.end();
+      await exited;
+    }
+  });
+
   test("offers a private, marked copy", async () => {
     const { host: value, calls } = host();
     await fileCopies(value).share(window(), file("plan.md", "# Plan"));
@@ -68,6 +89,7 @@ describe("Share", () => {
     expect(shared && readFileSync(shared, "utf8")).toBe("# Plan");
     expect(calls.marked).toEqual([shared]);
     expect(statSync(shared!).mode & 0o777).toBe(0o600);
+    expect(copiesLeft()[0]).toMatch(new RegExp(`^botto-file-${process.pid}-`, "u"));
     expect(statSync(dirname(shared!)).mode & 0o777).toBe(0o700);
   });
 

@@ -2,11 +2,12 @@
  * Private copies of a bot file, for Share…. Each is written to a folder only
  * this user can read, unexecutable and marked as downloaded, as BottoMac's
  * `MacPreviewFile` shares a temporary copy. The copies stay while Botto runs,
- * since a share can outlast its menu, and go when Botto exits.
+ * since a share can outlast its menu. Botto removes them on exit or, after a
+ * crash, at the next startup once their owner is gone.
  */
 import type { BrowserWindow } from "electron";
 import { rmSync } from "node:fs";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 
 import type { MenuAnchor } from "../contract/bridge.ts";
@@ -17,6 +18,8 @@ import type { DesktopPlatform } from "../platform/index.ts";
 /** The most bytes a file name can have on macOS, Windows and Linux. */
 const nameBytes = 255;
 const bytes = (text: string) => new TextEncoder().encode(text).length;
+const copyPrefix = "botto-file-";
+const copyName = /^botto-file-([1-9]\d*)-[A-Za-z0-9]{6}$/u;
 
 /**
  * A file name that stays one name in one folder: no folders, no leading dots
@@ -52,6 +55,7 @@ export interface FileCopyHost {
 
 export function fileCopies(host: FileCopyHost): FileCopies {
   const { platform } = host;
+  void sweepStaleCopies(host.temp).catch(() => {});
   const folders = new Set<string>();
   const remove = (folder: string) => {
     folders.delete(folder);
@@ -62,7 +66,7 @@ export function fileCopies(host: FileCopyHost): FileCopies {
       const share = platform.shareFile;
       if (!share) throw new BottoServiceError({ code: "unavailable", message: "Sharing isn’t available on this computer yet." });
       // mkdtemp makes the folder readable by this user only.
-      const folder = await mkdtemp(join(host.temp, "botto-file-"));
+      const folder = await mkdtemp(join(host.temp, `${copyPrefix}${process.pid}-`));
       folders.add(folder);
       try {
         const path = join(folder, safeFileName(file.name));
@@ -80,4 +84,20 @@ export function fileCopies(host: FileCopyHost): FileCopies {
       for (const folder of [...folders]) remove(folder);
     },
   };
+}
+
+async function sweepStaleCopies(temp: string): Promise<void> {
+  for (const entry of await readdir(temp, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const owner = copyName.exec(entry.name)?.[1];
+    if (!owner) continue;
+    try {
+      process.kill(Number(owner), 0);
+    } catch (error) {
+      // Only a missing process proves the copy is stale. A reused PID also keeps it for now.
+      if ((error as NodeJS.ErrnoException).code === "ESRCH") {
+        await rm(join(temp, entry.name), { recursive: true, force: true }).catch(() => {});
+      }
+    }
+  }
 }
