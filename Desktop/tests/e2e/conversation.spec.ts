@@ -588,3 +588,93 @@ test("while an archived Space is off the list, Unarchive sends nothing", async (
   await expect(room.getByRole("textbox", { name: "Message Pip" })).toBeFocused();
   expect(await archiving()).toHaveLength(1);
 });
+
+test("news that lands in the open Space reads as seen; news elsewhere, while hidden or after leaving stays unread", async ({ app, page }, testInfo) => {
+  const room = await open(page, "Lisbon trip");
+  const unread = (id: string) => withFake(app, async (fake, spaceId: string) => (await fake.snapshot()).spaces.find((space) => space.id === spaceId)?.isUnread, id);
+  const messages = room.getByRole("list", { name: "Messages" });
+  // As on BottoMac, the open Space stays read; one the person isn't looking at doesn't.
+  await withFake(app, (fake) => {
+    fake.receiveReply("thread-lisbon", "The Alfama tour has room on Friday.");
+    fake.receiveReply("thread-taxes", "One more receipt came in.");
+  });
+  await expect(messages).toContainText("The Alfama tour has room on Friday.");
+  await expect.poll(() => unread("thread-lisbon")).toBe(false);
+  expect(await unread("thread-taxes")).toBe(true);
+  await shootBoth(page, testInfo, "unread-open-space-read");
+
+  // A hidden window shows nothing, so news stays unread until it's back in view. Playwright keeps the page
+  // "visible" whatever the window does, so this says what Chromium says for a hidden or minimized window.
+  const showWindow = (shown: boolean) =>
+    page.evaluate((value) => {
+      if (value) delete (document as { visibilityState?: unknown }).visibilityState;
+      else Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, shown);
+  await showWindow(false);
+  await withFake(app, (fake) => fake.receiveReply("thread-lisbon", "Trams run late on Saturdays."));
+  await expect(messages).toContainText("Trams run late on Saturdays.");
+  await page.waitForTimeout(500);
+  expect(await unread("thread-lisbon")).toBe(true);
+  await showWindow(true);
+  await expect.poll(() => unread("thread-lisbon")).toBe(false);
+
+  // After leaving, news is news again.
+  await page.getByRole("navigation", { name: "Places" }).getByRole("button", { name: "Home" }).click();
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  await withFake(app, (fake) => fake.receiveReply("thread-lisbon", "The hotel confirmed."));
+  await expect(page.getByRole("main", { name: "Home" }).getByRole("button", { name: "Lisbon trip, unread" }).first()).toBeVisible();
+  expect(await unread("thread-lisbon")).toBe(true);
+  await shootBoth(page, testInfo, "unread-after-leaving");
+});
+
+/** Dispatches drag events carrying one file, as the system does while a file is dragged over the window. */
+async function fileDrag(page: Page) {
+  const transfer = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(["Receipt\n"], "receipt.txt", { type: "text/plain" }));
+    return data;
+  });
+  return async (target: Locator, ...types: string[]) => {
+    for (const type of types) await target.dispatchEvent(type, { dataTransfer: transfer });
+  };
+}
+
+test("a drop highlight goes when the Space is archived mid-drag, until a fresh drag", async ({ app, page }, testInfo) => {
+  const room = await open(page, "Tax documents");
+  const composer = room.locator(".room__composer");
+  const drag = await fileDrag(page);
+
+  // Archived from elsewhere mid-drag: the composer goes, and comes back unarchived without the highlight.
+  await drag(composer, "dragenter", "dragover");
+  await expect(composer).toHaveClass(/is-dropping/u);
+  await withFake(app, (fake) => fake.setSpaceArchived("thread-taxes", true));
+  await expect(room.getByText("This Space is archived.")).toBeVisible();
+  await withFake(app, (fake) => fake.setSpaceArchived("thread-taxes", false));
+  await expect(composer).toBeVisible();
+  await expect(composer).not.toHaveClass(/is-dropping/u);
+  await shootBoth(page, testInfo, "drop-after-archive");
+  // Only a fresh drag lights it again.
+  await drag(composer, "dragenter", "dragover");
+  await expect(composer).toHaveClass(/is-dropping/u);
+  await drag(room.locator(".room"), "dragleave");
+  await expect(composer).not.toHaveClass(/is-dropping/u);
+});
+
+test("a drop highlight goes when a room not following along is held mid-drag", async ({ app, page }) => {
+  const room = await open(page, "Tax documents");
+  const composer = room.locator(".room__composer");
+  const drag = await fileDrag(page);
+  // Not following along, a drag still lights it; held off the list mid-drag, it goes.
+  await withFake(app, (fake) => fake.selectSpace(null));
+  await expect(room.getByRole("button", { name: "Open again" })).toBeVisible();
+  await drag(composer, "dragenter", "dragover");
+  await expect(composer).toHaveClass(/is-dropping/u);
+  await withFake(app, (fake) => fake.setSpaceAway("thread-taxes", true));
+  await expect(page.locator(".room[inert]")).toBeVisible();
+  await expect(page.locator(".room__composer")).not.toHaveClass(/is-dropping/u);
+  await withFake(app, (fake) => fake.setSpaceAway("thread-taxes", false));
+  await expect.poll(async () => (await withFake(app, (fake) => fake.snapshot())).selectedSpaceId).toBe("thread-taxes");
+  await expect(page.locator(".room:not([inert])")).toBeVisible();
+  await expect(page.locator(".room__composer")).not.toHaveClass(/is-dropping/u);
+});

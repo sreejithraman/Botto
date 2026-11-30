@@ -4,7 +4,7 @@
  * Space's model. A send whose acknowledgment is lost is never sent again on
  * its own (ADR 0005): the person checks, or sends it again themselves.
  */
-import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { Conversation, Message, RunFailure, Space } from "../../../../contract/model.ts";
 import { BottoServiceError } from "../../../../contract/service.ts";
@@ -129,12 +129,15 @@ function Room(props: {
 }): ReactNode {
   const { space, conversation, live: isLive, held } = props;
   const { service, look, botName, activity, snapshot, opening } = useShell();
-  const composer = useComposer(space, conversation, isLive);
+  const archived = space.isArchived;
+  // An archived Space takes no files until it's unarchived, and a held one none at all.
+  const takesDrops = !archived && !held;
+  const composer = useComposer(space, conversation, isLive, takesDrops);
+  useSeenWhileShown(space, conversation, isLive);
   const connected = snapshot.connection.state === "connected";
   // Connected but still showing the last-seen conversation: normally a moment while it reopens.
   // If it lasts, the Space stopped following along, and the person can open it again.
   const [stalled, setStalled] = useState(false);
-  const archived = space.isArchived;
   // Once Unarchive goes through, the composer takes the bar's place and keyboard focus moves to it.
   const unarchiving = useRef(false);
   useEffect(() => {
@@ -218,10 +221,9 @@ function Room(props: {
       className="room"
       // Shown as last seen while it's off the list: readable, but nothing in it can be used or sent.
       inert={held}
-      // An archived Space takes no files until it's unarchived, and a held one none at all.
-      {...(archived || held
-        ? {}
-        : { onDragEnter: composer.drag.enter, onDragOver: composer.drag.over, onDragLeave: composer.drag.leave, onDrop: composer.drag.drop })}
+      {...(takesDrops
+        ? { onDragEnter: composer.drag.enter, onDragOver: composer.drag.over, onDragLeave: composer.drag.leave, onDrop: composer.drag.drop }
+        : {})}
     >
       <div className="room__column">
         {/* A failure that already points to the guide says it where it happened. */}
@@ -348,6 +350,28 @@ function Room(props: {
       <ProviderSheet open={guideOpen} onClose={closeGuide} />
     </div>
   );
+}
+
+/**
+ * As on BottoMac, news that settles in view is seen: while the open Space is
+ * live and the window shows it, the host marks it read through what's shown.
+ * News elsewhere, in a hidden window or after leaving stays unread.
+ */
+function useSeenWhileShown(space: Space, conversation: Conversation, live: boolean): void {
+  const { service } = useShell();
+  const { id, isUnread } = space;
+  const shown = useSyncExternalStore(onVisibilityChange, () => document.visibilityState === "visible");
+  const last = conversation.messages.at(-1);
+  const settled = live && shown && !conversation.isWorking;
+  useEffect(() => {
+    // A visit that fails waits for the next change in view, as BottoMac's does.
+    if (settled && isUnread) service.markSpaceRead(id).catch(() => {});
+  }, [service, id, settled, isUnread, conversation.selection, conversation.messages.length, last?.id, last?.text]);
+}
+
+function onVisibilityChange(changed: () => void): () => void {
+  document.addEventListener("visibilitychange", changed);
+  return () => document.removeEventListener("visibilitychange", changed);
 }
 
 /** In place of the composer: the Space is archived, and Unarchive brings it back here. */

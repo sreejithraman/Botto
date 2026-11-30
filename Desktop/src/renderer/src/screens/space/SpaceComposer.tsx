@@ -46,8 +46,9 @@ const messageOf = (error: unknown): string => {
 /**
  * `live` is false while the Space shows its last-seen conversation: offline,
  * or until it opens again. Nothing is sent from a conversation that isn't live.
+ * `takesDrops` is false while the room takes no files: archived, or held.
  */
-export function useComposer(space: Space, conversation: Conversation, live: boolean) {
+export function useComposer(space: Space, conversation: Conversation, live: boolean, takesDrops: boolean) {
   const { service, snapshot, bot, botName } = useShell();
   // A provider that just started working brings its models.
   const { becameReady } = useWindowProviders();
@@ -63,10 +64,11 @@ export function useComposer(space: Space, conversation: Conversation, live: bool
   const [checkProblem, setCheckProblem] = useState<string>();
   const [announcement, setAnnouncement] = useState("");
   const [dropping, setDropping] = useState(false);
-  // A room that stops following along may stop taking drops mid-drag, as when it's held; don't leave it looking ready.
+  // A room that stops following along, or stops taking drops (archived or held), mid-drag gets no leave or drop;
+  // don't leave it looking ready.
   useEffect(() => {
-    if (!live) setDropping(false);
-  }, [live]);
+    if (!live || !takesDrops) setDropping(false);
+  }, [live, takesDrops]);
   const [models, setModels] = useState<readonly ModelOption[]>([]);
   const field = useRef<HTMLTextAreaElement>(null);
   const inFlight = useRef(false);

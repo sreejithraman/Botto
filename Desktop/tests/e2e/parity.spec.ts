@@ -278,21 +278,45 @@ test.describe("desktop.spaces", () => {
     }
   });
 
-  test("desktop.spaces.a7: news from elsewhere shows unread, and reading clears it on the engine", async ({ page, engine }) => {
+  test("desktop.spaces.a7: news from elsewhere shows unread, news in the open Space reads as seen, and reading clears it on the engine", async ({ page, engine }, testInfo) => {
     await connected(page);
     const phone = await otherClient(engine!);
-    try {
-      const space = await phone.createSpace({ title: "Unread proof" });
-      await expect(page.getByRole("button", { name: "Unread proof", exact: true })).toBeVisible();
-      const opened = await phone.selectSpace(space.id);
-      await phone.send({ spaceId: space.id, selection: opened?.selection ?? "", text: "Sent from another client", attachments: [] });
-      await expect.poll(async () => (await read(phone, space.id))?.isUnread).toBe(true);
-      // The send starts a run that fails without a provider. Its end is news too, so let it land before reading.
-      // (Landing while the Space is open marks it unread again, and nothing clears that: W16-F19.)
+    /** Sends from the other client and waits for the run it starts to fail without a provider: its end is news too. */
+    const sendFromPhone = async (spaceId: string, text: string) => {
+      const opened = await phone.selectSpace(spaceId);
+      await phone.send({ spaceId, selection: opened?.selection ?? "", text, attachments: [] });
       // The other client has the Space open, so it sees the run go from active to failed.
       await expect.poll(async () => (await phone.snapshot()).conversation?.activity?.reaction, { timeout: 30_000 }).toBe("failed");
+    };
+    try {
+      const space = await phone.createSpace({ title: "Unread proof" });
+      const elsewhere = await phone.createSpace({ title: "Elsewhere proof" });
+      await expect(page.getByRole("button", { name: "Unread proof", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Elsewhere proof", exact: true })).toBeVisible();
+
+      // Open here, news lands and settles in view: as on BottoMac, it reads as seen on the engine.
+      await page.getByRole("button", { name: "Unread proof", exact: true }).first().click();
+      const room = page.getByRole("main", { name: "Unread proof" });
+      await expect(room.getByRole("textbox", { name: /^Message/u })).toBeVisible();
+      await sendFromPhone(space.id, "Sent while it's open");
+      await expect(room.getByText("Sent while it's open")).toBeVisible();
+      await expect.poll(async () => (await read(phone, space.id))?.isUnread).toBe(false);
+
+      // News in another Space stays unread meanwhile.
+      await sendFromPhone(elsewhere.id, "Sent to another Space");
+      await expect.poll(async () => (await read(phone, elsewhere.id))?.isUnread).toBe(true);
+      expect((await read(phone, space.id))?.isUnread).toBe(false);
+      await shoot(page, testInfo, "unread-open-space-read");
+
+      // After leaving, news shows unread here and on the engine.
+      await page.getByRole("navigation", { name: "Places" }).getByRole("button", { name: "Home" }).click();
+      await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+      await sendFromPhone(space.id, "Sent from another client");
+      await expect.poll(async () => (await read(phone, space.id))?.isUnread).toBe(true);
       const card = page.getByRole("button", { name: "Unread proof, unread" }).first();
       await expect(card).toBeVisible();
+      await expect(page.getByRole("button", { name: "Elsewhere proof, unread" }).first()).toBeVisible();
+      await shoot(page, testInfo, "unread-after-leaving");
       await card.click();
       await expect.poll(async () => (await read(phone, space.id))?.isUnread).toBe(false);
     } finally {
