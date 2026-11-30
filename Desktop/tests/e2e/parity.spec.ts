@@ -179,9 +179,10 @@ test.describe("desktop.first-run", () => {
     await page.getByRole("button", { name: "Botto", exact: true }).click();
     const room = page.getByRole("main", { name: "Botto" });
     await expect(room).toBeVisible({ timeout: 30_000 });
-    // An empty Space shows the whole guide in place of the line.
-    const guide = room.getByRole("heading", { name: "Botto needs a brain" });
-    await expect(help(room).or(guide), "provider help in the Main Space").toBeVisible();
+    // The Main Space is empty here, so it shows the whole guide in place of the line.
+    await expect(room.getByRole("heading", { level: 2, name: "Botto needs a brain" })).toBeVisible();
+    await expect(room.getByRole("list", { name: "Providers" })).toBeVisible();
+    await expect(room.getByRole("button", { name: "Check again" })).toBeVisible();
   });
 });
 
