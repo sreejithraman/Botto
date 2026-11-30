@@ -67,6 +67,7 @@ import {
   untitledWireTitle,
   uploadedAttachmentPrefix,
 } from "./projection.ts";
+import { PhonePairingWatch } from "./phonePairing.ts";
 import { agentsMarkdown, failure, providerStatuses, requireName as name, setupColor, Workspace } from "./workspace.ts";
 import {
   asObject,
@@ -105,7 +106,15 @@ export interface CredentialStore {
   clear(): Promise<void>;
 }
 
-export type EngineMethod = "startEngine" | "stopEngine" | "restartEngine" | "setEngineExecutable" | "refreshEngineRoutes" | "engineLog";
+export type EngineMethod =
+  | "startEngine"
+  | "stopEngine"
+  | "restartEngine"
+  | "setEngineExecutable"
+  | "refreshEngineRoutes"
+  | "engineLog"
+  | "pairPhone"
+  | "setPairingTunnel";
 type Notifications = Pick<BottoService, "notificationBridgeStatus" | "createNotificationPairingCode"> & {
   /** Reports the active Space shells when they change, or undefined on disconnect. */
   onSpaceActivity(session: SpaceActivitySession | undefined): void;
@@ -269,6 +278,12 @@ export class EngineBottoService implements BottoService {
   /** Credential reads and writes, one at a time, so a superseded attempt can't overwrite a newer pairing. */
   private credentialWork: Promise<unknown> = Promise.resolve();
   private readonly unsettledPrompts = new Set<string>();
+  /** Phone links this app minted, until a phone uses them or they expire. */
+  private readonly phoneWatch: PhonePairingWatch;
+  /** The session whose access stream is followed for phone links. */
+  private accessWatch: { readonly session: Session; readonly stop: () => void } | undefined;
+  private accessWatchTimer: ReturnType<typeof setTimeout> | undefined;
+  private pairingsInFlight = 0;
 
   constructor(private readonly options: EngineServiceOptions) {
     this.http = options.http ?? new Http();
@@ -277,6 +292,12 @@ export class EngineBottoService implements BottoService {
     this.subscribeTimeoutMs = options.subscribeTimeoutMs ?? 30_000;
     this.now = options.now ?? (() => new Date());
     this.engineState = options.engine?.engine.state;
+    this.phoneWatch = new PhonePairingWatch(
+      (linkId) => {
+        for (const listener of this.listeners) listener({ type: "phonePaired", linkId });
+      },
+      () => this.now().getTime(),
+    );
     options.engine?.subscribe((event) => {
       for (const listener of this.listeners) listener(event);
       if (event.type === "engine") this.engineChanged(event.engine);
@@ -314,6 +335,72 @@ export class EngineBottoService implements BottoService {
     const notifications = this.options.notifications;
     if (!notifications) throw failure("unavailable", "Phone notifications are unavailable.");
     return notifications.createNotificationPairingCode(route);
+  }
+
+  // Phone pairing
+
+  async pairPhone(): ReturnType<BottoService["pairPhone"]> {
+    const host = this.host();
+    // Following T3's access stream from before the mint catches the phone as it pairs.
+    this.followAccess();
+    this.pairingsInFlight += 1;
+    try {
+      const pairing = await host.pairPhone();
+      if (pairing.link) {
+        this.phoneWatch.mint(pairing.link);
+        // The connection may have come back while the link was minted.
+        this.followAccess();
+      }
+      return pairing;
+    } finally {
+      this.pairingsInFlight -= 1;
+      this.scheduleAccessRelease();
+    }
+  }
+  async setPairingTunnel(origin: string): Promise<void> {
+    return this.host().setPairingTunnel(origin);
+  }
+
+  /** Follows the session's access stream while a phone link can still be used. Without it, phones still pair; nothing says so. */
+  private watchAccess(session: Session): void {
+    if (this.accessWatch?.session === session) return;
+    this.accessWatch?.stop();
+    const stream = session.rpc.subscribe("subscribeAuthAccess", {});
+    const watch = { session, stop: () => stream.close() };
+    this.accessWatch = watch;
+    void (async () => {
+      try {
+        for await (const item of stream) {
+          if (this.accessWatch !== watch) return;
+          this.phoneWatch.apply(item as unknown as JsonObject);
+        }
+      } catch {
+        // An older engine, or a session that ended; a later pairing or connection tries again.
+      } finally {
+        stream.close();
+        if (this.accessWatch === watch) this.accessWatch = undefined;
+      }
+    })();
+  }
+
+  private followAccess(): void {
+    const session = this.session?.ready ? this.session : undefined;
+    if (session) this.watchAccess(session);
+  }
+
+  /** Lets the access stream go once no pairing is being made and no minted link can still be used. */
+  private scheduleAccessRelease(): void {
+    clearTimeout(this.accessWatchTimer);
+    this.accessWatchTimer = undefined;
+    if (this.pairingsInFlight > 0) return;
+    const lastExpiry = this.phoneWatch.lastExpiry;
+    if (lastExpiry === undefined) {
+      this.accessWatch?.stop();
+      this.accessWatch = undefined;
+      return;
+    }
+    this.accessWatchTimer = setTimeout(() => this.scheduleAccessRelease(), Math.max(0, lastExpiry - this.now().getTime()) + 1_000);
+    this.accessWatchTimer.unref?.();
   }
 
   private host(): EngineHost {
@@ -914,6 +1001,8 @@ export class EngineBottoService implements BottoService {
       session.ready = true;
       this.clearReconnect();
       this.connectedAt = this.now().getTime();
+      // A phone may still use a link minted before the connection dropped.
+      if (this.phoneWatch.waiting) this.watchAccess(session);
       this.setConnection({ state: "connected" });
       if (this.session === session && this.options.notifications) {
         session.activity = {

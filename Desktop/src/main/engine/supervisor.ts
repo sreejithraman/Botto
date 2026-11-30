@@ -10,7 +10,7 @@ import { EngineCommand } from "./command.ts";
 import { EngineError } from "./errors.ts";
 import { describeEngine, executableSearchPath, findExecutable, resolveEngineExecutable } from "./executable.ts";
 import { ServerLog, stripColors } from "./log.ts";
-import { PairingOutput, routePairingURL } from "./pairing.ts";
+import { pairingOrigin, PairingOutput, routePairingURL } from "./pairing.ts";
 import { discoverRoutes, engineOrigin, type NetworkInterfaces, tailscaleAddress } from "./routes.ts";
 import type { EngineSettings } from "./settings.ts";
 
@@ -164,8 +164,24 @@ export class EngineSupervisor {
     return link;
   }
 
-  /** Runs `t3 pair` for a new pairing URL. It names the engine's LAN address; `routePairingURL` moves it. */
-  async mintPairingLink(): Promise<string> {
+  /** The HTTPS tunnel origin saved for phone pairing; empty when there is none. */
+  get pairingTunnel(): string {
+    return this.options.settings.pairingTunnel;
+  }
+
+  /** Saves the tunnel phones may pair over, as the phone will read it. Throws `invalidTunnel` for anything but an HTTPS origin. */
+  setPairingTunnel(origin: string): void {
+    const trimmed = origin.trim();
+    const normalized = trimmed === "" ? "" : pairingOrigin(trimmed);
+    if (normalized === undefined) throw new EngineError("invalidTunnel");
+    this.options.settings.setPairingTunnel(normalized);
+  }
+
+  /**
+   * Runs `t3 pair` for a new pairing URL. It names the engine's LAN address; `routePairingURL` moves it.
+   * A `label` names the link in T3's connections list; `ttlMinutes` is how long it works, 5 by default.
+   */
+  async mintPairingLink(options: { readonly label?: string; readonly ttlMinutes?: number } = {}): Promise<string> {
     const server = this.server;
     if (this.closed || this.state !== "running" || !server) throw new EngineError("serverStopped");
     if (this.pairing) throw new EngineError("pairingInProgress");
@@ -173,7 +189,13 @@ export class EngineSupervisor {
     try {
       command = new EngineCommand({
         executable: server.executable,
-        args: ["pair", "--base-dir", this.baseDirectory],
+        args: [
+          "pair",
+          "--base-dir",
+          this.baseDirectory,
+          ...(options.label !== undefined ? ["--label", options.label] : []),
+          ...(options.ttlMinutes !== undefined ? ["--ttl", `${options.ttlMinutes}m`] : []),
+        ],
         cwd: this.baseDirectory,
         env: this.childEnv,
         ...this.grace(),

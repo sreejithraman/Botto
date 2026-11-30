@@ -319,6 +319,52 @@ export interface Engine {
   readonly routes: EngineRoutes;
 }
 
+/** A way a phone reaches this computer: its local network, Tailscale, or an HTTPS tunnel. */
+export type PairingRouteKind = "lan" | "tailscale" | "tunnel";
+
+/** One route a phone pairing offers, in the link or with why not. */
+export interface PairingRoute {
+  readonly kind: PairingRouteKind;
+  /** The origin the link carries for this route, such as `http://192.168.1.20:3774`. */
+  readonly origin?: string;
+  /**
+   * Why the route isn't in the link, set exactly when `origin` isn't: `missing`
+   * when this computer has no such address (or no tunnel is saved), `unusable`
+   * when it has one a phone can't pair with (a LAN address that isn't on a
+   * local network, a saved tunnel that isn't an HTTPS origin).
+   */
+  readonly problem?: "missing" | "unusable";
+}
+
+/** A fresh one-time pairing link for a phone. */
+export interface PairingLink {
+  /** Names this link in its `phonePaired` event. */
+  readonly id: string;
+  /**
+   * What the QR code holds: the first route's pairing URL, then every other
+   * route as a `route` item after the credential, as BottoCore's
+   * `PairingRoutes.link` writes it. Phones try each route, HTTPS first.
+   */
+  readonly url: string;
+  /** The one-time code inside the link, for typing beside an address on the phone. */
+  readonly code: string;
+  /** When the link stops working, as ISO 8601. It works once before then. */
+  readonly expiresAt: string;
+}
+
+/** What pairing a phone can use right now. */
+export interface PhonePairing {
+  /** Local network, Tailscale and HTTPS tunnel, in that order. */
+  readonly routes: readonly PairingRoute[];
+  /** The HTTPS tunnel origin saved for pairing; empty when there is none. */
+  readonly tunnel: string;
+  /** Absent when no route reaches this computer, so nothing was minted. */
+  readonly link?: PairingLink;
+}
+
+/** The label T3 lists a phone's pairing link and connection under. */
+export const phonePairingLabel = "Botto phone";
+
 /** Everything a freshly loaded window needs before live events take over. */
 export interface ServiceSnapshot {
   readonly engine: Engine;

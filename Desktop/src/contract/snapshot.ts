@@ -13,6 +13,7 @@ export function applyEvent(snapshot: ServiceSnapshot, event: BottoEvent): Servic
     case "engine":
       return { ...snapshot, engine: event.engine };
     case "engineLog":
+    case "phonePaired":
       return snapshot;
     case "connection":
       return { ...snapshot, connection: event.connection };

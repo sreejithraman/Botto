@@ -621,3 +621,44 @@ describe("FakeBottoService engine", () => {
     expect((await service.snapshot()).conversation?.pendingRequests).toHaveLength(2);
   });
 });
+
+describe("FakeBottoService phone pairing", () => {
+  it("mints a link over its routes, and a phone can use it once before it expires", async () => {
+    let clock = Date.parse("2026-11-29T12:00:00.000Z");
+    const service = new FakeBottoService({ now: () => new Date(clock) });
+    const events = record(service);
+    const pairing = await service.pairPhone();
+    expect(pairing.routes.map((route) => route.origin ?? route.problem)).toEqual([
+      "http://192.168.1.20:3774",
+      "http://100.101.102.103:3774",
+      "missing",
+    ]);
+    expect(pairing.link?.url).toMatch(/^http:\/\/192\.168\.1\.20:3774\/pair#token=[2-9A-Z]{12}&route=http%3A%2F%2F100\.101\.102\.103%3A3774$/u);
+    expect(pairing.link?.expiresAt).toBe("2026-11-29T12:05:00.000Z");
+    expect(service.phoneScans()).toBe(true);
+    expect(events.filter((event) => event.type === "phonePaired")).toEqual([{ type: "phonePaired", linkId: pairing.link!.id }]);
+    expect(service.phoneScans()).toBe(false);
+    await service.pairPhone();
+    clock += 5 * 60_000;
+    expect(service.phoneScans()).toBe(false);
+  });
+
+  it("names a route that is gone, keeps a tunnel, and mints nothing without a route", async () => {
+    const service = new FakeBottoService({ now });
+    await service.setPairingTunnel("https://Botto.Example.com");
+    await expect(rejection(service.setPairingTunnel("botto.example.com"))).resolves.toMatchObject({ code: "invalid" });
+    service.setPairingRoutes({ lan: "http://192.168.1.20:3774" });
+    const pairing = await service.pairPhone();
+    expect(pairing.tunnel).toBe("https://botto.example.com");
+    expect(pairing.routes).toEqual([
+      { kind: "lan", origin: "http://192.168.1.20:3774" },
+      { kind: "tailscale", problem: "missing" },
+      { kind: "tunnel", origin: "https://botto.example.com" },
+    ]);
+    await service.setPairingTunnel("");
+    service.setPairingRoutes({});
+    expect((await service.pairPhone()).link).toBeUndefined();
+    service.setEngine("stopped");
+    await expect(rejection(service.pairPhone())).resolves.toMatchObject({ code: "unavailable" });
+  });
+});

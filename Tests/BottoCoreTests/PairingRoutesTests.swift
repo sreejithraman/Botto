@@ -206,3 +206,56 @@ private enum OlderBuild {
         }
     }
 }
+
+/// Botto Desktop's phone pairing, read the way the phone reads it: Desktop/src/main/engine/pairingFixtures.test.ts
+/// checks Desktop writes the same fixture.
+@Suite struct DesktopPairingFixtureTests {
+    private struct Fixture: Decodable {
+        struct Address: Decodable { let input: String; let allowHTTP: Bool; let origin: String? }
+        struct Route: Decodable { let kind: String; let origin: String? }
+        struct Link: Decodable { let name: String; let routes: [Route]; let link: String?; let code: String? }
+        let addresses: [Address]
+        let links: [Link]
+    }
+
+    private func fixture() throws -> Fixture {
+        let url = try #require(Bundle.module.url(forResource: "desktop-pairing", withExtension: "json", subdirectory: "Fixtures/Pairing"))
+        return try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
+    }
+
+    @Test func pairingAddressesReadAsDesktopReadsThem() throws {
+        let cases = try fixture().addresses
+        #expect(cases.count > 20)
+        for entry in cases {
+            let parsed = try? PairingAddress.parse(entry.input, allowInsecureHTTP: entry.allowHTTP)
+            #expect(parsed?.absoluteString == entry.origin, "\(entry.input) allowing HTTP: \(entry.allowHTTP)")
+        }
+    }
+
+    @Test func desktopLinksCarryTheirRoutesToThePhone() throws {
+        for entry in try fixture().links {
+            let offered = entry.routes.compactMap(\.origin)
+            guard let link = entry.link else {
+                #expect(offered.isEmpty, "\(entry.name)")
+                continue
+            }
+            let parsed = try T3PairingExchange.parse(link)
+            #expect(parsed.credential == entry.code, "\(entry.name)")
+            #expect(parsed.origin.absoluteString == offered.first, "\(entry.name)")
+            #expect(parsed.routes.map(\.absoluteString) == offered, "\(entry.name)")
+            // Each route a phone may use with consent, of the kind Desktop named.
+            #expect(PairingRoutes.allowed(parsed.routes, allowingHTTP: true) == parsed.routes, "\(entry.name)")
+            let kinds = entry.routes.filter { $0.origin != nil }.map(\.kind)
+            #expect(parsed.routes.map { route in
+                switch PairingRoutes.kind(of: route) {
+                case .localNetwork: "lan"
+                case .tailscale: "tailscale"
+                case .secure: "tunnel"
+                }
+            } == kinds, "\(entry.name)")
+            // Older phone builds pair with the first route alone.
+            let older = try OlderBuild.Review(link)
+            #expect(older.origin.absoluteString == offered.first && older.credential == entry.code, "\(entry.name)")
+        }
+    }
+}
