@@ -15,6 +15,13 @@ import { asObject, type JsonObject, objects, text } from "./wire.ts";
  */
 export const phonePairingGraceMs = 15_000;
 
+/** Whether T3's client sessions hold a phone's: one under the phone label that hasn't expired. */
+export function hasPhoneSession(sessions: unknown, now: number): boolean {
+  return objects(sessions).some(
+    (session) => asObject(session["client"])?.["label"] === phonePairingLabel && Date.parse(text(session["expiresAt"]) ?? "") > now,
+  );
+}
+
 interface Minted {
   readonly id: string;
   /** When this app had the link, by its own clock; a phone's session can't begin before. */

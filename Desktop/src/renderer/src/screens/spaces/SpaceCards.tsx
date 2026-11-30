@@ -268,10 +268,14 @@ function RenameCard(props: {
   const [failures, setFailures] = useState(0);
   const field = useRef<HTMLInputElement>(null);
   const finished = useRef(false);
-  // On opening, and again once a failed save gives the field back.
+  // On opening; and once a failed save gives the field back, unless the person has gone elsewhere (W9-F9).
   useEffect(() => {
-    field.current?.focus();
-    if (failures === 0) field.current?.select();
+    if (failures === 0) {
+      field.current?.focus();
+      field.current?.select();
+    } else if (focusIsFree()) {
+      field.current?.focus();
+    }
   }, [failures]);
   const finish = async (value: string | undefined, returnFocus = true) => {
     if (finished.current || saving) return;
@@ -284,7 +288,8 @@ function RenameCard(props: {
     if (!done) {
       finished.current = false;
       setSaving(false);
-      setFailures((count) => count + 1);
+      // A save that began as focus left the field doesn't call it back.
+      if (returnFocus) setFailures((count) => count + 1);
     }
   };
   return (

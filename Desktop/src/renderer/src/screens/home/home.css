@@ -48,6 +48,57 @@
   width: 22px;
   min-height: 20px;
 }
+/* "Take Pip with you", until a phone is paired. */
+.home__take {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  margin-top: 14px;
+  padding: 14px 16px;
+  border: 1.5px dashed var(--color-selection-line);
+  border-radius: var(--radius-card);
+  background: transparent;
+  color: var(--color-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.home__take:hover {
+  background: var(--color-selection);
+}
+.home__take:focus-visible {
+  outline: 2.5px solid var(--color-action);
+  outline-offset: 3px;
+}
+.home__take-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--color-ink-secondary);
+  font: var(--type-footnote);
+}
+.home__take-text b {
+  color: var(--color-ink);
+  font: var(--type-headline);
+  font-family: var(--font-display);
+}
+/* A phone outline with a code on its screen. */
+.home__take-phone {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 42px;
+  border: 2px solid var(--color-ink);
+  border-radius: 7px;
+}
+.home__take-phone i {
+  width: 12px;
+  height: 12px;
+  border-radius: 1px;
+  background: conic-gradient(var(--color-ink) 25%, transparent 0 50%, var(--color-ink) 0 75%, transparent 0);
+  background-size: 6px 6px;
+}
 @container shell (max-width: 860px) {
   .home {
     padding-inline: var(--space-6);

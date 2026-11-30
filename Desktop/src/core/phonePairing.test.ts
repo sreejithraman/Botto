@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { phonePairingLabel } from "../contract/model.ts";
-import { PhonePairingWatch } from "./phonePairing.ts";
+import { hasPhoneSession, PhonePairingWatch } from "./phonePairing.ts";
 
 const minute = 60_000;
 const start = Date.parse("2026-11-30T10:00:00Z");
@@ -83,5 +83,17 @@ describe("PhonePairingWatch", () => {
     subject.mint(minted("ours", start + minute));
     subject.apply({ type: "snapshot", payload: { pairingLinks: [], clientSessions: [session("earlier", start)] } });
     expect(paired).toEqual([]);
+  });
+});
+
+describe("hasPhoneSession", () => {
+  const session = (label: string, expiresAt: number) => ({ sessionId: label, client: { label }, expiresAt: new Date(expiresAt).toISOString() });
+  test("a live session under the phone label is a paired phone (W13-F3)", () => {
+    expect(hasPhoneSession([session("t3 pair", start + minute), session(phonePairingLabel, start + minute)], start)).toBe(true);
+  });
+  test("other clients, an expired phone session, or nothing at all are not", () => {
+    expect(hasPhoneSession([session("t3 pair", start + minute)], start)).toBe(false);
+    expect(hasPhoneSession([session(phonePairingLabel, start - minute)], start)).toBe(false);
+    expect(hasPhoneSession(undefined, start)).toBe(false);
   });
 });

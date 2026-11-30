@@ -18,7 +18,7 @@ async function shootBoth(page: Page, testInfo: TestInfo, name: string): Promise<
 async function openPairing(page: Page) {
   await page.setViewportSize({ width: 1280, height: 820 });
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
-  await page.getByRole("button", { name: "Phone" }).click();
+  await page.getByRole("button", { name: "Phone", exact: true }).click();
   await expect(page).toHaveTitle("Pair a phone – Botto");
   const main = page.getByRole("main", { name: "Pair a phone" });
   await expect(main.getByRole("heading", { level: 1, name: "Take Pip with you" })).toBeVisible();
@@ -146,7 +146,7 @@ test("asks again once a stopped engine runs", async ({ app, page }) => {
 test("is reached and used with the keyboard alone", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 820 });
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
-  const phone = page.getByRole("button", { name: "Phone" });
+  const phone = page.getByRole("button", { name: "Phone", exact: true });
   for (let step = 0; step < 6 && !(await phone.evaluate((element) => element === document.activeElement)); step += 1) {
     await page.keyboard.press("Tab");
   }

@@ -13,6 +13,7 @@ import { type ScreenRoute, spacePlace, spaceTitle, useShell } from "../../../../
 import { awayNotes, homeSummary, needsYouItems, shortTime } from "../spaces/order.ts";
 import { SpaceCards } from "../spaces/SpaceCards.tsx";
 import { NeedsYou } from "./NeedsYou.tsx";
+import { TakeAlong } from "./TakeAlong.tsx";
 import "./home.css";
 
 export const homeRoute: ScreenRoute = {
@@ -88,6 +89,7 @@ function HomeScreen(): ReactNode {
               ))}
             </ul>
           )}
+          <TakeAlong />
         </Section>
       </div>
       <SpaceCards cards={cards} archived={archived} now={now} />

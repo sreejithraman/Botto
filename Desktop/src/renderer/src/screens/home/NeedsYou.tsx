@@ -39,8 +39,8 @@ export function NeedsYou(props: { readonly items: readonly NeedsYouItem[]; reado
     const card = list.current?.querySelector(`[data-request="${CSS.escape(focusing)}"][data-full]`);
     const first = card?.querySelector<HTMLElement>(".b-needs__answers button:not([disabled]), .b-needs__answers input");
     if (first) {
-      // Only if the person hasn't gone elsewhere meanwhile.
-      if (focusIsFree() || list.current?.contains(document.activeElement)) first.focus();
+      // Only if the person hasn't gone elsewhere meanwhile, a sibling card included (W9-F10).
+      if (focusIsFree()) first.focus();
       setFocusing(undefined);
     } else if (!items.some((item) => item.kind !== "waiting" && requestId(item) === focusing)) {
       // Answered elsewhere, or gone: nothing to focus.

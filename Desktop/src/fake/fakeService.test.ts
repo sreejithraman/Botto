@@ -713,3 +713,22 @@ describe("FakeBottoService phone pairing", () => {
     await expect(rejection(service.pairPhone())).resolves.toMatchObject({ code: "unavailable" });
   });
 });
+
+describe("FakeBottoService paired phones (W13-F3)", () => {
+  it("no phone until one scans a link, or one paired before", async () => {
+    const service = new FakeBottoService({ now });
+    await expect(service.hasPairedPhone()).resolves.toBe(false);
+    await service.pairPhone();
+    expect(service.phoneScans()).toBe(true);
+    await expect(service.hasPairedPhone()).resolves.toBe(true);
+
+    const other = new FakeBottoService({ now });
+    other.pairedPhone();
+    await expect(other.hasPairedPhone()).resolves.toBe(true);
+    other.reset();
+    await other.connect();
+    await expect(other.hasPairedPhone()).resolves.toBe(false);
+    await other.disconnect();
+    await expect(other.hasPairedPhone()).rejects.toMatchObject({ code: "disconnected" });
+  });
+});

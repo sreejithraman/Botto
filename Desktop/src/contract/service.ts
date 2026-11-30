@@ -79,6 +79,12 @@ export interface BottoService {
    * carry it. Rejects with `invalid` for anything but an HTTPS origin.
    */
   setPairingTunnel(origin: string): Promise<void>;
+  /**
+   * Whether a phone is paired: T3 lists a live client session under the phone
+   * label. Reads only. Rejects with `disconnected` while the window isn't
+   * connected. A `phonePaired` event means it has become true.
+   */
+  hasPairedPhone(): Promise<boolean>;
 
   // Connection
 
@@ -305,6 +311,7 @@ export const bottoServiceMethods = Object.keys({
   createNotificationPairingCode: true,
   pairPhone: true,
   setPairingTunnel: true,
+  hasPairedPhone: true,
   snapshot: true,
   connect: true,
   disconnect: true,

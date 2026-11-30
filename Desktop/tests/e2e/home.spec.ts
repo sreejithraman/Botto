@@ -129,7 +129,7 @@ test("the Start a Space card starts a Space and opens it; its card joins the end
   await expectCards(page, ["Pip", "Lisbon trip", "Garden plan, unread", "Tax documents", "New space"]);
 });
 
-test("renames, pins, archives and restores Spaces from their menus", async ({ page }, testInfo) => {
+test("renames, pins, archives and restores Spaces from their menus", async ({ app, page }, testInfo) => {
   // Rename: Return saves the new name.
   await chooseFromMenu(page, "Tax documents", "Rename…");
   const rename = page.getByRole("textbox", { name: "Rename Tax documents" });
@@ -140,6 +140,16 @@ test("renames, pins, archives and restores Spaces from their menus", async ({ pa
   await shoot(page, testInfo, "home-rename");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Taxes 2026", exact: true })).toBeFocused();
+
+  // A rename that fails after Tab moved on leaves focus where Tab took it (W9-F9).
+  await withFake(app, (fake) => fake.failNext("renameSpace", { code: "failed", message: "The engine said no." }));
+  await chooseFromMenu(page, "Taxes 2026", "Rename…");
+  await page.keyboard.type("Nope");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("status").filter({ hasText: "wasn’t renamed" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start a Space" })).toBeFocused();
+  await tabTo(page, page.getByRole("textbox", { name: "Rename Taxes 2026" }));
+  await page.keyboard.press("Escape");
 
   // Escape keeps the old name.
   await chooseFromMenu(page, "Taxes 2026", "Rename…");
@@ -203,4 +213,21 @@ test("a bare open that can't restore the Main Space says how to recover (ADR 001
   // Trying again asks again, and the steps stay until the Main Space is back.
   await page.keyboard.press("Enter");
   await expect(problem).toContainText("mainThreadID");
+});
+
+test("Take Pip with you opens pairing, and leaves once a phone is paired (W13-F3)", async ({ app, page }, testInfo) => {
+  const take = home(page).getByRole("button", { name: /^Take Pip with you/u });
+  await expect(take).toBeVisible();
+  await expect(take).toHaveAccessibleName("Take Pip with you Pair your iPhone in a few seconds.");
+  await shoot(page, testInfo, "home-take-along");
+  await tabTo(page, take);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveTitle("Pair a phone – Botto");
+  await expect(page.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
+  // The phone scans the code.
+  expect(await withFake(app, (fake) => fake.phoneScans())).toBe(true);
+  await page.keyboard.press("Meta+Shift+H");
+  await expect(home(page).getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(take).toHaveCount(0);
+  await shoot(page, testInfo, "home-phone-paired");
 });
