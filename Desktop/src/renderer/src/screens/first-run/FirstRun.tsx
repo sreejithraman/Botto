@@ -11,7 +11,7 @@
  */
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
-import type { ProviderStatus } from "../../../../contract/model.ts";
+import type { Bot, ProviderStatus } from "../../../../contract/model.ts";
 import type { BottoService } from "../../../../contract/service.ts";
 import { BotSays, Button, Card, TextField } from "../../../../ui/components/index.ts";
 import type { ShellState } from "../../../../ui/shell/index.ts";
@@ -56,6 +56,8 @@ export function useFirstRun(options: {
   const [draft, setDraft] = useState<Draft>(() => ({ name: "", look: proposeLook() }));
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  /** What setup saved: the host's answer, which wins over the draft (another device may have set up first). */
+  const [savedBot, setSavedBot] = useState<Bot>();
   const [problem, setProblem] = useState<string>();
   const [providers, setProviders] = useState<readonly ProviderStatus[]>();
   const [checking, setChecking] = useState(false);
@@ -63,6 +65,7 @@ export function useFirstRun(options: {
   const [notNow, setNotNow] = useState(false);
 
   const checkingNow = useRef(false);
+  const savingNow = useRef(false);
   const check = useCallback(async (): Promise<readonly ProviderStatus[] | undefined> => {
     if (checkingNow.current) return undefined;
     checkingNow.current = true;
@@ -85,11 +88,11 @@ export function useFirstRun(options: {
 
   // Coming back from Terminal or a download page is when a provider has usually just been set up.
   useEffect(() => {
-    if (step !== "providers") return;
+    if (step !== "providers" || !connected) return;
     const again = () => void check();
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
-  }, [step, check]);
+  }, [step, connected, check]);
 
   // Leaving first run, however it ends, lands on Home.
   const shown = useRef(false);
@@ -106,20 +109,24 @@ export function useFirstRun(options: {
 
   if (step === "meet") {
     const save = async () => {
-      if (saving || !connected) return;
+      // A ref, not state: two presses before React renders must still save once.
+      if (savingNow.current || !connected) return;
+      savingNow.current = true;
       setSaving(true);
       setProblem(undefined);
       try {
-        await service.setUpBot(setupInput(name, draft.look));
+        setSavedBot(await service.setUpBot(setupInput(name, draft.look)));
       } catch (error) {
         setProblem(setupMessage(error));
+        savingNow.current = false;
         setSaving(false);
         return;
       }
       setSaved(true);
       // Straight on to the provider, while the button still shows progress.
       const found = await check();
-      if (found === undefined) setProviders([]);
+      if (found === undefined) setProviders((known) => known ?? []);
+      savingNow.current = false;
       setSaving(false);
     };
     return (
@@ -136,10 +143,12 @@ export function useFirstRun(options: {
     );
   }
 
+  // Until the bot's own news arrives, show what setup saved.
+  const current = bot.needsSetup && savedBot ? savedBot : bot;
   return (
     <ProvidersStep
-      botName={bot.name}
-      look={draft.look}
+      botName={current.name}
+      look={current.look ?? draft.look}
       cards={providerCards(providersNeedingSetup(providers ?? []))}
       checking={checking}
       connected={connected}

@@ -185,6 +185,19 @@ test.describe("on a fresh install", () => {
     await expect(nameField(page)).toHaveValue("Juno");
   });
 
+  test("saves once, however fast Return is pressed", async ({ app, page }) => {
+    await ready(page);
+    await page.keyboard.type("Juno");
+    // Two presses in one tick, before the window can show it's saving.
+    await nameField(page).evaluate((field) => {
+      for (let press = 0; press < 2; press++) {
+        field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      }
+    });
+    await expect(page.getByRole("heading", { level: 1, name: "Juno needs a brain" })).toBeVisible();
+    expect(await writes(app)).toEqual(["setUpBot"]);
+  });
+
   test("says when setup didn't save, and trying again is safe", async ({ app, page }) => {
     await ready(page);
     await withFake(app, (fake) => fake.failNext("setUpBot", { code: "failed", message: "The workspace is read-only." }));

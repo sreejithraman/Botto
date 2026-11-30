@@ -8,25 +8,32 @@ import type { PortListener } from "../../platform/index.ts";
 /**
  * W2-F5: after Botto crashes or is SIGKILLed, the engine it started keeps
  * running in its own session and holds the port, so the next start fails.
- * Botto may stop such a leftover, and only such a leftover: a `t3 serve` for
- * this port and data folder, run by this user, leading its own process group
- * (as the supervisor starts it), and orphaned (its parent is launchd). A live
- * BottoMac engine has BottoMac as its parent, so it never qualifies.
+ * Botto may stop such a leftover, and only such a leftover: exactly the
+ * `t3 serve` command the supervisor runs for this port and data folder, run by
+ * this user, leading its own process group (as the supervisor starts it), and
+ * orphaned (its parent is launchd). A live BottoMac engine has BottoMac as its
+ * parent, so it never qualifies.
  */
 export function isLeftoverEngine(
   listener: PortListener,
   expected: { readonly port: number; readonly baseDirectory: string; readonly uid: number | undefined },
 ): boolean {
-  const args = ` ${listener.args} `;
+  const command = `t3 serve --port ${expected.port} --lan --base-dir ${expected.baseDirectory}`;
   return (
+    leadsOwnGroup(listener) &&
     expected.uid !== undefined &&
     listener.uid === expected.uid &&
     listener.ppid === 1 &&
-    listener.pgid === listener.pid &&
-    / serve /u.test(args) &&
-    args.includes(` --port ${expected.port} `) &&
-    args.includes(` --base-dir ${expected.baseDirectory} `)
+    listener.started !== "" &&
+    // The whole command line: `t3` by any path, then exactly the supervisor's arguments.
+    (listener.args === command || listener.args.endsWith(`/${command}`))
   );
+}
+
+/** A group Botto could signal without reaching itself, every process (-1), or its own group (0). */
+function leadsOwnGroup(listener: PortListener): boolean {
+  const { pid, pgid } = listener;
+  return Number.isSafeInteger(pid) && pid > 1 && pgid === pid && pid !== process.pid;
 }
 
 /** What holds the port, as the window is told. */
@@ -68,33 +75,39 @@ export function portAnswers(port: number, timeoutMs = 500): Promise<boolean> {
 
 /**
  * Stops a leftover's whole process group: SIGTERM, then SIGKILL after the
- * grace period, then waits for the port to come free. Resolves whether it did.
+ * grace period, then waits for the port to come free. Before each signal it
+ * reads the leader again (`current`) and signals only while it is still the
+ * same process: same start time, group and command line. A leader alive under
+ * the same identity means its group is still the leftover's, so nothing a
+ * reused ID now names is ever signalled. Resolves whether the port came free.
  */
-export async function stopLeftover(listener: PortListener, port: number, graceMs: number): Promise<boolean> {
-  const group = -listener.pgid;
-  const alive = () => {
-    try {
-      process.kill(group, 0);
-      return true;
-    } catch (error) {
-      return (error as NodeJS.ErrnoException).code === "EPERM";
-    }
+export async function stopLeftover(
+  listener: PortListener,
+  port: number,
+  graceMs: number,
+  current: (pid: number) => Promise<PortListener | undefined>,
+): Promise<boolean> {
+  if (!leadsOwnGroup(listener)) return false;
+  const same = async () => {
+    const now = await current(listener.pid).catch(() => undefined);
+    return now?.started === listener.started && now.pgid === listener.pgid && now.args === listener.args && now.uid === listener.uid;
   };
   const signal = (name: NodeJS.Signals) => {
     try {
-      process.kill(group, name);
+      process.kill(-listener.pgid, name);
     } catch {
       // Already gone.
     }
   };
+  if (!(await same())) return !(await portAnswers(port, 200));
   signal("SIGTERM");
   const deadline = Date.now() + graceMs;
-  while (Date.now() < deadline && alive()) await delay(50);
-  if (alive()) signal("SIGKILL");
+  while (Date.now() < deadline && (await same())) await delay(100);
+  if (await same()) signal("SIGKILL");
   const freed = Date.now() + 3_000;
   while (Date.now() < freed) {
-    if (!alive() && !(await portAnswers(port, 200))) return true;
+    if (!(await portAnswers(port, 200))) return true;
     await delay(50);
   }
-  return !(await portAnswers(port, 200));
+  return false;
 }

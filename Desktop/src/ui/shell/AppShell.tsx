@@ -124,13 +124,15 @@ function ShellFrame(props: AppShellProps): ReactNode {
     },
     [service],
   );
+  // First run comes first: nothing opens a Space for a bot that isn't set up.
+  const firstRun = Boolean(props.setup);
   useEffect(() => {
-    if (spaceId && connected && state.loaded) open(spaceId);
-  }, [spaceId, connected, state.loaded, openAttempt, open]);
+    if (spaceId && connected && state.loaded && !firstRun) open(spaceId);
+  }, [spaceId, connected, state.loaded, firstRun, openAttempt, open]);
   // Something else changed the selection while this Space shows: select it again.
   const selectedSpaceId = snapshot.selectedSpaceId;
   useEffect(() => {
-    if (!spaceId || !connected || !state.loaded || selectedSpaceId === undefined || selectedSpaceId === spaceId) return;
+    if (!spaceId || !connected || !state.loaded || firstRun || selectedSpaceId === undefined || selectedSpaceId === spaceId) return;
     if (openFailure?.spaceId !== spaceId) open(spaceId);
     // Only a change of selection should prompt this.
   }, [selectedSpaceId]);

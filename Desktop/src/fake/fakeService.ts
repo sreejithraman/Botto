@@ -507,7 +507,7 @@ export class FakeBottoService implements BottoService, FakeControls {
       engine: this.engine,
       connection: this.connection,
       spaces: this.spaces,
-      ...(this.bot ? { bot: this.bot } : {}),
+      ...(this.bot ? { bot: this.shownBot(this.bot) } : {}),
       ...(this.selectedSpaceId && conversation ? { selectedSpaceId: this.selectedSpaceId } : {}),
       ...(conversation ? { conversation } : {}),
     });
@@ -1179,7 +1179,16 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   private botResult(): Bot {
     this.sync();
-    return clone(this.requireBot());
+    return clone(this.shownBot(this.requireBot()));
+  }
+
+  /** The bot as windows see it: the host's first-run rule, which reads bot.json, rides along. */
+  private shownBot(bot: Bot): Bot {
+    const { needsSetup: _rule, ...rest } = bot;
+    const avatar = this.stored.avatar;
+    const hasAvatar = avatar !== null && typeof avatar === "object" && !Array.isArray(avatar);
+    const fresh = bot.name === "Botto" && !bot.look && !hasAvatar && !this.spaces.some((space) => space.hasMessages);
+    return fresh ? { ...rest, needsSetup: true } : rest;
   }
 
   /**
@@ -1201,7 +1210,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     }
     this.ensureLook();
     const spaceId = this.selectedSpaceId ?? null;
-    this.deliver({ type: "bot", bot: this.bot ?? null });
+    this.deliver({ type: "bot", bot: this.bot ? this.shownBot(this.bot) : null });
     this.deliver({ type: "spaces", spaces: this.spaces });
     if (this.deliver({ type: "selection", spaceId })) {
       // A window drops the open conversation when the selection changes; send it again.

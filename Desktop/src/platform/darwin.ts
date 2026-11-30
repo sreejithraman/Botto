@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import type { DesktopPlatform } from "./index.ts";
-import { findPortListenerWithLsof } from "./portListener.ts";
+import { describeProcessWithPs, findPortListenerWithLsof } from "./portListener.ts";
 
 /** macOS: the app keeps running without windows and has an app menu. */
 export const darwinPlatform: DesktopPlatform = {
@@ -83,5 +83,6 @@ export const darwinPlatform: DesktopPlatform = {
     isLANInterface: (name) => name.startsWith("en"),
     preferredLANInterface: "en0",
     findPortListener: findPortListenerWithLsof,
+    describeProcess: describeProcessWithPs,
   },
 };

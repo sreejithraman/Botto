@@ -1792,6 +1792,7 @@ export class EngineBottoService implements BottoService {
       status,
       ...(look && { look }),
       lookRevision: session.lookRevision,
+      ...(this.needsBotSetup(session) ? { needsSetup: true as const } : {}),
       ...(model ? { defaultModel: model } : {}),
       ...(main ? { mainSpaceId: main } : {}),
     };

@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { findPortListenerWithLsof } from "../../platform/portListener.ts";
+import { describeProcessWithPs, findPortListenerWithLsof } from "../../platform/portListener.ts";
 import type { PortListener } from "../../platform/index.ts";
-import { appName, isLeftoverEngine, portHolder, portInUseReason } from "./leftover.ts";
+import { appName, isLeftoverEngine, portHolder, portInUseReason, stopLeftover } from "./leftover.ts";
 import { memoryEngineSettings } from "./settings.ts";
 import { EngineSupervisor } from "./supervisor.ts";
 
@@ -18,6 +18,7 @@ const orphan: PortListener = {
   ppid: 1,
   pgid: 4821,
   uid: 501,
+  started: "Sun Nov 30 09:20:01 2026",
   executable: "/Applications/Botto.app/Contents/Resources/T3Engine/t3",
   args: "/Applications/Botto.app/Contents/Resources/T3Engine/t3 serve --port 3774 --lan --base-dir /Users/sam/.botto/t3-server",
 };
@@ -37,6 +38,37 @@ describe("isLeftoverEngine", () => {
     expect(isLeftoverEngine({ ...orphan, args: orphan.args.replace(" serve ", " pair ") }, expected)).toBe(false);
     expect(isLeftoverEngine({ ...orphan, executable: "/usr/bin/python3", args: "python3 -m http.server 3774" }, expected)).toBe(false);
     expect(isLeftoverEngine(orphan, { ...expected, uid: undefined })).toBe(false);
+    expect(isLeftoverEngine({ ...orphan, started: "" }, expected)).toBe(false);
+  });
+
+  it("matches the whole command line, not words inside it", () => {
+    // Another folder whose name starts with Botto's, after a space.
+    expect(isLeftoverEngine({ ...orphan, args: `${orphan.args} backup` }, expected)).toBe(false);
+    // Something that isn't t3, carrying the same words.
+    expect(isLeftoverEngine({ ...orphan, args: `/usr/bin/python3 tool.py ${orphan.args.slice(orphan.args.indexOf("serve"))}` }, expected)).toBe(false);
+    expect(isLeftoverEngine({ ...orphan, args: `${orphan.args} --base-dir /tmp/other` }, expected)).toBe(false);
+    expect(isLeftoverEngine({ ...orphan, args: orphan.args.replace(" --lan", "") }, expected)).toBe(false);
+    // t3 by a bare name, as PATH runs it.
+    expect(isLeftoverEngine({ ...orphan, args: orphan.args.slice(orphan.args.lastIndexOf("t3 serve")) }, expected)).toBe(true);
+  });
+
+  it("never names a group that would reach every process, Botto's own, or a bad ID", () => {
+    for (const id of [0, 1, -4821, Number.NaN, process.pid]) {
+      expect(isLeftoverEngine({ ...orphan, pid: id, pgid: id }, expected), String(id)).toBe(false);
+    }
+  });
+});
+
+describe("stopLeftover", () => {
+  it("signals nothing once the leader is no longer the same process", async () => {
+    const unsafe = { ...orphan, pid: 1, pgid: 1 };
+    let reads = 0;
+    expect(await stopLeftover(unsafe, 1, 10, async () => (reads++, unsafe))).toBe(false);
+    expect(reads, "an unsafe group isn't even looked up").toBe(0);
+    // A different process under the same ID (another start time) is never signalled.
+    const reused = { ...orphan, pid: 999_991, pgid: 999_991 };
+    const port = await freePort();
+    expect(await stopLeftover(reused, port, 10, async () => ({ ...reused, started: "Mon Dec  1 08:00:00 2026" }))).toBe(true);
   });
 });
 
@@ -113,7 +145,8 @@ describe.runIf(process.platform === "darwin")("an engine left on the port (W2-F5
     root = mkdtempSync(join(tmpdir(), "botto-leftover-"));
     baseDirectory = join(root, "data", "t3-server");
     mkdirSync(join(root, "bin"), { recursive: true });
-    writeFileSync(join(root, "holder.cjs"), holderScript);
+    mkdirSync(join(root, "engine"), { recursive: true });
+    writeFileSync(join(root, "engine", "t3"), holderScript);
     writeFileSync(join(root, "bin", "t3"), fakeT3);
     chmodSync(join(root, "bin", "t3"), 0o755);
     port = await freePort();
@@ -140,7 +173,7 @@ describe.runIf(process.platform === "darwin")("an engine left on the port (W2-F5
       "-e",
       "use POSIX; my $pid = fork(); exit 0 if $pid; POSIX::setsid(); open STDIN, '<', '/dev/null'; open STDOUT, '>', '/dev/null'; open STDERR, '>', '/dev/null'; exec @ARGV",
       process.execPath,
-      join(root, "holder.cjs"),
+      join(root, "engine", "t3"),
       ...serveArgs(),
     ]);
     const listener = await listening(port);
@@ -152,7 +185,13 @@ describe.runIf(process.platform === "darwin")("an engine left on the port (W2-F5
     const engine = new EngineSupervisor({
       port,
       baseDirectory,
-      platform: { runsBundledEngine: false, searchDirectories: [], isLANInterface: () => true, findPortListener: findPortListenerWithLsof },
+      platform: {
+        runsBundledEngine: false,
+        searchDirectories: [],
+        isLANInterface: () => true,
+        findPortListener: findPortListenerWithLsof,
+        describeProcess: describeProcessWithPs,
+      },
       resources: join(root, "resources"),
       settings: memoryEngineSettings(join(root, "bin", "t3")),
       env: { PATH: "/usr/bin:/bin", FAKE_DIR: root },
@@ -184,7 +223,7 @@ describe.runIf(process.platform === "darwin")("an engine left on the port (W2-F5
 
   it("never stops a process that isn't an orphaned engine, even with the same arguments", async () => {
     // A live engine: its parent (this test, as BottoMac would be) still runs it.
-    const live = spawn(process.execPath, [join(root, "holder.cjs"), ...serveArgs()], { detached: true, stdio: "ignore" });
+    const live = spawn(process.execPath, [join(root, "engine", "t3"), ...serveArgs()], { detached: true, stdio: "ignore" });
     children.push(live);
     await listening(port);
 

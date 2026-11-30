@@ -6,16 +6,14 @@
 import type { Bot, ProviderState, ProviderStatus, Space } from "../../../../contract/model.ts";
 import { BottoServiceError } from "../../../../contract/service.ts";
 
-/** The name a new bot comes with (`T3BotBootstrap.defaultManifest`). */
-export const defaultBotName = "Botto";
-
 /**
- * A bot nobody has named, drawn or talked to yet. Everything it reads is
- * shared on the host, so every device agrees. A saved look is a bot someone
- * set up; so is one with a v1 avatar, which reads with its migrated look (W21-D2).
+ * A bot nobody has named, drawn or talked to yet, as the host says
+ * (`T3FirstRun.needsBotSetup`: the default name, no look, no v1 avatar, no
+ * messages). The window checks what it can see too, so a host's stale word
+ * never puts a bot that has a look or has talked back into first run.
  */
 export function needsBotSetup(bot: Bot, spaces: readonly Space[]): boolean {
-  return bot.name === defaultBotName && bot.look === undefined && !spaces.some((space) => space.hasMessages);
+  return bot.needsSetup === true && bot.look === undefined && !spaces.some((space) => space.hasMessages);
 }
 
 /** The two providers Botto explains how to set up. */

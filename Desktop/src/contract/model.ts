@@ -77,6 +77,12 @@ export interface Bot {
   readonly look?: BotLook;
   /** Counts look saves this session, so a face redraws even when a save repeats the same look. */
   readonly lookRevision?: number;
+  /**
+   * Nobody has named, drawn or talked to this bot yet (`T3FirstRun.needsBotSetup`),
+   * so first run shows for it. The host decides, since only it sees a v1 avatar
+   * that a read-only workspace hasn't migrated to a look.
+   */
+  readonly needsSetup?: true;
   /** The bot's default model, when one is set. */
   readonly defaultModel?: ModelRef;
   /** The Main Space's thread ID, when the bot has one. */

@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { memoryEngineSettings } from "../../src/main/engine/settings.ts";
 import { EngineSupervisor } from "../../src/main/engine/supervisor.ts";
-import { findPortListenerWithLsof } from "../../src/platform/portListener.ts";
+import { describeProcessWithPs, findPortListenerWithLsof } from "../../src/platform/portListener.ts";
 import { type EngineSandbox, engineSandbox } from "./disposableEngine.ts";
 
 const live = process.env["BOTTO_LIVE_T3"] === "1" && process.platform === "darwin";
@@ -57,7 +57,13 @@ describe.runIf(live)("an engine an earlier Botto left on the port", { timeout: 1
     supervisor = new EngineSupervisor({
       port: sandbox.port,
       baseDirectory: sandbox.baseDir,
-      platform: { runsBundledEngine: false, searchDirectories: [], isLANInterface: () => false, findPortListener: findPortListenerWithLsof },
+      platform: {
+        runsBundledEngine: false,
+        searchDirectories: [],
+        isLANInterface: () => false,
+        findPortListener: findPortListenerWithLsof,
+        describeProcess: describeProcessWithPs,
+      },
       resources: sandbox.baseDir,
       settings: memoryEngineSettings(sandbox.wrapper),
       env: { PATH: "/usr/bin:/bin" },

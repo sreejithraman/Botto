@@ -579,6 +579,14 @@ describe("FakeBottoService engine", () => {
     expect((await service.snapshot()).engine).toEqual({ state: "running", executableOverride: "", routes: {} });
   });
 
+  it("says which bot first run is for, as the engine does", async () => {
+    expect((await new FakeBottoService({ seed: "fresh", now }).snapshot()).bot?.needsSetup).toBe(true);
+    expect((await new FakeBottoService({ now }).snapshot()).bot?.needsSetup).toBeUndefined();
+    const setUp = new FakeBottoService({ seed: "fresh", now });
+    await setUp.setUpBot({ name: "Botto", look: rollLook() });
+    expect((await setUp.snapshot()).bot?.needsSetup).toBeUndefined();
+  });
+
   it("fails to start while something holds the port, and stops only a leftover engine (W2-F5)", async () => {
     const service = new FakeBottoService({ now });
     service.holdEnginePort({ kind: "otherApp", app: "Docker" });

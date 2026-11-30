@@ -133,10 +133,10 @@ export class EngineSupervisor {
    */
   start(options?: { readonly stopLeftover?: boolean }): Promise<void> {
     return this.serialize(async () => {
-      if (this.server) return;
+      if (this.server || this.closed) return;
       // A run that just died may still hold the port through its children.
       await Promise.all([...this.endedServers].map((command) => this.end(command)));
-      if (options?.stopLeftover === true) await this.stopLeftoverEngine();
+      if (options?.stopLeftover === true && !this.closed) await this.stopLeftoverEngine();
       await this.launch();
     });
   }
@@ -287,7 +287,9 @@ export class EngineSupervisor {
     const leftover = listener !== undefined && isLeftoverEngine(listener, expected);
     const holder = portHolder(listener, leftover);
     if (!listener || !leftover) return { holder };
-    return { holder, stop: () => stopLeftover(listener, this.port, this.options.timeouts?.leftoverGraceMs ?? 5_000) };
+    const describe = this.options.platform.describeProcess;
+    if (!describe) return { holder };
+    return { holder, stop: () => stopLeftover(listener, this.port, this.options.timeouts?.leftoverGraceMs ?? 5_000, describe) };
   }
 
   private async stopLeftoverEngine(): Promise<void> {
@@ -307,11 +309,12 @@ export class EngineSupervisor {
     const note = this.note;
     this.note = undefined;
     if (note) this.serverLog.append(note);
-    this.setState("starting");
-    // An engine t3 can't bind fails late and vaguely; say who holds the port instead.
+    // An engine t3 can't bind fails late and vaguely; say who holds the port instead. The
+    // state stays as it was while this looks, so a window showing why it failed keeps showing it.
     if (await portAnswers(this.port)) {
       if (this.server || this.closed) return;
       const { holder } = await this.inspectPort();
+      if (this.server || this.closed) return;
       const reason = portInUseReason(holder, this.port);
       this.serverLog.append(reason);
       this.emitLog();
@@ -319,6 +322,7 @@ export class EngineSupervisor {
       return;
     }
     if (this.server || this.closed) return;
+    this.setState("starting");
     let command: EngineCommand;
     try {
       const executable = resolveEngineExecutable({

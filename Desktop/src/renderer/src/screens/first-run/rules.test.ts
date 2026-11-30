@@ -11,9 +11,9 @@ import {
   setupMessage,
 } from "./rules.ts";
 
-const fresh: Bot = { id: "project-fresh", name: "Botto", description: "", status: "idle" };
-const named: Bot = { ...fresh, name: "Pip" };
-const drawn: Bot = { ...fresh, look: { v: 2, shape: "squircle", color: "#2bb6a8", texture: "flat", origin: "migrated" } };
+const fresh: Bot = { id: "project-fresh", name: "Botto", description: "", status: "idle", needsSetup: true };
+const named: Bot = { id: "project-fresh", name: "Pip", description: "", status: "idle" };
+const drawn: Bot = { ...named, name: "Botto", look: { v: 2, shape: "squircle", color: "#2bb6a8", texture: "flat", origin: "migrated" } };
 
 function space(fields: Partial<Space> = {}): Space {
   return {
@@ -45,6 +45,11 @@ describe("needsBotSetup (T3FirstRun)", () => {
     expect(needsBotSetup(drawn, [])).toBe(false);
     expect(needsBotSetup({ ...fresh, look: { v: 2, shape: "mug", origin: "random" } }, [])).toBe(false);
     expect(needsBotSetup(fresh, [space({ hasMessages: true, isMain: false, id: "thread-trip" })])).toBe(false);
+  });
+
+  it("trusts the host about a v1 avatar a read-only workspace hasn't migrated", () => {
+    // The default name and no look, but the host saw an avatar in bot.json, so it doesn't ask.
+    expect(needsBotSetup({ ...fresh, needsSetup: undefined } as unknown as Bot, [])).toBe(false);
   });
 
   it("keeps the default name as a choice once a look is saved", () => {
