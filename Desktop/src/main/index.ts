@@ -37,7 +37,7 @@ if (!app.requestSingleInstanceLock()) {
 async function start(): Promise<void> {
   await app.whenReady();
   const platform = currentPlatform();
-  let service;
+  let host;
   let engine: EngineSupervisor | undefined;
   try {
     const settings = serviceSettings(process.env);
@@ -50,7 +50,7 @@ async function start(): Promise<void> {
         settings: engineSettingsFile(app.getPath("userData")),
       });
     }
-    service = createService(settings, engine);
+    host = createService(settings, engine);
   } catch (error) {
     dialog.showErrorBox("Botto can't start", error instanceof Error ? error.message : String(error));
     app.exit(1);
@@ -73,9 +73,9 @@ async function start(): Promise<void> {
   } else {
     serveApp(join(import.meta.dirname, "../renderer"));
   }
-  exposeBridge({ service, preview: unavailablePreviewHost, platform, isAppURL });
+  exposeBridge({ service: host.service, preview: unavailablePreviewHost, platform, isAppURL });
   // While the engine stops on the way out, no new window opens.
-  const ending = engine ? stopEngineWhenAppEnds(app, engine) : { exiting: false };
+  const ending = engine ? stopEngineWhenAppEnds(app, engine, host.closeNotifications) : { exiting: false };
   if (engine) {
     let reported = "";
     engine.subscribe((event) => {

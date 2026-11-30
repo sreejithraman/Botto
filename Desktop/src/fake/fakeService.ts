@@ -11,6 +11,8 @@ import type {
   LookChoice,
   Message,
   ModelOption,
+  NotificationBridgeStatus,
+  NotificationRoute,
   OutputFile,
   ProviderStatus,
   RequestResponse,
@@ -188,6 +190,28 @@ export class FakeBottoService implements BottoService, FakeControls {
   async engineLog(): Promise<readonly string[]> {
     this.take("engineLog");
     return clone(this.engineLines);
+  }
+
+  async notificationBridgeStatus(): Promise<NotificationBridgeStatus> {
+    this.take("notificationBridgeStatus");
+    if (this.connection.state !== "connected") return { state: "waitingForConnection" };
+    const routes = (["lan", "tailscale"] as const).filter((route) => this.engine.routes[route]);
+    return { state: "ready", routes };
+  }
+
+  async createNotificationPairingCode(route: NotificationRoute): Promise<string> {
+    this.begin("createNotificationPairingCode");
+    const address = (route === "lan" || route === "tailscale") && this.engine.routes[route];
+    if (!address) throw invalid("That notification route is unavailable.");
+    const code = {
+      host: new URL(address).hostname,
+      port: 3775,
+      scope: { environmentID: "fake-environment", projectID: this.bot?.id ?? "fake-project" },
+      deviceID: "0".repeat(32),
+      expiresAt: Math.floor(this.now().getTime() / 1_000) + 300,
+      secret: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    };
+    return "botto-push-v1." + btoa(JSON.stringify(code));
   }
 
   // Connection

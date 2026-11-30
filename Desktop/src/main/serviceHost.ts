@@ -1,4 +1,5 @@
-import { app, safeStorage } from "electron";
+import { app, safeStorage, systemPreferences } from "electron";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 import type { BottoService } from "../contract/service.ts";
@@ -9,6 +10,7 @@ import { currentPlatform } from "../platform/index.ts";
 import { type Cipher, encryptedFileCredentials } from "./credentials.ts";
 import { supervisedAccess, supervisedEngine } from "./engine/service.ts";
 import type { EngineSupervisor } from "./engine/supervisor.ts";
+import { PhoneNotifications } from "./push/notifications.ts";
 
 /**
  * Which `BottoService` the app runs on. This is the one fixture flag the
@@ -24,6 +26,8 @@ export interface ServiceSettings {
   readonly fakeReplyMs?: number;
   /** The bot workspace a fresh pairing adopts or creates; the engine's default otherwise. */
   readonly workspaceRoot?: string;
+  readonly isolatedEngine?: boolean;
+  readonly notificationRelay?: string;
 }
 
 /** Reads the flag from the environment. */
@@ -35,16 +39,24 @@ export function serviceSettings(env: NodeJS.ProcessEnv): ServiceSettings {
   const reply = env["BOTTO_DESKTOP_FAKE_REPLY_MS"];
   const seed = env["BOTTO_DESKTOP_FAKE_SEED"];
   const workspaceRoot = env["BOTTO_DESKTOP_WORKSPACE_ROOT"];
+  const notificationRelay = env["BOTTO_DESKTOP_PUSH_RELAY_URL"];
   return {
     kind,
     ...(seed ? { fakeSeed: seed } : {}),
     ...(reply ? { fakeReplyMs: Number(reply) } : {}),
     ...(kind === "engine" && workspaceRoot ? { workspaceRoot } : {}),
+    isolatedEngine: env["BOTTO_DESKTOP_ENGINE_DATA"] !== undefined || env["BOTTO_DESKTOP_ENGINE_PORT"] !== undefined,
+    ...(notificationRelay === undefined ? {} : { notificationRelay }),
   };
 }
 
+export interface ServiceHost {
+  readonly service: BottoService;
+  readonly closeNotifications?: () => Promise<void>;
+}
+
 /** `engine` is the supervisor the `engine` kind runs on; the fake simulates its own. */
-export function createService(settings: ServiceSettings, engine?: EngineSupervisor): BottoService {
+export function createService(settings: ServiceSettings, engine?: EngineSupervisor): ServiceHost {
   switch (settings.kind) {
     case "fake": {
       if (settings.fakeSeed !== undefined && !isFakeSeedName(settings.fakeSeed)) {
@@ -56,12 +68,20 @@ export function createService(settings: ServiceSettings, engine?: EngineSupervis
       });
       // Playwright drives the fake's test controls from the main process.
       (globalThis as { bottoFake?: FakeBottoService }).bottoFake = fake;
-      return fake;
+      return { service: fake };
     }
-    case "engine":
+    case "engine": {
       if (!engine) throw new Error("The engine service needs the engine supervisor.");
+      // A disposable engine never reads or listens on the owner's notification bridge.
+      const relay = settings.isolatedEngine ? undefined : settings.notificationRelay ?? configuredNotificationRelay();
+      const notifications = relay ? new PhoneNotifications({
+        relay,
+        file: join(homedir(), ".botto", "t3-push", "bridge.json"),
+        port: 3775,
+        routes: () => engine.engine.routes,
+      }) : undefined;
       // It connects when the supervisor reports the engine running.
-      return new EngineBottoService({
+      const service = new EngineBottoService({
         access: supervisedAccess(engine),
         engine: supervisedEngine(engine),
         credentials: encryptedFileCredentials(
@@ -71,8 +91,17 @@ export function createService(settings: ServiceSettings, engine?: EngineSupervis
         ),
         ...(settings.workspaceRoot ? { workspaceRoot: settings.workspaceRoot } : {}),
         clientLabel: "Botto for Mac",
+        ...(notifications ? { notifications, onSpaceActivity: (session) => notifications.update(session) } : {}),
       });
+      return { service, ...(notifications ? { closeNotifications: () => notifications.close() } : {}) };
+    }
   }
+}
+
+function configuredNotificationRelay(): string | undefined {
+  // The release bundle keeps BottoMac's preference domain.
+  if (typeof systemPreferences.getUserDefault !== "function") return undefined;
+  return systemPreferences.getUserDefault("T3PushRelayURL", "string");
 }
 
 /** Electron `safeStorage` (the Keychain on macOS), through its asynchronous API so a slow Keychain never stalls the main process. */

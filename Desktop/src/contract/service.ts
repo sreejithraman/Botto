@@ -10,6 +10,8 @@ import type {
   EngineRoutes,
   LookChoice,
   ModelOption,
+  NotificationBridgeStatus,
+  NotificationRoute,
   OutputFile,
   ProviderStatus,
   RequestResponse,
@@ -50,6 +52,12 @@ export interface BottoService {
   refreshEngineRoutes(): Promise<EngineRoutes>;
   /** The server log: which engine runs, then its recent output, with pairing credentials left out. */
   engineLog(): Promise<readonly string[]>;
+
+  // Phone notifications
+
+  notificationBridgeStatus(): Promise<NotificationBridgeStatus>;
+  /** Generates a short-lived, device-specific code for the given network route. */
+  createNotificationPairingCode(route: NotificationRoute): Promise<string>;
 
   // Connection
 
@@ -241,6 +249,8 @@ export const bottoServiceMethods = Object.keys({
   setEngineExecutable: true,
   refreshEngineRoutes: true,
   engineLog: true,
+  notificationBridgeStatus: true,
+  createNotificationPairingCode: true,
   snapshot: true,
   connect: true,
   disconnect: true,
