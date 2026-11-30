@@ -55,7 +55,7 @@ def asar_digest(app):
 
 def exercise(directory, server):
     assert server.server_port not in (3774, 3775)
-    feed = f"http://127.0.0.1:{server.server_port}/"
+    feed = f"http://localhost:{server.server_port}/"
     bundle_id = f"com.sree.botto.update-test.{uuid4().hex}"
     target = package(directory, bundle_id, feed, "0.2.0-beta.2")
     source = package(directory, bundle_id, feed, "0.2.0-beta.1", target / "Contents/Resources/app-update.yml")

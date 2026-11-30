@@ -20,7 +20,7 @@ if (userData) app.setPath("userData", userData);
 
 app.setName("Botto");
 registerAppScheme();
-// Chromium resolves no hostname but localhost, so previews can't leak through DNS; add any host Chromium's own networking needs (e.g. an update feed) to resolvableHosts in preview.ts.
+// Chromium only resolves the fixed hosts required by the app.
 app.commandLine.appendSwitch("host-resolver-rules", hostResolverRules());
 
 // electron-vite sets this only while `npm run dev` serves the renderer.

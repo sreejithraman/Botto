@@ -112,7 +112,7 @@ function isText(data: Uint8Array): boolean {
  * client uses, is unaffected. Add a host here only if Chromium itself must
  * reach it; a preview can then look up that host, but nothing it chooses.
  */
-export const resolvableHosts: readonly string[] = ["localhost"];
+export const resolvableHosts: readonly string[] = ["localhost", "github.com", "release-assets.githubusercontent.com"];
 
 /** The `host-resolver-rules` switch that refuses every other hostname. Set before the app is ready. */
 export function hostResolverRules(hosts: readonly string[] = resolvableHosts): string {
