@@ -157,7 +157,7 @@ The licence is in `LICENSES/Allo.txt` and ships inside each app.
 | `Count`, `Tag`, `Dot`, `Kbd`, `Switch`, `Segmented` | Small marks and controls. |
 | `BotFace` | W5's avatar with the halo and Botto's Activity cues (question mark, error mark, no signal). |
 | `BotSays` | The bot speaking: `large` fills a screen, `small` floats as one line, `inline` sits in a conversation. |
-| `NeedsYouCard` | An approval or question, answered on the card, on Home and in a Space. It closes once an answer goes through, keeps a typed answer when one fails, and never answers twice. |
+| `NeedsYouCard` | An approval or question, answered on the card, on Home and in a Space. It closes once an answer goes through, keeps a typed answer when one fails, and never answers twice. One that can't be answered here, such as a request whose ID shows twice, keeps its question and withdraws its answers; one that can't be answered just now, such as while offline, keeps its answers in view, disabled, with a hint. |
 | `ListRow`, `Tile` | A Space, file or note as a row, or a Space as a card (`hero` for the Main Space). |
 | `Card`, `Section` | A card ground; a section with a heading and count. |
 | `Sheet`, `Dialog` | A focused task, or a short question, on the platform's modal dialog. |

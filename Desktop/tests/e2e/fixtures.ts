@@ -15,6 +15,8 @@ export interface BottoFixtures {
   readonly service: ServiceKind;
   /** The fake's starting world. */
   readonly fakeSeed: FakeSeedName;
+  /** How long the fake bot takes to reply, in milliseconds. */
+  readonly fakeReplyMs: number;
   /**
    * With `service: "engine"`, the pinned engine's free port, temporary data and
    * clean-environment wrapper. The app's own supervisor runs it; otherwise undefined.
@@ -30,6 +32,7 @@ export interface BottoFixtures {
 export const test = base.extend<BottoFixtures>({
   service: [(process.env["BOTTO_E2E_SERVICE"] as ServiceKind | undefined) ?? "fake", { option: true }],
   fakeSeed: ["default", { option: true }],
+  fakeReplyMs: [50, { option: true }],
   engineModel: [true, { option: true }],
   engine: async ({ service, engineModel }, use) => {
     if (service !== "engine") return use(undefined);
@@ -49,7 +52,7 @@ export const test = base.extend<BottoFixtures>({
       sandbox.remove();
     }
   },
-  app: async ({ service, fakeSeed, engine }, use, testInfo) => {
+  app: async ({ service, fakeSeed, fakeReplyMs, engine }, use, testInfo) => {
     const env: Record<string, string> = {};
     for (const [key, value] of Object.entries(process.env)) {
       if (value !== undefined && key !== "ELECTRON_RUN_AS_NODE" && key !== "ELECTRON_RENDERER_URL") env[key] = value;
@@ -67,7 +70,7 @@ export const test = base.extend<BottoFixtures>({
         ...env,
         BOTTO_DESKTOP_SERVICE: service,
         BOTTO_DESKTOP_FAKE_SEED: fakeSeed,
-        BOTTO_DESKTOP_FAKE_REPLY_MS: "50",
+        BOTTO_DESKTOP_FAKE_REPLY_MS: String(fakeReplyMs),
         BOTTO_DESKTOP_USER_DATA: userData,
         ...(engine
           ? {

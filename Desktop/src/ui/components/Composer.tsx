@@ -24,6 +24,8 @@ export interface ComposerFrameProps {
   readonly leading?: ReactNode;
   /** Before the send button, on the right: the model menu, a hint. */
   readonly trailing?: ReactNode;
+  /** Files are attached, so the message can go without text. */
+  readonly hasAttachments?: boolean;
   /** A send is on its way: the button waits and Enter does nothing. */
   readonly sending?: boolean;
   /** Botto is working: the button stops the turn instead of sending, and Enter doesn't send. */
@@ -48,6 +50,7 @@ export function ComposerFrame(props: ComposerFrameProps): ReactNode {
     top,
     leading,
     trailing,
+    hasAttachments = false,
     sending = false,
     onStop,
     dropping = false,
@@ -57,7 +60,7 @@ export function ComposerFrame(props: ComposerFrameProps): ReactNode {
     className,
   } = props;
   const noteId = useId();
-  const empty = !value.trim();
+  const empty = !value.trim() && !hasAttachments;
   const submit = () => {
     if (!empty && !sending && !disabled && !onStop) onSubmit();
   };

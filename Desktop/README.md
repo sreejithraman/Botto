@@ -6,8 +6,9 @@ React and Vite, with its own `package-lock.json`. Why, and how it is isolated:
 
 The window is the design system's shell. It opens on Home: the bot's face and
 greeting, what needs you, every Space as a card, and a field that finds or
-starts a Space. A Space's room is still a starter screen. It runs on Botto's local engine, which the app starts, through the
-TypeScript T3 client in `src/core`, or on an in-memory fake. The full screens
+starts a Space. A Space opens on its conversation. It runs on Botto's local
+engine, which the app starts, through the TypeScript T3 client in `src/core`,
+or on an in-memory fake. The full screens
 come next.
 
 ## Commands
@@ -111,6 +112,11 @@ shape) read the same fixtures as the Swift tests in
 BottoCore type it mirrors. Live changes arrive through `subscribe` as whole new
 values. Failures reject with a `BottoServiceError`; code `uncertain` means the
 change may have happened and must not be replayed (ADR 0005).
+A conversation carries its `selection`, which names this opening of the Space.
+Send, stop and answers hand it back, and the host refuses one taken on an
+earlier opening (after switching away and back, or reconnecting) with
+`invalid`. An answer to a request whose ID shows more than once is refused
+too (ADR 0015).
 
 The renderer gets a `BottoService` from `service.ts`, which wraps the bridge,
 and keeps its state current with `applyEvent`. Replies render through the
@@ -210,7 +216,11 @@ it can't start unless `engineModel: false`, so Spaces exist and sends are
 accepted. `tests/e2e/engineClient.spec.ts` shows how, including a second client
 standing in for a phone. `withFake(app, (fake) => ...)`
 reaches the fake's test controls in the main process: `failNext` to make the
-next call fail (for example with `uncertain`), `receiveReply`, `setConnection`,
-`setEngine` (for example `failed` with a reason), `appendEngineLog`, `ask` (the
-bot waits on an approval or question in a Space), `reserveMainSpace` (the Main
-Space is gone and its replacement ID is reserved, ADR 0014) and `reset`.
+next call fail without running (for example with `uncertain`), `loseNextAck` to
+run it and then lose the acknowledgment (optionally with the connection),
+`mutationLog` for every call that may change something, `receiveReply`,
+`setConnection`, `setEngine` (for example `failed` with a reason),
+`appendEngineLog`, `ask` (the bot waits on an approval or question in a Space),
+`reserveMainSpace` (the Main Space is gone and its replacement ID is reserved,
+ADR 0014) and `reset`. `test.use({ fakeReplyMs })` slows the fake bot's replies,
+for a turn that stays running.

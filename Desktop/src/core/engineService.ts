@@ -80,6 +80,7 @@ import {
   pairingCode,
   type Payload,
   type Reply,
+  type ThreadStreamItem,
   RpcClient,
   type Socket,
   type Subscription,
@@ -193,6 +194,9 @@ const imageBytes = 10 * 1024 * 1024;
 /** BottoCore's `AttachmentLimits`. */
 const attachmentLimits = { count: 10, fileBytes: 25 * 1024 * 1024, totalBytes: 50 * 1024 * 1024 } as const;
 
+/** One item of the Spaces stream, typed by T3's contracts so a pin bump that renames a field fails typecheck. */
+type ShellStreamItem = Reply<"orchestration.subscribeShell">;
+
 class Session {
   readonly shells = new Map<string, JsonObject>();
   readonly archived = new Map<string, JsonObject>();
@@ -223,6 +227,8 @@ class Session {
 }
 
 class Selection {
+  /** Names this opening to the UI, which hands it back with each conversation action. */
+  readonly token = operationID();
   projection: ThreadProjection | undefined;
   synchronized = false;
   subscription: Subscription<Reply<"orchestration.subscribeThread">> | undefined;
@@ -469,13 +475,21 @@ export class EngineBottoService implements BottoService {
 
   // Conversation
 
+  /** A conversation action from the UI: it must name the current opening, so one taken on an earlier opening is refused (W3-F11). */
+  private requireOpening(spaceId: string, token: unknown): { session: Session; selection: Selection } {
+    const opened = this.requireSelection(spaceId);
+    if (typeof token !== "string" || opened.selection.token !== token) throw stale();
+    return opened;
+  }
+
   async send(input: {
     readonly spaceId: string;
+    readonly selection: string;
     readonly text: string;
     readonly attachments: readonly Attachment[];
     readonly model?: ModelOption;
   }): Promise<void> {
-    const { session, selection: open } = this.requireSelection(input.spaceId);
+    const { session, selection: open } = this.requireOpening(input.spaceId, input.selection);
     const message = input.text.trim();
     if (!message && input.attachments.length === 0) throw failure("invalid", "Write a message or attach a file.");
     if (this.listed(session, input.spaceId)?.["archivedAt"] != null) throw failure("invalid", "Unarchive this Space to send.");
@@ -509,8 +523,8 @@ export class EngineBottoService implements BottoService {
     for (const attachment of input.attachments) session.uploads.delete(attachment.path);
   }
 
-  async stop(spaceId: string): Promise<void> {
-    const { session, selection: open } = this.requireSelection(spaceId);
+  async stop(spaceId: string, selection: string): Promise<void> {
+    const { session, selection: open } = this.requireOpening(spaceId, selection);
     const run = open.projection?.activeRunID;
     if (run === undefined) return;
     await this.dispatch(session, spaceId, { type: "run.interrupt", runId: run });
@@ -577,13 +591,17 @@ export class EngineBottoService implements BottoService {
 
   async respondToRequest(input: {
     readonly spaceId: string;
+    readonly selection: string;
     readonly requestId: string;
     readonly response: RequestResponse;
   }): Promise<void> {
-    const { session, selection: open } = this.requireSelection(input.spaceId);
+    const { session, selection: open } = this.requireOpening(input.spaceId, input.selection);
     const projection = open.projection;
-    const request = projection?.pendingRequests.find((candidate) => candidate.id === input.requestId);
+    const matches = projection?.pendingRequests.filter((candidate) => candidate.id === input.requestId) ?? [];
+    const request = matches[0];
     if (!projection || !request) throw failure("notFound", "That request was already answered.");
+    // ADR 0015: a repeated ID can't say which request it answers.
+    if (matches.length > 1) throw ambiguousRequest();
     switch (request.kind) {
       case "approval": {
         const { response } = input;
@@ -977,13 +995,12 @@ export class EngineBottoService implements BottoService {
       try {
         for await (const item of stream) {
           if (this.session !== session) return;
-          const object = item as unknown as JsonObject;
-          if (object["kind"] === "snapshot" && object["resolvedRepositoryIdentityRoots"] == null) sawSnapshot = true;
-          if (object["kind"] === "synchronized") {
+          if (item.kind === "snapshot" && item.resolvedRepositoryIdentityRoots == null) sawSnapshot = true;
+          if (item.kind === "synchronized") {
             if (!sawSnapshot) throw failure("failed", "Botto's engine sent its Spaces out of order.");
             synchronized.resolve();
           }
-          this.applyShell(session, object);
+          this.applyShell(session, item);
         }
         throw new WireError({ kind: "closed" });
       } catch (error) {
@@ -996,18 +1013,18 @@ export class EngineBottoService implements BottoService {
     await this.within(synchronized.promise);
   }
 
-  private applyShell(session: Session, item: JsonObject): void {
+  private applyShell(session: Session, item: ShellStreamItem): void {
     let changed = false;
     let waitingForSetup = false;
-    switch (item["kind"]) {
+    switch (item.kind) {
       case "snapshot": {
-        const snapshot = asObject(item["snapshot"]) ?? {};
-        const projects = (snapshot["projects"] as unknown[] | undefined) ?? [];
-        const project = projects.map(asObject).find((candidate) => candidate?.["id"] === session.projectID);
-        if (item["resolvedRepositoryIdentityRoots"] == null) {
+        const { snapshot } = item;
+        // The stream isn't validated at runtime, so a malformed snapshot still reads as one without the bot's project.
+        const project = (snapshot?.projects ?? []).map(asObject).find((candidate) => candidate?.["id"] === session.projectID);
+        if (item.resolvedRepositoryIdentityRoots == null) {
           if (!project) throw new WorkspaceGone();
-          index(session, session.shells, snapshot["threads"]);
-          if (session.archiveSequence === undefined) index(session, session.archived, snapshot["archivedThreads"]);
+          index(session, session.shells, snapshot?.threads);
+          if (session.archiveSequence === undefined) index(session, session.archived, snapshot?.archivedThreads);
           changed = true;
         }
         if (project) {
@@ -1017,7 +1034,7 @@ export class EngineBottoService implements BottoService {
         break;
       }
       case "thread.updated": {
-        const shell = asObject(item["thread"]);
+        const shell = asObject(item.thread);
         const id = text(shell?.["id"]);
         if (!shell || !id || shell["projectId"] !== session.projectID) return;
         if (isWorkflowStep(shell)) {
@@ -1036,9 +1053,9 @@ export class EngineBottoService implements BottoService {
         break;
       }
       case "thread.removed": {
-        const id = text(item["threadId"]);
+        const id = text(item.threadId);
         if (!id) return;
-        if (item["location"] === "archive") {
+        if (item.location === "archive") {
           changed = session.archived.delete(id);
         } else {
           changed = session.shells.delete(id);
@@ -1048,7 +1065,7 @@ export class EngineBottoService implements BottoService {
         break;
       }
       case "project.updated": {
-        const project = asObject(item["project"]);
+        const project = asObject(item.project);
         if (project?.["id"] !== session.projectID) return;
         if (project["workspaceRoot"] !== session.workspace) throw new WorkspaceGone();
         session.project = project;
@@ -1056,7 +1073,7 @@ export class EngineBottoService implements BottoService {
         break;
       }
       case "project.removed":
-        if (item["projectId"] === session.projectID) throw new WorkspaceGone();
+        if (item.projectId === session.projectID) throw new WorkspaceGone();
         return;
       case "snapshot-required":
         throw failure("failed", "Botto's engine asked Botto to reload its Spaces.");
@@ -1274,13 +1291,13 @@ export class EngineBottoService implements BottoService {
       try {
         for await (const raw of stream) {
           if (this.session !== session || session.selection !== selection) return;
-          const item = raw as unknown as JsonObject;
-          switch (item["kind"]) {
+          const item = raw as ThreadStreamItem;
+          switch (item.kind) {
             case "snapshot": {
               const projection = new ThreadProjection(
-                asObject(item["projection"]) ?? {},
-                typeof item["snapshotSequence"] === "number" ? item["snapshotSequence"] : 0,
-                item["hasMoreHistory"] === true,
+                asObject(item.projection) ?? {},
+                typeof item.snapshotSequence === "number" ? item.snapshotSequence : 0,
+                item.hasMoreHistory === true,
               );
               if (projection.threadID !== selection.spaceId) throw failure("failed", "Botto's engine opened another Space.");
               selection.projection = projection;
@@ -1293,8 +1310,8 @@ export class EngineBottoService implements BottoService {
               synchronized.resolve();
               break;
             case "event": {
-              const sequence = item["sequence"];
-              const event = asObject(item["event"]);
+              const { sequence } = item;
+              const event = asObject(item.event);
               if (typeof sequence !== "number" || !selection.projection || !event) {
                 throw failure("failed", "Botto's engine sent a Space out of order.");
               }
@@ -1330,7 +1347,7 @@ export class EngineBottoService implements BottoService {
 
   private conversationOf(selection: Selection | undefined): Conversation | null {
     if (!selection?.projection) return null;
-    return { ...selection.projection.conversation(), spaceId: selection.spaceId };
+    return { ...selection.projection.conversation(), spaceId: selection.spaceId, selection: selection.token };
   }
 
   // Commands
@@ -1652,6 +1669,7 @@ export class EngineBottoService implements BottoService {
   }
 
   /** ADR 0003: the current, synchronized selection of the current connection, and only for its own Space. */
+  /** ADR 0003: the open Space's current, synchronized selection, and `expected` when given. */
   private requireSelection(spaceId: string, expected?: Selection): { session: Session; selection: Selection } {
     const session = this.requireSession();
     const selection = session.selection;
@@ -1769,6 +1787,10 @@ function failureOf(code: BottoServiceErrorCode, message: string): never {
 
 function uncertain(): BottoServiceError {
   return failure("uncertain", "Botto may have done this already. Check before trying again.");
+}
+
+function ambiguousRequest(): BottoServiceError {
+  return failure("invalid", "This request shows up twice, so Botto can't tell which one to answer.");
 }
 
 function stale(): BottoServiceError {

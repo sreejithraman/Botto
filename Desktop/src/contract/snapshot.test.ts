@@ -5,6 +5,7 @@ import { applyEvent, emptySnapshot } from "./snapshot.ts";
 
 const conversation = (spaceId: string): Conversation => ({
   spaceId,
+  selection: `${spaceId}-1`,
   messages: [],
   hasEarlierMessages: false,
   pendingRequests: [],

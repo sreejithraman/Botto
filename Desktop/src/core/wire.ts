@@ -11,6 +11,7 @@ import type * as Rpc from "effect/rpc/Rpc";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
 import type * as RpcSchema from "effect/rpc/RpcSchema";
 
+import type { OrchestrationV2ThreadStreamItem } from "../../vendor/t3-contracts/src/orchestrationV2.ts";
 import type { WsRpcGroup } from "../../vendor/t3-contracts/src/rpc.ts";
 
 // Wire shapes
@@ -29,6 +30,13 @@ export type Reply<M extends Method> =
       ? A["Encoded"]
       : S["Encoded"]
     : never;
+
+/**
+ * One item of a Space's stream. T3 types its wire form `unknown`, for an opt-in
+ * ID table Botto doesn't ask for, so this is the schema's own type: without the
+ * table it matches the wire on every field Botto reads.
+ */
+export type ThreadStreamItem = OrchestrationV2ThreadStreamItem;
 
 export type Command = Payload<"orchestration.dispatchCommand">;
 export type ModelSelection = Extract<Command, { readonly type: "thread.create" }>["modelSelection"];

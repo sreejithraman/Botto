@@ -70,6 +70,7 @@ export const snapshot: ServiceSnapshot = {
   selectedSpaceId: "kitchen",
   conversation: {
     spaceId: "kitchen",
+    selection: "kitchen-1",
     messages: [
       { id: "m1", role: "user", text: "Here are the three quotes. Which is best?", attachments: [] },
       {

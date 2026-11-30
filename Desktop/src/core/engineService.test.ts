@@ -411,12 +411,15 @@ describe("the engine service", () => {
 
   test("a lost reply makes a send uncertain, and nothing replays it (ADR 0005)", async () => {
     const { engine, service } = await connected(undefined, [10]);
-    await service.selectSpace("lisbon");
+    const opened = await service.selectSpace("lisbon");
     const visits = engine.commands.length;
     engine.answers.push("drop");
-    await expect(service.send({ spaceId: "lisbon", text: "Book the 8:12", attachments: [] })).rejects.toMatchObject({ code: "uncertain" });
+    await expect(service.send({ spaceId: "lisbon", selection: opened!.selection, text: "Book the 8:12", attachments: [] })).rejects.toMatchObject({ code: "uncertain" });
     // The service reconnects and reopens the Space, but never sends the message again.
     await waitFor(async () => expect((await service.snapshot()).selectedSpaceId).toBe("lisbon"));
+    // Reopening after the reconnect is a new opening, so nothing taken on the old one still applies (W3-F11).
+    await waitFor(async () => expect((await service.snapshot()).conversation?.selection).toBeDefined());
+    expect((await service.snapshot()).conversation?.selection).not.toBe(opened!.selection);
     const sends = engine.commands.slice(visits).filter((command) => command["type"] === "message.dispatch");
     expect(sends.map((command) => command["text"])).toEqual(["Book the 8:12"]);
     await service.disconnect();
@@ -447,14 +450,28 @@ describe("the engine service", () => {
       ],
     });
     const { service } = await connected(engine);
-    await expect(service.send({ spaceId: "lisbon", text: "hi", attachments: [] })).rejects.toMatchObject({ code: "invalid" });
-    await service.selectSpace("lisbon");
+    await expect(service.send({ spaceId: "lisbon", selection: "none", text: "hi", attachments: [] })).rejects.toMatchObject({ code: "invalid" });
+    const first = (await service.selectSpace("lisbon"))!.selection;
     const attachment = await service.uploadAttachment({ spaceId: "lisbon", name: "a.txt", mimeType: "text/plain", data: new Uint8Array([1]) });
     await service.selectSpace("garden");
-    await expect(service.send({ spaceId: "lisbon", text: "late", attachments: [] })).rejects.toMatchObject({ code: "invalid" });
-    await service.selectSpace("lisbon");
+    await expect(service.send({ spaceId: "lisbon", selection: first, text: "late", attachments: [] })).rejects.toMatchObject({ code: "invalid" });
+    const again = (await service.selectSpace("lisbon"))!.selection;
+    expect(again).not.toBe(first);
+    // An action taken before switching away and back belongs to the earlier opening (W3-F11).
+    const before = engine.commands.length;
+    await expect(service.send({ spaceId: "lisbon", selection: first, text: "stale", attachments: [] })).rejects.toMatchObject({ code: "invalid" });
+    await expect(service.stop("lisbon", first)).rejects.toMatchObject({ code: "invalid" });
+    await expect(
+      service.respondToRequest({ spaceId: "lisbon", selection: first, requestId: "any", response: { kind: "text", text: "x" } }),
+    ).rejects.toMatchObject({ code: "invalid" });
+    // An action that names no opening at all, as an IPC caller could send, is refused too.
+    await expect(
+      service.send({ spaceId: "lisbon", selection: undefined as unknown as string, text: "none", attachments: [] }),
+    ).rejects.toMatchObject({ code: "invalid" });
+    await expect(service.stop("lisbon", null as unknown as string)).rejects.toMatchObject({ code: "invalid" });
+    expect(engine.commands.slice(before).map((command) => command["type"])).toEqual([]);
     // Selecting the same Space again doesn't revive what the earlier selection held.
-    await expect(service.send({ spaceId: "lisbon", text: "with file", attachments: [attachment] })).rejects.toMatchObject({ code: "invalid" });
+    await expect(service.send({ spaceId: "lisbon", selection: again, text: "with file", attachments: [attachment] })).rejects.toMatchObject({ code: "invalid" });
     // A download belongs to the conversation that shows it.
     const shown = (await service.snapshot()).conversation?.messages[0]?.attachments[0];
     expect(shown?.name).toBe("shown.txt");
@@ -793,7 +810,7 @@ describe("the engine service", () => {
     await waitFor(async () => expect((await service.snapshot()).connection.state).toBe("connected"));
     expect((await service.snapshot()).selectedSpaceId).toBeUndefined();
     expect(events.filter((event) => event.type === "selection").at(-1)).toEqual({ type: "selection", spaceId: null });
-    await expect(service.send({ spaceId: "lisbon", text: "hi", attachments: [] })).rejects.toBeDefined();
+    await expect(service.send({ spaceId: "lisbon", selection: "none", text: "hi", attachments: [] })).rejects.toBeDefined();
     await service.disconnect();
   });
 
@@ -885,10 +902,11 @@ describe("the engine service", () => {
     const engine = new ScriptedEngine();
     engine.shells = [engine.shell("main", "Pip"), engine.shell("fresh", "New thread")];
     const { service } = await connected(engine);
-    await service.selectSpace("fresh");
+    const { selection } = (await service.selectSpace("fresh"))!;
     const attachment = await service.uploadAttachment({ spaceId: "fresh", name: "notes.txt", mimeType: "text/plain", data: new Uint8Array([1, 2]) });
     await service.send({
       spaceId: "fresh",
+      selection,
       text: "  Plan the\nKyoto trip ",
       attachments: [attachment],
       model: { id: "m", providerInstanceId: "codex", providerName: "Codex", modelId: "gpt", label: "GPT" },
@@ -903,7 +921,7 @@ describe("the engine service", () => {
       modelSelection: { instanceId: "codex", model: "gpt" },
     });
     // A sent upload is spent.
-    await expect(service.send({ spaceId: "fresh", text: "again", attachments: [attachment] })).rejects.toMatchObject({ code: "invalid" });
+    await expect(service.send({ spaceId: "fresh", selection, text: "again", attachments: [attachment] })).rejects.toMatchObject({ code: "invalid" });
   });
 
   test("the Main Space can't be archived, and limits are checked before anything is sent", async () => {
@@ -956,20 +974,46 @@ describe("the engine service", () => {
     const opened = await service.selectSpace("lisbon");
     expect(opened?.pendingRequests.map((request) => request.kind)).toEqual(["approval", "question"]);
     expect(opened?.isWorking).toBe(true);
+    const selection = opened!.selection;
     await expect(
-      service.respondToRequest({ spaceId: "lisbon", requestId: "approval", response: { kind: "choice", choiceId: "accept" } }),
+      service.respondToRequest({ spaceId: "lisbon", selection, requestId: "approval", response: { kind: "choice", choiceId: "accept" } }),
     ).rejects.toMatchObject({ code: "invalid" });
-    await service.respondToRequest({ spaceId: "lisbon", requestId: "approval", response: { kind: "choice", choiceId: "acceptForSession" } });
-    await service.respondToRequest({ spaceId: "lisbon", requestId: "question", response: { kind: "text", text: "Friday" } });
+    await service.respondToRequest({ spaceId: "lisbon", selection, requestId: "approval", response: { kind: "choice", choiceId: "acceptForSession" } });
+    await service.respondToRequest({ spaceId: "lisbon", selection, requestId: "question", response: { kind: "text", text: "Friday" } });
     await expect(
-      service.respondToRequest({ spaceId: "lisbon", requestId: "gone", response: { kind: "text", text: "x" } }),
+      service.respondToRequest({ spaceId: "lisbon", selection, requestId: "gone", response: { kind: "text", text: "x" } }),
     ).rejects.toMatchObject({ code: "notFound" });
     expect(engine.commands.filter((command) => command["type"] === "runtime-request.respond")).toMatchObject([
       { threadId: "lisbon", requestId: "approval", decision: "acceptForSession" },
       { threadId: "lisbon", requestId: "question", answers: { day: "fri" } },
     ]);
-    await service.stop("lisbon");
+    await service.stop("lisbon", selection);
     expect(engine.commands.at(-1)).toMatchObject({ type: "run.interrupt", threadId: "lisbon", runId: "run" });
+  });
+
+  test("refuses to answer a request whose ID shows twice (ADR 0015)", async () => {
+    const engine = new ScriptedEngine();
+    engine.projections.set("lisbon", {
+      runs: [{ id: "run", status: "waiting", ordinal: 1 }],
+      runtimeRequests: [
+        { id: "twice", kind: "command", status: "pending" },
+        { id: "twice", kind: "command", status: "pending" },
+      ],
+      turnItems: [{ id: "a", type: "approval_request", requestId: "twice", options: [{ decision: "accept", label: "Allow" }] }],
+    });
+    const { service } = await connected(engine);
+    const opened = await service.selectSpace("lisbon");
+    expect(opened?.pendingRequests.map((request) => request.id)).toEqual(["twice", "twice"]);
+    const before = engine.commands.length;
+    await expect(
+      service.respondToRequest({
+        spaceId: "lisbon",
+        selection: opened!.selection,
+        requestId: "twice",
+        response: { kind: "choice", choiceId: "accept" },
+      }),
+    ).rejects.toMatchObject({ code: "invalid" });
+    expect(engine.commands.slice(before)).toEqual([]);
   });
 
   test("follows the engine host: connects when it runs, and stops trying while it is down", async () => {

@@ -151,7 +151,7 @@ And the island, from above:
 \`\`\`
 `;
 
-export const richConversation: Conversation = {
+export const richConversation: Omit<Conversation, "selection"> = {
   spaceId: richSpaceId,
   messages: [
     {

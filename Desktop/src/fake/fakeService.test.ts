@@ -15,6 +15,13 @@ function record(service: FakeBottoService): BottoEvent[] {
   return events;
 }
 
+/** The open Space's selection, opening `spaceId` first unless it is already open, as a window would. */
+async function opened(service: FakeBottoService, spaceId: string): Promise<string> {
+  const snapshot = await service.snapshot();
+  if (snapshot.selectedSpaceId === spaceId && snapshot.conversation) return snapshot.conversation.selection;
+  return (await service.selectSpace(spaceId))?.selection ?? "";
+}
+
 async function rejection(promise: Promise<unknown>): Promise<BottoServiceError> {
   const error = await promise.then(
     () => undefined,
@@ -71,7 +78,7 @@ describe("FakeBottoService", () => {
       const service = new FakeBottoService({ now, replyDelayMs: 100 });
       await service.selectSpace(mainSpaceId);
       const events = record(service);
-      await service.send({ spaceId: mainSpaceId, text: "Hi there", attachments: [] });
+      await service.send({ spaceId: mainSpaceId, selection: await opened(service, mainSpaceId), text: "Hi there", attachments: [] });
       let { conversation, spaces } = await service.snapshot();
       expect(conversation?.isWorking).toBe(true);
       expect(conversation?.messages.at(-1)).toMatchObject({ role: "user", text: "Hi there" });
@@ -93,9 +100,9 @@ describe("FakeBottoService", () => {
     vi.useFakeTimers();
     try {
       const service = new FakeBottoService({ now, replyDelayMs: 100 });
-      await service.send({ spaceId: "thread-lisbon", text: "More ideas?", attachments: [] });
-      await service.send({ spaceId: "thread-taxes", text: "Any refunds?", attachments: [] });
-      await service.stop("thread-taxes");
+      await service.send({ spaceId: "thread-lisbon", selection: await opened(service, "thread-lisbon"), text: "More ideas?", attachments: [] });
+      await service.send({ spaceId: "thread-taxes", selection: await opened(service, "thread-taxes"), text: "Any refunds?", attachments: [] });
+      await service.stop("thread-taxes", await opened(service, "thread-taxes"));
       await vi.advanceTimersByTimeAsync(100);
       const { spaces } = await service.snapshot();
       expect(spaces.find((space) => space.id === "thread-lisbon")).toMatchObject({ status: "idle", preview: "You said: More ideas?" });
@@ -110,8 +117,8 @@ describe("FakeBottoService", () => {
     try {
       const service = new FakeBottoService({ now, replyDelayMs: 100 });
       await service.selectSpace(mainSpaceId);
-      await service.send({ spaceId: mainSpaceId, text: "First", attachments: [] });
-      await service.send({ spaceId: mainSpaceId, text: "Second", attachments: [] });
+      await service.send({ spaceId: mainSpaceId, selection: await opened(service, mainSpaceId), text: "First", attachments: [] });
+      await service.send({ spaceId: mainSpaceId, selection: await opened(service, mainSpaceId), text: "Second", attachments: [] });
       let { conversation } = await service.snapshot();
       expect(conversation?.queuedMessages.map((message) => message.text)).toEqual(["Second"]);
 
@@ -132,18 +139,18 @@ describe("FakeBottoService", () => {
 
   it("refuses to send to an archived Space", async () => {
     const service = new FakeBottoService({ now });
-    const error = await rejection(service.send({ spaceId: "thread-old", text: "Hello?", attachments: [] }));
+    const error = await rejection(service.send({ spaceId: "thread-old", selection: await opened(service, "thread-old"), text: "Hello?", attachments: [] }));
     expect(error.code).toBe("invalid");
   });
 
   it("names an untitled Space from its first message, whole characters only", async () => {
     const service = new FakeBottoService({ now });
     const created = await service.createSpace();
-    await service.send({ spaceId: created.id, text: "Plan a picnic\nfor Saturday", attachments: [] });
+    await service.send({ spaceId: created.id, selection: await opened(service, created.id), text: "Plan a picnic\nfor Saturday", attachments: [] });
     expect((await service.snapshot()).spaces.find((space) => space.id === created.id)?.title).toBe("Plan a picnic");
 
     const emoji = await service.createSpace();
-    await service.send({ spaceId: emoji.id, text: "🌱".repeat(45), attachments: [] });
+    await service.send({ spaceId: emoji.id, selection: await opened(service, emoji.id), text: "🌱".repeat(45), attachments: [] });
     expect((await service.snapshot()).spaces.find((space) => space.id === emoji.id)?.title).toBe("🌱".repeat(40));
   });
 
@@ -152,18 +159,18 @@ describe("FakeBottoService", () => {
     try {
       const service = new FakeBottoService({ now, replyDelayMs: 100 });
       await service.selectSpace(mainSpaceId);
-      await service.send({ spaceId: mainSpaceId, text: "Hi", attachments: [] });
+      await service.send({ spaceId: mainSpaceId, selection: await opened(service, mainSpaceId), text: "Hi", attachments: [] });
       await service.disconnect();
       const events = record(service);
       await vi.advanceTimersByTimeAsync(100);
       expect(events).toEqual([]);
 
       await service.connect();
-      // Only what changed while away comes through: the reply in the open Space and its Space row.
-      expect(events.map((event) => event.type)).toEqual(["connection", "spaces", "conversation"]);
-      const last = events.at(-1);
+      // What changed while away comes through, and the Space opens again, as on the engine.
+      expect(events.map((event) => event.type)).toEqual(["connection", "spaces", "selection", "conversation", "workflowRoutineActivity"]);
+      const last = events.findLast((event) => event.type === "conversation");
       expect(last?.type === "conversation" && last.conversation).toMatchObject({ isWorking: false });
-      await service.send({ spaceId: mainSpaceId, text: "Again", attachments: [] });
+      await service.send({ spaceId: mainSpaceId, selection: await opened(service, mainSpaceId), text: "Again", attachments: [] });
       await vi.advanceTimersByTimeAsync(100);
       const { conversation } = await service.snapshot();
       expect(conversation?.queuedMessages).toEqual([]);
@@ -178,7 +185,7 @@ describe("FakeBottoService", () => {
     try {
       const service = new FakeBottoService({ now, replyDelayMs: 100 });
       await service.selectSpace(mainSpaceId);
-      await service.send({ spaceId: mainSpaceId, text: "Hi", attachments: [] });
+      await service.send({ spaceId: mainSpaceId, selection: await opened(service, mainSpaceId), text: "Hi", attachments: [] });
       let window = await service.snapshot();
       service.subscribe((event) => {
         window = applyEvent(window, event);
@@ -222,8 +229,9 @@ describe("FakeBottoService", () => {
           const spaceId = pick([...spaceIds, "thread-missing"]);
           const actions: Record<string, () => unknown> = {
             select: () => service.selectSpace(pick([spaceId, null])),
-            send: () => service.send({ spaceId, text: pick(["Hi", "Again", ""]), attachments: [] }),
-            stop: () => service.stop(spaceId),
+            // As a window would, with the opening it shows.
+            send: () => service.send({ spaceId, selection: window.conversation?.selection ?? "", text: pick(["Hi", "Again", ""]), attachments: [] }),
+            stop: () => service.stop(spaceId, window.conversation?.selection ?? ""),
             archive: () => service.setSpaceArchived(spaceId, pick([true, false])),
             rename: () => service.renameSpace(spaceId, pick(["A", "B"])),
             read: () => service.markSpaceRead(spaceId),
@@ -231,7 +239,12 @@ describe("FakeBottoService", () => {
             routine: () => service.createRoutine({ name: "R", prompt: "P", schedule: { hour: 1, minute: 0, days: [1] } }),
             reply: () => service.receiveReply(spaceId, "Ping"),
             answer: () =>
-              service.respondToRequest({ spaceId, requestId: "request-trays", response: { kind: "choice", choiceId: "accept" } }),
+              service.respondToRequest({
+                spaceId,
+                selection: window.conversation?.selection ?? "",
+                requestId: "request-trays",
+                response: { kind: "choice", choiceId: "accept" },
+              }),
             disconnect: () => service.disconnect(),
             connect: () => service.connect(),
             control: () => service.setConnection({ state: pick(["connected", "disconnected", "connecting"] as const) }),
@@ -300,7 +313,12 @@ describe("FakeBottoService", () => {
 
   it("answers a pending request once", async () => {
     const service = new FakeBottoService({ now });
-    const input = { spaceId: "thread-garden", requestId: "request-trays", response: { kind: "choice", choiceId: "accept" } } as const;
+    const input = {
+      spaceId: "thread-garden",
+      selection: await opened(service, "thread-garden"),
+      requestId: "request-trays",
+      response: { kind: "choice", choiceId: "accept" },
+    } as const;
     await service.respondToRequest(input);
     const { spaces } = await service.snapshot();
     expect(spaces.find((space) => space.id === "thread-garden")?.status).toBe("idle");
@@ -404,11 +422,11 @@ describe("FakeBottoService", () => {
   it("fails the next call on request, as an uncertain send would", async () => {
     const service = new FakeBottoService({ now });
     service.failNext("send", { code: "uncertain", message: "The send may have gone through." });
-    const error = await rejection(service.send({ spaceId: mainSpaceId, text: "Hi", attachments: [] }));
+    const error = await rejection(service.send({ spaceId: mainSpaceId, selection: await opened(service, mainSpaceId), text: "Hi", attachments: [] }));
     expect(error.code).toBe("uncertain");
     const conversation = await service.selectSpace(mainSpaceId);
     expect(conversation?.messages.some((message) => message.text === "Hi")).toBe(false);
-    await service.send({ spaceId: mainSpaceId, text: "Hi", attachments: [] });
+    await service.send({ spaceId: mainSpaceId, selection: await opened(service, mainSpaceId), text: "Hi", attachments: [] });
   });
 
   it("never lets a caller change its state through a returned value", async () => {
@@ -450,7 +468,8 @@ describe("FakeBottoService Spaces on Home", () => {
     const lisbon = (await service.snapshot()).spaces.find((space) => space.id === "thread-lisbon");
     expect(lisbon).toMatchObject({ status: "waiting", isUnread: true, pendingRequests: [{ id: "request-day", kind: "question", title: "Which day?" }] });
 
-    await service.respondToRequest({ spaceId: "thread-garden", requestId: "request-trays", response: { kind: "choice", choiceId: "accept" } });
+    const selection = await opened(service, "thread-garden");
+    await service.respondToRequest({ spaceId: "thread-garden", selection, requestId: "request-trays", response: { kind: "choice", choiceId: "accept" } });
     expect(await garden()).toMatchObject({ status: "idle", pendingRequests: [] });
     const spaces = events.filter((event) => event.type === "spaces").at(-1);
     expect(spaces?.type === "spaces" && spaces.spaces.find((space) => space.id === "thread-garden")?.pendingRequests).toEqual([]);
@@ -528,7 +547,7 @@ describe("FakeBottoService engine", () => {
   it("ends running turns when the engine stops", async () => {
     const service = new FakeBottoService({ now, replyDelayMs: 10_000 });
     await service.selectSpace("thread-lisbon");
-    await service.send({ spaceId: "thread-lisbon", text: "One more idea?", attachments: [] });
+    await service.send({ spaceId: "thread-lisbon", selection: await opened(service, "thread-lisbon"), text: "One more idea?", attachments: [] });
     expect((await service.snapshot()).conversation?.isWorking).toBe(true);
     await service.stopEngine();
     await service.startEngine();
@@ -540,12 +559,65 @@ describe("FakeBottoService engine", () => {
   it("takes up queued messages when the engine comes back", async () => {
     const service = new FakeBottoService({ now, replyDelayMs: 10_000 });
     await service.selectSpace("thread-lisbon");
-    await service.send({ spaceId: "thread-lisbon", text: "First", attachments: [] });
-    await service.send({ spaceId: "thread-lisbon", text: "Second", attachments: [] });
+    await service.send({ spaceId: "thread-lisbon", selection: await opened(service, "thread-lisbon"), text: "First", attachments: [] });
+    await service.send({ spaceId: "thread-lisbon", selection: await opened(service, "thread-lisbon"), text: "Second", attachments: [] });
     await service.restartEngine();
     const conversation = (await service.snapshot()).conversation;
     expect(conversation?.isWorking).toBe(true);
     expect(conversation?.queuedMessages).toEqual([]);
     expect(conversation?.messages.at(-1)?.text).toBe("Second");
+  });
+
+  it("refuses an action taken on an earlier opening of the Space (W3-F11)", async () => {
+    const service = new FakeBottoService({ now });
+    const first = await opened(service, "thread-garden");
+    const lisbon = await opened(service, "thread-lisbon");
+    // ADR 0003 (W9-F4): a request in a Space that isn't selected can't be answered, even with the current opening.
+    expect(
+      (await rejection(service.respondToRequest({ spaceId: "thread-garden", selection: lisbon, requestId: "request-trays", response: { kind: "choice", choiceId: "accept" } }))).code,
+    ).toBe("invalid");
+    const again = await opened(service, "thread-garden");
+    expect(again).not.toBe(first);
+    const answer = { spaceId: "thread-garden", requestId: "request-trays", response: { kind: "choice", choiceId: "accept" } } as const;
+    expect((await rejection(service.respondToRequest({ ...answer, selection: first }))).code).toBe("invalid");
+    expect((await rejection(service.send({ spaceId: "thread-garden", selection: first, text: "Hi", attachments: [] }))).code).toBe("invalid");
+    expect((await rejection(service.stop("thread-garden", first))).code).toBe("invalid");
+    // Reconnecting opens the Space again too.
+    await service.disconnect();
+    await service.connect();
+    const reconnected = (await service.snapshot()).conversation?.selection;
+    expect(reconnected).not.toBe(again);
+    expect((await rejection(service.respondToRequest({ ...answer, selection: again }))).code).toBe("invalid");
+    await service.respondToRequest({ ...answer, selection: reconnected ?? "" });
+    expect((await service.snapshot()).conversation?.pendingRequests).toEqual([]);
+  });
+
+  it("loses an acknowledgment after the change happened, and logs every mutation", async () => {
+    const service = new FakeBottoService({ now, replyDelayMs: 10_000 });
+    const selection = await opened(service, mainSpaceId);
+    service.loseNextAck("send", { disconnect: true });
+    const error = await rejection(service.send({ spaceId: mainSpaceId, selection, text: "Book it", attachments: [] }));
+    expect(error.code).toBe("uncertain");
+    expect((await service.snapshot()).connection.state).toBe("disconnected");
+    await service.connect();
+    expect((await service.snapshot()).conversation?.messages.filter((message) => message.text === "Book it")).toHaveLength(1);
+    expect(service.mutationLog().filter((call) => call.method === "send")).toEqual([
+      { method: "send", args: [{ spaceId: mainSpaceId, selection, text: "Book it", attachments: [] }] },
+    ]);
+    expect(service.mutationLog().some((call) => call.method === "snapshot")).toBe(false);
+    service.reset();
+    expect(service.mutationLog()).toEqual([]);
+  });
+
+  it("asks in a Space, and refuses to answer a request whose ID shows twice (ADR 0015)", async () => {
+    const service = new FakeBottoService({ now });
+    const question = { id: "ask", kind: "question", title: "Which day?", detail: "", choices: [{ id: "fri", label: "Friday" }] } as const;
+    service.ask("thread-taxes", question);
+    expect((await service.snapshot()).spaces.find((space) => space.id === "thread-taxes")).toMatchObject({ status: "waiting", isUnread: true });
+    service.ask("thread-taxes", question);
+    const selection = await opened(service, "thread-taxes");
+    const answer = { spaceId: "thread-taxes", selection, requestId: "ask", response: { kind: "choice", choiceId: "fri" } } as const;
+    expect((await rejection(service.respondToRequest(answer))).code).toBe("invalid");
+    expect((await service.snapshot()).conversation?.pendingRequests).toHaveLength(2);
   });
 });

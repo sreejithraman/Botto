@@ -1,13 +1,28 @@
 /**
- * One Space's room, as the shell first ships it: its history and any request
- * waiting on the person. W10 (Conversation) adds the composer and live work.
+ * One Space's conversation: its history and live work, the composer, files
+ * dropped or picked, approvals and questions answered in place, and the
+ * Space's model. A send whose acknowledgment is lost is never sent again on
+ * its own (ADR 0005): the person checks, or sends it again themselves.
  */
-import type { ReactNode } from "react";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { Message } from "../../../../contract/model.ts";
-import { BotFace, Button, EmptyState, ErrorState, LoadingState, NeedsYouCard } from "../../../../ui/components/index.ts";
+import type { Conversation, Message, Space } from "../../../../contract/model.ts";
+import {
+  activityWords,
+  BotFace,
+  Button,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  NeedsYouCard,
+  Tag,
+  UncertainSendNotice,
+} from "../../../../ui/components/index.ts";
+import { Icon } from "../../../../ui/icons.tsx";
 import { home, type ScreenRoute, spaceTitle, useShell } from "../../../../ui/shell/index.ts";
 import { ReplyContent } from "../../slots/ReplyContent.tsx";
+import { SpaceComposer, useComposer } from "./SpaceComposer.tsx";
+import { repeatedRequestIds } from "./sending.ts";
 import "./space.css";
 
 export const spaceRoute: ScreenRoute = {
@@ -22,9 +37,14 @@ export const spaceRoute: ScreenRoute = {
 };
 
 function SpaceScreen(props: { readonly spaceId: string }): ReactNode {
-  const { snapshot, service, look, botName, go, opening } = useShell();
+  const { snapshot, look, botName, go, opening } = useShell();
   const space = snapshot.spaces.find((candidate) => candidate.id === props.spaceId);
-  const conversation = snapshot.conversation?.spaceId === props.spaceId ? snapshot.conversation : undefined;
+  const live = snapshot.conversation?.spaceId === props.spaceId ? snapshot.conversation : undefined;
+  // While the connection is down, and until the Space opens again, the last conversation stays readable
+  // and the draft stays put (App/Views/AGENTS.md). Its actions belong to that opening, so the host refuses them.
+  const lastSeen = useRef<Conversation>(undefined);
+  if (live) lastSeen.current = live;
+  const conversation = live ?? (opening.failure ? undefined : lastSeen.current);
 
   if (!space) {
     return (
@@ -53,42 +73,223 @@ function SpaceScreen(props: { readonly spaceId: string }): ReactNode {
     }
     return <LoadingState label={`Opening ${spaceTitle(space)}…`} fill />;
   }
+  return <Room space={space} conversation={conversation} live={conversation === live} />;
+}
+
+function Room(props: { readonly space: Space; readonly conversation: Conversation; readonly live: boolean }): ReactNode {
+  const { space, conversation, live: isLive } = props;
+  const { service, look, botName, activity, snapshot, opening } = useShell();
+  const composer = useComposer(space, conversation, isLive);
+  const connected = snapshot.connection.state === "connected";
+  // Connected but still showing the last-seen conversation: normally a moment while it reopens.
+  // If it lasts, the Space stopped following along, and the person can open it again.
+  const [stalled, setStalled] = useState(false);
+  // "Open again" goes away once the Space is live; keyboard focus moves to the composer instead of being lost.
+  const reopening = useRef(false);
+  useEffect(() => {
+    if (isLive && reopening.current) composer.field.current?.focus();
+    reopening.current = false;
+    setStalled(false);
+    if (!connected || isLive) return;
+    const timer = setTimeout(() => setStalled(true), 2000);
+    return () => clearTimeout(timer);
+  }, [connected, isLive]);
+  const room = useRef<HTMLDivElement>(null);
+  const stickToEnd = useStickToEnd(room, [
+    conversation.messages.length,
+    conversation.messages.at(-1)?.text.length,
+    conversation.queuedMessages.length,
+    conversation.pendingRequests.length,
+    conversation.isWorking,
+    composer.unconfirmed?.text,
+  ]);
+
+  const repeated = repeatedRequestIds(conversation.pendingRequests);
+  const live = activity(space.id);
+  const last = conversation.messages.at(-1);
+  const replying = conversation.isWorking && last?.role === "assistant";
+  const empty =
+    conversation.messages.length === 0 &&
+    conversation.queuedMessages.length === 0 &&
+    conversation.pendingRequests.length === 0 &&
+    !composer.unconfirmed &&
+    !conversation.isWorking;
 
   return (
-    <div className="room">
-      <ol className="room__messages" aria-label="Messages">
-        {conversation.messages.map((message) => (
-          <li key={message.id} className={`room__message room__message--${message.role}`}>
-            <MessageView message={message} face={<BotFace look={look} size={28} />} />
-          </li>
+    <div
+      ref={room}
+      className="room"
+      onDragEnter={composer.drag.enter}
+      onDragOver={composer.drag.over}
+      onDragLeave={composer.drag.leave}
+      onDrop={composer.drag.drop}
+    >
+      <div className="room__column">
+        {conversation.hasEarlierMessages && <p className="room__earlier">Earlier messages aren’t shown here.</p>}
+        {empty ? (
+          <EmptyState look={look} title={space.isMain ? `Say hi to ${botName}` : `What should ${botName} do here?`} compact>
+            <p>{space.isMain ? `This is your Main Space, where you and ${botName} catch up.` : `Nothing has been said in ${spaceTitle(space)} yet.`}</p>
+          </EmptyState>
+        ) : (
+          <ol className="room__messages" aria-label="Messages">
+            {conversation.messages.map((message, index) => (
+              <MessageView
+                key={`${message.id}-${index}`}
+                message={message}
+                // Botto's face starts each run of its messages.
+                face={conversation.messages[index - 1]?.role !== message.role || message.role === "user" ? <BotFace look={look} size={28} /> : undefined}
+                isStreaming={replying && message === last}
+              />
+            ))}
+            {conversation.queuedMessages.map((queued) => (
+              <li key={`queued-${queued.id}`} className="room__message room__message--user">
+                <div className="room__sent">
+                  <p className="room__bubble room__bubble--waiting">{queued.text}</p>
+                  <Tag>Waiting for this turn to finish</Tag>
+                </div>
+              </li>
+            ))}
+            {composer.unconfirmed && (
+              <li className="room__message room__message--user">
+                <div className="room__sent">
+                  <Files names={composer.unconfirmed.attachments.map((attachment) => attachment.name)} />
+                  {composer.unconfirmed.text && <p className="room__bubble room__bubble--unsure">{composer.unconfirmed.text}</p>}
+                  <Tag tone="unsure">We couldn’t confirm this sent</Tag>
+                </div>
+              </li>
+            )}
+            {conversation.isWorking && !replying && (
+              <li className="room__message room__live">
+                <BotFace look={look} size={28} activity={live} />
+                <Tag tone="working">
+                  <span role="status">
+                    {botName} is {activityWords(live) ?? "working"}
+                  </span>
+                </Tag>
+              </li>
+            )}
+          </ol>
+        )}
+        {composer.unconfirmed && (
+          <div className="room__notice">
+            <UncertainSendNotice look={look} botName={botName} checking={composer.checking} onCheck={composer.check} onSendAgain={composer.sendAgain} />
+            {composer.checkProblem && (
+              <p className="room__notice-problem" role="alert">
+                {composer.checkProblem}
+              </p>
+            )}
+          </div>
+        )}
+        {conversation.pendingRequests.map((request, index) => (
+          <NeedsYouCard
+            // Keyed by ID and which copy it is, so answering one card never remounts another.
+            key={`${request.id}#${conversation.pendingRequests.slice(0, index).filter((other) => other.id === request.id).length}`}
+            className="room__request"
+            request={request}
+            {...(repeated.has(request.id)
+              ? { withdrawn: `This request shows up more than once, so ${botName} can’t tell which one an answer is for.` }
+              : {})}
+            {...(isLive
+              ? {}
+              : { paused: connected ? "You can answer once this Space opens again." : `You can answer once ${botName} is connected again.` })}
+            onRespond={(response) =>
+              service.respondToRequest({ spaceId: space.id, selection: conversation.selection, requestId: request.id, response })
+            }
+          />
         ))}
-      </ol>
-      {conversation.messages.length === 0 && (
-        <EmptyState look={look} title={`What should ${botName} do here?`} compact>
-          <p>Nothing has been said in {spaceTitle(space)} yet.</p>
-        </EmptyState>
-      )}
-      {conversation.pendingRequests.map((request) => (
-        <NeedsYouCard
-          key={request.id}
-          className="room__request"
-          request={request}
-          onRespond={(response) => service.respondToRequest({ spaceId: space.id, requestId: request.id, response })}
-        />
-      ))}
+      </div>
+      <div className="room__dock">
+        {stalled && (
+          <div className="room__stalled" role="status">
+            <span>{spaceTitle(space)} isn’t following along right now.</span>
+            <Button
+              variant="soft"
+              size="small"
+              onClick={() => {
+                reopening.current = true;
+                opening.retry();
+              }}
+            >
+              Open again
+            </Button>
+          </div>
+        )}
+        <SpaceComposer composer={composer} onSent={stickToEnd} />
+      </div>
     </div>
   );
 }
 
-function MessageView(props: { readonly message: Message; readonly face: ReactNode }): ReactNode {
-  const { message, face } = props;
-  if (message.role === "user") return <p className="room__bubble">{message.text}</p>;
+function MessageView(props: { readonly message: Message; readonly face: ReactNode; readonly isStreaming: boolean }): ReactNode {
+  const { message, face, isStreaming } = props;
+  if (message.role === "user") {
+    return (
+      <li className="room__message room__message--user">
+        <div className="room__sent">
+          <Files names={message.attachments.map((attachment) => attachment.name)} />
+          {message.text && <p className="room__bubble">{message.text}</p>}
+        </div>
+      </li>
+    );
+  }
   return (
-    <div className="room__reply">
-      {face}
-      <div className="room__reply-body">
-        <ReplyContent message={message} isStreaming={false} />
+    <li className={`room__message room__message--bot${face ? "" : " room__message--more"}`}>
+      <div className="room__reply">
+        {face ?? <span aria-hidden="true" />}
+        <div className="room__reply-body">
+          {message.role === "assistant" ? (
+            <ReplyContent message={message} isStreaming={isStreaming} />
+          ) : (
+            <p className={`room__aside room__aside--${message.role}`}>
+              {message.role === "tool" && <Icon name="sparkle" size={13} />}
+              <span>{message.role === "tool" && message.toolName ? `${message.toolName}: ${message.text}` : message.text}</span>
+            </p>
+          )}
+        </div>
       </div>
-    </div>
+    </li>
   );
+}
+
+function Files(props: { readonly names: readonly string[] }): ReactNode {
+  if (props.names.length === 0) return null;
+  return (
+    <ul className="room__files" aria-label="Attached files">
+      {props.names.map((name, index) => (
+        <li key={`${name}-${index}`} className="room__file">
+          <Icon name="file" size={13} />
+          <span>{name}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Keeps the newest message in view while the person is at the end of the
+ * conversation; someone reading further up stays where they are. Returns a
+ * function that jumps to the end, for after the person sends.
+ */
+function useStickToEnd(room: RefObject<HTMLDivElement | null>, changes: readonly unknown[]): () => void {
+  const atEnd = useRef(true);
+  const scroller = () => room.current?.closest("main") ?? undefined;
+  const toEnd = () => {
+    const main = scroller();
+    if (main) main.scrollTop = main.scrollHeight;
+    atEnd.current = true;
+  };
+  useEffect(() => {
+    const main = scroller();
+    if (!main) return;
+    const onScroll = () => {
+      atEnd.current = main.scrollHeight - main.scrollTop - main.clientHeight < 80;
+    };
+    main.addEventListener("scroll", onScroll, { passive: true });
+    return () => main.removeEventListener("scroll", onScroll);
+  }, []);
+  useLayoutEffect(() => {
+    if (atEnd.current) toEnd();
+    // Only what the conversation shows should move it.
+  }, changes);
+  return toEnd;
 }

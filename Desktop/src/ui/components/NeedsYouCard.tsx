@@ -20,6 +20,16 @@ export interface NeedsYouCardProps {
    * never retried on its own.
    */
   readonly onRespond: (response: RequestResponse) => Promise<void>;
+  /**
+   * Why this request can't be answered here, such as an ID that shows more than
+   * once (ADR 0015). The card shows the request with its answers withdrawn.
+   */
+  readonly withdrawn?: string;
+  /**
+   * Why it can't be answered just now, such as a lost connection. The answers
+   * stay in view but can't be sent; a written answer can still be typed.
+   */
+  readonly paused?: string;
   /** Opens the Space it was asked in, for requests the card can't answer. */
   readonly onOpen?: () => void;
   readonly headingLevel?: 2 | 3;
@@ -27,7 +37,7 @@ export interface NeedsYouCardProps {
 }
 
 export function NeedsYouCard(props: NeedsYouCardProps): ReactNode {
-  const { request, where, when, onRespond, onOpen, headingLevel = 3, className } = props;
+  const { request, where, when, onRespond, withdrawn, paused, onOpen, headingLevel = 3, className } = props;
   const titleId = useId();
   const [pending, setPending] = useState<string>();
   // After an answer goes through, the card stays closed until the request leaves.
@@ -54,7 +64,7 @@ export function NeedsYouCard(props: NeedsYouCardProps): ReactNode {
 
   /** True when the answer went through. */
   const respond = async (key: string, response: RequestResponse): Promise<boolean> => {
-    if (pending || answered) return false;
+    if (pending || answered || paused) return false;
     const active = document.activeElement;
     pressed.current = active instanceof HTMLElement && card.current?.contains(active) ? active : null;
     setPending(key);
@@ -66,7 +76,9 @@ export function NeedsYouCard(props: NeedsYouCardProps): ReactNode {
     } catch (error) {
       setFailure(
         (error as { code?: string }).code === "uncertain"
-          ? "Your answer may not have arrived. Open the Space to check before answering again."
+          ? where
+            ? "Your answer may not have arrived. Open the Space to check before answering again."
+            : "Your answer may not have arrived. Check the conversation before answering again."
           : "That answer didn’t go through. Try again.",
       );
       return false;
@@ -93,7 +105,9 @@ export function NeedsYouCard(props: NeedsYouCardProps): ReactNode {
         ) : (
           <p className="b-needs__detail">{request.detail}</p>
         ))}
-      {request.kind === "unsupported" ? (
+      {withdrawn ? (
+        <p className="b-needs__detail b-needs__withdrawn">{withdrawn}</p>
+      ) : request.kind === "unsupported" ? (
         onOpen ? (
           <div className="b-needs__answers">
             <Button variant="answer" trailingIcon="arrowUpRight" onClick={onOpen}>
@@ -111,7 +125,7 @@ export function NeedsYouCard(props: NeedsYouCardProps): ReactNode {
               variant="answer"
               trailingIcon="arrowUpRight"
               busy={pending === choice.id}
-              disabled={pending !== undefined || answered}
+              disabled={pending !== undefined || answered || Boolean(paused)}
               onClick={() => void respond(choice.id, { kind: "choice", choiceId: choice.id })}
             >
               {choice.label}
@@ -140,12 +154,13 @@ export function NeedsYouCard(props: NeedsYouCardProps): ReactNode {
                 label="Send answer"
                 variant="action"
                 busy={pending === "text"}
-                disabled={!answer.trim() || pending !== undefined || answered}
+                disabled={!answer.trim() || pending !== undefined || answered || Boolean(paused)}
               />
             </form>
           )}
         </div>
       )}
+      {paused && !answered && !withdrawn && request.kind !== "unsupported" && <p className="b-needs__detail b-needs__paused">{paused}</p>}
       {answered && (
         <p ref={sent} className="b-needs__sent" role="status" tabIndex={-1}>
           Answer sent.
