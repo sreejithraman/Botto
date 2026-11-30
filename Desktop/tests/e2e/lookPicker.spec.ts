@@ -12,13 +12,10 @@ interface BotFile {
   readonly avatar?: Record<string, unknown>;
 }
 
-/** Tabs to an enabled control, waiting if the previous save is still running. */
+/** Presses Tab until `target` has focus, as a person would. */
 async function tabTo(page: Page, target: Locator, limit = 60): Promise<void> {
   for (let i = 0; i < limit; i++) {
-    if (await target.evaluate((element) => element === document.activeElement)) {
-      await expect(target).toBeEnabled();
-      return;
-    }
+    if (await target.evaluate((element) => element === document.activeElement)) return;
     await page.keyboard.press("Tab");
   }
   throw new Error("Tab never reached the control.");
@@ -65,7 +62,8 @@ test("picks a shape, colour and texture, surprises, and saves look v2 from the k
   await page.keyboard.press("End");
   await expect(page.getByRole("radio", { name: /^Pink/ })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect.poll(async () => (await botFile(app)).look?.["color"]).toBe("#ec4899");
+  await expect(status).toHaveText("Saved.");
+  expect((await botFile(app)).look?.["color"]).toBe("#ec4899");
 
   // Texture: from Fluffy, two right is Sticker.
   await tabIntoGroup(page, "Texture");
@@ -73,7 +71,7 @@ test("picks a shape, colour and texture, surprises, and saves look v2 from the k
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("radio", { name: "Sticker" })).toBeFocused();
   await page.keyboard.press("Space");
-  await expect.poll(async () => (await botFile(app)).look?.["texture"]).toBe("sticker");
+  await expect(status).toHaveText("Saved.");
   file = await botFile(app);
   expect(file.look).toMatchObject({ shape: "cat", color: "#ec4899", texture: "sticker", origin: "chosen" });
   expectMirror(file);
@@ -85,10 +83,10 @@ test("picks a shape, colour and texture, surprises, and saves look v2 from the k
   await expect(page.getByRole("button", { name: "Keep colour" })).toHaveAttribute("aria-pressed", "true");
   await tabTo(page, page.getByRole("button", { name: "Surprise me" }));
   await page.keyboard.press("Enter");
-  await expect.poll(async () => (await botFile(app)).look?.["origin"]).toBe("random");
+  await expect(status).toHaveText("Saved.");
   file = await botFile(app);
   expect(file.look?.["shape"]).not.toBe("cat");
-  expect(file.look?.["color"]).toBe("#ec4899");
+  expect(file.look).toMatchObject({ color: "#ec4899", origin: "random" });
   expectMirror(file);
   const rolled = file.look;
 
@@ -98,11 +96,13 @@ test("picks a shape, colour and texture, surprises, and saves look v2 from the k
   // The earlier look is one Tab away; going back saves it again.
   await tabTo(page, page.getByRole("button", { name: "Surprise me" }));
   await page.keyboard.press("Enter");
-  await expect.poll(async () => (await botFile(app)).look?.["shape"]).not.toBe(rolled?.["shape"]);
+  await expect(status).toHaveText("Saved.");
+  expect((await botFile(app)).look?.["shape"]).not.toBe(rolled?.["shape"]);
   const back = page.getByRole("group", { name: "Earlier" }).getByRole("button").first();
   await tabTo(page, back);
   await page.keyboard.press("Enter");
-  await expect.poll(async () => (await botFile(app)).look?.["shape"]).toBe(rolled?.["shape"]);
+  await expect(status).toHaveText("Saved.");
+  expect((await botFile(app)).look?.["shape"]).toBe(rolled?.["shape"]);
 
   // A reload reads the saved look back.
   await page.reload();
