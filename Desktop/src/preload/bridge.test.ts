@@ -15,7 +15,7 @@ const electron = vi.hoisted(() => ({
 
 vi.mock("electron", () => ({
   contextBridge: { exposeInMainWorld: (key: string, value: unknown) => electron.exposed.set(key, value) },
-  ipcRenderer: { invoke: electron.invoke, on: vi.fn(), removeListener: vi.fn() },
+  ipcRenderer: { invoke: electron.invoke, on: vi.fn(), removeListener: vi.fn(), send: vi.fn() },
 }));
 
 describe("the preload bridge", () => {
