@@ -70,9 +70,11 @@ function SpaceScreen(props: { readonly spaceId: string }): ReactNode {
   }, [missing, connected]);
   // The host closes a Space that leaves the list (ADR 0015); once it's back, it opens again here.
   const wasMissing = useRef(false);
+  if (missing) wasMissing.current = true;
+  // An open that failed while it was away belongs to that absence, not to this Space now.
+  const holding = wasMissing.current;
   useEffect(() => {
-    if (missing) wasMissing.current = true;
-    else if (wasMissing.current && connected) {
+    if (!missing && wasMissing.current && connected) {
       wasMissing.current = false;
       opening.retry();
     }
@@ -84,7 +86,8 @@ function SpaceScreen(props: { readonly spaceId: string }): ReactNode {
   const lastSeen = useRef<Conversation>(undefined);
   if (live) lastSeen.current = live;
   // A Space off the list can't open; until the hold ends, that isn't a failure to show.
-  const conversation = live ?? (opening.failure && !missing ? undefined : lastSeen.current);
+  const failure = holding ? undefined : opening.failure;
+  const conversation = live ?? (failure ? undefined : lastSeen.current);
 
   if (!space) {
     return (
@@ -94,7 +97,7 @@ function SpaceScreen(props: { readonly spaceId: string }): ReactNode {
     );
   }
   if (!conversation) {
-    if (opening.failure) {
+    if (failure) {
       const offline = snapshot.connection.state !== "connected";
       return (
         <ErrorState
@@ -106,7 +109,7 @@ function SpaceScreen(props: { readonly spaceId: string }): ReactNode {
             </Button>
           }
         >
-          <p>{opening.failure}</p>
+          <p>{failure}</p>
           {offline && <p>It can open again once {botName} is connected.</p>}
         </ErrorState>
       );
@@ -156,6 +159,10 @@ function Room(props: {
     return () => clearTimeout(timer);
   }, [connected, isLive, held]);
   const room = useRef<HTMLDivElement>(null);
+  // A held room can't be used, so a sheet open in it would trap the whole window; close it, as the shell does.
+  useEffect(() => {
+    if (held) room.current?.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach((dialog) => dialog.close());
+  }, [held]);
   /** Where keyboard focus goes when nothing else should take it: the composer, or Unarchive. */
   function dockControl(): HTMLElement | null {
     return composer.field.current ?? room.current?.querySelector<HTMLElement>(".room__archived button") ?? null;
@@ -207,8 +214,8 @@ function Room(props: {
       className="room"
       // Shown as last seen while it's off the list: readable, but nothing in it can be used or sent.
       inert={held}
-      // An archived Space takes no files until it's unarchived.
-      {...(archived
+      // An archived Space takes no files until it's unarchived, and a held one none at all.
+      {...(archived || held
         ? {}
         : { onDragEnter: composer.drag.enter, onDragOver: composer.drag.over, onDragLeave: composer.drag.leave, onDrop: composer.drag.drop })}
     >

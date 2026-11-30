@@ -226,3 +226,35 @@ test("Home's Needs you withdraws the answers of a request whose ID shows twice, 
   await expect(cards.first()).toBeFocused();
   expect(await answers(app)).toEqual([expect.objectContaining({ requestId: "rename" })]);
 });
+
+test("a Space off the list for a moment closes its open sheet, and an open that failed meanwhile doesn't keep it shut", async ({ app, page }) => {
+  const card = await openGarden(app, page);
+  await tabTo(page, card.getByRole("button", { name: "Always allow in this folder" }));
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alertdialog", { name: "Allow future actions?" })).toBeVisible();
+  // Anything that says the Space didn't open counts, however briefly.
+  await page.evaluate(() => {
+    const seen = window as unknown as { didntOpen?: boolean };
+    new MutationObserver(() => {
+      if (document.body.textContent?.includes("didn’t open")) seen.didntOpen = true;
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+
+  // Off the list, the room is held as last seen, and a sheet open in it closes rather than trapping the window.
+  await withFake(app, (fake) => fake.setSpaceAway("thread-garden", true));
+  // An inert dialog leaves the accessibility tree whether or not it closed, so look at the element,
+  // and well within the two seconds after which a Space that stays away is gone anyway.
+  await expect(page.locator("dialog[open]")).toHaveCount(0, { timeout: 1_000 });
+  // A reconnect meanwhile tries to open it again, which fails while it's away.
+  await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
+  await withFake(app, (fake) => fake.setConnection({ state: "connected" }));
+  await page.waitForTimeout(300);
+
+  // Back on the list, it opens again: no error, and the keyboard is back in the composer.
+  await withFake(app, (fake) => fake.setSpaceAway("thread-garden", false));
+  const room = page.getByRole("main", { name: "Garden plan" });
+  await expect(room.getByRole("textbox", { name: "Message Pip" })).toBeFocused();
+  await expect(card.getByRole("button", { name: "Always allow in this folder" })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { didntOpen?: boolean }).didntOpen ?? false)).toBe(false);
+  expect(await answers(app)).toEqual([]);
+});

@@ -783,6 +783,7 @@ export class FakeBottoService implements BottoService, FakeControls {
   }): Promise<Attachment> {
     this.begin("uploadAttachment");
     this.space(input.spaceId);
+    this.listed(input.spaceId);
     const limit = imageTypes.has(input.mimeType.toLowerCase()) ? imageBytes : fileBytes;
     if (input.data.byteLength > limit) throw invalid(`${input.name} is too large to attach.`);
     const path = `uploads/${this.makeID("file")}/${input.name}`;
