@@ -97,7 +97,10 @@ test("HTML runs in the isolated preview, from a file and from a fence", { tag: "
   const board = await previewFrom(app, () => reply.getByRole("button", { name: "Preview mood-board.html" }).click());
   await expect(board.locator(".viewer__note")).toContainText("can’t reach the internet or your Mac");
   const frame = board.frameLocator("iframe.viewer__frame");
-  await frame.getByRole("button", { name: "Oak island" }).click();
+  const oak = frame.getByRole("button", { name: "Oak island" });
+  // The preview script sets aria-pressed when it attaches the click handler.
+  await expect(oak).toHaveAttribute("aria-pressed", "false");
+  await oak.click();
   await expect(frame.locator("#pick")).toHaveText("You picked: Oak island.");
   await inBothSchemes(board, async (scheme) => {
     await board.screenshot({ path: testInfo.outputPath(`preview-html-${scheme}.png`) });
