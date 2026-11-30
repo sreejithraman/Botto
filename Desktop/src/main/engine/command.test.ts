@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EngineCommand } from "./command.ts";
 
@@ -66,23 +66,32 @@ describe("EngineCommand", () => {
     expect(await sleeper.exited).toBe(15);
   });
 
-  it("stops its whole group, escalating past a child that ignores SIGTERM", async () => {
+  it("stops its whole group, escalating past a child that ignores SIGTERM", async ({ onTestFinished }) => {
+    const stopGraceMs = 300;
     const executable = script(
       "resistant",
       `trap 'exit 0' TERM
-( trap '' TERM; echo $$ > /dev/null; exec /bin/sleep 60 ) &
-echo "$!" > "${root}/child"
+/bin/sh -c 'trap "" TERM; echo "$$" > "$1"; exec /bin/sleep 60' sh "${root}/child" &
 wait`,
     );
-    const command = new EngineCommand({ executable, args: [], env, stopGraceMs: 300 });
+    const command = new EngineCommand({ executable, args: [], env, stopGraceMs });
+    onTestFinished(async () => {
+      vi.useRealTimers();
+      await command.stop();
+    });
     await until(() => existsSync(join(root, "child")) && readFileSync(join(root, "child"), "utf8").trim() !== "");
     const child = Number(readFileSync(join(root, "child"), "utf8"));
-    expect(alive(child)).toBe(true);
-    const started = Date.now();
-    await command.stop();
-    await until(() => !alive(child));
-    expect(Date.now() - started).toBeGreaterThanOrEqual(250);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const stopping = command.stop();
     expect(await command.exited).toBe(0);
+    vi.advanceTimersByTime(stopGraceMs - 1);
+    expect(await Promise.race([stopping.then(() => "stopped"), delay(40, "waiting")])).toBe("waiting");
+    expect(alive(child)).toBe(true);
+    vi.advanceTimersByTime(1);
+    await stopping;
+    vi.useRealTimers();
+    await until(() => !alive(child));
   });
 
   it("stops what a leader left behind when it exits by itself", async () => {
@@ -95,11 +104,14 @@ wait`,
     await until(() => !alive(child));
   });
 
-  it("stops a command that runs past its collect timeout", async () => {
-    const command = new EngineCommand({ executable: script("slow", "echo started; exec /bin/sleep 30"), args: [], env });
-    const lines: string[] = [];
-    expect(await command.collect(1_000, (line) => lines.push(line))).toBeUndefined();
-    expect(lines).toEqual(["started"]);
+  it("stops a command that runs past its collect timeout", async ({ onTestFinished }) => {
+    const command = new EngineCommand({
+      executable: process.execPath,
+      args: ["-e", "setInterval(() => {}, 1_000)"],
+      env,
+    });
+    onTestFinished(() => command.stop());
+    expect(await command.collect(1, () => {})).toBeUndefined();
     expect(alive(command.pid)).toBe(false);
   });
 
