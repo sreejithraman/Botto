@@ -192,3 +192,28 @@ test("Home's Needs you confirms an always choice answered in place", async ({ ap
     }),
   ]);
 });
+
+test("Home's Needs you withdraws the answers of a request whose ID shows twice, as the Space does", async ({ app, page }, testInfo) => {
+  const twice: PendingRequest = { ...always, id: "twice", title: "Delete old drafts in Tax documents" };
+  await withFake(app, (fake, request) => {
+    fake.ask("thread-taxes", request);
+    fake.ask("thread-taxes", request);
+  }, twice);
+  const needs = page.getByRole("main", { name: "Home" }).getByRole("region", { name: "Needs you" });
+  const cards = needs.getByRole("article", { name: twice.title });
+  await expect(cards).toHaveCount(2);
+
+  // Answer here opens the Space in place; both copies then show what they ask, with no answers.
+  await tabTo(page, cards.first().getByRole("button", { name: `Answer here: ${twice.title}, in Tax documents` }));
+  await page.keyboard.press("Enter");
+  await expect(cards).toHaveCount(2);
+  // Its Answer here is gone, so focus goes to the card that says why.
+  await expect(cards.first()).toBeFocused();
+  for (const card of await cards.all()) {
+    await expect(card).toContainText("This request shows up more than once, so Pip can’t tell which one an answer is for.");
+    await expect(card.getByRole("group", { name: "Answers" })).toHaveCount(0);
+  }
+  await cards.first().scrollIntoViewIfNeeded();
+  await shoot(page, testInfo, "home-request-twice");
+  expect(await answers(app)).toEqual([]);
+});

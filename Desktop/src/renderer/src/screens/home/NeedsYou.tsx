@@ -10,12 +10,16 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { Space } from "../../../../contract/model.ts";
 import { Button, NeedsYouCard, Section, useToast } from "../../../../ui/components/index.ts";
 import { spacePlace, spaceTitle, useShell } from "../../../../ui/shell/index.ts";
+import { repeatedRequestIds } from "../space/sending.ts";
 import { type NeedsYouItem, shortTime } from "../spaces/order.ts";
 
 export function NeedsYou(props: { readonly items: readonly NeedsYouItem[]; readonly now: Date }): ReactNode {
   const { items, now } = props;
-  const { service, go, botName } = useShell();
+  const { service, go, botName, snapshot } = useShell();
   const toast = useToast();
+  // As in the Space (ADR 0015): the same ID twice can't say which one an answer is for.
+  const repeated = repeatedRequestIds(snapshot.conversation?.pendingRequests ?? []);
+  const keys = itemKeys(items);
   // A request opened with "Answer here": its first answer takes focus once its choices arrive.
   const [focusing, setFocusing] = useState<string>();
   // The latest "Answer here": opening another Space instead supersedes it, and its failure says nothing.
@@ -27,7 +31,7 @@ export function NeedsYou(props: { readonly items: readonly NeedsYouItem[]; reado
   const answering = useRef<{ readonly key: string; readonly index: number } | undefined>(undefined);
   useEffect(() => {
     const card = answering.current;
-    if (!card || items.some((item) => itemKey(item) === card.key)) return;
+    if (!card || itemKeys(items).includes(card.key)) return;
     answering.current = undefined;
     if (!focusIsFree()) return;
     const cards = list.current?.querySelectorAll<HTMLElement>(":scope > div") ?? [];
@@ -38,7 +42,15 @@ export function NeedsYou(props: { readonly items: readonly NeedsYouItem[]; reado
     if (!focusing) return;
     const card = list.current?.querySelector(`[data-request="${CSS.escape(focusing)}"][data-full]`);
     const first = card?.querySelector<HTMLElement>(".b-needs__answers button:not([disabled]), .b-needs__answers input");
-    if (first) {
+    if (card && !first) {
+      // Opened, but it can't be answered here, such as a request whose ID shows twice: focus goes to the card that says why.
+      const article = card.querySelector<HTMLElement>("article");
+      if (article && focusIsFree()) {
+        article.tabIndex = -1;
+        article.focus();
+      }
+      setFocusing(undefined);
+    } else if (first) {
       // Only if the person hasn't gone elsewhere meanwhile, a sibling card included (W9-F10).
       if (focusIsFree()) first.focus();
       setFocusing(undefined);
@@ -59,17 +71,20 @@ export function NeedsYou(props: { readonly items: readonly NeedsYouItem[]; reado
             switch (item.kind) {
               case "request":
                 return (
-                  <div key={itemKey(item)} data-request={item.request.id} data-full="">
+                  <div key={keys[index]} data-request={item.request.id} data-full="">
                     <NeedsYouCard
                       request={item.request}
                       access={`${item.space.id}/${item.selection}`}
+                      {...(repeated.has(item.request.id)
+                        ? { withdrawn: `This request shows up more than once, so ${botName} can’t tell which one an answer is for.` }
+                        : {})}
                       where={spaceTitle(item.space)}
                       when={shortTime(
                         item.space.pendingRequests.find((summary) => summary.id === item.request.id)?.createdAt ?? item.space.updatedAt,
                         now,
                       )}
                       onRespond={async (response) => {
-                        const key = itemKey(item);
+                        const key = keys[index] ?? itemKey(item);
                         answering.current = { key, index };
                         try {
                           await service.respondToRequest({
@@ -91,7 +106,7 @@ export function NeedsYou(props: { readonly items: readonly NeedsYouItem[]; reado
                 );
               case "summary":
                 return (
-                  <div key={itemKey(item)} data-request={item.summary.id}>
+                  <div key={keys[index]} data-request={item.summary.id}>
                     <WaitingCard
                       space={item.space}
                       title={item.summary.title}
@@ -115,7 +130,7 @@ export function NeedsYou(props: { readonly items: readonly NeedsYouItem[]; reado
                 );
               case "waiting":
                 return (
-                  <div key={itemKey(item)}>
+                  <div key={keys[index]}>
                     <WaitingCard
                       space={item.space}
                       title={`${spaceTitle(item.space)} is waiting on you`}
@@ -145,6 +160,17 @@ function requestId(item: NeedsYouItem): string | undefined {
 /** One card per request, whether Home knows it in full or by name. */
 function itemKey(item: NeedsYouItem): string {
   return `${item.space.id}/${requestId(item) ?? "waiting"}`;
+}
+
+/** Each card's key: a request whose ID shows again gets its copy number, so no two cards share one. */
+function itemKeys(items: readonly NeedsYouItem[]): string[] {
+  const seen = new Map<string, number>();
+  return items.map((item) => {
+    const key = itemKey(item);
+    const copy = seen.get(key) ?? 0;
+    seen.set(key, copy + 1);
+    return copy === 0 ? key : `${key}#${copy}`;
+  });
 }
 
 /** A request Home knows only by name: open its choices here, or go to its Space. */
