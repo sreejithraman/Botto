@@ -80,14 +80,16 @@ struct BotAvatarMotion: View {
             guard !Task.isCancelled, request == materialRequest else { return }
             materialStill = image
         }
-        .task(id: presentation) {
+        .task(id: MaterialClock(presentation: presentation, isMaterial: texture.isMaterial, still: still)) {
             materialClock = .now
-            guard texture.isMaterial, presentation.activity == .finished else { return }
-            let remaining = BotAvatarActivityStyle.finishedDuration - Date.now.timeIntervalSince(presentation.enteredAt)
+            guard texture.isMaterial, !still, presentation.activity == .finished else { return }
+            let rest = presentation.enteredAt.addingTimeInterval(BotAvatarActivityStyle.finishedDuration)
+            let remaining = rest.timeIntervalSinceNow
             if remaining > 0 {
                 do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
             }
-            materialClock = .now
+            // Never short of the rest time, even if the wall clock moved during the sleep.
+            materialClock = max(.now, rest)
         }
         .task(id: wantsLive) {
             live = wantsLive && BotAvatarLiveMaterialSlots.shared.claim(liveID)
@@ -157,6 +159,12 @@ struct BotAvatarMotion: View {
             BotAvatarCanvas(asset: asset, frame: frame, color: finish.body, eyeColor: finish.eyes, outline: finish.outline)
                 .botAvatarFinish(texture, color: color, size: size)
         }
+    }
+
+    private struct MaterialClock: Equatable {
+        let presentation: BotAvatarPresentation
+        let isMaterial: Bool
+        let still: Bool
     }
 
     private struct NativeClock: Equatable {

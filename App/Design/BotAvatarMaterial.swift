@@ -146,6 +146,7 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
     /// The still for `request`, or nil when it can't be drawn now (draw flat instead).
     func still(_ request: BotAvatarMaterialStill) async -> UIImage? {
         if let image = cached(request) { return image }
+        guard !Task.isCancelled else { return nil }
         let key = request.key
         if let failed = failedAt[key], ContinuousClock.now - failed < Self.retryAfter { return nil }
         let waiter = UUID()
@@ -175,7 +176,7 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
             guard waiting[key] != nil else { return nil }
             // A fresh renderer's first frame can outlast the timeout, so one retry comes at once.
             var image = await render(request)
-            if image == nil { image = await render(request) }
+            if image == nil, waiting[key] != nil { image = await render(request) }
             if let image {
                 failedAt[key] = nil
                 memory.setObject(image, forKey: key as NSString)
@@ -232,7 +233,10 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
     }
 
     private func renderer() async -> WKWebView? {
-        if let ready { return await ready.value }
+        if let ready {
+            let view = await ready.value
+            return view === web ? view : nil
+        }
         let task = Task { @MainActor () -> WKWebView? in
             guard let view = Self.makeWebView(live: false, delegate: self) else { return nil }
             navigated = false
@@ -255,7 +259,8 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
         let view = await task.value
         // Only the attempt still in charge cleans up; a reset may already have started another.
         if view == nil, ready == task { reset() }
-        return view
+        // A reset while this caller waited leaves the view detached; it must not be used.
+        return view === web ? view : nil
     }
 
     /// Takes the renderer out of the window; the next still starts a fresh one.
@@ -323,6 +328,14 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if webView === web { navigated = true }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if webView === web { reset() }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if webView === web { reset() }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -427,6 +440,8 @@ struct BotAvatarLiveMaterial: UIViewRepresentable {
                                                            arguments: [:], in: nil, contentWorld: BotAvatarMaterialRenderer.world) }
             web.navigationDelegate = nil
             web.stopLoading()
+            // A blank page ends the engine's page, so no pending script keeps the view alive.
+            web.loadHTMLString("", baseURL: nil)
         }
 
         private static func signature(_ input: [String: Any]) -> String {
@@ -468,9 +483,11 @@ struct BotAvatarLiveMaterial: UIViewRepresentable {
                     if Self.signature(input) != sent { update(input) }
                     // Shown once the engine has painted, so the face never blinks out while it loads.
                     let painted = try await webView.callAsyncJavaScript("""
-                        for (let i = 0; i < 60 && !document.querySelector('canvas')?.width; i++)
-                            await new Promise(requestAnimationFrame);
-                        return Boolean(document.querySelector('canvas')?.width);
+                        // Timers keep running offscreen, where animation frames pause.
+                        const end = performance.now() + 3000;
+                        while (window.bottoAvatar && !document.querySelector('canvas')?.width && performance.now() < end)
+                            await new Promise(resolve => setTimeout(resolve, 50));
+                        return Boolean(window.bottoAvatar && document.querySelector('canvas')?.width);
                         """, arguments: [:], in: nil, contentWorld: BotAvatarMaterialRenderer.world)
                     guard !destroyed else { return Self.tearDown(webView) }
                     if painted as? Bool == true { onReady() } else { fail() }
