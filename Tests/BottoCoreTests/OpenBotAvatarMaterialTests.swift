@@ -45,19 +45,24 @@ import WebKit
         let web = try await renderer()
         let matches = try await web.callAsyncJavaScript("""
             const copy = CanvasRenderingContext2D.prototype.drawImage;
-            let matches = false;
+            let matches = 0;
             CanvasRenderingContext2D.prototype.drawImage = function(source, ...args) {
-                if (this.canvas.width === 320 && source.parentElement) {
-                    const host = source.parentElement.getBoundingClientRect();
-                    const box = source.getBoundingClientRect();
-                    const expected = [box.left - host.left, box.top - host.top, box.width, box.height].map(n => n * 2);
-                    matches = expected.some((n, i) => n !== [0, 0, 320, 320][i]) &&
-                        args.length === 4 && args.every((n, i) => n === expected[i]);
+                if (this.canvas.width === 320 && source.style?.position === 'absolute') {
+                    const dpr = window.devicePixelRatio;
+                    const expected = [parseFloat(source.style.left) * dpr, parseFloat(source.style.top) * dpr,
+                                      source.width, source.height];
+                    const actual = args.length === 2 ? [...args, source.width, source.height] : args;
+                    const pixels = source.getContext('2d').getImageData(0, 0, source.width, source.height).data;
+                    if (expected.some((n, i) => n !== [0, 0, 320, 320][i]) &&
+                        actual.every((n, i) => n === expected[i]) &&
+                        pixels.some((byte, i) => i % 4 === 3 && byte > 0)) matches++;
                 }
                 return copy.call(this, source, ...args);
             };
-            const png = await BottoAvatarMaterial.render({definition, texture: 'fluffy', size: 160, scale: 2});
-            return matches && png.startsWith('iVBOR');
+            const renders = ['fluffy', 'glass'].map(texture =>
+                BottoAvatarMaterial.render({definition, texture, size: 160, scale: 2}));
+            const images = await Promise.all(renders);
+            return matches === 2 && images.every(png => png.startsWith('iVBOR'));
             """, contentWorld: .page)
         #expect(matches as? Bool == true)
     }

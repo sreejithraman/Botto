@@ -1,4 +1,5 @@
-import { customStates, stateOptions } from './states';
+import { generatedPath } from './generated-path';
+import { withStateFallback } from './states';
 import { avatarFrame, createAnimator, validateAvatar } from './upstream/index.js';
 import { preparedVolume } from './upstream/render.js';
 import { parsePath, flattenPath } from './upstream/path.js';
@@ -33,7 +34,7 @@ const answer = (work: () => unknown) => {
       errors: rejected ? error.errors : [String((error as Error).message ?? error)] });
   }
 };
-const pathValue = (d: string, evenOdd: boolean) => ({ commands: parsePath(d, false), evenOdd });
+const pathValue = (d: string, evenOdd: boolean) => ({ commands: evenOdd ? generatedPath(d) : parsePath(d, false), evenOdd });
 
 function eye(mark: any) {
   if (mark.shape === 'pill') return mark;
@@ -45,12 +46,7 @@ function eye(mark: any) {
 }
 
 function hotFrame(entry: any, options: any) {
-  let canonical;
-  try { canonical = avatarFrame(entry.def, stateOptions(options)); }
-  catch (error) {
-    if (!Object.prototype.hasOwnProperty.call(customStates, options.state)) throw error;
-    canonical = avatarFrame(entry.def, stateOptions(options, false));
-  }
+  const canonical = withStateFallback(options, resolved => avatarFrame(entry.def, resolved));
   const ids = new Map(canonical.paths.map((path) => [path.id, entry.ids.get(path.d)]));
   return {
     name: canonical.name, color: canonical.color, ink: canonical.ink, root: canonical.root,
@@ -121,7 +117,13 @@ export const frame = (raw: string, input: string) => answer(() => {
     const instanceKey = `${instanceID}|${asset.key}`;
     let animator = animators.get(instanceKey);
     if (!animator) { animator = createAnimator(); bounded(animators, instanceKey, animator, 128); }
-    const step = animator.step({ now, ...stateOptions(options), target: options.gaze ?? null, reducedMotion: options.reducedMotion });
+    const step = withStateFallback(options, (resolved, retry) => {
+      if (retry) {
+        animator.reset();
+        Object.assign(renderOptions, resolved);
+      }
+      return animator.step({ now, ...resolved, target: options.gaze ?? null, reducedMotion: options.reducedMotion });
+    });
     Object.assign(renderOptions, step, { stateAge: options.stateAge ?? step.stateAge });
   }
   return hotFrame(entry, renderOptions);

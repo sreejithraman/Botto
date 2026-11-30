@@ -31,3 +31,11 @@ export function stateOptions(options: any, useCustom = true) {
   const mood = options.mood ?? (options.motion === 'happy' || state === 'replying' ? 'happy' : 'neutral');
   return { ...options, state: (useCustom ? customStates[state] : undefined) ?? fallback[state] ?? state, mood };
 }
+
+export function withStateFallback<T>(options: any, draw: (resolved: any, retry: boolean) => T): T {
+  try { return draw(stateOptions(options), false); }
+  catch (error) {
+    if (!Object.prototype.hasOwnProperty.call(customStates, options.state)) throw error;
+    return draw({ ...stateOptions(options, false), motionBlend: undefined }, true);
+  }
+}

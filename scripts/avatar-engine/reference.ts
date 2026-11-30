@@ -2,6 +2,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { avatarFrame } from './upstream/render.js';
 import { validateAvatar } from './upstream/validate.js';
 import { parsePath } from './upstream/path.js';
+import { parsePath as parseGeneratedPath, PATH_LIMITS as generatedLimits } from './upstream/path.js?reference';
+generatedLimits.maxChars = Infinity;
+generatedLimits.maxSegments = Infinity;
+generatedLimits.maxSubpaths = Infinity;
 import { examples } from './upstream/examples.js';
 
 const directory = new URL('../../Tests/BottoCoreTests/Fixtures/OpenBotAvatar/', import.meta.url);
@@ -9,7 +13,7 @@ writeFileSync(new URL('official-examples.json', directory), JSON.stringify(examp
 const selected = ['cat', 'ghost', 'rocket', 'book'].map(id => JSON.parse(readFileSync(new URL(`${id}.json`, directory), 'utf8')));
 const cases = [];
 function referencePath(path: {d: string, evenOdd: boolean}) {
-  return { commands: parsePath(path.d, false), evenOdd: path.evenOdd };
+  return { commands: path.evenOdd ? parseGeneratedPath(path.d, false) : parsePath(path.d, false), evenOdd: path.evenOdd };
 }
 
 for (const definition of selected) for (const options of [
