@@ -378,6 +378,27 @@ describe("FakeBottoService", () => {
     expect((await service.snapshot()).spaces.find((candidate) => candidate.id === "thread-taxes")?.isUnread).toBe(false);
   });
 
+  it("keeps newer replies unread and refuses a visit from an earlier opening", async () => {
+    const spaceId = "thread-lisbon";
+    let time = new Date("2026-11-24T12:00:00Z").getTime();
+    const service = new FakeBottoService({ now: () => new Date(time) });
+    const open = await service.selectSpace(spaceId);
+    const unread = async () => (await service.snapshot()).spaces.find((space) => space.id === spaceId)?.isUnread;
+    service.receiveReply(spaceId, "The first reply.");
+    const shown = (await service.snapshot()).conversation!.visitMark!;
+    const visit = { spaceId, selection: open!.selection, through: shown };
+    time += 1000;
+    service.receiveReply(spaceId, "The later reply.");
+    const latest = (await service.snapshot()).conversation!.visitMark!;
+
+    await service.markSpaceReadThrough(visit);
+    expect(await unread()).toBe(true);
+    await service.markSpaceReadThrough({ ...visit, through: latest });
+    expect(await unread()).toBe(false);
+    await service.selectSpace(null);
+    await expect(service.markSpaceReadThrough(visit)).rejects.toMatchObject({ code: "invalid" });
+  });
+
   it("creates, renames, pins and archives Spaces", async () => {
     const service = new FakeBottoService({ now });
     const created = await service.createSpace();

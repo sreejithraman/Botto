@@ -51,7 +51,7 @@ const messageOf = (error: unknown): string => {
 export function useComposer(space: Space, conversation: Conversation, live: boolean, takesDrops: boolean) {
   const { service, snapshot, bot, botName } = useShell();
   // A provider that just started working brings its models.
-  const { becameReady } = useWindowProviders();
+  const { becameReady, canReadModels } = useWindowProviders();
   const spaceId = space.id;
   const connected = snapshot.connection.state === "connected";
   const draft = useSyncExternalStore(kept.subscribe, () => kept.draft(spaceId));
@@ -97,7 +97,7 @@ export function useComposer(space: Space, conversation: Conversation, live: bool
   }, [conversation, unconfirmed, live]);
 
   useEffect(() => {
-    if (!connected) return;
+    if (!canReadModels) return;
     let current = true;
     service.listModels().then(
       (list) => current && setModels(list),
@@ -106,7 +106,7 @@ export function useComposer(space: Space, conversation: Conversation, live: bool
     return () => {
       current = false;
     };
-  }, [connected, service, becameReady]);
+  }, [canReadModels, service, becameReady]);
 
   // An upload from an earlier opening of the Space (after a reconnect or a check) has to be attached again.
   const files = uploads.map((file): PendingFile =>

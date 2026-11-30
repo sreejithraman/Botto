@@ -228,6 +228,8 @@ class Session {
   readonly previews = new Map<string, string>();
   readonly uploads = new Map<string, { readonly attachment: Attachment; readonly wire: WireAttachment; readonly selection: Selection }>();
   archiveSequence: number | undefined;
+  configRead = 0;
+  appliedConfigRead = 0;
   lookRevision = 0;
   attemptedLookMigration = false;
   look: BotLook | undefined;
@@ -578,7 +580,7 @@ export class EngineBottoService implements BottoService {
     const conversation = this.conversationOf(selection);
     this.sync();
     // Opening counts as a visit, by the host's clock, through what was shown.
-    void this.visit(session, spaceId, selection.projection?.visitMark(), true).catch(() => {});
+    void this.visit(session, spaceId, conversation?.visitMark, true).catch(() => {});
     return conversation;
   }
 
@@ -630,6 +632,15 @@ export class EngineBottoService implements BottoService {
   }
 
   // Conversation
+
+  async markSpaceReadThrough(input: { readonly spaceId: string; readonly selection: string; readonly through: string }): Promise<void> {
+    const { spaceId, selection, through } = input;
+    const { session, selection: open } = this.requireOpening(spaceId, selection);
+    const mark = typeof through === "string" ? Date.parse(through) : NaN;
+    const latest = Date.parse(open.projection?.visitMark() ?? "");
+    if (!(mark <= latest)) throw failure("invalid", "That read position is outside the conversation.");
+    await this.visit(session, spaceId, through, false);
+  }
 
   /** A conversation action from the UI: it must name the current opening, so one taken on an earlier opening is refused (W3-F11). */
   private requireOpening(spaceId: string, token: unknown): { session: Session; selection: Selection } {
@@ -792,11 +803,15 @@ export class EngineBottoService implements BottoService {
 
   async listModels(): Promise<readonly ModelOption[]> {
     const session = this.requireSession();
+    const read = ++session.configRead;
     const before = session.config["providers"];
     const config = (await this.call(session, "server.getConfig", {})) as unknown as JsonObject;
-    const providers = session.config["providers"];
-    // A provider check can finish while this read is out. Keep its newer provider list.
-    session.config = providers === before ? config : { ...config, providers };
+    if (read > session.appliedConfigRead) {
+      session.appliedConfigRead = read;
+      const providers = session.config["providers"];
+      // A provider check can finish while this read is out. Keep its newer provider list.
+      session.config = providers === before ? config : { ...config, providers };
+    }
     if (!this.currentMain(session)) await this.ensureMain(session).catch(() => {});
     this.checkSession(session);
     this.syncWorkflowActivity();
@@ -1557,7 +1572,13 @@ export class EngineBottoService implements BottoService {
 
   private conversationOf(selection: Selection | undefined): Conversation | null {
     if (!selection?.projection) return null;
-    return { ...selection.projection.conversation(), spaceId: selection.spaceId, selection: selection.token };
+    const visitMark = selection.projection.visitMark();
+    return {
+      ...selection.projection.conversation(),
+      spaceId: selection.spaceId,
+      selection: selection.token,
+      ...(visitMark === undefined ? {} : { visitMark }),
+    };
   }
 
   // Commands

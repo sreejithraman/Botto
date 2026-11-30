@@ -164,6 +164,22 @@ test("says a Space didn't open, and opens it on Try again", async ({ app, page }
   await expect(page.getByRole("main", { name: "Garden plan" }).getByRole("list", { name: "Messages" })).toBeVisible();
 });
 
+test("keeps an uncached Space's open error visible after disconnecting", async ({ app, page }) => {
+  await withFake(app, (fake) => fake.failNext("selectSpace", { code: "failed", message: "The engine didn’t answer." }));
+  await page.getByRole("button", { name: "Garden plan, unread" }).click();
+  const alert = page.getByRole("alert");
+  await expect(alert.getByRole("heading", { name: "Garden plan didn’t open" })).toBeVisible();
+
+  await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
+  const reconnect = page.getByRole("button", { name: "Reconnect" });
+  await expect(reconnect).toBeVisible();
+  await expect(alert).toContainText("The engine didn’t answer.");
+  await expect(alert.getByRole("button", { name: "Try again" })).toBeDisabled();
+
+  await reconnect.click();
+  await expect(page.getByRole("main", { name: "Garden plan" }).getByRole("list", { name: "Messages" })).toBeVisible();
+});
+
 test("keeps a conversation and its draft when a reopen fails offline", async ({ app, page }, testInfo) => {
   await page.getByRole("button", { name: "Lisbon trip", exact: true }).click();
   const room = page.getByRole("main", { name: "Lisbon trip" });

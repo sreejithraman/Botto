@@ -172,7 +172,7 @@ function ShellFrame(props: AppShellProps): ReactNode {
     // Only a change of selection should prompt this.
   }, [selectedSpaceId]);
   const opening = {
-    failure: openFailure && openFailure.spaceId === target ? openFailure.message : undefined,
+    failure: openFailure && openFailure.spaceId === spaceId ? openFailure.message : undefined,
     retry: () => {
       if (!target) return;
       pendingOpen.current = undefined;

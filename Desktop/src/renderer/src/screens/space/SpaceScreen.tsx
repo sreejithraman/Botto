@@ -88,7 +88,7 @@ function SpaceScreen(props: { readonly spaceId: string }): ReactNode {
   if (live) lastSeen.current = live;
   // A Space off the list can't open; until the hold ends, that isn't a failure to show.
   const failure = holding ? undefined : opening.failure;
-  const conversation = live ?? (failure ? undefined : lastSeen.current);
+  const conversation = live ?? (connected && failure ? undefined : lastSeen.current);
 
   if (!space) {
     return (
@@ -133,7 +133,8 @@ function Room(props: {
   // An archived Space takes no files until it's unarchived, and a held one none at all.
   const takesDrops = !archived && !held;
   const composer = useComposer(space, conversation, isLive, takesDrops);
-  useSeenWhileShown(space, conversation, isLive);
+  const room = useRef<HTMLDivElement>(null);
+  useSeenWhileShown(room, space.isUnread, conversation, isLive);
   const connected = snapshot.connection.state === "connected";
   // Connected but still showing the last-seen conversation: normally a moment while it reopens.
   // If it lasts, the Space stopped following along, and the person can open it again.
@@ -162,7 +163,6 @@ function Room(props: {
     const timer = setTimeout(() => setStalled(true), 2000);
     return () => clearTimeout(timer);
   }, [connected, isLive, held]);
-  const room = useRef<HTMLDivElement>(null);
   // A held room can't be used, so a sheet open in it would trap the whole window; close it, as the shell does.
   useEffect(() => {
     if (held) room.current?.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach((dialog) => dialog.close());
@@ -352,26 +352,32 @@ function Room(props: {
   );
 }
 
-/**
- * As on BottoMac, news that settles in view is seen: while the open Space is
- * live and the window shows it, the host marks it read through what's shown.
- * News elsewhere, in a hidden window or after leaving stays unread.
- */
-function useSeenWhileShown(space: Space, conversation: Conversation, live: boolean): void {
+/** Like iPhone, mark settled news read through the conversation actually shown. */
+function useSeenWhileShown(room: RefObject<HTMLDivElement | null>, unread: boolean, conversation: Conversation, live: boolean): void {
   const { service } = useShell();
-  const { id, isUnread } = space;
-  const shown = useSyncExternalStore(onVisibilityChange, () => document.visibilityState === "visible");
-  const last = conversation.messages.at(-1);
-  const settled = live && shown && !conversation.isWorking;
+  const active = useSyncExternalStore(onReadingWindowChange, readingWindowIsActive);
+  const { spaceId, selection, visitMark, isWorking } = conversation;
   useEffect(() => {
-    // A visit that fails waits for the next change in view, as BottoMac's does.
-    if (settled && isUnread) service.markSpaceRead(id).catch(() => {});
-  }, [service, id, settled, isUnread, conversation.selection, conversation.messages.length, last?.id, last?.text]);
+    if (!live || !active || isWorking || !unread || visitMark === undefined || room.current?.closest("main[hidden]")) return;
+    void service.markSpaceReadThrough({ spaceId, selection, through: visitMark }).catch(() => {});
+  }, [service, room, live, active, isWorking, unread, spaceId, selection, visitMark]);
 }
 
-function onVisibilityChange(changed: () => void): () => void {
+function readingWindowIsActive(): boolean {
+  return document.visibilityState === "visible" && document.hasFocus() && !document.querySelector("dialog[open]:modal");
+}
+
+function onReadingWindowChange(changed: () => void): () => void {
   document.addEventListener("visibilitychange", changed);
-  return () => document.removeEventListener("visibilitychange", changed);
+  document.addEventListener("close", changed, true);
+  window.addEventListener("focus", changed, true);
+  window.addEventListener("blur", changed, true);
+  return () => {
+    document.removeEventListener("visibilitychange", changed);
+    document.removeEventListener("close", changed, true);
+    window.removeEventListener("focus", changed, true);
+    window.removeEventListener("blur", changed, true);
+  };
 }
 
 /** In place of the composer: the Space is archived, and Unarchive brings it back here. */

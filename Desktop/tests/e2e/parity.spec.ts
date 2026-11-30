@@ -294,8 +294,10 @@ test.describe("desktop.spaces", () => {
       await expect(page.getByRole("button", { name: "Unread proof", exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Elsewhere proof", exact: true })).toBeVisible();
 
-      // Open here, news lands and settles in view: as on BottoMac, it reads as seen on the engine.
+      // News that settles in the visible, focused Space reads as seen on the engine.
       await page.getByRole("button", { name: "Unread proof", exact: true }).first().click();
+      await page.bringToFront();
+      await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
       const room = page.getByRole("main", { name: "Unread proof" });
       await expect(room.getByRole("textbox", { name: /^Message/u })).toBeVisible();
       await sendFromPhone(space.id, "Sent while it's open");

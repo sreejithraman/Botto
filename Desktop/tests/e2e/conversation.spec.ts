@@ -589,11 +589,19 @@ test("while an archived Space is off the list, Unarchive sends nothing", async (
   expect(await archiving()).toHaveLength(1);
 });
 
-test("news that lands in the open Space reads as seen; news elsewhere, while hidden or after leaving stays unread", async ({ app, page }, testInfo) => {
+test("new replies are read in the focused visible Space and stay unread elsewhere", async ({ app, page }, testInfo) => {
   const room = await open(page, "Lisbon trip");
   const unread = (id: string) => withFake(app, async (fake, spaceId: string) => (await fake.snapshot()).spaces.find((space) => space.id === spaceId)?.isUnread, id);
   const messages = room.getByRole("list", { name: "Messages" });
-  // As on BottoMac, the open Space stays read; one the person isn't looking at doesn't.
+  // Playwright can keep a hidden or unfocused Electron window reporting active. Deliver Chromium's state changes.
+  const windowState = (visible: boolean, focused: boolean) =>
+    page.evaluate(({ visible, focused }) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visible ? "visible" : "hidden" });
+      Object.defineProperty(document, "hasFocus", { configurable: true, value: () => focused });
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event(focused ? "focus" : "blur"));
+    }, { visible, focused });
+  await windowState(true, true);
   await withFake(app, (fake) => {
     fake.receiveReply("thread-lisbon", "The Alfama tour has room on Friday.");
     fake.receiveReply("thread-taxes", "One more receipt came in.");
@@ -603,21 +611,24 @@ test("news that lands in the open Space reads as seen; news elsewhere, while hid
   expect(await unread("thread-taxes")).toBe(true);
   await shootBoth(page, testInfo, "unread-open-space-read");
 
-  // A hidden window shows nothing, so news stays unread until it's back in view. Playwright keeps the page
-  // "visible" whatever the window does, so this says what Chromium says for a hidden or minimized window.
-  const showWindow = (shown: boolean) =>
-    page.evaluate((value) => {
-      if (value) delete (document as { visibilityState?: unknown }).visibilityState;
-      else Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-      document.dispatchEvent(new Event("visibilitychange"));
-    }, shown);
-  await showWindow(false);
-  await withFake(app, (fake) => fake.receiveReply("thread-lisbon", "Trams run late on Saturdays."));
-  await expect(messages).toContainText("Trams run late on Saturdays.");
-  await page.waitForTimeout(500);
-  expect(await unread("thread-lisbon")).toBe(true);
-  await showWindow(true);
-  await expect.poll(() => unread("thread-lisbon")).toBe(false);
+  const visits = () => withFake(app, (fake) =>
+    fake.mutationLog().filter((call) => call.method === "markSpaceReadThrough" || call.method === "markSpaceRead").length,
+  );
+  for (const [visible, focused, reply] of [
+    [true, false, "Trams run late on Saturdays."],
+    [false, true, "The museum also opens on Sundays."],
+  ] as const) {
+    const before = await visits();
+    await windowState(visible, focused);
+    await withFake(app, (fake, text: string) => fake.receiveReply("thread-lisbon", text), reply);
+    await expect(messages).toContainText(reply);
+    expect(await unread("thread-lisbon")).toBe(true);
+    expect(await visits()).toBe(before);
+
+    await windowState(true, true);
+    await expect.poll(() => unread("thread-lisbon")).toBe(false);
+    expect(await visits()).toBe(before + 1);
+  }
 
   // After leaving, news is news again.
   await page.getByRole("navigation", { name: "Places" }).getByRole("button", { name: "Home" }).click();

@@ -28,6 +28,7 @@ class ScriptedEngine {
   archivedShells: JsonObject[] = [];
   failNextArchiveRead = false;
   providers: JsonObject[] = [];
+  configuredModel = "opus";
   holdConfigReply: Promise<void> | undefined;
   manifest: string | undefined = `{"displayName":"Pip","mainThreadID":"main"}`;
   /** Thread projections by thread ID; an empty one otherwise. */
@@ -120,7 +121,7 @@ class ScriptedEngine {
     const chunk = (...values: unknown[]) => socket.push({ _tag: "Chunk", requestId: id, values });
     switch (frame["tag"]) {
       case "server.getConfig": {
-        const config = { environment: { environmentId }, settings: { defaultModelSelection: { instanceId: "claudeAgent", model: "opus" } }, providers: this.providers };
+        const config = { environment: { environmentId }, settings: { defaultModelSelection: { instanceId: "claudeAgent", model: this.configuredModel } }, providers: this.providers };
         if (this.holdConfigReply) {
           void this.holdConfigReply.then(() => success(config));
           return;
@@ -337,6 +338,67 @@ describe("the engine service", () => {
       await expect(models).resolves.toEqual([expect.objectContaining({ modelId: "opus", label: "Claude Opus" })]);
     } finally {
       release.resolve();
+      await service.disconnect();
+    }
+  });
+
+  test("a late model read cannot replace settings from a newer configuration read", async () => {
+    const engine = new ScriptedEngine();
+    const { service } = await connected(engine);
+    const requested = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    engine.holdConfigReply = release.promise;
+    engine.onRequest = (tag) => {
+      if (tag === "server.getConfig") requested.resolve();
+    };
+    try {
+      const older = service.listModels();
+      await requested.promise;
+      engine.holdConfigReply = undefined;
+      engine.configuredModel = "sonnet";
+      await service.listModels();
+      release.resolve();
+      await older;
+      const space = await service.createSpace({ title: "New notes" });
+      expect(space.model).toEqual({ providerInstanceId: "claudeAgent", model: "sonnet" });
+    } finally {
+      release.resolve();
+      await service.disconnect();
+    }
+  });
+
+  test("an automatic visit sends the rendered watermark and refuses a retired opening", async () => {
+    const engine = new ScriptedEngine();
+    const shown = "2026-11-24T12:01:00.000Z";
+    const newer = "2026-11-24T12:02:00.000Z";
+    engine.projections.set("lisbon", { thread: { id: "lisbon", createdAt: shown } });
+    const { service } = await connected(engine);
+    try {
+      const opened = await service.selectSpace("lisbon");
+      const { socket, id } = engine.request("orchestration.subscribeThread", "lisbon");
+      socket.push({ _tag: "Chunk", requestId: id, values: [{
+        kind: "event",
+        sequence: 2,
+        event: { threadId: "lisbon", type: "turn-item.updated", payload: {
+          id: "later", type: "assistant_message", text: "New reply", ordinal: 1, updatedAt: newer,
+        } },
+      }] });
+      await waitFor(async () => expect((await service.snapshot()).conversation?.messages.at(-1)?.text).toBe("New reply"));
+
+      expect(opened?.visitMark).toBe(shown);
+      expect((await service.snapshot()).conversation?.visitMark).toBe(newer);
+      const visit = { spaceId: "lisbon", selection: opened!.selection, through: shown };
+      await service.markSpaceReadThrough(visit);
+      expect(engine.commands.at(-1)).toMatchObject({ type: "thread.visit", threadId: "lisbon", visitedAt: shown });
+      expect(engine.commands.at(-1)).not.toHaveProperty("opened");
+      const visited = engine.commands.length;
+      await expect(service.markSpaceReadThrough({ ...visit, through: "2026-11-24T12:03:00.000Z" })).rejects.toMatchObject({ code: "invalid" });
+      expect(engine.commands).toHaveLength(visited);
+      await service.selectSpace("lisbon");
+      const before = engine.commands.length;
+      await expect(service.markSpaceReadThrough(visit)).rejects.toMatchObject({ code: "invalid" });
+      expect(engine.commands).toHaveLength(before);
+    } finally {
       await service.disconnect();
     }
   });

@@ -75,7 +75,7 @@ lands, and **untested**. A fake pass covers the screen, not the engine path.
 | `desktop.spaces.a4` rename, Main too | passed (engine) | |
 | `desktop.spaces.a5` pin, not Main | passed (engine) | |
 | `desktop.spaces.a6` archive, archived state | passed (engine) | Archive and Restore pass on the engine. An open archived Space says "This Space is archived." with Unarchive, which restores it in place with the composer focused (W36). |
-| `desktop.spaces.a7` unread | passed (engine) | Another client's send marks the Space unread, and opening it clears that on the engine. News that lands while the Space is open marks it unread again, and nothing clears that (W16-F19). |
+| `desktop.spaces.a7` unread | passed (engine, fake) | Opening a Space clears unread on the engine. Settled news in a visible, focused Space reads as seen through the conversation shown. The fake covers visible background and hidden windows, where new replies stay unread. |
 | `desktop.spaces.a8` needs you | blocked (needs provider); passed (fake) | No real engine request without a model turn |
 | `desktop.spaces.a9` search | passed (fake); pending (W26) | `findOrStart.spec`, in the gallery |
 | `desktop.spaces.a10` while you were away | passed (fake) | `home.spec` |

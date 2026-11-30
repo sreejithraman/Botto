@@ -178,6 +178,33 @@ test.describe("while nothing on this Mac can answer", () => {
     await expect(lisbon.getByRole("button", { name: "Model: Claude Opus" })).toBeVisible();
   });
 
+  test("the Space's model list waits for the first provider check after reconnecting", async ({ app, page }) => {
+    await openFromHome(page, "Lisbon trip");
+    await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
+    const reconnect = page.getByRole("button", { name: "Reconnect" });
+    await expect(reconnect).toBeVisible();
+    const initialCheck = await app.evaluateHandle(() => {
+      const fake = (globalThis as typeof globalThis & { bottoFake: FakeBottoService }).bottoFake;
+      const check = fake.checkProviders;
+      const started = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      fake.checkProviders = async () => {
+        fake.checkProviders = check;
+        started.resolve();
+        await resume.promise;
+        fake.setProviders([{ id: "claude", driver: "claudeAgent", state: "ready" }]);
+        fake.setModels([{ id: "claude:opus", providerInstanceId: "claude", providerName: "Claude", modelId: "claude-opus", label: "Claude Opus" }]);
+        return check();
+      };
+      return { started: started.promise, release: resume.resolve };
+    });
+    await reconnect.click();
+    await expect(reconnect).toBeHidden();
+    await initialCheck.evaluate((check) => check.started);
+    await initialCheck.evaluate((check) => check.release());
+    await expect(room(page, "Lisbon trip").getByRole("button", { name: "Model: Claude Opus" })).toBeVisible();
+  });
+
   test("a provider that becomes ready after the first check fails brings its models", async ({ app, page }) => {
     await openFromHome(page, "Lisbon trip");
     const model = room(page, "Lisbon trip").getByRole("button", { name: /^Model: /u });
@@ -186,26 +213,21 @@ test.describe("while nothing on this Mac can answer", () => {
     const reconnect = page.getByRole("button", { name: "Reconnect" });
     await expect(reconnect).toBeVisible();
 
-    const firstReads = await app.evaluateHandle(() => {
+    // The renderer loads models only after its initial provider check settles.
+    const firstModelRead = await app.evaluateHandle(() => {
       const fake = (globalThis as typeof globalThis & { bottoFake: FakeBottoService }).bottoFake;
       fake.failNext("checkProviders", { code: "failed", message: "The provider check didn’t answer." });
-      const check = fake.checkProviders;
       const models = fake.listModels;
-      const checked = Promise.withResolvers<void>();
       const loaded = Promise.withResolvers<void>();
-      fake.checkProviders = () => {
-        fake.checkProviders = check;
-        return check().finally(checked.resolve);
-      };
       fake.listModels = () => {
         fake.listModels = models;
         return models().finally(loaded.resolve);
       };
-      return { done: Promise.all([checked.promise, loaded.promise]) };
+      return { done: loaded.promise };
     });
     await reconnect.click();
     await expect(reconnect).toBeHidden();
-    await firstReads.evaluate((reads) => reads.done);
+    await firstModelRead.evaluate((read) => read.done);
 
     await withFake(app, (fake) => {
       fake.setProviders([{ id: "claude", driver: "claudeAgent", state: "ready" }]);
