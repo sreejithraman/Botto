@@ -93,6 +93,8 @@ struct BotAvatarMotion: View {
             materialClock = max(.now, rest)
         }
         .task(id: wantsLive) {
+            // A task cancelled before it ran still runs: claiming after disappearing would keep the slot.
+            guard !Task.isCancelled else { return }
             live = wantsLive && BotAvatarLiveMaterialSlots.shared.claim(liveID)
             if !live { BotAvatarLiveMaterialSlots.shared.release(liveID); liveReady = false }
         }

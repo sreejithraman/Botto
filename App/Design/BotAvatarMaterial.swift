@@ -185,7 +185,7 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
                 failedAt[key] = nil
                 memory.setObject(image, forKey: key as NSString)
                 store(image, key: key)
-            } else {
+            } else if waiting[key] != nil {
                 failedAt[key] = .now
             }
             return image
@@ -479,6 +479,8 @@ struct BotAvatarLiveMaterial: UIViewRepresentable {
             let initial = input
             sent = Self.signature(initial)
             mounting = Task {
+                // Taken down before this task began: mounting now would play on a torn-down page.
+                guard !destroyed else { return }
                 do {
                     _ = try await webView.callAsyncJavaScript("""
                         const value = JSON.parse(JSON.stringify(input));
