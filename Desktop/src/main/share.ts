@@ -87,6 +87,7 @@ export function fileCopies(host: FileCopyHost): FileCopies {
 }
 
 async function sweepStaleCopies(temp: string): Promise<void> {
+  const stale: string[] = [];
   for (const entry of await readdir(temp, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     const owner = copyName.exec(entry.name)?.[1];
@@ -95,9 +96,8 @@ async function sweepStaleCopies(temp: string): Promise<void> {
       process.kill(Number(owner), 0);
     } catch (error) {
       // Only a missing process proves the copy is stale. A reused PID also keeps it for now.
-      if ((error as NodeJS.ErrnoException).code === "ESRCH") {
-        await rm(join(temp, entry.name), { recursive: true, force: true }).catch(() => {});
-      }
+      if ((error as NodeJS.ErrnoException).code === "ESRCH") stale.push(entry.name);
     }
   }
+  await Promise.all(stale.map((name) => rm(join(temp, name), { recursive: true, force: true }).catch(() => {})));
 }
