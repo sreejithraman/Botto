@@ -33,6 +33,8 @@ export interface DesktopPlatform {
   hasSecretStore(): boolean;
   /** Reads a notification relay from the platform's existing app preferences, when supported. */
   notificationRelay?(): string;
+  /** BottoMac's executable override, used on handoff until Desktop saves its own settings. */
+  previousEngineOverride?(): string;
   /** Marks a file Botto wrote as downloaded, so the system and the apps that open it treat it as untrusted. */
   markDownloaded(path: string): Promise<void>;
   updatePreferences?(version: string, isolatedUserData?: string): UpdatePreferences;

@@ -11,8 +11,10 @@ import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import importlib
 import json
+import os
 from pathlib import Path
 import plistlib
+import socket
 import subprocess
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -65,21 +67,43 @@ def exercise(directory, server):
     subprocess.run(["swiftc", str(swift), "-o", str(quit_app)], check=True)
     settings = directory / "user-data"
     settings.mkdir()
-    (settings / "engine.json").write_text(json.dumps({"executableOverride": "/usr/bin/false"}))
+    engine = directory / "slow-engine"
+    engine.write_text("""#!/bin/sh
+[ "$1" = serve ] || exit 1
+trap '' TERM
+echo "$$" > "$BOTTO_DESKTOP_ENGINE_DATA/test-engine.pid"
+echo "Pairing URL: http://127.0.0.1:$BOTTO_DESKTOP_ENGINE_PORT/pair#token=fixture"
+exec /bin/sleep 180
+""")
+    engine.chmod(0o700)
+    (settings / "engine.json").write_text(json.dumps({"executableOverride": str(engine)}))
     port = lifecycle.free_port()
-    assert port not in (3774, 3775)
+    push_port = lifecycle.free_port()
+    while push_port == port:
+        push_port = lifecycle.free_port()
+    assert {port, push_port}.isdisjoint({3774, 3775})
     env = {
         "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
         "BOTTO_DESKTOP_SERVICE": "engine",
         "BOTTO_DESKTOP_USER_DATA": str(settings),
         "BOTTO_DESKTOP_ENGINE_PORT": str(port),
         "BOTTO_DESKTOP_ENGINE_DATA": str(directory / "engine"),
+        "BOTTO_DESKTOP_PUSH_PORT": str(push_port),
+        "BOTTO_DESKTOP_PUSH_RELAY_URL": f"https://127.0.0.1:{server.server_port}",
         "BOTTO_DESKTOP_WORKSPACE_ROOT": str(directory / "workspace"),
     }
     with lifecycle.launch([source / "Contents/MacOS/Botto"], directory / "home", env, directory / "app.log") as app:
         staged = lifecycle.wait_for(lambda: "nativeUpdater.update-downloaded" in lifecycle.app_log(directory), timeout=120)
         assert staged, f"Squirrel did not stage the update.\n{lifecycle.app_log(directory)}"
-        subprocess.run([quit_app, str(app.pid)], timeout=10, check=True)
+        assert (directory / "engine/t3-push/bridge.json").is_file()
+        engine_pid = int((directory / "engine/test-engine.pid").read_text())
+        with socket.create_connection(("127.0.0.1", push_port), timeout=10) as registration:
+            with subprocess.Popen([quit_app, str(app.pid)]) as quitting:
+                assert registration.recv(1) == b"", "Quit left an active registration connection open"
+                os.kill(engine_pid, 0)  # Still draining. Process exit cannot have closed this socket.
+                assert not lifecycle.listening(push_port), "Quit still accepts notification registrations"
+                assert quitting.wait(timeout=10) == 0
+        print("Quit closed the running notification listener and its connection while the engine was stopping.", flush=True)
         assert lifecycle.exit_status(app, directory, timeout=15) == 0
         # Check before launch() cleanup can send a signal. Quit itself must trigger the install.
         def installed():

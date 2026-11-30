@@ -3,7 +3,7 @@ import updater from "electron-updater";
 import { validateAvatar } from "open-bot-avatar";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 import type { BottoService } from "../contract/service.ts";
 import { EngineBottoService, type EngineServiceOptions } from "../core/engineService.ts";
@@ -30,8 +30,12 @@ export interface ServiceSettings {
   readonly fakeReplyMs?: number;
   /** The bot workspace a fresh pairing adopts or creates; the engine's default otherwise. */
   readonly workspaceRoot?: string;
-  readonly isolatedEngine?: boolean;
-  readonly notificationRelay?: string;
+  readonly notificationListener?: {
+    readonly relay?: string;
+    readonly file: string;
+    readonly port: number;
+    readonly host?: string;
+  };
 }
 
 /** Reads the flag from the environment. */
@@ -43,15 +47,27 @@ export function serviceSettings(env: NodeJS.ProcessEnv): ServiceSettings {
   const reply = env["BOTTO_DESKTOP_FAKE_REPLY_MS"];
   const seed = env["BOTTO_DESKTOP_FAKE_SEED"];
   const workspaceRoot = env["BOTTO_DESKTOP_WORKSPACE_ROOT"];
-  const notificationRelay = env["BOTTO_DESKTOP_PUSH_RELAY_URL"];
+  const listener = notificationListener(env);
   return {
     kind,
     ...(seed ? { fakeSeed: seed } : {}),
     ...(reply ? { fakeReplyMs: Number(reply) } : {}),
     ...(kind === "engine" && workspaceRoot ? { workspaceRoot } : {}),
-    isolatedEngine: env["BOTTO_DESKTOP_ENGINE_DATA"] !== undefined || env["BOTTO_DESKTOP_ENGINE_PORT"] !== undefined,
-    ...(notificationRelay === undefined ? {} : { notificationRelay }),
+    ...(listener ? { notificationListener: listener } : {}),
   };
+}
+
+function notificationListener(env: NodeJS.ProcessEnv): ServiceSettings["notificationListener"] {
+  const relay = env["BOTTO_DESKTOP_PUSH_RELAY_URL"];
+  const directory = env["BOTTO_DESKTOP_ENGINE_DATA"];
+  if (directory !== undefined || env["BOTTO_DESKTOP_ENGINE_PORT"] !== undefined) {
+    // Side-by-side engines may opt into a bridge with their own file and loopback port.
+    const port = Number(env["BOTTO_DESKTOP_PUSH_PORT"]);
+    if (!directory || !isAbsolute(directory) || !relay || !Number.isInteger(port) ||
+        port < 1 || port > 65535 || port === 3774 || port === 3775) return undefined;
+    return { relay, file: join(directory, "t3-push", "bridge.json"), port, host: "127.0.0.1" };
+  }
+  return { ...(relay === undefined ? {} : { relay }), file: join(homedir(), ".botto", "t3-push", "bridge.json"), port: 3775 };
 }
 
 export interface ServiceHost {
@@ -77,12 +93,11 @@ export function createService(settings: ServiceSettings, engine?: EngineSupervis
     case "engine": {
       if (!engine) throw new Error("The engine service needs the engine supervisor.");
       const platform = currentPlatform();
-      // A disposable engine never reads or listens on the owner's notification bridge.
-      const relay = settings.isolatedEngine ? undefined : settings.notificationRelay ?? platform.notificationRelay?.();
-      const notifications = relay ? new PhoneNotifications({
+      const listener = settings.notificationListener;
+      const relay = listener && (listener.relay ?? platform.notificationRelay?.());
+      const notifications = listener && relay ? new PhoneNotifications({
+        ...listener,
         relay,
-        file: join(homedir(), ".botto", "t3-push", "bridge.json"),
-        port: 3775,
         routes: () => engine.engine.routes,
       }) : undefined;
       const updates = platform.updatePreferences?.(app.getVersion(), process.env["BOTTO_DESKTOP_USER_DATA"]);
@@ -95,7 +110,7 @@ export function createService(settings: ServiceSettings, engine?: EngineSupervis
           // Complete the updater's local proxy lifecycle on Quit, without reopening Botto.
           app.once("will-quit", () => releaseUpdater.quitAndInstall());
         });
-        const automatic = desktopUpdates(releaseUpdater, updates);
+        const automatic = desktopUpdates(releaseUpdater, updates, nativeUpdater);
         automatic.check();
         setInterval(automatic.check, 6 * 60 * 60 * 1000).unref();
         channels = automatic;

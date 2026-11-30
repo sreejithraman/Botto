@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { EngineError } from "./errors.ts";
 import { describeEngine, executableSearchPath, findExecutable, resolveEngineExecutable } from "./executable.ts";
+import { engineSettingsFile } from "./settings.ts";
 
 let root: string;
 
@@ -12,6 +13,14 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "botto-engine-executable-"));
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+it("keeps BottoMac's engine override until Desktop saves an override or clears it", () => {
+  const oldPath = file("custom/t3");
+  const settings = engineSettingsFile(root, () => oldPath);
+  expect(settings.executableOverride).toBe(oldPath);
+  settings.setExecutableOverride("");
+  expect(engineSettingsFile(root, () => oldPath).executableOverride).toBe("");
+});
 
 function file(path: string, mode = 0o755): string {
   const full = join(root, path);

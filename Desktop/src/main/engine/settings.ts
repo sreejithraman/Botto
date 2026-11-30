@@ -16,7 +16,7 @@ interface Saved {
 }
 
 /** Settings kept in `engine.json` in the app's settings folder. */
-export function engineSettingsFile(userData: string): EngineSettings {
+export function engineSettingsFile(userData: string, previousOverride?: () => string): EngineSettings {
   const file = join(userData, "engine.json");
   let saved: Saved = { executableOverride: "", pairingTunnel: "" };
   try {
@@ -25,8 +25,10 @@ export function engineSettingsFile(userData: string): EngineSettings {
       executableOverride: typeof read?.executableOverride === "string" ? read.executableOverride : "",
       pairingTunnel: typeof read?.pairingTunnel === "string" ? read.pairingTunnel : "",
     };
-  } catch {
-    // No settings yet, or unreadable ones: find the engine automatically.
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      saved = { ...saved, executableOverride: previousOverride?.() ?? "" };
+    }
   }
   const write = (next: Saved) => {
     mkdirSync(dirname(file), { recursive: true });

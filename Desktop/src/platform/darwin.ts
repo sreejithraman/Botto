@@ -37,6 +37,7 @@ export const darwinPlatform: DesktopPlatform = {
   hasSecretStore: () => existsSync(join(homedir(), "Library", "Keychains")),
   // The release bundle keeps BottoMac's preference domain.
   notificationRelay: () => systemPreferences.getUserDefault("T3PushRelayURL", "string"),
+  previousEngineOverride: () => systemPreferences.getUserDefault("t3ExecutableOverride", "string"),
   markDownloaded: async (path) => {
     // The quarantine flag makes Gatekeeper and apps such as Office open the file as a download.
     const stamp = Math.floor(Date.now() / 1000).toString(16);

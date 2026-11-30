@@ -8,20 +8,31 @@ type Updater = Pick<AppUpdater, "channel" | "allowPrerelease" | "allowDowngrade"
   on(event: "update-downloaded", listener: (info: { version: string }) => void): void;
 };
 
-export function desktopUpdates(updater: Updater, preferences: UpdatePreferences) {
+export function desktopUpdates(
+  updater: Updater,
+  preferences: UpdatePreferences,
+  native: { on(event: "update-downloaded" | "error", listener: () => void): void },
+) {
   let work = Promise.resolve();
   let download: UpdateCheckResult["cancellationToken"];
-  let stagedBeta = false;
+  let betaHandoff: "pending" | "staged" | undefined;
   updater.autoDownload = false;
   updater.on("update-downloaded", ({ version }) => {
     // On Mac this event immediately precedes handing the ZIP to Squirrel, which cannot unstage it.
-    if (updater.autoInstallOnAppQuit) stagedBeta = version.includes("-");
+    if (updater.autoInstallOnAppQuit && version.includes("-")) betaHandoff = "pending";
+  });
+
+  native.on("error", () => {
+    if (betaHandoff === "pending") betaHandoff = undefined;
+  });
+  native.on("update-downloaded", () => {
+    if (betaHandoff === "pending") betaHandoff = "staged";
   });
 
   function check(): void {
     const channel = preferences.read();
     work = work.then(async () => {
-      if (channel !== preferences.read() || !preferences.automaticChecks() || stagedBeta) return;
+      if (channel !== preferences.read() || !preferences.automaticChecks() || betaHandoff) return;
       updater.channel = channel === "beta" ? "beta" : "latest";
       updater.allowPrerelease = channel === "beta";
       // The channel setter enables downgrades even for a beta-to-stable switch.
@@ -42,7 +53,7 @@ export function desktopUpdates(updater: Updater, preferences: UpdatePreferences)
     read: preferences.read,
     write(channel: UpdateChannel) {
       if (channel === preferences.read()) return;
-      if (stagedBeta && channel === "stable") {
+      if (betaHandoff && channel === "stable") {
         throw new BottoServiceError({ code: "unavailable", message: "Restart Botto to finish the pending beta update before switching to stable." });
       }
       preferences.write(channel);

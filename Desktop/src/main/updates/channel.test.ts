@@ -14,7 +14,8 @@ function fixture() {
     downloadUpdate: vi.fn(async () => [] as string[]),
   });
   const prefs = { read: () => channel, write: (next: UpdateChannel) => { channel = next; }, automaticChecks: () => true };
-  return { updater, updates: desktopUpdates(updater, prefs) };
+  const native = new EventEmitter();
+  return { updater, native, updates: desktopUpdates(updater, prefs, native) };
 }
 
 it("checks the selected feed immediately and skips an obsolete beta lookup", async () => {
@@ -47,9 +48,24 @@ it("cancels a pending download on opt-out and prevents a late native handoff", a
 });
 
 it("retains the channel when macOS already has a beta staged to install", () => {
-  const { updater, updates } = fixture();
+  const { updater, native, updates } = fixture();
   updates.write("beta");
   updater.emit("update-downloaded", { version: "1.0.0-beta.2" });
+  native.emit("update-downloaded");
+  native.emit("error", new Error("Later error"));
   expect(() => updates.write("stable")).toThrow(/Restart/);
   expect(updates.read()).toBe("beta");
+});
+
+it("allows another check and a stable opt-out after macOS rejects a beta ZIP", async () => {
+  const { updater, native, updates } = fixture();
+  updates.write("beta");
+  await vi.waitFor(() => expect(updater.checkForUpdates).toHaveBeenCalledTimes(1));
+  updater.emit("update-downloaded", { version: "1.0.0-beta.2" });
+  native.emit("error", new Error("Native staging failed"));
+  updates.check();
+  await vi.waitFor(() => expect(updater.checkForUpdates).toHaveBeenCalledTimes(2));
+  updates.write("stable");
+  expect(updates.read()).toBe("stable");
+  await vi.waitFor(() => expect(updater.checkForUpdates).toHaveBeenCalledTimes(3));
 });
