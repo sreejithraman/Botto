@@ -22,7 +22,7 @@ lifecycle = importlib.import_module("check-botto-desktop-sigterm")
 desktop = Path(__file__).resolve().parents[1] / "Desktop"
 
 
-def package(directory, bundle_id, feed, version, target):
+def package(directory, bundle_id, feed, version, channel_config=None):
     output = directory / version
     config = {
         "extends": "./src/main/updates/packaging/release.yml",
@@ -34,15 +34,13 @@ def package(directory, bundle_id, feed, version, target):
         "mac": {"notarize": False, "additionalArguments": ["--timestamp=none"]},
         "publish": {"provider": "generic", "url": feed, "channel": "beta"},
     }
-    if target == "dir":
-        # electron-builder generates app-update.yml for ZIPs, but not for directory targets.
-        metadata = directory / "app-update.yml"
-        metadata.write_text(f"provider: generic\nurl: {feed}\nupdaterCacheDirName: {bundle_id}\n")
-        config["extraResources"] = [{"from": str(metadata), "to": "app-update.yml"}]
+    if channel_config:
+        # Directory targets need the same updater configuration as the release ZIP.
+        config["extraResources"] = [{"from": str(channel_config), "to": "app-update.yml"}]
     config_path = directory / "builder.json"
     config_path.write_text(json.dumps(config))
     subprocess.run([desktop / "node_modules/.bin/electron-builder", "--config", config_path,
-                    "--mac", target, "--arm64", "--publish", "never"], cwd=desktop, check=True)
+                    "--mac", "dir" if channel_config else "zip", "--arm64", "--publish", "never"], cwd=desktop, check=True)
     app = output / "mac-arm64/Botto.app"
     assert plistlib.loads((app / "Contents/Info.plist").read_bytes())["CFBundleIdentifier"] == bundle_id
     assert feed in (app / "Contents/Resources/app-update.yml").read_text()
@@ -57,8 +55,8 @@ def exercise(directory, server):
     assert server.server_port not in (3774, 3775)
     feed = f"http://127.0.0.1:{server.server_port}/"
     bundle_id = f"com.sree.botto.update-test.{uuid4().hex}"
-    source = package(directory, bundle_id, feed, "0.2.0-beta.1", "dir")
-    target = package(directory, bundle_id, feed, "0.2.0-beta.2", "zip")
+    target = package(directory, bundle_id, feed, "0.2.0-beta.2")
+    source = package(directory, bundle_id, feed, "0.2.0-beta.1", target / "Contents/Resources/app-update.yml")
     expected = asar_digest(target)
     assert asar_digest(source) != expected
     swift = directory / "quit.swift"
