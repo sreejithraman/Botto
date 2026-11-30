@@ -504,4 +504,34 @@ test("answering a card by keyboard moves focus to the next card, then to the com
   await page.keyboard.press("Enter");
   await expect(soil).toBeHidden();
   await expect(room.getByRole("textbox", { name: "Message Pip" })).toBeFocused();
+
+  // A card that can't be answered, such as a request whose ID shows twice, takes focus itself.
+  const twice = { id: "twice", kind: "approval", title: "Delete old drafts", detail: "rm drafts/*.md", choices: [{ id: "accept", label: "Allow" }] } as const;
+  const water = { id: "request-water", kind: "approval", title: "Turn on the sprinkler", detail: "Run for 10 minutes.", choices: [{ id: "accept", label: "Allow" }] } as const;
+  await withFake(app, (fake, [first, repeated]: readonly [typeof water, typeof twice]) => {
+    fake.ask("thread-garden", first);
+    fake.ask("thread-garden", repeated);
+    fake.ask("thread-garden", repeated);
+  }, [water, twice] as const);
+  const sprinkler = room.getByRole("article", { name: "Turn on the sprinkler" });
+  await tabTo(page, sprinkler.getByRole("button", { name: "Allow" }));
+  await page.keyboard.press("Enter");
+  await expect(sprinkler).toBeHidden();
+  await expect(room.getByRole("article", { name: "Delete old drafts" }).first()).toBeFocused();
+});
+
+test("in an archived Space, answering the last card moves focus to Unarchive", async ({ app, page }) => {
+  await withFake(app, (fake) =>
+    fake.ask("thread-old", { id: "request-keep", kind: "approval", title: "Keep these ideas?", detail: "Move them to Notes.", choices: [{ id: "accept", label: "Allow" }] }),
+  );
+  await tabTo(page, page.getByRole("button", { name: "Archived · 1" }));
+  await page.keyboard.press("Enter");
+  await tabTo(page, page.getByRole("list", { name: "Archived Spaces" }).getByRole("button", { name: /^Old ideas/u }));
+  await page.keyboard.press("Enter");
+  const room = page.getByRole("main", { name: "Old ideas" });
+  const card = room.getByRole("article", { name: "Keep these ideas?" });
+  await tabTo(page, card.getByRole("button", { name: "Allow" }));
+  await page.keyboard.press("Enter");
+  await expect(card).toBeHidden();
+  await expect(room.getByRole("button", { name: "Unarchive" })).toBeFocused();
 });

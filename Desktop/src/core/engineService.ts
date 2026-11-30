@@ -225,12 +225,6 @@ type ShellStreamItem = Reply<"orchestration.subscribeShell">;
 class Session {
   readonly shells = new Map<string, JsonObject>();
   readonly archived = new Map<string, JsonObject>();
-  /**
-   * Spaces whose unarchive is in flight: how they were in the archive before
-   * it, how many calls hold them, and whether the Space stream has since said
-   * where they are.
-   */
-  readonly unarchiving = new Map<string, { readonly shell: JsonObject; holds: number; heard: boolean }>();
   readonly previews = new Map<string, string>();
   readonly uploads = new Map<string, { readonly attachment: Attachment; readonly wire: WireAttachment; readonly selection: Selection }>();
   archiveSequence: number | undefined;
@@ -615,12 +609,7 @@ export class EngineBottoService implements BottoService {
     }
     // On the session whose bot.json was just checked.
     this.requireListed(session, spaceId);
-    if (archived) {
-      await this.dispatch(session, spaceId, { type: "thread.archive" });
-    } else {
-      await this.unarchive(session, spaceId);
-      if (session.ready) this.sync();
-    }
+    await this.dispatch(session, spaceId, { type: archived ? "thread.archive" : "thread.unarchive" });
     await this.refreshArchive(session).catch(() => {});
   }
 
@@ -1227,7 +1216,6 @@ export class EngineBottoService implements BottoService {
         const shell = asObject(item.thread);
         const id = text(shell?.["id"]);
         if (!shell || !id || shell["projectId"] !== session.projectID) return;
-        heardWhere(session, id);
         if (isWorkflowStep(shell)) {
           changed = session.shells.delete(id) || session.archived.delete(id);
         } else {
@@ -1249,7 +1237,6 @@ export class EngineBottoService implements BottoService {
         if (item.location === "archive") {
           changed = session.archived.delete(id);
         } else {
-          heardWhere(session, id);
           changed = session.shells.delete(id);
           // An active removal can be a move into the archive, which T3 lists separately.
           if (session.ready) void this.refreshArchive(session).catch(() => {});
@@ -1375,45 +1362,17 @@ export class EngineBottoService implements BottoService {
 
   /** The anchor stays live, and never keeps the `#general` earlier builds gave it. */
   private async restoreMain(session: Session, id: string): Promise<void> {
-    if (!session.shells.has(id) && session.archived.has(id)) await this.unarchive(session, id);
+    const archived = session.archived.get(id);
+    if (!session.shells.has(id) && archived) {
+      await this.dispatch(session, id, { type: "thread.unarchive" });
+      session.archived.delete(id);
+      session.shells.set(id, { ...archived, archivedAt: null });
+    }
     if (session.shells.get(id)?.["title"] === "#general") {
       const title = name(session.manifest.displayName);
       await this.dispatch(session, id, { type: "thread.metadata.update", title });
       const shell = session.shells.get(id);
       if (shell) session.shells.set(id, { ...shell, title });
-    }
-  }
-
-  /**
-   * Unarchives a Space. The archive and the Space stream can each report the
-   * move, in either order and even before the command returns, so while it is
-   * in flight a Space they drop stays listed as it was. Once T3 accepts, it
-   * lists as active, unless the stream has said otherwise meanwhile. If the
-   * command fails or may not have happened, the Space stays where T3 last said.
-   */
-  private async unarchive(session: Session, id: string): Promise<void> {
-    const shell = session.archived.get(id);
-    const held = session.unarchiving.get(id);
-    if (held) held.holds += 1;
-    else if (shell) session.unarchiving.set(id, { shell, holds: 1, heard: false });
-    try {
-      await this.dispatch(session, id, { type: "thread.unarchive" });
-      const entry = session.unarchiving.get(id);
-      if (entry && !entry.heard && !session.shells.has(id)) {
-        session.archived.delete(id);
-        session.shells.set(id, { ...entry.shell, archivedAt: null });
-      }
-    } finally {
-      const entry = session.unarchiving.get(id);
-      if (entry && (entry.holds -= 1) <= 0) {
-        session.unarchiving.delete(id);
-        // A Space the stream dropped while this was in flight, and that didn't come back, is gone.
-        const open = session.selection;
-        if (!this.listed(session, id)) {
-          if (open?.spaceId === id) this.retire(session, open, { keep: true });
-          if (session.ready) this.sync();
-        }
-      }
     }
   }
 
@@ -1841,7 +1800,6 @@ export class EngineBottoService implements BottoService {
 
   private spaces(session: Session): Space[] {
     const shells = new Map([...session.archived, ...session.shells]);
-    for (const [id, { shell }] of session.unarchiving) if (!shells.has(id)) shells.set(id, shell);
     return [...shells.values()]
       .flatMap((shell) => {
         const value = spaceFromShell(shell, session.manifest.mainThreadID, session.previews);
@@ -1907,7 +1865,7 @@ export class EngineBottoService implements BottoService {
   }
 
   private listed(session: Session, spaceId: string): JsonObject | undefined {
-    return session.shells.get(spaceId) ?? session.archived.get(spaceId) ?? session.unarchiving.get(spaceId)?.shell;
+    return session.shells.get(spaceId) ?? session.archived.get(spaceId);
   }
 
   private requireListed(session: Session, spaceId: string): void {
@@ -2046,12 +2004,6 @@ function ambiguousRequest(): BottoServiceError {
 
 function stale(): BottoServiceError {
   return failure("invalid", "Open this Space again to continue.");
-}
-
-/** The Space stream has said where an unarchiving Space is, so the unarchive leaves it there. */
-function heardWhere(session: Session, id: string): void {
-  const entry = session.unarchiving.get(id);
-  if (entry) entry.heard = true;
 }
 
 function index(session: Session, target: Map<string, JsonObject>, rows: unknown): void {

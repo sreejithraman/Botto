@@ -34,6 +34,9 @@ import { SpaceComposer, useComposer } from "./SpaceComposer.tsx";
 import { repeatedRequestIds } from "./sending.ts";
 import "./space.css";
 
+/** How long a Space that left the list keeps showing before the screen says it's gone. */
+const spaceGraceMs = 2000;
+
 export const spaceRoute: ScreenRoute = {
   id: "space",
   path: "/space/:spaceId",
@@ -47,7 +50,20 @@ export const spaceRoute: ScreenRoute = {
 
 function SpaceScreen(props: { readonly spaceId: string }): ReactNode {
   const { snapshot, look, botName, go, opening } = useShell();
-  const space = snapshot.spaces.find((candidate) => candidate.id === props.spaceId);
+  const listed = snapshot.spaces.find((candidate) => candidate.id === props.spaceId);
+  // A Space can leave the list for a moment while T3 moves it, as when it leaves the archive before it
+  // shows as active. The last one seen stays a moment longer; only a Space that stays away is gone.
+  const lastSpace = useRef<Space>(undefined);
+  if (listed) lastSpace.current = listed;
+  const [gone, setGone] = useState(false);
+  const missing = listed === undefined;
+  useEffect(() => {
+    setGone(false);
+    if (!missing) return;
+    const timer = setTimeout(() => setGone(true), spaceGraceMs);
+    return () => clearTimeout(timer);
+  }, [missing]);
+  const space = listed ?? (gone ? undefined : lastSpace.current);
   const live = snapshot.conversation?.spaceId === props.spaceId ? snapshot.conversation : undefined;
   // While the connection is down, and until the Space opens again, the last conversation stays readable
   // and the draft stays put (App/Views/AGENTS.md). Its actions belong to that opening, so the host refuses them.
@@ -97,7 +113,8 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
   // Once Unarchive goes through, the composer takes the bar's place and keyboard focus moves to it.
   const unarchiving = useRef(false);
   useEffect(() => {
-    if (!archived && unarchiving.current) composer.field.current?.focus();
+    // Only if focus went nowhere when the bar left, so a later unarchive from elsewhere never takes it.
+    if (!archived && unarchiving.current && focusIsFree()) composer.field.current?.focus();
     unarchiving.current = false;
   }, [archived]);
   // "Open again" goes away once the Space is live; keyboard focus moves to the composer instead of being lost.
@@ -112,7 +129,7 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
   }, [connected, isLive]);
   const room = useRef<HTMLDivElement>(null);
   const requests = useRef<HTMLDivElement>(null);
-  useFocusAfterCardLeaves(requests, composer.field);
+  useFocusAfterCardLeaves(requests, () => composer.field.current ?? room.current?.querySelector<HTMLElement>(".room__archived button") ?? null);
   const stickToEnd = useStickToEnd(room, [
     conversation.messages.length,
     conversation.messages.at(-1)?.text.length,
@@ -451,18 +468,21 @@ function Files(props: { readonly names: readonly string[] }): ReactNode {
 }
 
 /**
- * When an answered card leaves while it had keyboard focus, focus moves to the
- * card in its place, or the one before it, or else to the composer, instead of
- * dropping to the page. Cards leave as their answer goes through, whichever
- * list they came from, so this watches the cards themselves.
+ * When a card leaves while it had keyboard focus, as an answered one does,
+ * focus moves to the card in its place, or the one before it, or else to the
+ * dock (the composer, or Unarchive), instead of dropping to the page. A card
+ * that can't be answered here takes focus itself. Cards leave as their answer
+ * goes through, whichever list they came from, so this watches the cards.
  */
-function useFocusAfterCardLeaves(container: RefObject<HTMLDivElement | null>, composer: RefObject<HTMLTextAreaElement | null>): void {
+function useFocusAfterCardLeaves(container: RefObject<HTMLDivElement | null>, fallback: () => HTMLElement | null): void {
+  const latestFallback = useRef(fallback);
+  latestFallback.current = fallback;
   useEffect(() => {
     const element = container.current;
     if (!element) return;
     const cards = () => [...element.querySelectorAll<HTMLElement>(".b-needs")];
-    // The card that last held focus, and where it stood.
-    let last: { readonly card: HTMLElement; readonly index: number } | undefined;
+    // The card that last held focus, and where it stands now.
+    let last: { readonly card: HTMLElement; index: number } | undefined;
     const onFocusIn = (event: FocusEvent) => {
       const card = (event.target as Element).closest<HTMLElement>(".b-needs");
       last = card ? { card, index: cards().indexOf(card) } : undefined;
@@ -471,26 +491,42 @@ function useFocusAfterCardLeaves(container: RefObject<HTMLDivElement | null>, co
       // Focus went somewhere else on purpose, such as a dialog or the composer.
       if (event.relatedTarget instanceof Node && !element.contains(event.relatedTarget)) last = undefined;
     };
+    // A click puts the person somewhere else, even on something that takes no focus; focus follows it.
+    const onPointerDown = (event: PointerEvent) => {
+      if (!last?.card.contains(event.target as Node)) last = undefined;
+    };
     const observer = new MutationObserver(() => {
-      if (!last || last.card.isConnected) return;
+      if (!last) return;
+      if (last.card.isConnected) {
+        // Cards before it came or went: keep its place current.
+        last.index = cards().indexOf(last.card);
+        return;
+      }
       const { index } = last;
       last = undefined;
-      const active = document.activeElement;
-      if (active && active !== document.body) return;
+      if (!focusIsFree()) return;
       const left = cards();
       const next = left[Math.min(index, left.length - 1)];
-      const target = next?.querySelector<HTMLElement>(".b-needs__answers button:not([disabled]), .b-needs__answers input:not([disabled])");
-      (target ?? composer.current)?.focus();
+      const answer = next?.querySelector<HTMLElement>(".b-needs__answers button:not([disabled]), .b-needs__answers input:not([disabled])");
+      if (next && !answer) next.tabIndex = -1;
+      (answer ?? next ?? latestFallback.current())?.focus();
     });
     element.addEventListener("focusin", onFocusIn);
     element.addEventListener("focusout", onFocusOut);
+    document.addEventListener("pointerdown", onPointerDown, true);
     observer.observe(element, { childList: true, subtree: true });
     return () => {
       element.removeEventListener("focusin", onFocusIn);
       element.removeEventListener("focusout", onFocusOut);
+      document.removeEventListener("pointerdown", onPointerDown, true);
       observer.disconnect();
     };
-  }, [container, composer]);
+  }, [container]);
+}
+
+/** Keyboard focus is nowhere: the control that had it just left the page. */
+function focusIsFree(): boolean {
+  return document.activeElement === null || document.activeElement === document.body;
 }
 
 /**
