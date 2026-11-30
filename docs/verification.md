@@ -20,13 +20,14 @@ and background APNs delivery require their own evidence.
 The [parity checklist](agents/verification/features/desktop.md) says how to run
 these checks again. Each row compares Botto Desktop with BottoMac.
 
-- **Revision:** checked on 30 November 2026 at `53a02ed2` with the W16 checks
-  added. The latest `main`, `330be1db` (W25), changes nothing under `Desktop/`.
+- **Revision:** the engine checks ran on 30 November 2026 at `53a02ed2`, with
+  the W16 checks added. W25 (`330be1db`) changes nothing under `Desktop/`. W33
+  (`fd745bca`) changes only request cards, and the fake checks were rerun on it.
 - **Engine checks:** the pinned engine runs on a free loopback port with
   temporary data and no provider. That's an unsigned development build on an
   Apple Silicon Mac. No model turn runs.
-- **Fake checks:** `npm run check` on the same revision. Vitest passes 722
-  tests, and Playwright passes 107 cases, with 33 that need the engine skipped.
+- **Fake checks:** `npm run check` at `fd745bca`. Vitest passes 775 tests, and
+  Playwright passes 125 cases, with 36 that need the engine skipped.
 - **Engine suite:** `npm run test:e2e:parity` passes 25 cases. Six of those
   pass by failing as expected: they are the gaps marked below, and each will
   fail its run once its gap is closed. Five are skipped. Earlier, on
@@ -91,7 +92,7 @@ lands, and **untested**. A fake pass covers the screen, not the engine path.
 | `desktop.conversation.a8` unknown outcome, no replay | passed (fake) | `conversation.spec` (ADR 0005) |
 | `desktop.conversation.a9` routine runs in their Space | failed (W16-F10, routed to W36) | Workflow-routine runs and their questions show only on the bot's page. |
 | `desktop.requests.a1` approval | blocked (needs provider); passed (fake) | |
-| `desktop.requests.a2` confirm "always" | pending (W33) | |
+| `desktop.requests.a2` confirm "always" | passed (fake); blocked (needs provider) on the engine | `requests.spec`: Cancel sends nothing, confirming sends once, and Needs you asks too (W33). |
 | `desktop.requests.a3` question | blocked (needs provider); passed (fake) | |
 
 ### Files, bot's page, phone, Settings, Quit
