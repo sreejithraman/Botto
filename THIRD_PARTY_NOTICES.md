@@ -25,6 +25,7 @@ Adapted source areas:
   validation and one-prompt attachment reference rules.
 - `Models/MessageAttachment.swift` and `HermesMobileTests/HermesChatAttachmentTests.swift`:
   read-only transcript reference extraction, display names and presentation fixtures.
+- `Features/Bots/BotProfileAppearance.swift`: adaptive color contrast.
 
 Botto's corresponding files are under `Sources/BottoCore`, `App/Design`, `App/State`,
 `App/Views`, `App/Resources` and `Mac/Views`. No Hermex branding, plugins or third-party Swift packages were copied.

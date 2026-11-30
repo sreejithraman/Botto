@@ -105,7 +105,8 @@ import BottoCore
         #if DEBUG
         try await waitForUITestFixture("avatar")
         #endif
-        let mirror = await choice.mirrorV1()
+        let resolved = await choice.resolve()
+        let mirror = choice.mirrorV1(definition: resolved.definition)
         guard connection == epoch else { throw ConversationServiceError.staleConversation }
         try requireProfile(ExactID(profile.id))
         bot.look = choice

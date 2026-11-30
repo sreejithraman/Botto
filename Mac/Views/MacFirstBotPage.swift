@@ -22,10 +22,6 @@ struct MacFirstBotPage: View {
         return typed.isEmpty ? bot.name : typed
     }
     private var look: BotLook { draft.look ?? bot.look ?? BotLook.fallback }
-    private var shapesForPicker: [BotLook.CatalogEntry] {
-        ["egg", "jelly", "bot", "popsicle", "witch-hat", "toast", "cloud", "flame"].compactMap(BotLook.entry)
-    }
-
 
     var body: some View {
         GeometryReader { geometry in
@@ -88,8 +84,8 @@ struct MacFirstBotPage: View {
     }
 
     private var shapes: some View {
-        HStack(spacing: 6) {
-            ForEach(shapesForPicker, id: \.id) { shape in
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 52), spacing: 6)], spacing: 6) {
+            ForEach(BotLook.catalog, id: \.id) { shape in
                 let selected = look.shape == shape.id
                 Button { draft.look = look.choosing(shape: shape) } label: {
                     MacBotAvatarView(profileID: bot.id, look: look.choosing(shape: shape), animated: false)

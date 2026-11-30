@@ -101,6 +101,19 @@ import Testing
         #expect(!store.needsBotSetup)
     }
 
+    @Test func firstRunOffersEveryCatalogShape() async throws {
+        let store = try await connected(to: FirstRunHost())
+        let bot = try #require(store.bot)
+        let draft = MacFirstBotDraft(look: BotLook.fallback.choosing(shape: BotLook.entry("cat")))
+        let page = MacFirstBotPage(store: store, bot: bot, draft: .constant(draft))
+        try await withTestWindow(page, height: 900) { window in
+            try await settled { button("Cat face", in: window) != nil }
+            for entry in BotLook.catalog {
+                #expect(button("\(entry.name) face", in: window) != nil)
+            }
+        }
+    }
+
     @Test func keepingTheOfferedNameStillFinishesSetup() async throws {
         let host = FirstRunHost()
         let store = try await connected(to: host)
@@ -348,20 +361,10 @@ private actor StartupPairingAttempts {
     }
 
     private func withCards(of store: MacBottoStore, _ body: (NSWindow) async throws -> Void) async throws {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 220), styleMask: [.titled],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: Cards(store: store, rendered: rendered))
-        window.makeKeyAndOrderFront(nil)
-        defer { window.close() }
-        // What VoiceOver sets on the app; until something does, SwiftUI keeps no accessibility tree.
-        let attribute = "AXEnhancedUserInterface"
-        let prior = NSApp.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: attribute)?.takeUnretainedValue()
-        let enhance = NSSelectorFromString("accessibilitySetValue:forAttribute:")
-        NSApp.perform(enhance, with: true, with: attribute)
-        defer { NSApp.perform(enhance, with: prior, with: attribute) }
-        try await settled { button("Always allow", in: window) != nil }
-        try await body(window)
+        try await withTestWindow(Cards(store: store, rendered: rendered), height: 220) { window in
+            try await settled { button("Always allow", in: window) != nil }
+            try await body(window)
+        }
     }
 
     /// A one-click answer. Each press answers from a main-actor task, so anything an earlier press sent is recorded first.
@@ -406,16 +409,6 @@ private actor StartupPairingAttempts {
         _ = button.accessibilityPerformPress?()
     }
 
-    private func button(_ title: String, in window: NSWindow) -> AnyObject? {
-        func find(_ element: Any) -> AnyObject? {
-            let node = element as AnyObject
-            let name = (node.accessibilityLabel?() ?? nil) ?? (node.accessibilityTitle?() ?? nil)
-            if node.accessibilityRole?() == .button, name == title, node.isAccessibilityEnabled?() == true { return node }
-            return (node.accessibilityChildren?() ?? []).lazy.compactMap(find).first
-        }
-        return window.contentView.flatMap(find)
-    }
-
     /// Kept with the test's results, for seeing what a person sees.
     private func record(_ window: NSWindow, named name: String) {
         guard let view = window.contentView?.superview ?? window.contentView,
@@ -424,6 +417,32 @@ private actor StartupPairingAttempts {
         guard let png = bitmap.representation(using: .png, properties: [:]) else { return }
         Attachment.record(png, named: name + ".png")
     }
+}
+
+@MainActor private func withTestWindow<V: View>(_ content: V, height: CGFloat, _ body: (NSWindow) async throws -> Void) async throws {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: height), styleMask: [.titled],
+                          backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = NSHostingView(rootView: content)
+    window.makeKeyAndOrderFront(nil)
+    defer { window.close() }
+    // What VoiceOver sets on the app; until something does, SwiftUI keeps no accessibility tree.
+    let attribute = "AXEnhancedUserInterface"
+    let prior = NSApp.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: attribute)?.takeUnretainedValue()
+    let enhance = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+    NSApp.perform(enhance, with: true, with: attribute)
+    defer { NSApp.perform(enhance, with: prior, with: attribute) }
+    try await body(window)
+}
+
+@MainActor private func button(_ title: String, in window: NSWindow) -> AnyObject? {
+    func find(_ element: Any) -> AnyObject? {
+        let node = element as AnyObject
+        let name = (node.accessibilityLabel?() ?? nil) ?? (node.accessibilityTitle?() ?? nil)
+        if node.accessibilityRole?() == .button, name == title, node.isAccessibilityEnabled?() == true { return node }
+        return (node.accessibilityChildren?() ?? []).lazy.compactMap(find).first
+    }
+    return window.contentView.flatMap(find)
 }
 
 /// A host with one new bot, as a first launch finds it.

@@ -60,11 +60,11 @@ private let catJSON = #"{"version":1,"id":"cat","name":"Cat","body":{"path":"M18
         #expect(BotAvatarGeometry.fromRecipe(raw) == nil)
         let appearance = BotAppearance(rawShape: raw, color: "#123456", custom: true)
         let restored = try JSONDecoder().decode(BotAppearance.self, from: JSONEncoder().encode(appearance))
-        #expect(restored.rawShape == raw && restored.geometry == nil)
+        #expect(restored.rawShape == raw && BotAvatarGeometry.fromRecipe(restored.rawShape) == nil)
 
     }
     let old = try JSONDecoder().decode(BotAppearance.self, from: Data(##"{"shape":"cloud","custom":true,"color":"#123456"}"##.utf8))
-    #expect(old.rawShape == "cloud" && old.geometry == nil)
+    #expect(old.rawShape == "cloud" && BotAvatarGeometry.fromRecipe(old.rawShape) == nil)
 }
 
 @Test func customAvatarUsesTheOpenBotAvatarV1IdentityAndCanonicalJSON() throws {

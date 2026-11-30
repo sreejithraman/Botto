@@ -51,7 +51,14 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
         var configuration: ConnectionConfiguration
         var config: JSONValue
         var project: JSONValue
-        var manifest = T3BotBootstrap.defaultManifest
+        var attemptedLookMigration = false
+        var manifest = T3BotBootstrap.defaultManifest {
+            didSet {
+                if oldValue.displayName != manifest.displayName || oldValue.avatar != manifest.avatar || manifest.look != nil {
+                    attemptedLookMigration = false
+                }
+            }
+        }
         var shellTask: Task<Void, Never>?
         var pushTasks: [String: Task<Void, Never>] = [:]
         var shellFailure: Error?
@@ -364,9 +371,6 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
                 current.displayName = manifest.displayName
                 if let edit { current.setLook(edit.look, mirror: edit.mirror) }
             }
-            if current.description == observed.description { current.description = manifest.description }
-            if current.providerInstanceID == observed.providerInstanceID { current.providerInstanceID = manifest.providerInstanceID }
-            if current.model == observed.model { current.model = manifest.model }
         }
     }
 
@@ -1061,14 +1065,16 @@ private extension T3BotService {
                                                  hasMessages: directory(session).channels.contains(where: \.hasMessages))
         }
 
-        guard try needsLook(session.manifest) else { return }
-        let source = session.manifest.avatar
+        guard !session.attemptedLookMigration, try needsLook(session.manifest) else { return }
+        let source = (name: session.manifest.displayName, avatar: session.manifest.avatar)
+        // Roster refreshes share this attempt until the session sees a changed source.
+        session.attemptedLookMigration = true
         do {
-            let look = try await BotLook.migrate(source, validate: validateAvatar) ?? BotLook.roll()
+            let look = try await BotLook.migrate(source.avatar, validate: validateAvatar) ?? BotLook.roll()
             guard let definition = look.definition else { throw ConversationServiceError.invalidAvatar }
             let mirror = look.mirrorV1(definition: definition)
             try await editManifest(session) { manifest in
-                guard manifest.avatar == source, try needsLook(manifest) else { return }
+                guard (manifest.displayName, manifest.avatar) == source, try needsLook(manifest) else { return }
                 manifest.setLook(look, mirror: mirror)
             }
         } catch {

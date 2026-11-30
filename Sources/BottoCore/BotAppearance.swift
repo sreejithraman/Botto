@@ -7,9 +7,6 @@ nonisolated public struct BotAppearance: Codable, Equatable, Sendable {
     public var color: String? { fields["color"]?.text }
     public var custom: Bool { fields["custom"]?.flag ?? false }
     public var expression: String? { fields["expression"]?.text }
-    public var imageKind: String? { fields["imageKind"]?.text }
-    public var bottoPreviewSHA256: String? { fields["bottoPreviewSHA256"]?.text }
-    public var geometry: BotAvatarGeometry? { BotAvatarGeometry.fromRecipe(rawShape) }
 
     public init(rawShape: String? = nil, color: String? = nil, custom: Bool = false,
                 imageKind: String? = nil, expression: String? = nil, bottoPreviewSHA256: String? = nil) {

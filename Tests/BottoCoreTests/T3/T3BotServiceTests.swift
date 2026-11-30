@@ -30,8 +30,8 @@ import Testing
         let look = try #require(saved.look)
         #expect(look.isSaved)
         #expect(saved.avatar?.custom == true)
-        #expect(saved.avatar?.imageKind == "shape")
-        #expect(saved.avatar?.rawShape == (await look.mirrorV1()).rawShape)
+        #expect(try JSONDecoder().decode(JSONValue.self, from: Data(first.utf8))["avatar"]["imageKind"].text == "shape")
+        #expect(saved.avatar?.rawShape == look.definition?.recipe)
         #expect(saved.avatar?.color == look.color)
         let deliberate = avatarJSON.contains("\"custom\":true") && !avatarJSON.contains("blobatar") && !avatarJSON.contains("missing")
         #expect(look.origin == (deliberate ? "migrated" : "random"))
@@ -152,7 +152,7 @@ import Testing
         try await host.write("bot.json", T3BotBootstrap.manifestJSON(legacy))
         var winner = legacy
         let chosen = Self.look("flame")
-        winner.setLook(chosen, mirror: await chosen.mirrorV1())
+        winner.setLook(chosen, mirror: chosen.mirrorV1(definition: chosen.displayDefinition))
         let bytes = try T3BotBootstrap.manifestJSON(winner)
         let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host },
                                    validateAvatar: { geometry in
@@ -175,7 +175,7 @@ import Testing
         _ = try await service.connect(configuration: existingConfiguration())
         let draft = try #require(try await service.bots().first)
         let winner = Self.look("cat", color: "#123456")
-        manifest.setLook(winner, mirror: await winner.mirrorV1())
+        manifest.setLook(winner, mirror: winner.mirrorV1(definition: winner.displayDefinition))
         let bytes = try T3BotBootstrap.manifestJSON(manifest)
         await host.write("bot.json", bytes)
 
@@ -219,6 +219,22 @@ import Testing
         #expect(bot.look == nil)
         #expect((bot.look ?? .fallback).displayDefinition == BotLook.signature.definition)
         #expect(await host.state.files["bot.json"] == before)
+        _ = try await service.bots()
+        #expect(await host.refusedFileWrites == 1)
+
+        var changed = try JSONDecoder().decode(T3BotManifest.self, from: Data(before.utf8))
+        changed.displayName = "Renamed"
+        try await host.write("bot.json", T3BotBootstrap.manifestJSON(changed))
+        _ = try await service.loadBotBrain()
+        _ = try await service.bots()
+        _ = try await service.bots()
+        #expect(await host.refusedFileWrites == 2)
+
+        changed.avatar = BotAppearance(rawShape: "circle", custom: true)
+        try await host.write("bot.json", T3BotBootstrap.manifestJSON(changed))
+        _ = try await service.loadBotBrain()
+        await host.refuse(nil)
+        #expect(try await service.bots().first?.look?.shape == "egg")
     }
 
     @Test func aCustomLookAcceptsValidNoncanonicalInputAndRejectsAnEmptyShape() async throws {
@@ -854,11 +870,17 @@ import Testing
         try await service.saveSoul("Be curious.")
         try await service.saveMemory("The first channel is for tests.")
         var manifest = brain.manifest
-        manifest.description = "Builds tools"
+        manifest.description = "Other description"
+        manifest.providerInstanceID = "other-provider"
+        manifest.model = "other-model"
         // The service owns the main space, so an edit that lost its ID keeps it.
         manifest.mainThreadID = nil
         try await service.saveManifest(manifest)
-        let updated = try await service.updateProfile(.init(name: "Builder"), for: bot)
+        let afterSetup = try await service.loadBotBrain().manifest
+        #expect(afterSetup.description == brain.manifest.description)
+        #expect(afterSetup.providerInstanceID == brain.manifest.providerInstanceID)
+        #expect(afterSetup.model == brain.manifest.model)
+        let updated = try await service.updateProfile(.init(name: "Builder", description: "Builds tools"), for: bot)
         #expect(updated.name == "Builder")
         let avatar = try await service.setLook(Self.look("egg"), for: updated)
         #expect(avatar.look?.shape == "egg")
@@ -1268,7 +1290,7 @@ import Testing
         other.displayName = "Mochi"
         other.look = Self.look("flame")
         other.look?.texture = texture
-        other.avatar = await other.look?.mirrorV1()
+        other.avatar = other.look.map { $0.mirrorV1(definition: $0.displayDefinition) }
         var json = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(other))
         json["look"]["futureFinish"] = .object(["grain": .number(7)])
         let winner = String(decoding: try JSONEncoder().encode(json), as: UTF8.self)
@@ -1296,7 +1318,7 @@ import Testing
         var other = try JSONDecoder().decode(T3BotManifest.self, from: Data(try #require(await host.state.files["bot.json"]).utf8))
         other.displayName = name
         other.look = Self.look("flame")
-        other.avatar = await other.look?.mirrorV1()
+        other.avatar = other.look.map { $0.mirrorV1(definition: $0.displayDefinition) }
         try await host.write("bot.json", T3BotBootstrap.manifestJSON(other))
         try await host.renameFromAnotherClient(main, to: name)
 
@@ -1703,6 +1725,7 @@ private actor T3ServiceHost: T3WebSocketTransport {
     private(set) var ticketAttempts = 0
     private(set) var threadSubscriptions: [String] = []
     private(set) var writtenFiles: [String] = []
+    private(set) var refusedFileWrites = 0
     private var rejectedWritePath: String?
     private var deniesArchiveReads = false
     private var deniesMainLookup = false
@@ -1971,6 +1994,7 @@ private actor T3ServiceHost: T3WebSocketTransport {
         let request = frame["payload"]
         if let refused, frame["tag"].text == refused || request["type"].text == refused
             || (frame["tag"].text == "projects.writeFile" && request["relativePath"].text == refused) {
+            if frame["tag"].text == "projects.writeFile" { refusedFileWrites += 1 }
             try emit(t3JSON("""
             {"_tag":"Exit","requestId":"\(id)","exit":{"_tag":"Failure","cause":[
              {"_tag":"Fail","error":{"_tag":"DispatchError","message":"Refused"}}

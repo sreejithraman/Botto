@@ -32,10 +32,6 @@ nonisolated public struct BotLook: Codable, Equatable, Sendable {
         cachedDefinition = try? container?.decode(BotAvatarGeometry.self, forKey: .definition)
     }
     public func encode(to encoder: any Encoder) throws { try fields.encode(to: encoder) }
-    public static func decode(_ data: Data) -> BotLook? {
-        guard let value = try? JSONDecoder().decode(Self.self, from: data), value.isSaved else { return nil }
-        return value
-    }
     public func mergingUnknownFields(from old: BotLook?) -> BotLook {
         var result = self
         for (key, value) in old?.fields ?? [:] where !Self.knownKeys.contains(key) { result.fields[key] = value }
@@ -43,14 +39,14 @@ nonisolated public struct BotLook: Codable, Equatable, Sendable {
     }
     private static let knownKeys: Set<String> = ["v", "shape", "definition", "color", "texture", "mood", "origin"]
 
-    public struct CatalogEntry: Codable, Sendable {
+    public struct CatalogEntry: Decodable, Sendable {
         public let id: String
         public let name: String
         public let color: String
         public let colors: [String]
         public let definition: BotAvatarGeometry
     }
-    public struct Swatch: Codable, Sendable {
+    public struct Swatch: Decodable, Sendable {
         public let id: String
         public let name: String
         public let hex: String
@@ -122,6 +118,7 @@ nonisolated public struct BotLook: Codable, Equatable, Sendable {
         return roll(using: &generator, current: current, locks: locks)
     }
     public static func roll<R: RandomNumberGenerator>(using generator: inout R, current: BotLook? = nil, locks: Locks = .init()) -> BotLook {
+        let locks = current == nil ? Locks() : locks
         let candidates = catalog.filter { $0.id != current?.shape }
         let kept = locks.shape ? Self.entry(current?.shape) : nil
         let entry = kept ?? candidates.randomElement(using: &generator)!
@@ -139,36 +136,33 @@ nonisolated public struct BotLook: Codable, Equatable, Sendable {
                                }) async throws -> BotLook? {
         guard let avatar, avatar.custom, let old = avatar.rawShape,
               old != "blobatar", !old.hasPrefix("blobatar:") else { return nil }
-        let entry = Self.entry(data.legacy.shapes[old])
+        var entry = Self.entry(data.legacy.shapes[old])
         var geometry = entry?.definition
-        var shape = entry?.id
-        if old.hasPrefix("botto-path:1:"), let recipe = decodeRecipe(old) {
+        if let recipe = BotAvatarGeometry.fromRecipe(old) {
             do {
-                geometry = try await validate(recipe)
-                shape = "custom"
+                let validated = try await validate(recipe)
+                if let matched = Self.entry(recipe.id), matched.definition == recipe {
+                    entry = matched
+                }
+                geometry = entry?.definition ?? validated
             } catch BotAvatarEngineError.invalidDefinition {
                 return nil
             }
         }
-        guard let geometry, let shape else { return nil }
+        guard let geometry else { return nil }
         let color: String
         if let source = avatar.color, let parsed = BotAvatarColors.presentation(source) {
-            if let preset = BotAvatarColors.preset(for: source) { color = nearestSwatch(hex: preset.hex) }
-            else { color = String(parsed.prefix(7)) }
+            let hex = String(parsed.prefix(7))
+            if let preset = BotAvatarColors.preset(for: hex) { color = nearestSwatch(hex: preset.hex) }
+            else { color = hex }
         } else { color = entry?.color ?? signature.color }
-        return BotLook(shape: shape, definition: geometry, color: color, texture: "flat",
+        return BotLook(shape: entry?.id ?? "custom", definition: geometry, color: color, texture: "flat",
                        mood: avatar.expression == "happy" ? "happy" : "neutral", origin: "migrated")
     }
-    public static func encodeRecipe(_ definition: BotAvatarGeometry) -> String { definition.recipe }
-    public static func decodeRecipe(_ raw: String) -> BotAvatarGeometry? { BotAvatarGeometry.fromRecipe(raw) }
-    public func mirrorV1() async -> BotAppearance {
-        let drawn = await resolve()
-        return mirrorV1(definition: drawn.definition)
-    }
     public func mirrorV1(definition: BotAvatarGeometry) -> BotAppearance {
-        BotAppearance(rawShape: Self.encodeRecipe(definition), color: displayColor, custom: true, imageKind: "shape")
+        BotAppearance(rawShape: definition.recipe, color: displayColor, custom: true, imageKind: "shape")
     }
-    public static func nearestSwatch(hex: String) -> String {
+    private static func nearestSwatch(hex: String) -> String {
         guard isHex(hex) else { return signature.color }
         let point = oklab(hex)
         return palette.min { a, b in

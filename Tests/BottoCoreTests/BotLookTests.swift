@@ -43,11 +43,11 @@ struct BotLookTests {
     @Test func sharedMirrorCases() async throws {
         for row in try fixtures()["mirror"].list! {
             let look = try JSONDecoder().decode(BotLook.self, from: JSONEncoder().encode(row["look"]))
-            let mirror = await look.mirrorV1()
-            #expect(BotLook.decodeRecipe(mirror.rawShape!)?.id == row["expect"]["recipeDecodesTo"].text)
+            let mirror = look.mirrorV1(definition: await look.resolve().definition)
+            #expect(BotAvatarGeometry.fromRecipe(mirror.rawShape)?.id == row["expect"]["recipeDecodesTo"].text)
             #expect(mirror.color == row["expect"]["color"].text)
             #expect(mirror.custom)
-            #expect(mirror.imageKind == "shape")
+            #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(mirror))["imageKind"].text == "shape")
         }
     }
     @Test func rollsUseCatalogAndWeights() throws {
@@ -71,9 +71,18 @@ struct BotLookTests {
             #expect(abs(Double(counts[texture, default: 0]) / 10_000 - fraction) < 0.02)
         }
     }
+    @Test func firstRollIgnoresKeepToggles() {
+        var regular = Seeded()
+        var locked = Seeded()
+        for _ in 0..<32 {
+            let expected = BotLook.roll(using: &regular)
+            let actual = BotLook.roll(using: &locked, locks: .init(shape: true, color: true, texture: true))
+            #expect(actual.shape == expected.shape && actual.color == expected.color && actual.texture == expected.texture)
+        }
+    }
     @Test func unknownFieldsSurvive() throws {
         let source = Data(#"{"v":3,"shape":"cat","future":{"value":true}}"#.utf8)
-        let look = try #require(BotLook.decode(source))
+        let look = try JSONDecoder().decode(BotLook.self, from: source)
         let next = BotLook.roll().mergingUnknownFields(from: look)
         let value = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(next))
         #expect(value["future"]["value"].flag == true)
@@ -95,7 +104,7 @@ struct BotLookTests {
     }
     @Test func cachedDefinitionPreservesRawFieldsUntilEdited() throws {
         let source = Data(#"{"v":2,"shape":"custom","definition":{"version":1,"future":true},"color":17,"texture":{"future":true},"extra":[1,2]}"#.utf8)
-        var look = try #require(BotLook.decode(source))
+        var look = try JSONDecoder().decode(BotLook.self, from: source)
         #expect(look.definition == nil)
         let original = try JSONDecoder().decode(JSONValue.self, from: source)
         let roundTrip = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(look))
