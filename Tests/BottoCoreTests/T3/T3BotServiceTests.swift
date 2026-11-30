@@ -166,7 +166,7 @@ import Testing
         #expect(await !host.writtenFiles.contains("bot.json"))
     }
 
-    @Test func staleShapeDraftCannotOverwriteAnotherClientsColor() async throws {
+    @Test func staleShapeDraftNotifiesTheRosterAndCanRetryWithTheWinningColor() async throws {
         let host = T3ServiceHost(existing: true)
         var manifest = T3BotManifest(displayName: "Existing Bot", look: Self.look("cat"), mainThreadID: "existing-general")
         try await host.write("bot.json", T3BotBootstrap.manifestJSON(manifest))
@@ -179,11 +179,18 @@ import Testing
         let bytes = try T3BotBootstrap.manifestJSON(manifest)
         await host.write("bot.json", bytes)
 
+        var rosterChanged = false
+        service.onEvent = { if case .botsChanged = $0 { rosterChanged = true } }
         await #expect(throws: ConversationServiceError.avatarConflict) {
             try await service.setLook(Self.look("egg"), for: draft)
         }
         #expect(await host.state.files["bot.json"] == bytes)
-        #expect(try await service.bots().first?.look == winner)
+        #expect(rosterChanged)
+        let refreshed = try #require(try await service.bots().first)
+        let look = try #require(refreshed.look)
+        #expect(look == winner)
+        let saved = try await service.setLook(look.choosing(shape: BotLook.entry("egg")), for: refreshed)
+        #expect(saved.look?.shape == "egg" && saved.look?.color == winner.color)
     }
 
     @Test func colorEditPreservesTheStoredUnknownTexture() async throws {
@@ -1251,7 +1258,7 @@ import Testing
         #expect(service.currentT3Channels.map(\.displayTitle) == ["Mochi"])
     }
 
-    @Test func setupLeftOpenKeepsWhatAnotherDeviceChose() async throws {
+    @Test(arguments: ["flat", "holo"]) func setupLeftOpenKeepsWhatAnotherDeviceChose(texture: String) async throws {
         let host = T3ServiceHost()
         let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
         defer { service.disconnect() }
@@ -1260,17 +1267,22 @@ import Testing
         var other = try JSONDecoder().decode(T3BotManifest.self, from: Data(try #require(await host.state.files["bot.json"]).utf8))
         other.displayName = "Mochi"
         other.look = Self.look("flame")
+        other.look?.texture = texture
         other.avatar = await other.look?.mirrorV1()
-        try await host.write("bot.json", T3BotBootstrap.manifestJSON(other))
+        var json = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(other))
+        json["look"]["futureFinish"] = .object(["grain": .number(7)])
+        let winner = String(decoding: try JSONEncoder().encode(json), as: UTF8.self)
+        await host.write("bot.json", winner)
 
         try await service.setUpBot(name: "Miso", look: Self.look("cloud", color: "#f97316"))
         let saved = try JSONDecoder().decode(T3BotManifest.self, from: Data(try #require(await host.state.files["bot.json"]).utf8))
+        #expect(await host.state.files["bot.json"] == winner)
         #expect(saved.displayName == "Mochi")
         #expect(saved.avatar == other.avatar)
         // This device has caught up.
         let bot = try #require(try await service.bots().first)
         #expect(bot.name == "Mochi")
-        #expect(bot.look == other.look)
+        #expect(bot.look == saved.look && bot.look?.texture == texture)
         #expect(service.currentT3Channels.map(\.displayTitle) == ["Mochi"])
     }
 

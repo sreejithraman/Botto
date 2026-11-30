@@ -313,6 +313,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
         let edit = try await prepareLook(look, preserving: bot.look)
         try await editManifest(session) { manifest in
             guard manifest.look == bot.look, manifest.avatar == bot.appearance else {
+                self.onEvent?(.botsChanged)
                 throw ConversationServiceError.avatarConflict
             }
             manifest.setLook(edit.look, mirror: edit.mirror)
@@ -322,7 +323,10 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
 
     public func loadBotBrain() async throws -> T3BotBrainSnapshot {
         let session = try requireSession()
-        let manifest = try await readManifest(session)
+        try await queueManifest(session) { service in
+            session.manifest = try await service.readManifest(session)
+        }
+        let manifest = session.manifest
         let soul = try await readFile("SOUL.md", in: session)
         let memory = try await readFile("MEMORY.md", in: session)
         let entries = try await listEntries(in: session)

@@ -90,13 +90,13 @@ extension BotService {
         guard !name.isEmpty else { throw T3ServiceError.invalidName }
         let known = try await bots().first
         var manifest = try await loadBotBrain().manifest
-        // Choices another device made since this one last looked stand; saving them again catches it up.
+        // A setup another device already saved is authoritative.
         if manifest.displayName == known?.name, manifest.look == known?.look, manifest.avatar == known?.appearance {
             guard let definition = look.definition else { throw ConversationServiceError.invalidAvatar }
             manifest.displayName = name
             manifest.setLook(look, mirror: look.mirrorV1(definition: definition))
+            try await saveManifest(manifest)
         }
-        try await saveManifest(manifest)
         // Even to the same title: it is what tells the other connected devices.
         if let main = currentT3Channels.first(where: \.isMain) {
             let savedName = try await bots().first?.name ?? manifest.displayName
