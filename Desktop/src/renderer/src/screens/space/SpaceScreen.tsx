@@ -24,6 +24,7 @@ import {
 } from "../../../../ui/components/index.ts";
 import { Icon } from "../../../../ui/icons.tsx";
 import { home, type ScreenRoute, spaceTitle, useShell } from "../../../../ui/shell/index.ts";
+import { FileCards, type FileActions, useFileActions } from "../../replies/index.ts";
 import { ReplyContent } from "../../slots/ReplyContent.tsx";
 import { guideForInstance } from "../first-run/rules.ts";
 import { ProviderBanner, ProviderGuidePanel, ProviderSheet, useProviderHelp } from "../providers/ProviderHelp.tsx";
@@ -178,6 +179,11 @@ function Room(props: {
     composer.unconfirmed?.text,
   ]);
 
+  // A message's files download only while this Space is open, as a reply's do.
+  const files = useFileActions(service, isLive ? space.id : undefined);
+  const messageIds = new Map<string, number>();
+  for (const message of conversation.messages) messageIds.set(message.id, (messageIds.get(message.id) ?? 0) + 1);
+
   const repeated = repeatedRequestIds(conversation.pendingRequests);
   const live = activity(space.id);
   const last = conversation.messages.at(-1);
@@ -245,6 +251,9 @@ function Room(props: {
                 <MessageView
                   key={`${message.id}-${index}`}
                   message={message}
+                  files={files}
+                  // ADR 0015: a message whose ID repeats shows, but its files can't open.
+                  filesDisabled={!isLive || (messageIds.get(message.id) ?? 0) > 1}
                   // Botto's face starts each run of its messages.
                   face={conversation.messages[index - 1]?.role !== message.role || message.role === "user" ? <BotFace look={look} size={28} /> : undefined}
                   isStreaming={replying && message === last}
@@ -405,13 +414,25 @@ function ArchivedBar(props: {
   );
 }
 
-function MessageView(props: { readonly message: Message; readonly face: ReactNode; readonly isStreaming: boolean }): ReactNode {
+function MessageView(props: {
+  readonly message: Message;
+  readonly files: FileActions;
+  readonly filesDisabled: boolean;
+  readonly face: ReactNode;
+  readonly isStreaming: boolean;
+}): ReactNode {
   const { message, face, isStreaming } = props;
   if (message.role === "user") {
     return (
       <li className="room__message room__message--user">
         <div className="room__sent">
-          <Files names={message.attachments.map((attachment) => attachment.name)} />
+          <FileCards
+            compact
+            label="Attached files"
+            files={message.attachments.map((attachment) => ({ attachment, provenance: "delivered" }))}
+            actions={props.files}
+            disabled={props.filesDisabled}
+          />
           {message.text && <p className="room__bubble">{message.text}</p>}
         </div>
       </li>

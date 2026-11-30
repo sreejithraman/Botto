@@ -1,0 +1,127 @@
+/**
+ * What the bot has made: its newest files as cards, See all for the rest, and
+ * its folder on this computer (BottoMac's inspector "Made by Botto" and "Files
+ * on your Mac"). Each file previews, and shows or opens where it is.
+ */
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+
+import type { OutputFile } from "../../../../contract/model.ts";
+import { Button, LinkButton, Sheet } from "../../../../ui/components/index.ts";
+import { useShell } from "../../../../ui/shell/index.ts";
+import { showInFolderLabel, showLocalFile } from "../../previews/host.ts";
+import { FileCards, outputAttachment, type ReplyFile, useOutputActions } from "../../replies/index.ts";
+
+/** How many files the section shows before See all. */
+const shown = 4;
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+const cards = (outputs: readonly OutputFile[]): readonly ReplyFile[] =>
+  outputs.map((output) => ({ attachment: outputAttachment(output), provenance: "delivered" }));
+
+export function MadeByBotto(props: {
+  readonly connected: boolean;
+  /** The bot's folder on this computer, from the page's last read of the brain. */
+  readonly folder: string | undefined;
+}): ReactNode {
+  const { connected, folder } = props;
+  const { service, botName, bot } = useShell();
+  const heading = useId();
+  const actions = useOutputActions(service);
+  const [outputs, setOutputs] = useState<readonly OutputFile[]>();
+  const [failure, setFailure] = useState<string>();
+  const [seeingAll, setSeeingAll] = useState(false);
+
+  // Only the latest read shows.
+  const reads = useRef(0);
+  const load = useCallback(async () => {
+    const read = ++reads.current;
+    setFailure(undefined);
+    try {
+      const listed = await service.listOutputs();
+      if (read === reads.current) setOutputs(listed);
+    } catch (error) {
+      if (read === reads.current) setFailure(`${botName}’s files didn’t load: ${message(error)}`);
+    }
+  }, [service, botName]);
+
+  const botId = bot?.id;
+  useEffect(() => {
+    if (connected && botId) void load();
+  }, [connected, botId, load]);
+
+  const files = outputs ?? [];
+  return (
+    <section className="bot-section bot-files" aria-labelledby={heading}>
+      <div className="bot-section__head">
+        <h2 id={heading} className="bot-section__title">
+          Made by {botName}
+        </h2>
+        {files.length > 0 && (
+          <LinkButton onClick={() => setSeeingAll(true)} aria-label={`See all ${files.length} files made by ${botName}`}>
+            See all
+          </LinkButton>
+        )}
+      </div>
+      {failure ? (
+        <div className="bot-section__error" role="alert">
+          <p>{failure}</p>
+          <Button variant="soft" size="small" disabled={!connected} onClick={() => void load()}>
+            Try again
+          </Button>
+        </div>
+      ) : outputs === undefined ? (
+        <p className="bot-section__quiet">{connected ? "Looking…" : `${botName}’s files show here once ${botName} is connected.`}</p>
+      ) : files.length === 0 ? (
+        <p className="bot-section__quiet">Things {botName} makes for you show up here.</p>
+      ) : (
+        <FileCards
+          className="bot-files__strip"
+          files={cards(files.slice(0, shown))}
+          actions={actions}
+          label={`Made by ${botName}`}
+        />
+      )}
+      {folder && <BotFolder folder={folder} />}
+      <Sheet
+        open={seeingAll}
+        onClose={() => setSeeingAll(false)}
+        title={`Made by ${botName}`}
+        subtitle={files.length === 1 ? "1 file" : `${files.length} files`}
+        width="wide"
+      >
+        <FileCards className="bot-files__all" files={cards(files)} actions={actions} label={`Every file made by ${botName}`} />
+      </Sheet>
+    </section>
+  );
+}
+
+/** Where the bot keeps its files, and a way to see them in the file browser. */
+function BotFolder(props: { readonly folder: string }): ReactNode {
+  const { botName } = useShell();
+  const [showing, setShowing] = useState(false);
+  const [failure, setFailure] = useState<string>();
+  const show = () => {
+    setShowing(true);
+    setFailure(undefined);
+    showLocalFile({ kind: "botFolder" })
+      .catch((error: unknown) => setFailure(message(error)))
+      .finally(() => setShowing(false));
+  };
+  return (
+    <div className="bot-folder">
+      <div className="bot-folder__text">
+        <span className="bot-folder__label">{botName}’s folder</span>
+        <code className="bot-folder__path">{props.folder}</code>
+      </div>
+      <Button variant="soft" size="small" busy={showing} onClick={show} aria-label={`${showInFolderLabel}: ${botName}’s folder`}>
+        {showInFolderLabel}
+      </Button>
+      {failure && (
+        <p className="bot-section__error bot-folder__error" role="alert">
+          {botName}’s folder didn’t open. {failure}
+        </p>
+      )}
+    </div>
+  );
+}

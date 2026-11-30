@@ -27,7 +27,7 @@ test("the renderer is isolated and sandboxed", async ({ app, page }) => {
     require: "undefined",
     process: "undefined",
     module: "undefined",
-    bridge: ["call", "chooseExecutable", "onEvent", "onLeaveRequest", "onMenuCommand", "openExternal", "openPreview", "openTerminal", "os", "saveFile"],
+    bridge: ["call", "chooseExecutable", "onEvent", "onLeaveRequest", "onMenuCommand", "openExternal", "openPreview", "openTerminal", "openWithDefaultApp", "os", "saveFile", "shareFile", "showInFolder"],
     origin: "botto-app://app",
   });
 });

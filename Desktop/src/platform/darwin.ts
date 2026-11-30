@@ -1,4 +1,4 @@
-import { shell, systemPreferences } from "electron";
+import { ShareMenu, shell, systemPreferences } from "electron";
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -49,6 +49,7 @@ export const darwinPlatform: DesktopPlatform = {
     const stamp = Math.floor(Date.now() / 1000).toString(16);
     await promisify(execFile)("/usr/bin/xattr", ["-w", "com.apple.quarantine", `0083;${stamp};Botto;`, path]);
   },
+  shareFile: (window, path, at) => new ShareMenu({ filePaths: [path] }).popup({ window, ...at }),
   openTerminal: async () => {
     const failure = await shell.openPath("/System/Applications/Utilities/Terminal.app");
     if (failure) throw new Error(failure);

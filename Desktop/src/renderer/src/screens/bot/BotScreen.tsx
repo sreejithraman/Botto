@@ -1,6 +1,7 @@
 /**
- * The bot's page: its name and look, personality, memory, skills, routines and
- * default model, in one place (W12). Every edit saves itself.
+ * The bot's page: its name and look, personality, memory, skills, routines,
+ * what it has made, and its default model, in one place (W12, W35). Every
+ * edit saves itself.
  *
  * Reached at `/bot`, from the bot's own menu on Main's face (W26-M2).
  */
@@ -12,6 +13,7 @@ import { service as rendererService } from "../../service.ts";
 import { BotHero } from "./BotHero.tsx";
 import { DefaultModel } from "./DefaultModel.tsx";
 import { askBeforeLeaving } from "./leave.tsx";
+import { MadeByBotto } from "./MadeByBotto.tsx";
 import { botProse, proseTitle } from "./prose.ts";
 import { ProseEditor } from "./ProseEditor.tsx";
 import { Routines } from "./Routines.tsx";
@@ -41,6 +43,8 @@ function BotScreen(): ReactNode {
   const stored = useSyncExternalStore(botProse.subscribe, botProse.current);
   const [failure, setFailure] = useState<string>();
   const [attempt, setAttempt] = useState(0);
+  // The bot's folder on this computer, as the last read of the brain found it.
+  const [folder, setFolder] = useState<string>();
   const botId = bot?.id;
   // Another bot's drafts never show here; this bot's come with its own read.
   const drafts = stored?.botId === botId ? stored : undefined;
@@ -57,6 +61,7 @@ function BotScreen(): ReactNode {
     service.loadBrain().then(
       (loaded) => {
         if (!current) return;
+        setFolder(loaded.workspaceRoot || undefined);
         botProse.take(service, botId, loaded, revisions);
       },
       (error: unknown) => current && setFailure(message(error)),
@@ -95,6 +100,7 @@ function BotScreen(): ReactNode {
         />
         <Skills skills={drafts.skills} />
         <Routines connected={connected} />
+        <MadeByBotto connected={connected} folder={folder} />
         <DefaultModel connected={connected} />
       </>
     );

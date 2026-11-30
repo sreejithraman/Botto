@@ -1,0 +1,51 @@
+/**
+ * Finds a file on this computer for Show in Finder and Open with Default App.
+ * The renderer names the file only as the service handed it over (an output's
+ * `relativePath`, or the bot's folder); the path comes from the service again,
+ * here, and only a file inside the bot's folder after following links passes,
+ * as BottoMac's `MacPreviewItem.output` requires.
+ */
+import { realpath, stat } from "node:fs/promises";
+import { isAbsolute, join, sep } from "node:path";
+
+import { localFileIn } from "../contract/bridge.ts";
+import { type BottoService, BottoServiceError } from "../contract/service.ts";
+
+export type LocalFileService = Pick<BottoService, "loadBrain" | "listOutputs">;
+
+export interface FoundFile {
+  /** The real path, with every link followed. */
+  readonly path: string;
+  readonly kind: "file" | "folder";
+}
+
+function failure(code: "invalid" | "notFound", message: string): BottoServiceError {
+  return new BottoServiceError({ code, message });
+}
+
+async function real(path: string): Promise<string | undefined> {
+  try {
+    return await realpath(path);
+  } catch {
+    return undefined;
+  }
+}
+
+export async function findLocalFile(service: LocalFileService, value: unknown): Promise<FoundFile> {
+  const file = localFileIn(value);
+  if (!file) throw failure("invalid", "That file isn’t in Botto’s folder.");
+  const { workspaceRoot } = await service.loadBrain();
+  const root = isAbsolute(workspaceRoot) ? await real(workspaceRoot) : undefined;
+  if (!root || !(await stat(root)).isDirectory()) throw failure("notFound", "Botto’s folder isn’t on this computer.");
+  if (file.kind === "botFolder") return { path: root, kind: "folder" };
+
+  // Only a file the service lists right now.
+  const listed = (await service.listOutputs()).some((output) => output.relativePath === file.relativePath);
+  if (!listed) throw failure("notFound", "That file isn’t in Botto’s folder anymore.");
+  const path = await real(join(root, file.relativePath));
+  if (!path) throw failure("notFound", "That file isn’t in Botto’s folder anymore.");
+  // A link may point anywhere; what it reaches must still be inside the folder.
+  if (!path.startsWith(root + sep)) throw failure("invalid", "That file isn’t in Botto’s folder.");
+  if (!(await stat(path)).isFile()) throw failure("invalid", "Only files open from Botto’s folder.");
+  return { path, kind: "file" };
+}

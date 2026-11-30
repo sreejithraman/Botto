@@ -113,6 +113,10 @@ Botto Desktop parses replies with the same rules and fixtures
 can't host isolated content inline, so HTML and SVG fences, `::preview` files
 and every file card open in a separate preview window. That window has its own
 in-memory session, no bridge to the app, and no network. Mermaid shows as code.
+File actions stay on the card in the main window: Preview, Save…, and Share…
+for any file, plus Show in Finder and Open with Default App for the bot's
+outputs. The bot's page lists what the bot made, with See all, and shows its
+folder in Finder.
 
 ## File previews
 

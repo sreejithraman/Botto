@@ -1,6 +1,6 @@
-import type { BrowserWindowConstructorOptions, MenuItemConstructorOptions } from "electron";
+import type { BrowserWindow, BrowserWindowConstructorOptions, MenuItemConstructorOptions } from "electron";
 
-import type { DesktopOS, MenuCommand } from "../contract/bridge.ts";
+import type { DesktopOS, MenuAnchor, MenuCommand } from "../contract/bridge.ts";
 import { darwinPlatform } from "./darwin.ts";
 import { otherPlatform } from "./other.ts";
 
@@ -38,6 +38,8 @@ export interface DesktopPlatform {
   previousEngineSettings?(): { readonly executableOverride: string; readonly pairingTunnel: string };
   /** Marks a file Botto wrote as downloaded, so the system and the apps that open it treat it as untrusted. */
   markDownloaded(path: string): Promise<void>;
+  /** Offers the system's share menu for a file, at `at` in the window or at the pointer, where the system has one. */
+  shareFile?(window: BrowserWindow, path: string, at?: MenuAnchor): void;
   updatePreferences?(version: string, isolatedUserData?: string): UpdatePreferences;
   readonly engine: EnginePlatform;
 }

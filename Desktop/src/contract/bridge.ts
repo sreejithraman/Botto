@@ -27,6 +27,22 @@ export interface PreviewRequest {
 
 export type DesktopOS = "darwin" | "win32" | "linux";
 
+/**
+ * A file on this computer, named by what the service handed the renderer:
+ * one of the bot's outputs by its `relativePath`, or the bot's folder itself.
+ * Never a path. The main process finds the file from the service again and
+ * refuses anything outside the bot's folder.
+ */
+export type LocalFile =
+  | { readonly kind: "output"; readonly relativePath: string }
+  | { readonly kind: "botFolder" };
+
+/** Where to show a menu, in the window's content coordinates. */
+export interface MenuAnchor {
+  readonly x: number;
+  readonly y: number;
+}
+
 /** Why the main process asks a window before going on: the app is quitting, or this window is closing. */
 export type LeaveReason = "quit" | "close";
 
@@ -47,10 +63,23 @@ export interface BottoDesktopBridge {
   openExternal(url: string): Promise<ServiceResult<void>>;
   /**
    * Asks where to save a file and saves it, marked as downloaded. False when the
-   * person cancels. This is the only way a bot file leaves the app: Botto never
-   * opens one in another app itself, as BottoMac opens a file only once it is saved.
+   * person cancels. A bot file leaves the app only this way, by Share, or, for
+   * an output already in the bot's folder, by Open with Default App: Botto opens
+   * a file in another app only when the person asks for exactly that.
    */
   saveFile(file: DownloadedFile): Promise<ServiceResult<{ readonly saved: boolean }>>;
+  /**
+   * Offers the system's share menu for a copy of the file, at `at` or the
+   * pointer. Rejects with `unavailable` where the system has no share menu.
+   */
+  shareFile(file: DownloadedFile, at?: MenuAnchor): Promise<ServiceResult<void>>;
+  /** Shows the file, or the bot's folder, selected in Finder. Nothing opens or runs. */
+  showInFolder(file: LocalFile): Promise<ServiceResult<void>>;
+  /**
+   * Opens one of the bot's outputs in its default app, when the person asks
+   * for exactly that. Only regular files inside the bot's folder open.
+   */
+  openWithDefaultApp(file: LocalFile): Promise<ServiceResult<void>>;
   /**
    * Asks the person to choose the t3 executable in the system's file chooser.
    * The path, or null when they cancel. Nothing is saved until the renderer
@@ -80,6 +109,33 @@ export function isMenuCommand(value: unknown): value is MenuCommand {
   return typeof value === "string" && (menuCommands as readonly string[]).includes(value);
 }
 
+/**
+ * The `LocalFile` in a value, rebuilt from its allowed fields only, or
+ * undefined. A path string, an output outside `outputs/`, or extra fields such
+ * as `path` never pass.
+ */
+export function localFileIn(value: unknown): LocalFile | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const file = value as { readonly kind?: unknown; readonly relativePath?: unknown };
+  if (file.kind === "botFolder") return { kind: "botFolder" };
+  if (file.kind !== "output" || typeof file.relativePath !== "string") return undefined;
+  const parts = file.relativePath.split("/");
+  const inside =
+    parts[0] === "outputs" &&
+    parts.length > 1 &&
+    parts.every((part) => part !== "" && part !== "." && part !== ".." && !part.includes("\\") && !part.includes("\0"));
+  return inside ? { kind: "output", relativePath: file.relativePath } : undefined;
+}
+
+/** A menu position: two finite numbers, or undefined. */
+export function menuAnchorIn(value: unknown): MenuAnchor | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { x, y } = value as { readonly x?: unknown; readonly y?: unknown };
+  return typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y)
+    ? { x: Math.round(x), y: Math.round(y) }
+    : undefined;
+}
+
 /** IPC channel names shared by main and preload. */
 export const ipcChannels = {
   call: "botto:service-call",
@@ -87,6 +143,9 @@ export const ipcChannels = {
   openPreview: "botto:open-preview",
   openExternal: "botto:open-external",
   saveFile: "botto:save-file",
+  shareFile: "botto:share-file",
+  showInFolder: "botto:show-in-folder",
+  openWithDefaultApp: "botto:open-with-default-app",
   chooseExecutable: "botto:choose-executable",
   openTerminal: "botto:open-terminal",
   leaveReady: "botto:leave-ready",

@@ -1,13 +1,24 @@
 /**
- * File cards: the files a reply delivered (Outputs) or named (References),
- * each one click from its isolated preview, and Save for any file.
+ * File cards: the files a reply delivered (Outputs) or named (References), a
+ * message carried, or the bot made, each one click from its isolated preview.
+ * Their menu saves or shares any file, and shows or opens the bot's own
+ * outputs where they are on this computer.
  */
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { Attachment, DownloadedFile } from "../../../contract/model.ts";
+import type { LocalFile, MenuAnchor } from "../../../contract/bridge.ts";
+import type { Attachment, DownloadedFile, OutputFile } from "../../../contract/model.ts";
 import type { BottoService } from "../../../contract/service.ts";
-import { cx, LinkButton, MenuButton, useToast } from "../../../ui/components/index.ts";
-import { previewFile, saveFile } from "../previews/host.ts";
+import { cx, LinkButton, type MenuEntry, MenuButton, useToast } from "../../../ui/components/index.ts";
+import {
+  canShare,
+  openLocalFile,
+  previewFile,
+  saveFile,
+  shareFile,
+  showInFolderLabel,
+  showLocalFile,
+} from "../previews/host.ts";
 import { kindLabels, previewKind, sizeLabel } from "./fileKinds.ts";
 import { KindGlyph } from "./KindGlyph.tsx";
 import type { Provenance } from "./references.ts";
@@ -17,7 +28,14 @@ export interface ReplyFile {
   readonly provenance: Provenance;
 }
 
-type Busy = "opening" | "saving";
+type Busy = "opening" | "saving" | "sharing" | "showing";
+
+/** Where a set of files comes from: their bytes, and for the bot's own outputs, the file on this computer. */
+export interface FileSource {
+  readonly download: (file: Attachment) => Promise<DownloadedFile>;
+  /** The file on this computer, for Show in Finder and Open with Default App. Only the bot's outputs have one. */
+  readonly local?: (file: Attachment) => LocalFile;
+}
 
 export interface FileActions {
   /** Which file is busy, by path. */
@@ -31,6 +49,12 @@ export interface FileActions {
   readonly save: (attachment: Attachment) => void;
   /** Previews bytes the reply itself holds, such as an HTML fence. `key` names its busy and failure state. */
   readonly openBytes: (key: string, title: string, file: DownloadedFile) => void;
+  /** Offers the system's share menu for a copy, at `at`. Absent where the system has none. */
+  readonly share?: (attachment: Attachment, at?: MenuAnchor) => void;
+  /** Only for files on this computer. */
+  readonly showInFolder?: (attachment: Attachment) => void;
+  /** Only for files on this computer, and only when the person picks it: the default app may run what it opens. */
+  readonly openWithDefaultApp?: (attachment: Attachment) => void;
 }
 
 /**
@@ -39,6 +63,37 @@ export interface FileActions {
  * in the other Space. Nothing retries on its own.
  */
 export function useFileActions(service: BottoService, spaceId: string | undefined): FileActions {
+  const source = useMemo<FileSource>(
+    () => ({
+      download: (attachment) =>
+        spaceId === undefined
+          ? Promise.reject(new Error("Open this Space again to reach its files."))
+          : service.downloadAttachment(attachment, { spaceId }),
+    }),
+    [service, spaceId],
+  );
+  return useFileSource(source);
+}
+
+/** An output as a file card shows it: its `relativePath` is its path. */
+export function outputAttachment(output: OutputFile): Attachment {
+  return { name: output.name, path: output.relativePath, mimeType: output.mimeType };
+}
+
+/** Opens, saves and shows the bot's outputs, which live in its folder on this computer. */
+export function useOutputActions(service: BottoService): FileActions {
+  const source = useMemo<FileSource>(
+    () => ({
+      download: (file) => service.downloadOutput(file.path),
+      local: (file) => ({ kind: "output", relativePath: file.path }),
+    }),
+    [service],
+  );
+  return useFileSource(source);
+}
+
+/** The actions for files from one source. A new source retires what the last one had under way. */
+export function useFileSource(source: FileSource): FileActions {
   const toast = useToast();
   const [busy, setBusy] = useState<ReadonlyMap<string, Busy>>(new Map());
   const [failure, setFailure] = useState<FileActions["failure"]>();
@@ -52,7 +107,7 @@ export function useFileActions(service: BottoService, spaceId: string | undefine
     return () => {
       if (generation.current === current) generation.current += 1;
     };
-  }, [service, spaceId]);
+  }, [source]);
 
   const run = useCallback(
     (key: string, name: string, kind: Busy, work: (live: () => boolean) => Promise<void>, retry: () => void) => {
@@ -80,13 +135,7 @@ export function useFileActions(service: BottoService, spaceId: string | undefine
     [],
   );
 
-  const download = useCallback(
-    (attachment: Attachment) => {
-      if (spaceId === undefined) return Promise.reject(new Error("Open this Space again to reach its files."));
-      return service.downloadAttachment(attachment, { spaceId });
-    },
-    [service, spaceId],
-  );
+  const { download, local } = source;
 
   const save = useCallback(
     (attachment: Attachment) => {
@@ -122,7 +171,44 @@ export function useFileActions(service: BottoService, spaceId: string | undefine
     [run],
   );
 
-  return { busy, failure, open, save, openBytes };
+  const share = useCallback(
+    (attachment: Attachment, at?: MenuAnchor) => {
+      const retry = () => share(attachment);
+      run(attachment.path, attachment.name, "sharing", async (live) => {
+        const file = await download(attachment);
+        if (live()) await shareFile(file, at);
+      }, retry);
+    },
+    [download, run],
+  );
+
+  const showInFolder = useCallback(
+    (attachment: Attachment) => {
+      if (!local) return;
+      const retry = () => showInFolder(attachment);
+      run(attachment.path, attachment.name, "showing", () => showLocalFile(local(attachment)), retry);
+    },
+    [local, run],
+  );
+
+  const openWithDefaultApp = useCallback(
+    (attachment: Attachment) => {
+      if (!local) return;
+      const retry = () => openWithDefaultApp(attachment);
+      run(attachment.path, attachment.name, "opening", () => openLocalFile(local(attachment)), retry);
+    },
+    [local, run],
+  );
+
+  return {
+    busy,
+    failure,
+    open,
+    save,
+    openBytes,
+    ...(canShare ? { share } : {}),
+    ...(local ? { showInFolder, openWithDefaultApp } : {}),
+  };
 }
 
 function detail(file: ReplyFile): string {
@@ -138,50 +224,72 @@ export interface FileCardProps {
   readonly disabled?: boolean;
   /** A larger card, for a file the reply asked to preview. */
   readonly feature?: boolean;
+  /** A one-line card, for a file a message carries. */
+  readonly compact?: boolean;
 }
 
-/** One file: click to preview it, or the menu to save it. */
+const busyWords: Readonly<Record<Busy, { readonly label: string; readonly detail: string }>> = {
+  opening: { label: "Opening", detail: "Opening…" },
+  saving: { label: "Saving", detail: "Saving…" },
+  sharing: { label: "Sharing", detail: "Getting it ready to share…" },
+  showing: { label: "Finding", detail: "Finding it…" },
+};
+
+/** One file: click to preview it, or the menu for everything else. */
 export function FileCard(props: FileCardProps): ReactNode {
-  const { file, actions, disabled, feature } = props;
-  const { name, path, mimeType } = file.attachment;
+  const { file, actions, disabled = false, feature, compact } = props;
+  const { attachment } = file;
+  const { name, path, mimeType } = attachment;
   const kind = previewKind(name, mimeType);
   const state = actions.busy.get(path);
   const previewable = kind !== "none";
   const verb = previewable ? "Preview" : "Save";
+  const card = useRef<HTMLDivElement>(null);
+  // The share menu opens under the card's menu button, wherever the pointer is.
+  const anchor = (): MenuAnchor | undefined => {
+    const rect = card.current?.querySelector(".file-card__menu")?.getBoundingClientRect();
+    return rect ? { x: rect.left, y: rect.bottom + 4 } : undefined;
+  };
+  const items: MenuEntry[] = [
+    ...(previewable ? [{ id: "preview", label: "Preview", disabled, onSelect: () => actions.open(attachment) }] : []),
+    ...(actions.openWithDefaultApp
+      ? [{ id: "open", label: "Open with Default App", disabled, onSelect: () => actions.openWithDefaultApp?.(attachment) }]
+      : []),
+    ...(actions.showInFolder ? [{ id: "show", label: showInFolderLabel, disabled, onSelect: () => actions.showInFolder?.(attachment) }] : []),
+    // A line between what shows the file and what sends it on.
+    ...(previewable || actions.showInFolder ? ["separator" as const] : []),
+    ...(actions.share ? [{ id: "share", label: "Share…", disabled, onSelect: () => actions.share?.(attachment, anchor()) }] : []),
+    { id: "save", label: "Save…", disabled, onSelect: () => actions.save(attachment) },
+  ];
   return (
-    <div className={cx("file-card", feature && "file-card--feature", `file-card--${kind}`)} aria-busy={state !== undefined}>
+    <div
+      ref={card}
+      className={cx("file-card", feature && "file-card--feature", compact && "file-card--compact", `file-card--${kind}`)}
+      aria-busy={state !== undefined}
+    >
       <button
         type="button"
         className="file-card__open"
         disabled={disabled}
-        onClick={() => actions.open(file.attachment)}
-        aria-label={state === "opening" ? `Opening ${name}` : state === "saving" ? `Saving ${name}` : `${verb} ${name}`}
+        onClick={() => actions.open(attachment)}
+        aria-label={state ? `${busyWords[state].label} ${name}` : `${verb} ${name}`}
       >
         <span className="file-card__thumb" aria-hidden="true">
-          <KindGlyph kind={kind} large />
-          <span className="file-card__lines">
-            <i />
-            <i />
-            <i className="file-card__line--short" />
-          </span>
+          <KindGlyph kind={kind} large={!compact} />
+          {!compact && (
+            <span className="file-card__lines">
+              <i />
+              <i />
+              <i className="file-card__line--short" />
+            </span>
+          )}
         </span>
         <span className="file-card__text">
           <span className="file-card__name">{name}</span>
-          <span className="file-card__detail">
-            {state === "opening" ? "Opening…" : state === "saving" ? "Saving…" : detail(file)}
-          </span>
+          <span className="file-card__detail">{state ? busyWords[state].detail : detail(file)}</span>
         </span>
       </button>
-      <MenuButton
-        className="file-card__menu"
-        label={`More for ${name}`}
-        icon="more"
-        align="end"
-        items={[
-          ...(previewable ? [{ id: "preview", label: "Preview", disabled: disabled ?? false, onSelect: () => actions.open(file.attachment) }] : []),
-          { id: "save", label: "Save…", disabled: disabled ?? false, onSelect: () => actions.save(file.attachment) },
-        ]}
-      />
+      <MenuButton className="file-card__menu" label={`More for ${name}`} icon="more" align="end" items={items} />
     </div>
   );
 }
@@ -192,15 +300,19 @@ export function FileCards(props: {
   readonly actions: FileActions;
   readonly disabled?: boolean;
   readonly label?: string;
+  /** One-line cards, as a message carries them. */
+  readonly compact?: boolean;
+  readonly className?: string;
 }): ReactNode {
-  const { files, actions, disabled } = props;
+  const { files, actions, disabled, compact } = props;
   if (files.length === 0) return null;
   return (
-    <div className="file-cards">
+    <div className={cx("file-cards", compact && "file-cards--compact", props.className)}>
       <ul className="file-cards__list" aria-label={props.label ?? (files.length === 1 ? "File" : `${files.length} files`)}>
-        {files.map((file) => (
-          <li key={file.attachment.path}>
-            <FileCard file={file} actions={actions} {...(disabled ? { disabled } : {})} />
+        {files.map((file, index) => (
+          // A message may carry two files of one name; each keeps its own card.
+          <li key={`${file.attachment.path}#${index}`}>
+            <FileCard file={file} actions={actions} {...(disabled ? { disabled } : {})} {...(compact ? { compact } : {})} />
           </li>
         ))}
       </ul>
@@ -209,13 +321,20 @@ export function FileCards(props: {
   );
 }
 
+const failureVerbs: Readonly<Record<Busy, string>> = {
+  opening: "open",
+  saving: "save",
+  sharing: "share",
+  showing: showInFolderLabel.replace(/^Show/u, "show"),
+};
+
 /** Says why a file didn't open, with the one fix: try again. */
 export function FileFailure(props: { readonly actions: FileActions; readonly paths: readonly string[] }): ReactNode {
   const { failure } = props.actions;
   if (!failure || !props.paths.includes(failure.path)) return null;
   return (
     <p className="file-cards__failure" role="alert">
-      {failure.name} didn’t {failure.action === "saving" ? "save" : "open"}. {failure.message}{" "}
+      {failure.name} didn’t {failureVerbs[failure.action]}. {failure.message}{" "}
       <LinkButton onClick={failure.retry}>Try again</LinkButton>
     </p>
   );

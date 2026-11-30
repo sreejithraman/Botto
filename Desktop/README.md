@@ -186,6 +186,23 @@ Markdown and tables read as text. Anything else is refused: save it instead.
 Escape closes a preview. `tests/e2e/replies.spec.ts` proves that an HTML
 preview's network requests and host calls are refused.
 
+### File actions
+
+A file in a message, a reply or the bot's page shows as a card
+(`FileCards.tsx`). Its menu previews, saves and, on macOS, shares any file;
+sharing offers the system share menu a private temporary copy that goes when
+Botto quits (`src/main/share.ts`). The bot's outputs also show in Finder and
+open in their default app, and the bot's page shows the bot's folder in Finder.
+The preview window keeps no host actions (ADR 0004), so these live on the card.
+
+The renderer never sends a path for these. It names an output by its
+`relativePath`, or the bot's folder, and the preload passes on nothing else
+(`localFileIn`). The main process asks the service for the bot's folder and its
+outputs again, and acts only on a listed regular file that is still inside the
+folder once links are followed (`src/main/localFiles.ts`). Nothing opens in
+another app unless the person picks Open with Default App.
+`tests/e2e/fileActions.spec.ts` stubs `shell` and checks the exact paths.
+
 ## Bot avatars
 
 `src/ui/avatar` draws bots with [Open Bot Avatar](https://github.com/DominikScholz/open-bot-avatar)

@@ -1,18 +1,21 @@
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, type OpenDialogOptions, shell } from "electron";
 import { writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 
-import { ipcChannels, type PreviewRequest, type ServiceResult } from "../contract/bridge.ts";
+import { ipcChannels, menuAnchorIn, type PreviewRequest, type ServiceResult } from "../contract/bridge.ts";
 import type { DownloadedFile } from "../contract/model.ts";
 import { type BottoService, BottoServiceError } from "../contract/service.ts";
 import { dispatchServiceCall, toErrorInfo } from "../contract/transport.ts";
 import type { DesktopPlatform } from "../platform/index.ts";
+import { findLocalFile } from "./localFiles.ts";
 import type { PreviewHost } from "./preview.ts";
+import { type FileSharing, safeFileName } from "./share.ts";
 
 export interface BridgeHost {
   readonly service: BottoService;
   readonly preview: PreviewHost;
   readonly platform: DesktopPlatform;
+  readonly sharing: FileSharing;
   /** Whether a URL belongs to the app's own renderer. Calls from anywhere else are refused. */
   readonly isAppURL: (url: string) => boolean;
 }
@@ -49,12 +52,27 @@ export function exposeBridge(host: BridgeHost): () => void {
   handle(ipcChannels.saveFile, async (event, raw) => {
     const file = checkFile(raw);
     const window = BrowserWindow.fromWebContents(event.sender);
-    const options = { defaultPath: join(app.getPath("downloads"), safeName(file.name)) };
+    const options = { defaultPath: join(app.getPath("downloads"), safeFileName(file.name)) };
     const choice = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
     if (choice.canceled || !choice.filePath) return { saved: false };
     await writeFile(choice.filePath, file.data);
     await host.platform.markDownloaded(choice.filePath);
     return { saved: true };
+  });
+  handle(ipcChannels.shareFile, async (event, raw, at) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (!window) throw invalid("Share from Botto’s window.");
+    await host.sharing.share(window, checkFile(raw), menuAnchorIn(at));
+  });
+  // Both find the file from the service again; the renderer never sends a path (localFiles.ts).
+  handle(ipcChannels.showInFolder, async (_event, raw) => {
+    shell.showItemInFolder((await findLocalFile(host.service, raw)).path);
+  });
+  handle(ipcChannels.openWithDefaultApp, async (_event, raw) => {
+    const found = await findLocalFile(host.service, raw);
+    if (found.kind !== "file") throw invalid("Only files open from Botto’s folder.");
+    const failure = await shell.openPath(found.path);
+    if (failure) throw new BottoServiceError({ code: "failed", message: failure });
   });
   handle(ipcChannels.openTerminal, () => host.platform.openTerminal());
   handle(ipcChannels.chooseExecutable, async (event) => {
@@ -83,11 +101,6 @@ export function exposeBridge(host: BridgeHost): () => void {
 
 function invalid(message: string): BottoServiceError {
   return new BottoServiceError({ code: "invalid", message });
-}
-
-function safeName(name: string): string {
-  const base = basename(name).replace(/^\.+/, "").trim();
-  return base || "file";
 }
 
 function checkFile(value: unknown): DownloadedFile {

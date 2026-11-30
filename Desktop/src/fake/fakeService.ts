@@ -323,6 +323,20 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.brain = { ...this.brain, ...change };
   }
 
+  /** Puts the bot's folder somewhere real, so Show in Finder has a file to find. */
+  setWorkspaceRoot(workspaceRoot: string): void {
+    this.brain = { ...this.brain, workspaceRoot };
+  }
+
+  /** Replaces what the bot has made, each with its text. */
+  setOutputs(outputs: readonly (OutputFile & { readonly text: string })[]): void {
+    for (const output of this.outputs) this.files.delete(output.relativePath);
+    this.outputs = outputs.map(({ text: _text, ...output }) => output);
+    for (const output of outputs) {
+      this.files.set(output.relativePath, { name: output.name, mimeType: output.mimeType, data: new TextEncoder().encode(output.text) });
+    }
+  }
+
   reset(seed: FakeSeedName | FakeSeed = "default"): void {
     this.load(seed);
     // A new world: windows may hold any earlier state, so tell them everything.
