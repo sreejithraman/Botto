@@ -1,14 +1,17 @@
-import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { DEFAULT_DEPTH, DEFAULT_EYE_COLOR } from "open-bot-avatar";
 import { mountAvatar, type AvatarOptions, type MountedAvatar } from "open-bot-avatar/dom";
 
+import type { BotLook } from "../../contract/model.ts";
 import { avatarLook, reactionPlays, type BotActivity } from "./activity.ts";
-import { resolveLook, type BotLook } from "./catalog.ts";
+import { mixColor, resolveLook, textureInfo } from "./catalog.ts";
 import { engineMaterials } from "./materials.ts";
 import { usePrefersReducedMotion, useTexture } from "./texture.ts";
 import "./avatar.css";
 
 export interface BotAvatarProps {
-  readonly look: BotLook;
+  /** A saved or proposed look v2. Undefined draws the placeholder: the signature bot in Gray. */
+  readonly look: BotLook | undefined;
   readonly activity?: BotActivity;
   /**
    * When `activity` began, in milliseconds since the epoch, if known. Pass the
@@ -31,6 +34,12 @@ export interface BotAvatarProps {
 /**
  * A bot's drawn face, live. Every avatar on the page shares the engine's one
  * frame loop; small and offscreen avatars redraw less often or not at all.
+ *
+ * Textures (look-v2.md, Textures): Flat, Fluffy and Glass are the engine's own
+ * materials. Sticker draws flat with no depth, and `avatar.css` adds its white
+ * edge and soft shadow. Neon darkens the body and lights the eyes in the
+ * bot's colour, and `avatar.css` adds the glow. The constants are the
+ * catalog's.
  */
 export function BotAvatar(props: BotAvatarProps): ReactNode {
   const { look, activity = "idle", size = 56, still = false, reducedMotion = "system", label = "" } = props;
@@ -43,15 +52,20 @@ export function BotAvatar(props: BotAvatarProps): ReactNode {
   const elapsed = Math.max(0, (performance.now() - began) / 1000);
   const shown = avatarLook(activity, elapsed);
   const resolved = resolveLook(look);
+  const texture = textureInfo(resolved.texture);
   const fixed = still || shown.still;
   const systemReduced = usePrefersReducedMotion();
-  const finish = useTexture(resolved.material, size, !fixed && !(reducedMotion === true || (reducedMotion === "system" && systemReduced)), host);
+  const finish = useTexture(texture.engine.material, size, !fixed && !(reducedMotion === true || (reducedMotion === "system" && systemReduced)), host);
   const options: AvatarOptions = {
     definition: resolved.definition,
-    color: resolved.color,
+    color: texture.host?.body ? mixColor(resolved.color, texture.host.body.mix, texture.host.body.amount) : resolved.color,
+    // Always given, so an update from another texture resets them.
+    eyeColor: texture.host?.eyes ? mixColor(resolved.color, texture.host.eyes.mix, texture.host.eyes.amount) : DEFAULT_EYE_COLOR,
+    depth: texture.engine.depth ?? DEFAULT_DEPTH,
     material: engineMaterials[finish],
     state: shown.state,
-    mood: shown.mood,
+    // An activity's own mood wins; at rest the bot keeps the look's.
+    mood: shown.mood === "neutral" ? resolved.mood : shown.mood,
     still: fixed,
     reducedMotion,
     label,
@@ -90,12 +104,12 @@ export function BotAvatar(props: BotAvatarProps): ReactNode {
     <div
       ref={host}
       className={props.className ? `botto-avatar ${props.className}` : "botto-avatar"}
-      style={{ width: size, height: size }}
+      style={{ width: size, height: size, "--avatar-unit": `${Math.max(1, size * 0.025)}px`, "--avatar-color": resolved.color } as CSSProperties}
       data-look={resolved.definition.id}
-      data-material={resolved.material}
+      data-texture={resolved.texture}
       data-finish={finish}
       data-state={shown.state}
-      data-mood={shown.mood}
+      data-mood={options.mood}
       data-still={options.still ? "" : undefined}
     />
   );
@@ -105,6 +119,8 @@ function sameOptions(a: AvatarOptions, b: AvatarOptions): boolean {
   return (
     a.definition === b.definition &&
     a.color === b.color &&
+    a.eyeColor === b.eyeColor &&
+    a.depth === b.depth &&
     a.material === b.material &&
     a.state === b.state &&
     a.mood === b.mood &&

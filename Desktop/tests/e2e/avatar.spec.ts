@@ -1,11 +1,15 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 
+import type { TextureId } from "../../src/contract/model.ts";
+import { shapes, textureIds } from "../../src/core/look.ts";
 import { avatarLook, botActivities, type BotActivity } from "../../src/ui/avatar/activity.ts";
 import { expect, test } from "./fixtures.ts";
 
 const gallery = "botto-app://app/avatar-gallery.html";
+/** The engine's own materials; Sticker and Neon are drawn around `flat`. */
 const materialNames = ["flat", "fluffy", "glass"] as const;
+const shapeCount = shapes.length;
 
 /** Screenshots until two in a row match, so material stills that paint one a frame have all landed. */
 async function settled(target: Locator, tries = 40): Promise<Buffer> {
@@ -383,10 +387,40 @@ test.describe("bot avatar", () => {
     await expect(avatar).toHaveAttribute("data-state", "blocked");
   });
 
-  test("contact sheet of every look, material and activity", async ({ page }, testInfo) => {
+  test("Sticker and Neon change the finish, drawn around the engine's flat body", async ({ page }) => {
+    const sheet = async (texture: TextureId, theme: "light" | "dark") => {
+      await page.goto(`${gallery}?mode=sizes&texture=${texture}&theme=${theme}`);
+      const cells = page.locator(".botto-avatar");
+      await expect(cells).toHaveCount(shapeCount * 4);
+      await expect(cells.first()).toHaveAttribute("data-texture", texture);
+      await expect(cells.first()).toHaveAttribute("data-finish", "flat");
+      return settled(page.locator("table"));
+    };
+    // Neon recolours every body.
+    const neon = await compare(page, await sheet("flat", "light"), await sheet("neon", "light"));
+    // Shares of the whole sheet: the paper isn't the plain white `compare` leaves out.
+    expect(neon.strict / (neon.width * neon.height), `neon differs from flat: ${JSON.stringify(neon)}`).toBeGreaterThan(0.08);
+    // Sticker changes only edges and depth; its white edge shows on dark paper.
+    const sticker = await compare(page, await sheet("flat", "dark"), await sheet("sticker", "dark"));
+    expect(sticker.strict / (sticker.width * sticker.height), `sticker differs from flat: ${JSON.stringify(sticker)}`).toBeGreaterThan(0.02);
+  });
+
+  for (const texture of textureIds) {
+    test(`draws every shape at list-row, message and toolbar sizes in ${texture}`, async ({ page }, testInfo) => {
+      for (const theme of ["light", "dark"] as const) {
+        await page.goto(`${gallery}?mode=sizes&texture=${texture}&theme=${theme}`);
+        await expect(page.locator(".botto-avatar")).toHaveCount(shapeCount * 4);
+        const sheet = page.locator("main");
+        await settled(sheet);
+        await sheet.screenshot({ path: testInfo.outputPath(`shapes-${texture}-${theme}.png`) });
+      }
+    });
+  }
+
+  test("contact sheet of every look, texture and activity", async ({ page }, testInfo) => {
     test.setTimeout(120_000);
     await page.goto(gallery);
-    await expect(page.locator(".botto-avatar")).toHaveCount(23 * 3 + 4 * 3 * botActivities.length);
+    await expect(page.locator(".botto-avatar")).toHaveCount(shapeCount * textureIds.length + 4 * textureIds.length * botActivities.length);
     const sheet = page.locator("main");
     await settled(sheet);
     await sheet.screenshot({ path: testInfo.outputPath("avatar-contact-sheet.png") });

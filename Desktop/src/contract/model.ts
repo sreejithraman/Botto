@@ -14,44 +14,39 @@ export type IsoDate = string;
 /** `BotStatus`: what the bot, or one Space, is doing. */
 export type BotStatus = "idle" | "working" | "waiting";
 
-/** `BotAvatarShape`. `nub` and `sun` are display-only silhouettes. */
-export type AvatarShape =
-  | "circle"
-  | "blob"
-  | "squircle"
-  | "pill"
-  | "triangle"
-  | "hexagon"
-  | "cloud"
-  | "drop"
-  | "nub"
-  | "sun";
+/** An Open Bot Avatar v1 definition: a face's body outline and where its eyes sit. */
+export interface AvatarDefinition {
+  readonly version: 1;
+  readonly id: string;
+  readonly name: string;
+  readonly body: { readonly path: string };
+  readonly eyes: { readonly x: number; readonly y: number; readonly spacing: number; readonly scale: number };
+}
+
+/** The textures Botto ships (W20-D1). A stored look may name one a newer Botto added; it draws flat. */
+export type TextureId = "flat" | "fluffy" | "glass" | "sticker" | "neon";
+
+/** How a look was set: a roll (setup or Surprise me), a manual pick, or the v1 migration. Nothing on screen depends on it. */
+export type LookOrigin = "random" | "chosen" | "migrated";
 
 /**
- * `BotAppearance`: the shared look. `shape` keeps the shared value verbatim,
- * including recipes and shape kinds this build does not know.
+ * Look v2, BottoCore's `BotLook`: the face every Botto client draws, as
+ * `bot.json`'s `look` holds it. Read leniently, so a value from a newer
+ * client keeps the fields this build knows; `src/core/look.ts` resolves what
+ * to draw. Writers always send `definition`, a lowercase `#rrggbb` `color`, a
+ * `texture` and an `origin`.
  */
-export interface BotAppearance {
-  readonly shape?: string;
+export interface BotLook {
+  /** Format version, 2 or later. */
+  readonly v: number;
+  /** A catalog id, or `"custom"` for a bot-specific definition. */
+  readonly shape: string;
+  readonly definition?: AvatarDefinition;
   readonly color?: string;
-  readonly custom: boolean;
-  readonly imageKind?: string;
-  readonly expression?: string;
+  readonly texture?: TextureId | (string & {});
+  readonly mood?: "neutral" | "happy" | (string & {});
+  readonly origin?: LookOrigin | (string & {});
 }
-
-/** `BotFace`: the face chosen during bot setup. */
-export interface BotFace {
-  readonly shape: AvatarShape;
-  readonly color: string;
-}
-
-/** `BotAvatarChoice`: a look the person picks on the bot page. */
-export type LookChoice =
-  | { readonly kind: "automatic" }
-  | { readonly kind: "shape"; readonly shape: AvatarShape }
-  | { readonly kind: "face"; readonly face: BotFace }
-  /** A generated recipe; `color` null means automatic, absent keeps the current color. */
-  | { readonly kind: "recipe"; readonly recipe: string; readonly color?: string | null };
 
 /** A provider instance and model, as T3 names them on a thread or the bot. */
 export interface ModelRef {
@@ -74,7 +69,13 @@ export interface Bot {
   readonly name: string;
   readonly description: string;
   readonly status: BotStatus;
-  readonly appearance?: BotAppearance;
+  /**
+   * The saved look. Absent until someone sets the bot up (W21-D2: a fresh bot
+   * never gets a look by being read) or while a read-only workspace waits for
+   * a writer to save its migration.
+   */
+  readonly look?: BotLook;
+  /** Counts look saves this session, so a face redraws even when a save repeats the same look. */
   readonly lookRevision?: number;
   /** The bot's default model, when one is set. */
   readonly defaultModel?: ModelRef;

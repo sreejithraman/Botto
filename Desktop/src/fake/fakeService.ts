@@ -2,13 +2,12 @@ import type {
   Attachment,
   Bot,
   BotBrain,
-  BotFace,
+  BotLook,
   Connection,
   Conversation,
   DownloadedFile,
   Engine,
   EngineRoutes,
-  LookChoice,
   Message,
   ModelOption,
   NotificationBridgeStatus,
@@ -37,8 +36,10 @@ import {
   type BottoServiceMethod,
   bottoServiceMethods,
 } from "../contract/service.ts";
+import { validateAvatar } from "open-bot-avatar";
+import { type AvatarMirror, mergeLook, migrateLook, mirrorV1, prepareLook, readLook, rollLook } from "../core/look.ts";
 import { pairingLinkCode, pairingOrigin, phonePairingLink, phonePairingRoutes } from "../main/engine/pairing.ts";
-import { type FakeSeedName, fakeSeeds } from "./seed.ts";
+import { type FakeSeed, type FakeSeedName, fakeSeeds } from "./seed.ts";
 
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 const imageBytes = 10 * 1024 * 1024;
@@ -92,7 +93,11 @@ export interface FakeControls {
   /** The next call to `method` rejects with `error` instead of running. */
   failNext(method: BottoServiceMethod, error: BottoServiceErrorInfo): void;
   /** Replaces the whole world with a seed. */
-  reset(seed?: FakeSeedName): void;
+  reset(seed?: FakeSeedName | FakeSeed): void;
+  /** A deep copy of the look and avatar values in bot.json. */
+  botFile(): NonNullable<FakeSeed["botFile"]>;
+  /** Number of look writes since the most recent reset, including migration. */
+  lookWrites(): number;
   /** Drops or restores the connection, as the engine stopping would. */
   setConnection(connection: Connection): void;
   /**
@@ -149,6 +154,9 @@ export class FakeBottoService implements BottoService, FakeControls {
   private engineLines: string[] = [];
   private connection: Connection = { state: "disconnected" };
   private bot: Bot | undefined;
+  private stored: NonNullable<FakeSeed["botFile"]> = {};
+  private writes = 0;
+  private attemptedLookMigration = false;
   private spaces: Space[] = [];
   private conversations = new Map<string, StoredConversation>();
   private selectedSpaceId: string | undefined;
@@ -233,7 +241,15 @@ export class FakeBottoService implements BottoService, FakeControls {
     return clone(this.mutations);
   }
 
-  reset(seed: FakeSeedName = "default"): void {
+  botFile(): NonNullable<FakeSeed["botFile"]> {
+    return clone(this.stored);
+  }
+
+  lookWrites(): number {
+    return this.writes;
+  }
+
+  reset(seed: FakeSeedName | FakeSeed = "default"): void {
     this.load(seed);
     // A new world: windows may hold any earlier state, so tell them everything.
     this.delivered.clear();
@@ -406,6 +422,7 @@ export class FakeBottoService implements BottoService, FakeControls {
   // Connection
 
   async snapshot(): Promise<ServiceSnapshot> {
+    this.ensureLook();
     // Like the engine, a window that loads without a connection gets no open Space.
     const conversation = this.connection.state === "connected" ? this.openConversation() : undefined;
     return clone({
@@ -593,10 +610,11 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   // Bot setup, name and look
 
-  async setUpBot(input: { readonly name: string; readonly face: BotFace }): Promise<Bot> {
+  async setUpBot(input: { readonly name: string; readonly look: BotLook }): Promise<Bot> {
     this.begin("setUpBot");
     const name = input.name.trim();
     if (!name) throw invalid("Your bot needs a name.");
+    const edit = this.prepare(input.look);
     const mainSpace: Space = {
       id: this.makeID("thread-main"),
       title: name,
@@ -616,10 +634,10 @@ export class FakeBottoService implements BottoService, FakeControls {
       name,
       description: this.bot?.description ?? "",
       status: "idle",
-      appearance: { shape: input.face.shape, color: input.face.color, custom: true, imageKind: "shape" },
-      lookRevision: (this.bot?.lookRevision ?? 0) + 1,
+      lookRevision: this.bot?.lookRevision ?? 0,
       mainSpaceId: this.bot?.mainSpaceId ?? mainSpace.id,
     };
+    this.saveLook(edit.look, edit.mirror);
     if (!this.spaces.some((space) => space.isMain)) {
       this.spaces = [mainSpace, ...this.spaces];
       this.conversations.set(mainSpace.id, {
@@ -638,34 +656,45 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.begin("renameBot");
     const trimmed = name.trim();
     if (!trimmed) throw invalid("Your bot needs a name.");
-    this.bot = { ...this.requireBot(), name: trimmed };
+    const bot = this.requireBot();
+    if (bot.name !== trimmed) this.attemptedLookMigration = false;
+    this.bot = { ...bot, name: trimmed };
     return this.botResult();
   }
 
-  async setLook(choice: LookChoice): Promise<Bot> {
+  async setLook(look: BotLook): Promise<Bot> {
     this.begin("setLook");
-    const bot = this.requireBot();
-    const expression = bot.appearance?.expression;
-    const keep = expression === undefined ? {} : { expression };
-    let appearance: Bot["appearance"];
-    switch (choice.kind) {
-      case "automatic":
-        appearance = { custom: false, ...keep };
-        break;
-      case "shape":
-        appearance = { shape: choice.shape, custom: true, imageKind: "shape", ...keep };
-        break;
-      case "face":
-        appearance = { shape: choice.face.shape, color: choice.face.color, custom: true, imageKind: "shape", ...keep };
-        break;
-      case "recipe": {
-        const color = choice.color === undefined ? bot.appearance?.color : (choice.color ?? undefined);
-        appearance = { shape: choice.recipe, custom: true, imageKind: "shape", ...keep, ...(color ? { color } : {}) };
-        break;
-      }
-    }
-    this.bot = { ...bot, appearance, lookRevision: (bot.lookRevision ?? 0) + 1 };
+    this.requireBot();
+    const edit = this.prepare(look);
+    this.saveLook(edit.look, edit.mirror);
     return this.botResult();
+  }
+
+  private prepare(look: BotLook) {
+    const edit = prepareLook(look, readLook(this.stored.look), validate);
+    if (!edit) throw invalid("That look isn't valid.");
+    return edit;
+  }
+
+  private saveLook(look: BotLook, mirror: AvatarMirror): void {
+    const bot = this.requireBot();
+    this.stored = clone(mergeLook(this.stored, look, mirror));
+    this.bot = { ...bot, look: readLook(this.stored.look)!, lookRevision: (bot.lookRevision ?? 0) + 1 };
+    this.writes++;
+  }
+
+  private ensureLook(): void {
+    if (this.connection.state !== "connected" || !this.bot || this.bot.look || this.attemptedLookMigration) return;
+    const avatar = this.stored.avatar;
+    const hasAvatar = avatar !== null && typeof avatar === "object" && !Array.isArray(avatar);
+    if (this.bot.name === "Botto" && !hasAvatar && !this.spaces.some((space) => space.hasMessages)) return;
+    this.attemptedLookMigration = true;
+    try {
+      const look = migrateLook(avatar, validate) ?? rollLook();
+      this.saveLook(look, mirrorV1(look, look.definition!));
+    } catch {
+      // As on the engine, a failed migration leaves this source showing the placeholder.
+    }
   }
 
   // Bot brain
@@ -849,14 +878,14 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   // Internals
 
-  private load(seedName: FakeSeedName): void {
+  private load(source: FakeSeedName | FakeSeed): void {
     this.cancelReplies();
     this.queuedAttachments.clear();
     this.failures.clear();
     this.lostAcks.clear();
     this.mutations = [];
     this.selection = "";
-    const seed = clone(fakeSeeds[seedName]);
+    const seed = clone(typeof source === "string" ? fakeSeeds[source] : source);
     this.connection = { state: this.startsConnected ? "connected" : "disconnected" };
     this.engine = { state: "running", executableOverride: "", routes: {} };
     this.engineLines = [...fakeEngineLog];
@@ -864,7 +893,11 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.pairingTunnel = "";
     this.pairingLifetimeMs = pairingMs;
     this.pairingLinks = [];
-    this.bot = seed.bot;
+    this.stored = seed.botFile ?? {};
+    this.writes = 0;
+    this.attemptedLookMigration = false;
+    const look = readLook(this.stored.look);
+    this.bot = seed.bot && { ...seed.bot, ...(look && { look }) };
     this.spaces = [...seed.spaces];
     this.conversations = new Map(seed.conversations.map((conversation) => [conversation.spaceId, conversation]));
     this.selectedSpaceId = undefined;
@@ -1085,6 +1118,7 @@ export class FakeBottoService implements BottoService, FakeControls {
       }
       return;
     }
+    this.ensureLook();
     const spaceId = this.selectedSpaceId ?? null;
     this.deliver({ type: "bot", bot: this.bot ?? null });
     this.deliver({ type: "spaces", spaces: this.spaces });
@@ -1132,4 +1166,9 @@ function notFound(message: string): BottoServiceError {
 
 function workflowChanged(): BottoServiceError {
   return new BottoServiceError({ code: "failed", message: "This Routine changed on the host. Refresh Routines and try again." });
+}
+
+function validate(definition: unknown) {
+  const result = validateAvatar(definition);
+  return result.ok ? result.value : undefined;
 }

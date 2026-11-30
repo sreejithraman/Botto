@@ -3,7 +3,6 @@ import { isDeepStrictEqual } from "node:util";
 
 import type {
   BotBrain,
-  BotFace,
   DownloadedFile,
   OutputFile,
   ProviderStatus,
@@ -435,17 +434,6 @@ function outputFile(relativePath: string): OutputFile {
   const name = basename(relativePath);
   const mimeType = outputTypes[extname(name).toLowerCase()] ?? "application/octet-stream";
   return { relativePath, name, mimeType };
-}
-
-/** First-run swatches use the same shared color keys as BottoCore. */
-export function setupColor(color: BotFace["color"]): string {
-  const swatches = [
-    "#ef4444", "#f97316", "#facc15", "#84cc16", "#22c55e", "#34d399",
-    "#14b8a6", "#38bdf8", "#6366f1", "#8b5cf6", "#d946ef", "#ec4899",
-  ];
-  const hex = color.trim().toLowerCase();
-  const index = hex === "#f59e0b" ? 2 : swatches.indexOf(hex);
-  return index < 0 ? color : `hsl(${index * 30} 68% 58%)`;
 }
 
 export function providerStatuses(providers: Reply<"server.refreshProviders">["providers"]): ProviderStatus[] {

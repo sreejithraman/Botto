@@ -14,19 +14,23 @@ main {
   padding: 16px;
 }
 
-.gallery-sheet table {
+.gallery-sheet table,
+.gallery-sizes table {
   border-collapse: collapse;
   margin-bottom: 24px;
 }
 
 .gallery-sheet th,
+.gallery-sizes th,
+.gallery-sizes td,
 .gallery-sheet td {
   padding: 4px 8px;
   text-align: center;
   font-weight: normal;
 }
 
-.gallery-sheet th[scope="row"] {
+.gallery-sheet th[scope="row"],
+.gallery-sizes th[scope="row"] {
   text-align: left;
 }
 
@@ -69,4 +73,15 @@ main {
   position: fixed;
   top: 8px;
   right: 8px;
+}
+
+/* Botto's paper (tokens.ts `paper`), so faces show on the grounds screens draw them on. */
+.gallery-sizes {
+  min-height: 100vh;
+  box-sizing: border-box;
+  background: #fbf9f4;
+}
+.gallery-sizes[data-theme="dark"] {
+  background: #131211;
+  color: #f2efe9;
 }

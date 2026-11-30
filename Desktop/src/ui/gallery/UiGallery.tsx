@@ -5,8 +5,8 @@
  */
 import { type ReactNode, useState } from "react";
 
-import type { OutputFile, RequestResponse, ServiceSnapshot, Space } from "../../contract/model.ts";
-import { botActivities } from "../avatar/index.ts";
+import type { BotLook, OutputFile, RequestResponse, ServiceSnapshot, Space } from "../../contract/model.ts";
+import { botActivities, catalogShape } from "../avatar/index.ts";
 import {
   BotFace,
   BotSays,
@@ -15,7 +15,6 @@ import {
   ComposerFrame,
   ConnectionBanner,
   Count,
-  defaultLook,
   Dialog,
   Dot,
   EmptyState,
@@ -26,6 +25,7 @@ import {
   Kbd,
   LinkButton,
   ListRow,
+  LookPicker,
   LoadingState,
   MenuButton,
   NeedsYouCard,
@@ -49,9 +49,9 @@ import { memoryHistory } from "../shell/history.ts";
 import type { ScreenRoute } from "../shell/routes.ts";
 import { color, elevation, radius, space, type, typeface } from "../tokens/tokens.ts";
 import { kebab } from "../tokens/render.ts";
-import { approval, idleService, question, sampleLog, snapshot, spaces, unsupported } from "./fixtures.ts";
+import { approval, idleService, pipLook, question, sampleLog, snapshot, spaces, unsupported } from "./fixtures.ts";
 
-const look = defaultLook;
+const look = pipLook;
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export function UiGallery(): ReactNode {
@@ -70,6 +70,7 @@ export function UiGallery(): ReactNode {
         <Find />
         <Marks />
         <Faces />
+        <Looks />
         <NeedsYou />
         <Lists />
         <Problems />
@@ -311,6 +312,26 @@ function Faces(): ReactNode {
           <p>Kitchen renovation needs a decision from you. There’s news in Japan trip.</p>
         </BotSays>
         <BotSays look={look} size="small" title="Saved to your outputs." />
+      </div>
+    </Block>
+  );
+}
+
+/** The look picker as first run and the bot page show it. Picks here change only this page. */
+function Looks(): ReactNode {
+  const [step, setStep] = useState<BotLook>(pipLook);
+  const [inline, setInline] = useState<BotLook>({ ...pipLook, shape: "cat", definition: catalogShape("cat")!.definition, color: "#f8a01c", texture: "sticker" });
+  return (
+    <Block id="looks" title="The look picker" note="Shape, colour and texture, and Surprise me. First run shows it as a step; the bot page inline.">
+      <div className="gallery__stack">
+        <div className="gallery__look">
+          <h3 className="gallery__caption">First run</h3>
+          <LookPicker look={step} onChange={setStep} layout="step" botName="Pip" headingLevel={4} />
+        </div>
+        <div className="gallery__look">
+          <h3 className="gallery__caption">Bot page</h3>
+          <LookPicker look={inline} onChange={setInline} botName="Pip" headingLevel={4} />
+        </div>
       </div>
     </Block>
   );

@@ -1,0 +1,125 @@
+- region "The look picker":
+  - heading "The look picker" [level=2]
+  - paragraph: Shape, colour and texture, and Surprise me. First run shows it as a step; the bot page inline.
+  - heading "First run" [level=3]
+  - 'img "Pip: Mug, Orange, Fluffy"'
+  - paragraph: Mug Orange · Fluffy
+  - button "Surprise me"
+  - group "Keep":
+    - text: Keep
+    - button "Keep shape": Shape
+    - button "Keep colour": Colour
+    - button "Keep texture": Texture
+  - heading "Shape" [level=4]
+  - radiogroup "Shape":
+    - radio "Bot"
+    - radio "Cat"
+    - radio "Bunny"
+    - radio "Bear"
+    - radio "Duck"
+    - radio "Jellyfish"
+    - radio "Ghost"
+    - radio "Cloud"
+    - radio "Flame"
+    - radio "Star"
+    - radio "Planet"
+    - radio "UFO"
+    - radio "Rocket"
+    - radio "Mushroom"
+    - radio "Cactus"
+    - radio "Sprout"
+    - radio "Egg"
+    - radio "Toast"
+    - radio "Popsicle"
+    - radio "Boba"
+    - radio "Mug" [checked]
+    - radio "Lightbulb"
+    - radio "Chat"
+    - radio "Brain"
+    - radio "Witch Hat"
+    - radio "Controller"
+  - heading "Colour" [level=4]
+  - radiogroup "Colour":
+    - radio "White, suits the mug"
+    - radio "Gray"
+    - radio "Cocoa, suits the mug"
+    - radio "Red, suits the mug"
+    - radio "Orange" [checked]
+    - radio "Amber"
+    - radio "Lemon"
+    - radio "Lime"
+    - radio "Green"
+    - radio "Teal, suits the mug"
+    - radio "Sky"
+    - radio "Blue, suits the mug"
+    - radio "Purple"
+    - radio "Pink"
+  - paragraph: Ringed colours suit the mug.
+  - heading "Texture" [level=4]
+  - radiogroup "Texture":
+    - radio "Flat"
+    - radio "Fluffy" [checked]
+    - radio "Glass"
+    - radio "Sticker"
+    - radio "Neon"
+  - heading "Bot page" [level=3]
+  - 'img "Pip: Cat, Amber, Sticker"'
+  - paragraph: Cat Amber · Sticker
+  - button "Surprise me"
+  - group "Keep":
+    - text: Keep
+    - button "Keep shape": Shape
+    - button "Keep colour": Colour
+    - button "Keep texture": Texture
+  - heading "Shape" [level=4]
+  - radiogroup "Shape":
+    - radio "Bot"
+    - radio "Cat" [checked]
+    - radio "Bunny"
+    - radio "Bear"
+    - radio "Duck"
+    - radio "Jellyfish"
+    - radio "Ghost"
+    - radio "Cloud"
+    - radio "Flame"
+    - radio "Star"
+    - radio "Planet"
+    - radio "UFO"
+    - radio "Rocket"
+    - radio "Mushroom"
+    - radio "Cactus"
+    - radio "Sprout"
+    - radio "Egg"
+    - radio "Toast"
+    - radio "Popsicle"
+    - radio "Boba"
+    - radio "Mug"
+    - radio "Lightbulb"
+    - radio "Chat"
+    - radio "Brain"
+    - radio "Witch Hat"
+    - radio "Controller"
+  - heading "Colour" [level=4]
+  - radiogroup "Colour":
+    - radio "White, suits the cat"
+    - radio "Gray, suits the cat"
+    - radio "Cocoa, suits the cat"
+    - radio "Red"
+    - radio "Orange, suits the cat"
+    - radio "Amber, suits the cat" [checked]
+    - radio "Lemon"
+    - radio "Lime"
+    - radio "Green"
+    - radio "Teal"
+    - radio "Sky"
+    - radio "Blue"
+    - radio "Purple"
+    - radio "Pink"
+  - paragraph: Ringed colours suit the cat.
+  - heading "Texture" [level=4]
+  - radiogroup "Texture":
+    - radio "Flat"
+    - radio "Fluffy"
+    - radio "Glass"
+    - radio "Sticker" [checked]
+    - radio "Neon"

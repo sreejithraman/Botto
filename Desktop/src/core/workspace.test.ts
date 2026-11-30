@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "vitest";
 
 import type { BottoEvent, BottoService } from "../contract/service.ts";
+import { chooseLook, decodeRecipe, mirrorV1, rollLook } from "./look.ts";
 import { EngineBottoService } from "./engineService.ts";
 import { Http, type JsonObject, type Socket } from "./wire.ts";
 
@@ -20,12 +21,13 @@ afterEach(async () => {
 
 async function connected(options: {
   fresh?: boolean;
+  botFile?: JsonObject;
   workflowsEnabled?: () => boolean;
   respond?: (method: string, payload: JsonObject) => unknown;
 } = {}) {
   let pushShell: (item: JsonObject) => void = () => { throw new Error("No active Shell stream."); };
   const files = new Map<string, string>();
-  if (!options.fresh) files.set("bot.json", JSON.stringify(manifest));
+  if (!options.fresh) files.set("bot.json", JSON.stringify(options.botFile ?? manifest));
   const requests: { method: string; payload: JsonObject }[] = [];
   const http = new Http(async (url) => {
     const path = new URL(url).pathname;
@@ -161,13 +163,14 @@ test.each([
 
 test("sets up the bot and Main Space together, and later renames only the bot", async () => {
   const { service, files, requests } = await connected();
-  expect(await service.setUpBot({ name: " Pip ", face: { shape: "circle", color: "#14b8a6" } })).toMatchObject({
-    name: "Pip", appearance: { shape: "circle", color: "hsl(180 68% 58%)", custom: true, imageKind: "shape" },
+  const look = chooseLook(undefined, { shape: "mug", color: "#ff6a1a" });
+  expect(await service.setUpBot({ name: " Pip ", look })).toMatchObject({
+    name: "Pip", look, lookRevision: 1,
   });
   expect(files.get("AGENTS.md")).toContain("You are Pip, one person's companion.");
   expect(files.get("CLAUDE.md")).toBe(files.get("AGENTS.md"));
   expect(JSON.parse(files.get("bot.json")!)).toMatchObject({
-    displayName: "Pip", mainThreadID: "main", avatar: { shape: "circle", color: "hsl(180 68% 58%)" },
+    displayName: "Pip", mainThreadID: "main", look, avatar: mirrorV1(look, look.definition!),
   });
 
   expect(await service.renameBot("Pippa")).toMatchObject({ name: "Pippa" });
@@ -185,7 +188,92 @@ test("picks up another client's setup when its first Space update contains a mes
     kind: "thread.updated",
     thread: { ...main, title: "Pip", latestUserMessageAt: "2026-12-01T08:00:00.000Z" },
   });
-  await expect.poll(async () => (await service.snapshot()).bot).toMatchObject({ name: "Pip", appearance: avatar });
+  await expect.poll(async () => (await service.snapshot()).bot).toMatchObject({ name: "Pip", look: { shape: "egg", color: "#14b3a5", origin: "migrated" } });
+});
+
+test("a fresh Botto can be read repeatedly before setup without writing a look", async () => {
+  const { service, requests, files } = await connected();
+  await service.loadBrain();
+  await service.loadBrain();
+  expect((await service.snapshot()).bot?.look).toBeUndefined();
+  expect(JSON.parse(files.get("bot.json")!)).toEqual(manifest);
+  expect(requests.filter(({ method, payload }) => method === "projects.writeFile" && payload.relativePath === "bot.json")).toEqual([]);
+});
+
+test("connecting migrates a legacy bot once and writes its v1 mirror", async () => {
+  const { service, files, requests } = await connected({ botFile: {
+    ...manifest, avatar: { shape: "squircle", color: "hsl(180 68% 58%)", custom: true, expression: "happy" },
+  } });
+  await service.loadBrain();
+  const file = JSON.parse(files.get("bot.json")!);
+  expect(file.look).toMatchObject({ shape: "bot", color: "#14b3a5", origin: "migrated", mood: "happy" });
+  expect(file.avatar).toEqual({ ...mirrorV1(file.look, file.look.definition), expression: "happy" });
+  expect(decodeRecipe(file.avatar.shape)).toEqual(file.look.definition);
+  expect(requests.filter(({ method, payload }) => method === "projects.writeFile" && payload.relativePath === "bot.json")).toHaveLength(1);
+});
+
+test("the first message puts a default-named bot past setup", async () => {
+  const { service, files, pushShell } = await connected();
+  pushShell({ kind: "thread.updated", thread: { ...main, latestUserMessageAt: "2026-12-01T08:00:00.000Z" } });
+  await expect.poll(() => JSON.parse(files.get("bot.json")!).look?.origin).toBe("random");
+  const look = (await service.snapshot()).bot!.look!;
+  expect(JSON.parse(files.get("bot.json")!).avatar).toEqual(mirrorV1(look, look.definition!));
+});
+
+test("migration rechecks the source inside the manifest edit", async () => {
+  const old = { ...manifest, displayName: "Former name", avatar: { shape: "circle", custom: true } };
+  let reads = 0;
+  const { service, requests } = await connected({
+    respond(method, payload) {
+      if (method === "projects.readFile" && payload.relativePath === "bot.json") {
+        return { exists: true, contents: JSON.stringify(++reads === 1 ? old : manifest) };
+      }
+    },
+  });
+  expect((await service.snapshot()).bot).toMatchObject({ name: "Botto", lookRevision: 0 });
+  expect((await service.snapshot()).bot?.look).toBeUndefined();
+  expect(requests.filter(({ method, payload }) => method === "projects.writeFile" && payload.relativePath === "bot.json")).toEqual([]);
+});
+
+test("a read-only bot tries migration once until its source changes", async () => {
+  let attempts = 0;
+  const { service, files } = await connected({
+    botFile: { ...manifest, displayName: "Pip" },
+    respond(method, payload) {
+      if (method === "projects.writeFile" && payload.relativePath === "bot.json") {
+        attempts++;
+        return rpcFailure;
+      }
+    },
+  });
+  await service.loadBrain();
+  await service.loadBrain();
+  expect((await service.snapshot()).bot?.look).toBeUndefined();
+  expect(attempts).toBe(1);
+  files.set("bot.json", JSON.stringify({ ...manifest, displayName: "Pippa" }));
+  await service.loadBrain();
+  expect(attempts).toBe(2);
+});
+
+test.each(["look", "avatar"] as const)("setLook refreshes after a competing %s edit", async (key) => {
+  const look = rollLook();
+  const original = { ...manifest, look, avatar: mirrorV1(look, look.definition!) };
+  const { service, files } = await connected({ botFile: original });
+  const other = rollLook();
+  const changed = { ...original, [key]: key === "look" ? other : { ...original.avatar, expression: "happy" } };
+  files.set("bot.json", JSON.stringify(changed));
+  await expect(service.setLook(chooseLook(look, { texture: "neon" }))).rejects.toMatchObject({ code: "conflict" });
+  expect((await service.snapshot()).bot?.look).toEqual(changed.look);
+  expect(JSON.parse(files.get("bot.json")!)).toEqual(changed);
+});
+
+test("another device's saved setup wins", async () => {
+  const { service, files } = await connected();
+  const other = rollLook();
+  const changed = { ...manifest, look: other, avatar: mirrorV1(other, other.definition!) };
+  files.set("bot.json", JSON.stringify(changed));
+  expect(await service.setUpBot({ name: "Juno", look: rollLook() })).toMatchObject({ name: "Botto", look: other });
+  expect(JSON.parse(files.get("bot.json")!)).toEqual(changed);
 });
 
 test("refreshes providers and reports a missing installation", async () => {

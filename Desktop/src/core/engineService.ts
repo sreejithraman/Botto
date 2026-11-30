@@ -21,7 +21,7 @@ import type {
   Attachment,
   Bot,
   BotBrain,
-  BotFace,
+  BotLook,
   BotStatus,
   Connection,
   Conversation,
@@ -46,9 +46,9 @@ import {
   BottoServiceError,
   type BottoServiceErrorCode,
 } from "../contract/service.ts";
+import { type ValidateDefinition, mergeLook, migrateLook, mirrorV1, prepareLook, readLook, rollLook } from "./look.ts";
 import { operationID, stableID } from "./identity.ts";
 import {
-  appearance,
   defaultManifest,
   defaultModel,
   defaultWorkspaceRoot,
@@ -68,7 +68,7 @@ import {
   uploadedAttachmentPrefix,
 } from "./projection.ts";
 import { PhonePairingWatch } from "./phonePairing.ts";
-import { agentsMarkdown, failure, providerStatuses, requireName as name, setupColor, Workspace } from "./workspace.ts";
+import { agentsMarkdown, failure, providerStatuses, requireName as name, Workspace } from "./workspace.ts";
 import {
   asObject,
   type Command,
@@ -137,6 +137,7 @@ export interface SpaceActivitySession {
 }
 
 export interface EngineServiceOptions {
+  readonly validateAvatar?: ValidateDefinition;
   readonly access: EngineAccess;
   /** The engine to follow and control. Without one, the engine at `access.origin` is taken as running. */
   readonly engine?: EngineHost;
@@ -212,7 +213,19 @@ class Session {
   readonly previews = new Map<string, string>();
   readonly uploads = new Map<string, { readonly attachment: Attachment; readonly wire: WireAttachment; readonly selection: Selection }>();
   archiveSequence: number | undefined;
-  manifest: Manifest = defaultManifest;
+  lookRevision = 0;
+  attemptedLookMigration = false;
+  look: BotLook | undefined;
+  private storedManifest = defaultManifest;
+  get manifest(): Manifest { return this.storedManifest; }
+  set manifest(next: Manifest) {
+    this.look = readLook(next.raw.look);
+    if (next.displayName !== this.storedManifest.displayName ||
+        !isDeepStrictEqual(next.raw.avatar, this.storedManifest.raw.avatar) || this.look) {
+      this.attemptedLookMigration = false;
+    }
+    this.storedManifest = next;
+  }
   workspaceOperations: Workspace | undefined;
   shell: Subscription<Reply<"orchestration.subscribeShell">> | undefined;
   selection: Selection | undefined;
@@ -433,6 +446,8 @@ export class EngineBottoService implements BottoService {
   // Connection
 
   async snapshot(): Promise<ServiceSnapshot> {
+    // A look save that fails here never keeps a window from loading; the bot draws the placeholder.
+    if (this.session?.ready) await this.ensureLook(this.session).catch(() => {});
     return this.current();
   }
 
@@ -745,23 +760,15 @@ export class EngineBottoService implements BottoService {
 
   // Bot workspace
 
-  async setUpBot(input: { readonly name: string; readonly face: BotFace }): Promise<Bot> {
+  async setUpBot(input: { readonly name: string; readonly look: BotLook }): Promise<Bot> {
     const session = this.requireSession();
     const displayName = name(input.name);
     const known = session.manifest;
     return this.editManifest(session, (manifest) => {
-      if (known.displayName !== manifest.displayName || !isDeepStrictEqual(known.raw["avatar"], manifest.raw["avatar"])) {
-        return manifest;
-      }
-      const expression = appearance(manifest)?.expression;
-      const avatar = {
-        shape: input.face.shape,
-        color: setupColor(input.face.color),
-        custom: true,
-        imageKind: "shape",
-        ...(expression !== undefined ? { expression } : {}),
-      };
-      return { ...manifest, displayName, raw: { ...manifest.raw, avatar } };
+      if (known.displayName !== manifest.displayName || !sameLookSource(known, manifest)) return manifest;
+      const edit = prepareLook(input.look, readLook(manifest.raw.look), this.options.validateAvatar);
+      if (!edit) throw failure("invalid", "That look isn't valid.");
+      return { ...manifest, displayName, raw: { ...manifest.raw, ...mergeLook(manifest.raw, edit.look, edit.mirror) } };
     }, async (manifest) => {
       const main = this.currentMain(session);
       if (main) {
@@ -775,11 +782,25 @@ export class EngineBottoService implements BottoService {
     const displayName = name(value);
     return this.editManifest(session, (manifest) => ({ ...manifest, displayName }));
   }
-  async setLook(): Promise<Bot> {
-    throw failure("unavailable", "Botto can't change its look on this engine yet.");
+
+  async setLook(look: BotLook): Promise<Bot> {
+    const session = this.requireSession();
+    const known = session.manifest;
+    const edit = prepareLook(look, readLook(known.raw.look), this.options.validateAvatar);
+    if (!edit) throw failure("invalid", "That look isn't valid.");
+    return this.editManifest(session, (manifest) => {
+      if (!sameLookSource(known, manifest)) {
+        this.sync();
+        throw failure("conflict", "The bot's look changed on the host.");
+      }
+      return { ...manifest, raw: { ...manifest.raw, ...mergeLook(manifest.raw, edit.look, edit.mirror) } };
+    });
   }
+
   async loadBrain(): Promise<BotBrain> {
-    return this.workspaceFor().loadBrain();
+    const session = this.requireSession();
+    await this.refreshManifest(session);
+    return this.workspaceFor(session).loadBrain();
   }
   async saveSoul(markdown: string, options?: { readonly expected?: string }): Promise<void> {
     return this.workspaceFor().save("SOUL.md", markdown, options?.expected);
@@ -869,6 +890,7 @@ export class EngineBottoService implements BottoService {
   ): Promise<Bot> {
     await this.queueManifest(session, async () => {
       const previous = await this.readManifestFile(session);
+      session.manifest = previous;
       const next = update(previous);
       const instructions = agentsMarkdown(next);
       const workspace = JSON.stringify([session.pairing.environmentID, session.projectID]);
@@ -878,9 +900,12 @@ export class EngineBottoService implements BottoService {
         await this.writeFile(session, "AGENTS.md", instructions);
         await this.writeFile(session, "CLAUDE.md", instructions);
       }
-      await this.writeFile(session, manifestPath, encodeManifest(next));
+      if (next !== previous || this.unsettledPrompts.has(workspace)) {
+        await this.writeFile(session, manifestPath, encodeManifest(next));
+      }
       this.checkSession(session);
       this.unsettledPrompts.delete(workspace);
+      if (next.raw.look !== previous.raw.look) session.lookRevision++;
       session.manifest = next;
       this.sync();
       await afterSave?.(next);
@@ -977,6 +1002,7 @@ export class EngineBottoService implements BottoService {
       this.check(attempt);
       await this.bootstrap(session);
       await this.refreshArchive(session).catch(() => {});
+      await this.ensureLook(session);
       // A host that can't hold a Main Space yet (no model, a refused command) still connects.
       await this.ensureMain(session).catch(() => {});
       this.check(attempt);
@@ -1201,8 +1227,8 @@ export class EngineBottoService implements BottoService {
 
   // The Main Space
 
-  private needsBotSetup(session: Session): boolean {
-    return session.manifest.displayName === defaultManifest.displayName && appearance(session.manifest) === undefined
+  private needsBotSetup(session: Session, manifest = session.manifest): boolean {
+    return manifest.displayName === defaultManifest.displayName && !readLook(manifest.raw.look) && !asObject(manifest.raw.avatar)
       && !this.spaces(session).some((space) => space.hasMessages);
   }
 
@@ -1287,13 +1313,36 @@ export class EngineBottoService implements BottoService {
   }
 
   /** Reads bot.json again, after the work already queued on it. */
-  private refreshManifest(session: Session): Promise<void> {
-    return this.queueManifest(session, async () => {
+  private async refreshManifest(session: Session): Promise<void> {
+    await this.queueManifest(session, async () => {
       const manifest = await this.readManifestFile(session);
       if (isDeepStrictEqual(manifest, session.manifest)) return;
       session.manifest = manifest;
       if (session.ready) this.sync();
     });
+    await this.ensureLook(session);
+  }
+
+  private async ensureLook(session: Session): Promise<void> {
+    const source = session.manifest;
+    if (session.attemptedLookMigration || session.look || this.needsBotSetup(session)) return;
+    session.attemptedLookMigration = true;
+    try {
+      const look = migrateLook(source.raw.avatar, this.options.validateAvatar) ?? rollLook();
+      const mirror = mirrorV1(look, look.definition!);
+      await this.editManifest(session, (fresh) => {
+        if (fresh.displayName !== source.displayName || !isDeepStrictEqual(fresh.raw.avatar, source.raw.avatar) ||
+            readLook(fresh.raw.look) || this.needsBotSetup(session, fresh)) return fresh;
+        return { ...fresh, raw: { ...fresh.raw, ...mergeLook(fresh.raw, look, mirror) } };
+      });
+    } catch {
+      this.checkSession(session);
+      // A write may have reached the host. Read it back without starting another migration.
+      await this.queueManifest(session, async () => {
+        session.manifest = await this.readManifestFile(session);
+        if (session.ready) this.sync();
+      });
+    }
   }
 
   private queueManifest(session: Session, work: () => Promise<void>): Promise<void> {
@@ -1702,14 +1751,15 @@ export class EngineBottoService implements BottoService {
         ? "working"
         : "idle";
     const model = defaultModel(session.manifest);
-    const look = appearance(session.manifest);
+    const look = session.look;
     const main = this.currentMain(session) ?? (session.manifest.mainThreadID && session.archived.has(session.manifest.mainThreadID) ? session.manifest.mainThreadID : undefined);
     return {
       id: session.projectID,
       name: session.manifest.displayName,
       description: session.manifest.description,
       status,
-      ...(look ? { appearance: look } : {}),
+      ...(look && { look }),
+      lookRevision: session.lookRevision,
       ...(model ? { defaultModel: model } : {}),
       ...(main ? { mainSpaceId: main } : {}),
     };
@@ -1978,4 +2028,8 @@ function deferred<T>(): PromiseWithResolvers<T> {
   const settled = Promise.withResolvers<T>();
   settled.promise.catch(() => {});
   return settled;
+}
+
+function sameLookSource(left: Manifest, right: Manifest): boolean {
+  return isDeepStrictEqual(left.raw.look, right.raw.look) && isDeepStrictEqual(left.raw.avatar, right.raw.avatar);
 }
