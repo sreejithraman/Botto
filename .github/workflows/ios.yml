@@ -147,6 +147,11 @@ jobs:
           npm run package:smoke
       - name: Engine shutdown with Quit and SIGTERM
         run: npm run package:engine-check
+      - name: Playwright against packaged previews
+        env:
+          CSC_FOR_PULL_REQUEST: 'true'
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/packaged-preview
+        run: npm run package:preview-check
       - name: Save Playwright results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -155,6 +160,46 @@ jobs:
           path: |
             Desktop/test-results
             Desktop/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
+
+  desktop-engine:
+    # Keep this out of verify until three main pushes pass on the hosted runner.
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && inputs.native_test == ''
+    runs-on: macos-26
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: Desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: Desktop/package-lock.json
+      - name: Stage and verify pinned T3
+        run: ../scripts/bundle-t3-engine.sh
+      - name: Install
+        run: npm ci
+      - name: Live engine checks
+        run: npm run check:live
+      - name: Playwright against the engine
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/engine
+        run: npm run test:e2e:engine -- --output=test-results/engine
+      - name: BottoMac parity against the engine
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/parity
+        run: npm run test:e2e:parity -- --output=test-results/parity
+      - name: Save Playwright reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: desktop-engine-playwright-${{ github.run_attempt }}
+          path: Desktop/playwright-report
           if-no-files-found: ignore
           retention-days: 7
 

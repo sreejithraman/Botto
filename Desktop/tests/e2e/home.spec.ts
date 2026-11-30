@@ -215,6 +215,37 @@ test("a bare open that can't restore the Main Space says how to recover (ADR 001
   await expect(problem).toContainText("mainThreadID");
 });
 
+test("Home keeps an in-place answer open through reconnect when Main is missing", async ({ app, page }) => {
+  await expect(cardNames(page).first()).toHaveText("Pip");
+  await withFake(app, (fake) => fake.reserveMainSpace());
+  const retry = home(page).getByRole("button", { name: "Try again" });
+  await expect(retry).toBeEnabled();
+  const request = home(page).getByRole("article", { name: "Order seed trays" });
+  await request.getByRole("button", { name: /^Answer here/u }).click();
+  const allow = request.getByRole("button", { name: "Allow" });
+  await expect(allow).toBeVisible();
+
+  await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
+  await expect(retry).toBeDisabled();
+  await withFake(app, (fake) => fake.setConnection({ state: "connected" }));
+  await expect(retry).toBeEnabled();
+  await expect(allow).toBeVisible();
+  await allow.click();
+  await expect(page.getByRole("status").filter({ hasText: "Answer sent." })).toBeVisible();
+  await expect(request).toHaveCount(0);
+});
+
+test("Home shows a new reply as unread even when the Space is open for an in-place answer", async ({ app, page }) => {
+  const request = home(page).getByRole("article", { name: "Order seed trays" });
+  await request.getByRole("button", { name: /^Answer here/u }).click();
+  await expect(request.getByRole("button", { name: "Allow" })).toBeVisible();
+  const garden = cardNames(page).filter({ hasText: "Garden plan" });
+  await expect(garden).toHaveAccessibleName("Garden plan");
+
+  await withFake(app, (fake) => fake.receiveReply("thread-garden", "The tomato seedlings are ready."));
+  await expect(garden).toHaveAccessibleName("Garden plan, unread");
+});
+
 test("Take Pip with you opens pairing, and leaves once a phone is paired (W13-F3)", async ({ app, page }, testInfo) => {
   const take = home(page).getByRole("button", { name: /^Take Pip with you/u });
   await expect(take).toBeVisible();

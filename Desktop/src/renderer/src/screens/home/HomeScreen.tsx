@@ -117,8 +117,19 @@ function useBareOpen(service: BottoService, connected: boolean, mainMissing: boo
       .finally(() => setTrying(false));
   }, [service]);
   useEffect(() => {
-    if (connected && mainMissing) open();
-  }, [connected, mainMissing, open]);
+    if (!connected || !mainMissing) return;
+    let cancelled = false;
+    // The connected event can reach Home before the restored selection does.
+    void service.snapshot().then(
+      (snapshot) => {
+        if (!cancelled && snapshot.connection.state === "connected" && !snapshot.selectedSpaceId) open();
+      },
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [service, connected, mainMissing, open]);
   return { failure: mainMissing ? failure : undefined, trying, retry: open };
 }
 

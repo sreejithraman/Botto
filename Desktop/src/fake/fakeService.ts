@@ -1205,6 +1205,7 @@ export class FakeBottoService implements BottoService, FakeControls {
   private reply(spaceId: string, text: string): void {
     const conversation = this.conversations.get(spaceId);
     if (!conversation) return;
+    // As on the engine, a visit marks only the messages that were already there.
     if (this.replies.has(spaceId)) {
       // A reply from elsewhere, such as a routine, while a turn runs: add it without ending the turn.
       const timestamp = this.now().toISOString();
@@ -1212,7 +1213,7 @@ export class FakeBottoService implements BottoService, FakeControls {
         ...conversation,
         messages: [...conversation.messages, { id: this.makeID("message"), role: "assistant", text, timestamp, attachments: [] }],
       });
-      this.updateSpace(spaceId, { preview: text, updatedAt: timestamp, hasMessages: true, isUnread: spaceId !== this.selectedSpaceId });
+      this.updateSpace(spaceId, { preview: text, updatedAt: timestamp, hasMessages: true, isUnread: true });
       return;
     }
     const timestamp = this.now().toISOString();
@@ -1230,7 +1231,7 @@ export class FakeBottoService implements BottoService, FakeControls {
       preview: text,
       updatedAt: timestamp,
       hasMessages: true,
-      isUnread: spaceId !== this.selectedSpaceId,
+      isUnread: true,
     });
     this.startQueuedTurn(spaceId);
   }

@@ -130,6 +130,31 @@ test.describe("while Pip works", () => {
     const stops = await withFake(app, (fake) => fake.mutationLog().filter((call) => call.method === "stop"));
     expect(stops).toHaveLength(1);
   });
+
+  test("a message queued behind a running turn is labeled until it starts", async ({ app, page }) => {
+    const room = await open(page, "Lisbon trip");
+    const field = room.getByRole("textbox", { name: "Message Pip" });
+    await field.fill("Plan my week.");
+    await field.press("Enter");
+    const stop = room.getByRole("button", { name: "Stop" });
+    await expect(stop).toBeVisible();
+
+    // Another send reaches the service while this window offers Stop.
+    await withFake(app, async (fake) => {
+      const { conversation } = await fake.snapshot();
+      if (!conversation?.selection) throw new Error("Lisbon trip isn't open.");
+      await fake.send({ spaceId: "thread-lisbon", selection: conversation.selection, text: "Also check the weather.", attachments: [] });
+    });
+    const queued = room.getByRole("list", { name: "Messages" }).getByRole("listitem").filter({ hasText: "Also check the weather." });
+    await expect(queued).toHaveCount(1);
+    await expect(queued.getByText("Waiting for this turn to finish")).toBeVisible();
+
+    await stop.click();
+    await expect(queued.getByText("Waiting for this turn to finish")).toHaveCount(0);
+    await expect(queued).toHaveCount(1);
+    await expect(queued).toBeVisible();
+    await expect(stop).toBeVisible();
+  });
 });
 
 test("answers an approval in place", async ({ app, page }, testInfo) => {
