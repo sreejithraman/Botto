@@ -31,7 +31,8 @@ export class BotProse {
   private readonly listeners = new Set<() => void>();
   /** The host's bot, kept current from the service's events, even while the page is closed. */
   private liveBotId: string | undefined;
-  private watching: (() => void) | undefined;
+  /** Settles once the host's bot is known; saves wait for it. */
+  private live: Promise<void> | undefined;
 
   /** The drafts, once a brain has loaded. */
   readonly current = (): ProseDrafts | undefined => this.drafts;
@@ -50,16 +51,33 @@ export class BotProse {
   }
 
   /**
-   * Follows the host's bot from now on. The page calls this with the bot its
-   * snapshot shows, before reading the brain, so an event during that first read
-   * isn't missed; after that, the service's events keep it current even while
-   * the page is closed.
+   * Follows the host's bot from now on, from the service itself rather than any
+   * render, so nothing the page does can overrule a newer event. Bot events that
+   * arrive while the first snapshot loads apply on top of it, in order, as the
+   * shell's own snapshot does. Once is enough; later calls return the same wait.
    */
-  follow(service: BottoService, botId: string | undefined): void {
-    this.watching ??= service.subscribe((event) => {
-      if (event.type === "bot") this.setLiveBot(event.bot?.id);
+  follow(service: BottoService): Promise<void> {
+    if (this.live) return this.live;
+    let pending: { readonly id: string | undefined }[] | undefined = [];
+    service.subscribe((event) => {
+      if (event.type !== "bot") return;
+      if (pending) pending.push({ id: event.bot?.id });
+      else this.setLiveBot(event.bot?.id);
     });
-    this.setLiveBot(botId);
+    this.live = service.snapshot().then(
+      (snapshot) => {
+        const latest = pending?.at(-1);
+        pending = undefined;
+        this.setLiveBot(latest ? latest.id : snapshot.bot?.id);
+      },
+      () => {
+        // Without a snapshot the bot stays unknown, so nothing saves, until an event names it.
+        const latest = pending?.at(-1);
+        pending = undefined;
+        if (latest) this.setLiveBot(latest.id);
+      },
+    );
+    return this.live;
   }
 
   private setLiveBot(botId: string | undefined): void {
@@ -79,18 +97,22 @@ export class BotProse {
       for (const listener of this.listeners) listener();
       return this.drafts;
     }
-    const owned = <T>(save: () => Promise<T>) => {
-      if (this.drafts?.scope !== scope || this.liveBotId !== botId) {
-        return Promise.reject(new BottoServiceError({ code: "disconnected", message: "This is another bot's page now." }));
+    // These drafts save only while they are the page's own and the host's bot is theirs.
+    let soul: ProseAutosaver | undefined;
+    const owned = async <T>(save: () => Promise<T>): Promise<T> => {
+      await this.live;
+      if (this.drafts?.soul !== soul || soul === undefined || this.liveBotId !== botId) {
+        throw new BottoServiceError({ code: "disconnected", message: "This is another bot's page now." });
       }
       return save();
     };
+    soul = new ProseAutosaver(brain.soulMarkdown, (value, expected) => owned(() => service.saveSoul(value, { expected })));
     drafts?.soul.dispose();
     drafts?.memory.dispose();
     this.drafts = {
       botId,
       scope,
-      soul: new ProseAutosaver(brain.soulMarkdown, (value, expected) => owned(() => service.saveSoul(value, { expected }))),
+      soul,
       memory: new ProseAutosaver(brain.memoryMarkdown, (value, expected) => owned(() => service.saveMemory(value, { expected }))),
       skills: brain.skills,
     };
@@ -103,7 +125,8 @@ export class BotProse {
    * longer has, or replaced by another bot's read.
    */
   orphaned(drafts: ProseDrafts | undefined = this.drafts): boolean {
-    return drafts !== undefined && (drafts.scope !== this.drafts?.scope || this.liveBotId !== drafts.botId);
+    // A same-bot refresh keeps the same autosavers; any other read replaces them.
+    return drafts !== undefined && (drafts.soul !== this.drafts?.soul || this.liveBotId !== drafts.botId);
   }
 
   /** The parts with edits not yet saved. */

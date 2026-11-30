@@ -8,6 +8,7 @@ import { type ReactNode, useCallback, useEffect, useState, useSyncExternalStore 
 
 import { Button, EmptyState, LoadingState } from "../../../../ui/components/index.ts";
 import { type ScreenRoute, useShell } from "../../../../ui/shell/index.ts";
+import { service as rendererService } from "../../service.ts";
 import { BotHero } from "./BotHero.tsx";
 import { DefaultModel } from "./DefaultModel.tsx";
 import { askBeforeLeaving } from "./leave.tsx";
@@ -26,6 +27,8 @@ export const botRoute: ScreenRoute = {
 };
 
 // Quitting or closing the window waits for this window's unsaved prose (leave.tsx).
+// The drafts follow the host's bot from the start, page open or not.
+void botProse.follow(rendererService);
 let botName = "Botto";
 window.botto?.onLeaveRequest((reason) => askBeforeLeaving(reason, () => botName));
 
@@ -45,7 +48,6 @@ function BotScreen(): ReactNode {
   // Read the brain on opening and on every reconnect. Clean drafts take what the
   // host holds; one being edited keeps the person's text.
   useEffect(() => {
-    botProse.follow(service, botId);
     if (!connected || !botId) return;
     let current = true;
     const revisions = botProse.revisions();

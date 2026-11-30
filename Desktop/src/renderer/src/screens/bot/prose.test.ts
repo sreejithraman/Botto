@@ -8,7 +8,7 @@ async function opened() {
   const prose = new BotProse();
   const bot = (await service.snapshot()).bot;
   if (!bot) throw new Error("The default seed has a bot");
-  prose.follow(service, bot.id);
+  await prose.follow(service);
   const drafts = prose.take(service, bot.id, await service.loadBrain(), prose.revisions());
   return { service, prose, drafts, bot };
 }
@@ -40,7 +40,7 @@ describe("the bot's prose drafts", () => {
     const prose = new BotProse();
     const bot = (await service.snapshot()).bot;
     if (!bot) throw new Error("The default seed has a bot");
-    prose.follow(service, bot.id);
+    await prose.follow(service);
     const reading = service.loadBrain();
     // The host's bot goes away while the first read is underway.
     service.reset("fresh");
@@ -64,12 +64,37 @@ describe("the bot's prose drafts", () => {
     const { service, prose, drafts } = await opened();
     drafts.memory.edit("- Unsaved for the first bot.");
     // Another bot's brain arrives while these drafts still wait.
-    prose.follow(service, "bot-other");
     const other = prose.take(service, "bot-other", await service.loadBrain(), prose.revisions());
     await prose.flush(drafts);
     expect(prose.orphaned(drafts)).toBe(true);
     expect(prose.unsaved(drafts)).toEqual(["memory"]);
     expect(prose.unsaved(other)).toEqual([]);
+  });
+
+  it("take the host's bot from the service, with events during the first snapshot on top of it", async () => {
+    const service = new FakeBottoService({ replyDelayMs: 0 });
+    const prose = new BotProse();
+    const bot = (await service.snapshot()).bot;
+    if (!bot) throw new Error("The default seed has a bot");
+    const following = prose.follow(service);
+    // The bot goes away while the snapshot is on its way.
+    service.reset("fresh");
+    await following;
+    prose.take(service, bot.id, await service.loadBrain(), prose.revisions());
+    expect(prose.orphaned()).toBe(true);
+  });
+
+  it("never take back drafts another read replaced, even when the same bot reads again", async () => {
+    const { service, prose, drafts, bot } = await opened();
+    drafts.soul.edit("Kept only in the first drafts.");
+    const brain = await service.loadBrain();
+    prose.take(service, "bot-other", brain, prose.revisions());
+    const again = prose.take(service, bot.id, brain, prose.revisions());
+    expect(again.soul).not.toBe(drafts.soul);
+    expect(prose.orphaned(drafts)).toBe(true);
+    await prose.flush(drafts);
+    expect(prose.unsaved(drafts)).toEqual(["soul"]);
+    expect((await service.loadBrain()).soulMarkdown).not.toBe("Kept only in the first drafts.");
   });
 
   it("refresh only what wasn't edited when the same bot reads again", async () => {
