@@ -121,7 +121,7 @@ test("chooses a custom t3, restarts into it, then resets to the one Botto comes 
   // An executable is saved; it runs from the next restart, which becomes the main action.
   await chooser("/opt/homebrew/bin/t3");
   await page.keyboard.press("Enter");
-  await expect(engine.getByRole("code")).toHaveText("/opt/homebrew/bin/t3");
+  await expect(engine.getByRole("code").filter({ hasText: /t3$/u })).toHaveText("/opt/homebrew/bin/t3");
   await expect(engine).toContainText("Restart the engine to use it.");
   const restart = engine.getByRole("button", { name: "Restart" });
   await expect(restart).toHaveClass(/b-button--primary/u);
@@ -426,4 +426,20 @@ test("shows the open-source licenses and opens Botto's links in the browser", as
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
   await expect(show).toBeFocused();
+});
+
+test("shows the engine's port and data folder, the folder selectable", async ({ app, page }, testInfo) => {
+  await openSettings(app, page);
+  const engine = group(page, "Engine");
+  await expect(engine.getByText("Port", { exact: true })).toBeVisible();
+  await expect(engine.getByText("3774", { exact: true })).toBeVisible();
+  const folder = engine.getByText("/Users/fake/.botto/t3-server", { exact: true });
+  await expect(folder).toBeVisible();
+  await expect(engine.getByText("Where the engine keeps your Spaces and its settings.")).toBeVisible();
+  // The window doesn't select text elsewhere; the folder can be selected and copied.
+  expect(await folder.evaluate((element) => getComputedStyle(element).userSelect)).toBe("text");
+  await folder.selectText();
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("/Users/fake/.botto/t3-server");
+  await page.evaluate(() => window.getSelection()?.removeAllRanges());
+  await shootBoth(page, engine, testInfo, "settings-engine-port-folder");
 });

@@ -249,7 +249,6 @@ test.describe("desktop.spaces", () => {
   });
 
   test("desktop.spaces.a6: archive and restore; an open archived Space says so", async ({ page, engine }, testInfo) => {
-    test.fail(true, "W16-F4: an archived Space opens like any other, with no word that it's archived and no way back from there.");
     await connected(page);
     const phone = await otherClient(engine!);
     try {
@@ -270,7 +269,10 @@ test.describe("desktop.spaces", () => {
       await expect(room.getByText("Opening Archive proof…")).toBeHidden();
       await shoot(page, testInfo, "space-archived");
       // BottoMac swaps the composer for "This space is archived." and Unarchive. The toast's Undo doesn't count.
-      await expect(room.getByRole("button", { name: /^(Unarchive|Restore)/u }).first()).toBeVisible({ timeout: 10_000 });
+      await expect(room.getByText("This Space is archived.")).toBeVisible({ timeout: 10_000 });
+      await room.getByRole("button", { name: "Unarchive" }).click();
+      await expect.poll(async () => (await read(phone, space.id))?.isArchived).toBe(false);
+      await expect(room.getByRole("textbox", { name: /^Message/u })).toBeFocused();
     } finally {
       await phone.disconnect();
     }
@@ -549,10 +551,9 @@ test.describe("desktop.bot", () => {
 
 test.describe("desktop.settings", () => {
   test("desktop.settings.a1: Settings shows the custom t3, the server port and the data folder", async ({ app, page, engine }) => {
-    test.fail(true, "W16-F8: Settings shows the t3 in use, but not the server port or the data folder.");
     const engineGroup = (await openSettings(app, page)).getByRole("region", { name: "Engine" });
     await expect(engineGroup).toContainText(engine!.wrapper);
-    await expect(engineGroup).toContainText(new RegExp(`\\b${engine!.port}\\b`, "u"), { timeout: 5_000 });
+    await expect(engineGroup.getByText(String(engine!.port), { exact: true })).toBeVisible({ timeout: 5_000 });
     // Exactly: the custom t3's path starts with the data folder too.
     await expect(engineGroup.getByText(engine!.baseDir, { exact: true })).toBeVisible();
   });

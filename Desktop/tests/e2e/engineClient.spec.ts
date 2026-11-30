@@ -5,7 +5,7 @@
 import type { Space } from "../../src/contract/model.ts";
 import { EngineBottoService } from "../../src/core/engineService.ts";
 import { type EngineSandbox, MemoryCredentials } from "../engine/disposableEngine.ts";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures.ts";
 
@@ -92,4 +92,57 @@ test.describe("on an engine without a model", () => {
     await connected(page);
     await expect(spaceTiles(page)).toHaveCount(0);
   });
+});
+
+/** Presses Tab until `target` has focus, so it's reachable by keyboard. */
+async function tabTo(page: Page, target: Locator, limit = 80): Promise<void> {
+  for (let i = 0; i < limit; i++) {
+    if (await target.evaluate((element) => element === document.activeElement).catch(() => false)) return;
+    await page.keyboard.press("Tab");
+  }
+  await expect(target).toBeFocused();
+}
+
+test("an archived Space says so and unarchives in place, and Settings names the engine's port and data folder", async ({ app, page, engine }) => {
+  await connected(page);
+  const phone = await otherClient(engine!);
+  try {
+    const space = await phone.createSpace({ title: "Old errands" });
+    await phone.setSpaceArchived(space.id, true);
+  } finally {
+    await phone.disconnect();
+  }
+
+  // Opened from Home's Archived list, by keyboard.
+  const archivedList = page.getByRole("button", { name: "Archived · 1" });
+  await tabTo(page, archivedList);
+  await page.keyboard.press("Enter");
+  await tabTo(page, page.getByRole("list", { name: "Archived Spaces" }).getByRole("button", { name: /^Old errands/u }));
+  await page.keyboard.press("Enter");
+  const room = page.getByRole("main", { name: "Old errands" });
+  await expect(room.getByText("This Space is archived.")).toBeVisible({ timeout: 20_000 });
+  await expect(room.getByRole("textbox", { name: "Message Botto" })).toHaveCount(0);
+
+  // Unarchive: the engine keeps it, and the composer takes the bar's place with focus.
+  await tabTo(page, room.getByRole("button", { name: "Unarchive" }));
+  await page.keyboard.press("Enter");
+  await expect(room.getByRole("textbox", { name: "Message Botto" })).toBeFocused({ timeout: 20_000 });
+  // It opens again as it comes back, so it follows along, with nothing to fix.
+  await page.waitForTimeout(3_000);
+  await expect(room.getByText("Old errands isn’t following along right now.")).toHaveCount(0);
+  await expect(room.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("main", { name: "Old errands" })).toBeVisible();
+  const reader = await otherClient(engine!);
+  try {
+    const { spaces } = await reader.snapshot();
+    expect(spaces.find((space) => space.title === "Old errands")?.isArchived).toBe(false);
+  } finally {
+    await reader.disconnect();
+  }
+
+  // Settings names the port and folder this engine was started with.
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("settings")?.click());
+  const settings = page.getByRole("region", { name: "Engine" });
+  await expect(settings.getByText(String(engine!.port), { exact: true })).toBeVisible();
+  await expect(settings.getByText(engine!.baseDir, { exact: true })).toBeVisible();
 });

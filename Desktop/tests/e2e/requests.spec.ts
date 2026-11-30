@@ -192,3 +192,73 @@ test("Home's Needs you confirms an always choice answered in place", async ({ ap
     }),
   ]);
 });
+
+test("Home's Needs you withdraws the answers of a request whose ID shows twice, as the Space does", async ({ app, page }, testInfo) => {
+  const plain: PendingRequest = { id: "rename", kind: "approval", title: "Rename the receipts", detail: "mv receipts/*", choices: [{ id: "accept", label: "Allow" }] };
+  const twice: PendingRequest = { ...always, id: "twice", title: "Delete old drafts in Tax documents" };
+  await withFake(app, (fake, [first, repeated]: readonly [PendingRequest, PendingRequest]) => {
+    fake.ask("thread-taxes", first);
+    fake.ask("thread-taxes", repeated);
+    fake.ask("thread-taxes", repeated);
+  }, [plain, twice] as const);
+  const needs = page.getByRole("main", { name: "Home" }).getByRole("region", { name: "Needs you" });
+  const cards = needs.getByRole("article", { name: twice.title });
+  await expect(cards).toHaveCount(2);
+
+  // Answer here on the second copy opens the Space in place; both copies then show what they ask, with no answers,
+  // and focus stays with the copy that was pressed.
+  await tabTo(page, cards.nth(1).getByRole("button", { name: `Answer here: ${twice.title}, in Tax documents` }));
+  await page.keyboard.press("Enter");
+  await expect(cards.nth(1)).toBeFocused();
+  for (const card of await cards.all()) {
+    await expect(card).toContainText("This request shows up more than once, so Pip can’t tell which one an answer is for.");
+    await expect(card.getByRole("group", { name: "Answers" })).toHaveCount(0);
+  }
+  await cards.first().scrollIntoViewIfNeeded();
+  await shoot(page, testInfo, "home-request-twice");
+  expect(await answers(app)).toEqual([]);
+
+  // Answering the card before them moves focus on to the first copy, though it has no answers.
+  const rename = needs.getByRole("article", { name: plain.title });
+  await tabTo(page, rename.getByRole("button", { name: "Allow" }));
+  await page.keyboard.press("Enter");
+  await expect(rename).toBeHidden();
+  await expect(cards.first()).toBeFocused();
+  expect(await answers(app)).toEqual([expect.objectContaining({ requestId: "rename" })]);
+});
+
+test("a Space off the list for a moment closes its open sheet, and an open that failed meanwhile doesn't keep it shut", async ({ app, page }) => {
+  const card = await openGarden(app, page);
+  await tabTo(page, card.getByRole("button", { name: "Always allow in this folder" }));
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alertdialog", { name: "Allow future actions?" })).toBeVisible();
+  // Anything that says the Space didn't open counts, however briefly.
+  await page.evaluate(() => {
+    const seen = window as unknown as { didntOpen?: boolean };
+    new MutationObserver(() => {
+      if (document.body.textContent?.includes("didn’t open")) seen.didntOpen = true;
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+
+  // Off the list, the room is held as last seen, and a sheet open in it closes rather than trapping the window.
+  await withFake(app, (fake) => fake.setSpaceAway("thread-garden", true));
+  // An inert dialog leaves the accessibility tree whether or not it closed, so look at the element,
+  // and well within the two seconds after which a Space that stays away is gone anyway.
+  await expect(page.locator("dialog[open]")).toHaveCount(0, { timeout: 1_000 });
+  // A reconnect meanwhile tries to open it again, which fails while it's away.
+  const opens = async () =>
+    (await withFake(app, (fake) => fake.mutationLog())).filter((call) => call.method === "selectSpace" && call.args[0] === "thread-garden").length;
+  const before = await opens();
+  await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
+  await expect(page.getByText("Lost connection to Pip. Your draft is safe.")).toBeVisible();
+  await withFake(app, (fake) => fake.setConnection({ state: "connected" }));
+  await expect.poll(opens).toBeGreaterThan(before);
+
+  // Back on the list, it opens again: no error, and the keyboard is back in the composer.
+  await withFake(app, (fake) => fake.setSpaceAway("thread-garden", false));
+  const room = page.getByRole("main", { name: "Garden plan" });
+  await expect(room.getByRole("textbox", { name: "Message Pip" })).toBeFocused();
+  await expect(card.getByRole("button", { name: "Always allow in this folder" })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { didntOpen?: boolean }).didntOpen ?? false)).toBe(false);
+  expect(await answers(app)).toEqual([]);
+});

@@ -131,21 +131,26 @@ function ShellFrame(props: AppShellProps): ReactNode {
   // stays unselected and the screen says so; any other failure is offered again.
   const connected = snapshot.connection.state === "connected";
   const selecting = useRef<string | undefined>(undefined);
+  // Only the latest open speaks for the Space: a retry supersedes one still in flight.
+  const ticket = useRef(0);
   const [openFailure, setOpenFailure] = useState<{ readonly spaceId: string; readonly message: string }>();
   const [openAttempt, setOpenAttempt] = useState(0);
   const open = useCallback(
     (id: string) => {
       if (selecting.current === id) return;
       selecting.current = id;
+      const mine = ++ticket.current;
       setOpenFailure(undefined);
       service
         .selectSpace(id)
         .then(
           () => {},
-          (error: unknown) => setOpenFailure({ spaceId: id, message: error instanceof Error ? error.message : String(error) }),
+          (error: unknown) => {
+            if (mine === ticket.current) setOpenFailure({ spaceId: id, message: error instanceof Error ? error.message : String(error) });
+          },
         )
         .finally(() => {
-          if (selecting.current === id) selecting.current = undefined;
+          if (mine === ticket.current) selecting.current = undefined;
         });
     },
     [service],
@@ -164,7 +169,13 @@ function ShellFrame(props: AppShellProps): ReactNode {
   }, [selectedSpaceId]);
   const opening = {
     failure: openFailure && openFailure.spaceId === spaceId ? openFailure.message : undefined,
-    retry: () => setOpenAttempt((n) => n + 1),
+    retry: () => {
+      // An open still in flight answers for an earlier attempt, so its failure no longer counts.
+      ticket.current += 1;
+      selecting.current = undefined;
+      setOpenFailure(undefined);
+      setOpenAttempt((n) => n + 1);
+    },
   };
 
   const activity = useCallback(

@@ -4,7 +4,7 @@
 //
 // ADR 0005: a send whose acknowledgment is lost is never sent again on its
 // own; the fake's mutation log is the proof.
-import type { ElectronApplication, Page, TestInfo } from "@playwright/test";
+import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
 
 import { expect, test, withFake } from "./fixtures.ts";
 
@@ -360,4 +360,230 @@ test("a Space that stops following along stays readable, holds sends and opens a
   await field.press("Enter");
   await expect(field).toHaveValue("");
   expect(await sends(app)).toHaveLength(1);
+});
+
+/** Presses Tab until `target` has focus, so it's reachable by keyboard. */
+async function tabTo(page: Page, target: Locator, limit = 80): Promise<void> {
+  for (let i = 0; i < limit; i++) {
+    if (await target.evaluate((element) => element === document.activeElement).catch(() => false)) return;
+    await page.keyboard.press("Tab");
+  }
+  await expect(target).toBeFocused();
+}
+
+/** Opens a Space from Home by keyboard. */
+async function openByKeyboard(page: Page, title: string) {
+  await tabTo(page, page.getByRole("main", { name: "Home" }).getByRole("button", { name: new RegExp(`^${title}`, "u") }).first());
+  await page.keyboard.press("Enter");
+  const room = page.getByRole("main", { name: title });
+  await expect(room).toBeVisible();
+  return room;
+}
+
+test("an archived Space says so, and Unarchive brings it back in place", async ({ app, page }, testInfo) => {
+  await page.setViewportSize({ width: 1180, height: 820 });
+  const archivedList = page.getByRole("button", { name: "Archived · 1" });
+  await tabTo(page, archivedList);
+  await page.keyboard.press("Enter");
+  await tabTo(page, page.getByRole("list", { name: "Archived Spaces" }).getByRole("button", { name: /^Old ideas/u }));
+  await page.keyboard.press("Enter");
+  const room = page.getByRole("main", { name: "Old ideas" });
+  await expect(room.getByText("This Space is archived.")).toBeVisible();
+  await expect(room.getByRole("textbox", { name: "Message Pip" })).toHaveCount(0);
+  const unarchive = room.getByRole("button", { name: "Unarchive" });
+  await shootBoth(page, testInfo, "space-archived");
+
+  // As on BottoMac, it shows no routine runs, and takes no dropped files.
+  await withFake(app, (fake) =>
+    fake.setWorkflowActivity("thread-old", [
+      { id: "run-old", routineName: "Tidy ideas", question: { routineId: "workflow-old", runId: "run-old", title: "Tidy these ideas now?", choices: ["Tidy", "Skip"] } },
+    ]),
+  );
+  const transfer = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(["Idea\n"], "idea.txt", { type: "text/plain" }));
+    return data;
+  });
+  for (const type of ["dragenter", "dragover", "drop"]) await room.locator(".room").dispatchEvent(type, { dataTransfer: transfer });
+  await page.waitForTimeout(300);
+  await expect(room.getByRole("article", { name: "Tidy these ideas now?" })).toHaveCount(0);
+  expect((await withFake(app, (fake) => fake.mutationLog())).filter((call) => call.method === "uploadAttachment")).toEqual([]);
+
+  // A failure says why beside the button, which keeps focus for another try.
+  await withFake(app, (fake) => fake.failNext("setSpaceArchived", { code: "failed", message: "The engine refused." }));
+  await tabTo(page, unarchive);
+  await page.keyboard.press("Enter");
+  await expect(room.getByRole("alert")).toHaveText("Old ideas wasn’t unarchived. The engine refused.");
+  await expect(unarchive).toBeFocused();
+  await expect(room.getByText("This Space is archived.")).toBeVisible();
+  await shootBoth(page, testInfo, "space-archived-failed");
+
+  // Offline, it says what it needs.
+  await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
+  await page.keyboard.press("Enter");
+  await expect(room.getByRole("alert")).toHaveText("You can unarchive Old ideas once Pip is connected.");
+  // Once it's back, that guidance goes.
+  await withFake(app, (fake) => fake.setConnection({ state: "connected" }));
+  await expect(room.getByRole("alert")).toHaveCount(0);
+
+  // Unarchived: the composer takes the bar's place in the same Space, with focus.
+  await expect(page.getByText("Lost connection to Pip. Your draft is safe.")).toBeHidden();
+  await tabTo(page, unarchive);
+  await page.keyboard.press("Enter");
+  const field = room.getByRole("textbox", { name: "Message Pip" });
+  await expect(field).toBeFocused();
+  await expect(room.getByText("This Space is archived.")).toHaveCount(0);
+  await expect(page).toHaveTitle("Old ideas – Botto");
+  expect((await withFake(app, (fake) => fake.snapshot())).spaces.find((space) => space.id === "thread-old")?.isArchived).toBe(false);
+  await shootBoth(page, testInfo, "space-unarchived");
+});
+
+test.describe("with a workflow routine that asks in its Space", () => {
+  test.use({ fakeSeed: "bot" });
+
+  test("its runs and question show in the Space, answered in place", async ({ app, page }, testInfo) => {
+    await page.setViewportSize({ width: 1180, height: 900 });
+    const room = await openByKeyboard(page, "Garden plan");
+    const asked = room.getByRole("article", { name: "Rain is likely today. Water the seedlings anyway?" });
+    await expect(asked.getByText("Water the seedlings", { exact: true })).toBeVisible();
+    await asked.scrollIntoViewIfNeeded();
+    await shootBoth(page, testInfo, "space-routine-question");
+
+    // Offline, the question stays in view with its answers held.
+    await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
+    await expect(asked.getByText("You can answer once Pip is connected again.")).toBeVisible();
+    await expect(asked.getByRole("button", { name: "Skip today" })).toBeDisabled();
+    await withFake(app, (fake) => fake.setConnection({ state: "connected" }));
+
+    await tabTo(page, asked.getByRole("button", { name: "Skip today" }));
+    await page.keyboard.press("Enter");
+    await expect(asked).toBeHidden();
+    // Focus moves on to the card still waiting, the Space's own request.
+    await expect(room.getByRole("article", { name: "Order seed trays" }).getByRole("button", { name: "Allow" })).toBeFocused();
+    const runs = room.getByRole("list", { name: "Routine runs" });
+    await expect(runs.getByRole("listitem")).toHaveText(["Water the seedlings · Skip today"]);
+    expect(await withFake(app, (fake) => fake.listWorkflowRoutineActivity("thread-garden"))).toEqual([
+      { id: "run-water-1", routineName: "Water the seedlings", result: "Skip today" },
+    ]);
+    // The answer went to this Space, once.
+    expect((await withFake(app, (fake) => fake.mutationLog())).filter((call) => call.method === "answerWorkflowRoutineQuestion")).toHaveLength(1);
+    await shootBoth(page, testInfo, "space-routine-answered");
+
+    // The next run's question arrives while the Space is open.
+    await withFake(app, (fake) =>
+      fake.setWorkflowActivity("thread-garden", [
+        {
+          id: "run-water-2",
+          routineName: "Water the seedlings",
+          question: { routineId: "workflow-water", runId: "run-water-2", title: "Dry and sunny. Water the seedlings now?", choices: ["Water them", "Skip today"] },
+        },
+        { id: "run-water-1", routineName: "Water the seedlings", result: "Skip today" },
+      ]),
+    );
+    await expect(room.getByRole("article", { name: "Dry and sunny. Water the seedlings now?" })).toBeVisible();
+
+    // The bot's page still lists it.
+    await page.evaluate(() => (window.location.hash = "/bot"));
+    await expect(page.getByRole("region", { name: "Routines", exact: true }).getByRole("article", { name: "Dry and sunny. Water the seedlings now?" })).toBeVisible();
+  });
+});
+
+test("answering a card by keyboard moves focus to the next card, then to the composer", async ({ app, page }) => {
+  const room = await openByKeyboard(page, "Garden plan");
+  await withFake(app, (fake) =>
+    fake.ask("thread-garden", { id: "request-soil", kind: "approval", title: "Order potting soil", detail: "Spend $9 at the garden store.", choices: [{ id: "accept", label: "Allow" }, { id: "decline", label: "Decline" }] }),
+  );
+  const trays = room.getByRole("article", { name: "Order seed trays" });
+  const soil = room.getByRole("article", { name: "Order potting soil" });
+  await tabTo(page, trays.getByRole("button", { name: "Allow" }));
+  await page.keyboard.press("Enter");
+  await expect(trays).toBeHidden();
+  await expect(soil.getByRole("button", { name: "Allow" })).toBeFocused();
+
+  // The last card leaves: focus goes to the composer.
+  await page.keyboard.press("Enter");
+  await expect(soil).toBeHidden();
+  await expect(room.getByRole("textbox", { name: "Message Pip" })).toBeFocused();
+
+  // A card that can't be answered, such as a request whose ID shows twice, takes focus itself.
+  const twice = { id: "twice", kind: "approval", title: "Delete old drafts", detail: "rm drafts/*.md", choices: [{ id: "accept", label: "Allow" }] } as const;
+  const water = { id: "request-water", kind: "approval", title: "Turn on the sprinkler", detail: "Run for 10 minutes.", choices: [{ id: "accept", label: "Allow" }] } as const;
+  await withFake(app, (fake, [first, repeated]: readonly [typeof water, typeof twice]) => {
+    fake.ask("thread-garden", first);
+    fake.ask("thread-garden", repeated);
+    fake.ask("thread-garden", repeated);
+  }, [water, twice] as const);
+  const sprinkler = room.getByRole("article", { name: "Turn on the sprinkler" });
+  await tabTo(page, sprinkler.getByRole("button", { name: "Allow" }));
+  await page.keyboard.press("Enter");
+  await expect(sprinkler).toBeHidden();
+  await expect(room.getByRole("article", { name: "Delete old drafts" }).first()).toBeFocused();
+});
+
+test("in an archived Space, answering the last card moves focus to Unarchive", async ({ app, page }) => {
+  await withFake(app, (fake) =>
+    fake.ask("thread-old", { id: "request-keep", kind: "approval", title: "Keep these ideas?", detail: "Move them to Notes.", choices: [{ id: "accept", label: "Allow" }] }),
+  );
+  await tabTo(page, page.getByRole("button", { name: "Archived · 1" }));
+  await page.keyboard.press("Enter");
+  await tabTo(page, page.getByRole("list", { name: "Archived Spaces" }).getByRole("button", { name: /^Old ideas/u }));
+  await page.keyboard.press("Enter");
+  const room = page.getByRole("main", { name: "Old ideas" });
+  const card = room.getByRole("article", { name: "Keep these ideas?" });
+  await tabTo(page, card.getByRole("button", { name: "Allow" }));
+  await page.keyboard.press("Enter");
+  await expect(card).toBeHidden();
+  await expect(room.getByRole("button", { name: "Unarchive" })).toBeFocused();
+});
+
+test("a Space that leaves the list for a moment stays, opens again when it's back, and is gone only if it stays away", async ({ app, page }) => {
+  await openByKeyboard(page, "Tax documents");
+  // While it's off the list, the window's title can't name it, so find the room without its name.
+  const room = page.getByRole("main");
+  const field = room.getByRole("textbox", { name: "Message Pip" });
+  await tabTo(page, field);
+  await page.keyboard.type("Any refunds this year?");
+
+  // T3 moving it can take it off the list, and the host closes it; the screen keeps it and the draft.
+  await withFake(app, (fake) => fake.setSpaceAway("thread-taxes", true));
+  await page.waitForTimeout(800);
+  await expect(page.getByText("This Space isn’t here")).toHaveCount(0);
+  await expect(field).toHaveValue("Any refunds this year?");
+
+  // Back on the list, it opens again here, so sending works without Open again.
+  await withFake(app, (fake) => fake.setSpaceAway("thread-taxes", false));
+  await expect.poll(async () => (await withFake(app, (fake) => fake.snapshot())).selectedSpaceId).toBe("thread-taxes");
+  await field.press("Enter");
+  await expect(room.getByRole("list", { name: "Messages" }).getByText("Any refunds this year?")).toBeVisible();
+  expect(await sends(app)).toEqual([expect.objectContaining({ spaceId: "thread-taxes", text: "Any refunds this year?" })]);
+
+  // One that stays away is gone.
+  await withFake(app, (fake) => fake.setSpaceAway("thread-taxes", true));
+  await expect(page.getByText("This Space isn’t here")).toBeVisible({ timeout: 5_000 });
+});
+
+test("while an archived Space is off the list, Unarchive sends nothing", async ({ app, page }) => {
+  await tabTo(page, page.getByRole("button", { name: "Archived · 1" }));
+  await page.keyboard.press("Enter");
+  await tabTo(page, page.getByRole("list", { name: "Archived Spaces" }).getByRole("button", { name: /^Old ideas/u }));
+  await page.keyboard.press("Enter");
+  // While it's off the list the screen's title can't name it, so find the room by role alone.
+  const room = page.getByRole("main");
+  const unarchive = room.getByRole("button", { name: "Unarchive" });
+  await tabTo(page, unarchive);
+  await withFake(app, (fake) => fake.setSpaceAway("thread-old", true));
+  // Held as last seen: still in view, but nothing in it can be reached.
+  await expect(page.locator(".room[inert]").getByText("This Space is archived.")).toBeVisible();
+  await expect(unarchive).not.toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  const archiving = async () =>
+    (await withFake(app, (fake) => fake.mutationLog())).filter((call) => call.method === "setSpaceArchived");
+  expect(await archiving()).toEqual([]);
+  // Back on the list, it opens again with focus on Unarchive, which now works.
+  await withFake(app, (fake) => fake.setSpaceAway("thread-old", false));
+  await expect(unarchive).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(room.getByRole("textbox", { name: "Message Pip" })).toBeFocused();
+  expect(await archiving()).toHaveLength(1);
 });

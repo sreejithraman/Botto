@@ -142,6 +142,14 @@ export interface FakeControls {
   ask(spaceId: string, request: PendingRequest): void;
   /** The bot asks a waiting request again in new words, under the same ID, as the engine can. */
   changeRequest(spaceId: string, request: PendingRequest): void;
+  /** A Space's workflow routine runs are now `runs`, as a run that asks or finishes would leave them. */
+  setWorkflowActivity(spaceId: string, runs: readonly WorkflowRoutineActivity[]): void;
+  /**
+   * A Space leaves the list for now, as T3 moving it out of the archive can
+   * make it, and an open one closes, as the engine's does (ADR 0015). False
+   * brings it back, and nothing opens it again on its own.
+   */
+  setSpaceAway(spaceId: string, away: boolean): void;
   /**
    * The Main Space is gone and T3 has reserved its replacement's ID, as when
    * someone deletes an unsaved replacement (ADR 0014). A bare open
@@ -177,6 +185,11 @@ export interface FakeControls {
   setNotificationBridge(status: NotificationBridgeStatus | undefined): void;
 }
 
+/** The fake's engine as it starts: running, on BottoMac's port and folder. */
+function freshEngine(): Engine {
+  return { state: "running", executableOverride: "", routes: {}, port: 3774, dataFolder: "/Users/fake/.botto/t3-server" };
+}
+
 /** The engine's words for a Main Space it can't replace (ADR 0014). */
 export const reservedMainMessage =
   "Botto's engine has reserved the Main Space's replacement ID. Set mainThreadID in the bot's bot.json to an active Space's ID, then reopen Botto.";
@@ -201,7 +214,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     found: { state: "upToDate" },
   };
   private notificationBridge: NotificationBridgeStatus | undefined;
-  private engine: Engine = { state: "running", executableOverride: "", routes: {} };
+  private engine: Engine = freshEngine();
   private portHeldBy: EnginePortHolder | undefined;
   private engineLines: string[] = [];
   private connection: Connection = { state: "disconnected" };
@@ -212,6 +225,8 @@ export class FakeBottoService implements BottoService, FakeControls {
   private spaces: Space[] = [];
   private conversations = new Map<string, StoredConversation>();
   private selectedSpaceId: string | undefined;
+  /** Spaces off the list for now (`setSpaceAway`). */
+  private readonly away = new Set<string>();
   private mainReserved = false;
   /** The open Space's current opening; a new one on every select and reconnect. */
   private selection = "";
@@ -343,6 +358,23 @@ export class FakeBottoService implements BottoService, FakeControls {
       ...conversation,
       pendingRequests: conversation.pendingRequests.map((candidate) => (candidate.id === request.id ? request : candidate)),
     });
+  }
+
+  setWorkflowActivity(spaceId: string, runs: readonly WorkflowRoutineActivity[]): void {
+    this.space(spaceId);
+    this.workflowActivity.set(spaceId, clone([...runs]));
+    this.sync();
+  }
+
+  setSpaceAway(spaceId: string, away: boolean): void {
+    this.space(spaceId);
+    if (away) {
+      this.away.add(spaceId);
+      if (this.selectedSpaceId === spaceId) this.selectedSpaceId = undefined;
+    } else {
+      this.away.delete(spaceId);
+    }
+    this.sync();
   }
 
   reserveMainSpace(): void {
@@ -601,7 +633,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     return clone({
       engine: this.engine,
       connection: this.connection,
-      spaces: this.spaces,
+      spaces: this.listedSpaces(),
       ...(this.bot ? { bot: this.shownBot(this.bot) } : {}),
       ...(this.selectedSpaceId && conversation ? { selectedSpaceId: this.selectedSpaceId } : {}),
       ...(conversation ? { conversation } : {}),
@@ -627,6 +659,7 @@ export class FakeBottoService implements BottoService, FakeControls {
   async selectSpace(spaceId: string | null): Promise<Conversation | null> {
     this.begin("selectSpace");
     if (spaceId !== null) this.conversation(spaceId);
+    if (spaceId !== null && this.away.has(spaceId)) throw notFound("This Space is no longer available.");
     this.selectedSpaceId = spaceId ?? undefined;
     this.selection = this.makeID("selection");
     this.sync();
@@ -671,6 +704,7 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   async renameSpace(spaceId: string, title: string): Promise<void> {
     this.begin("renameSpace");
+    this.listed(spaceId);
     const trimmed = title.trim();
     if (!trimmed) throw invalid("A Space needs a name.");
     this.updateSpace(spaceId, { title: trimmed });
@@ -678,22 +712,26 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   async setSpacePinned(spaceId: string, pinned: boolean): Promise<void> {
     this.begin("setSpacePinned");
+    this.listed(spaceId);
     this.updateSpace(spaceId, { isPinned: pinned });
   }
 
   async setSpaceArchived(spaceId: string, archived: boolean): Promise<void> {
     this.begin("setSpaceArchived");
+    this.listed(spaceId);
     if (this.space(spaceId).isMain && archived) throw invalid("The Main Space can't be archived.");
     this.updateSpace(spaceId, { isArchived: archived });
   }
 
   async markSpaceRead(spaceId: string): Promise<void> {
     this.begin("markSpaceRead");
+    this.listed(spaceId);
     this.updateSpace(spaceId, { isUnread: false });
   }
 
   async setSpaceModel(spaceId: string, model: ModelOption): Promise<void> {
     this.begin("setSpaceModel");
+    this.listed(spaceId);
     this.updateSpace(spaceId, { model: { providerInstanceId: model.providerInstanceId, model: model.modelId } });
   }
 
@@ -745,6 +783,7 @@ export class FakeBottoService implements BottoService, FakeControls {
   }): Promise<Attachment> {
     this.begin("uploadAttachment");
     this.space(input.spaceId);
+    this.listed(input.spaceId);
     const limit = imageTypes.has(input.mimeType.toLowerCase()) ? imageBytes : fileBytes;
     if (input.data.byteLength > limit) throw invalid(`${input.name} is too large to attach.`);
     const path = `uploads/${this.makeID("file")}/${input.name}`;
@@ -1065,7 +1104,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.selection = "";
     const seed = clone(typeof source === "string" ? fakeSeeds[source] : source);
     this.connection = { state: this.startsConnected ? "connected" : "disconnected" };
-    this.engine = { state: "running", executableOverride: "", routes: {} };
+    this.engine = freshEngine();
     this.portHeldBy = undefined;
     this.engineLines = [...fakeEngineLog];
     this.pairingRoutes = fakeRoutes;
@@ -1081,6 +1120,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.spaces = [...seed.spaces];
     this.conversations = new Map(seed.conversations.map((conversation) => [conversation.spaceId, conversation]));
     this.selectedSpaceId = undefined;
+    this.away.clear();
     this.mainReserved = false;
     this.spaces = this.spaces.map((space) => ({ ...space, pendingRequests: summaries(this.conversations.get(space.id)) }));
     this.brain = seed.brain;
@@ -1252,6 +1292,11 @@ export class FakeBottoService implements BottoService, FakeControls {
     return found;
   }
 
+  /** As the engine's, a Space off the list takes no changes from the person, though its own work goes on. */
+  private listed(spaceId: string): void {
+    if (this.away.has(spaceId)) throw notFound("This Space is no longer available.");
+  }
+
   /** ADR 0003: a conversation action needs the opening it was taken on. */
   private requireSelection(spaceId: string, selection: string): void {
     if (spaceId !== this.selectedSpaceId || selection !== this.selection) throw invalid("Open this Space again to continue.");
@@ -1335,7 +1380,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.ensureLook();
     const spaceId = this.selectedSpaceId ?? null;
     this.deliver({ type: "bot", bot: this.bot ? this.shownBot(this.bot) : null });
-    this.deliver({ type: "spaces", spaces: this.spaces });
+    this.deliver({ type: "spaces", spaces: this.listedSpaces() });
     if (this.deliver({ type: "selection", spaceId })) {
       // A window drops the open conversation when the selection changes; send it again.
       this.delivered.delete("conversation");
@@ -1346,6 +1391,10 @@ export class FakeBottoService implements BottoService, FakeControls {
     if (spaceId !== null) {
       this.deliver({ type: "workflowRoutineActivity", spaceId, activity: this.workflowActivity.get(spaceId) ?? [] });
     }
+  }
+
+  private listedSpaces(): Space[] {
+    return this.spaces.filter((space) => !this.away.has(space.id));
   }
 
   private deliver(event: BottoEvent): boolean {

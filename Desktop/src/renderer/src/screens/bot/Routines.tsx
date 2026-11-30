@@ -6,7 +6,6 @@
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import type {
-  PendingRequest,
   Routine,
   RoutineSchedule,
   Space,
@@ -27,6 +26,7 @@ import {
   TextField,
 } from "../../../../ui/components/index.ts";
 import { spaceTitle, useShell } from "../../../../ui/shell/index.ts";
+import { asRequest } from "../space/RoutineRuns.tsx";
 import { dayName, everyDay, scheduleWords, weekdays, weekends } from "./words.ts";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -253,11 +253,6 @@ function RoutineRow(props: {
       </Button>
     </div>
   );
-}
-
-/** A workflow routine's question as a Needs-you card: its choices only, no written answer. */
-function asRequest(id: string, title: string, choices: readonly string[]): PendingRequest {
-  return { id, kind: "approval", title, detail: "", choices: choices.map((choice) => ({ id: choice, label: choice })) };
 }
 
 type Days = "every" | "weekdays" | "weekends";

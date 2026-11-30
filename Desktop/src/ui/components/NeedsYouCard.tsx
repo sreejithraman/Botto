@@ -16,8 +16,10 @@ import { Dialog } from "./Sheet.tsx";
 
 export interface NeedsYouCardProps {
   readonly request: PendingRequest;
-  /** Where it was asked, such as the Space's name; shown in the kicker on Home. */
+  /** Where it was asked, such as the Space's name, for a card shown outside that Space; in the kicker. */
   readonly where?: string;
+  /** Who asked, such as a workflow routine, for a card in its own Space; in the kicker. */
+  readonly from?: string;
   /** When it was asked, in short words, such as "10m". */
   readonly when?: string;
   /**
@@ -60,7 +62,7 @@ interface Confirming {
 }
 
 export function NeedsYouCard(props: NeedsYouCardProps): ReactNode {
-  const { request, where, when, onRespond, withdrawn, paused, access, onOpen, headingLevel = 3, className } = props;
+  const { request, where, from, when, onRespond, withdrawn, paused, access, onOpen, headingLevel = 3, className } = props;
   const titleId = useId();
   const [pending, setPending] = useState<string>();
   // After an answer goes through, the card stays closed until the request leaves.
@@ -149,7 +151,7 @@ export function NeedsYouCard(props: NeedsYouCardProps): ReactNode {
           ?
         </span>
         <span>Needs you</span>
-        {(where || when) && <span className="b-needs__where">{[where, when].filter(Boolean).join(" · ")}</span>}
+        {(from || where || when) && <span className="b-needs__where">{[from, where, when].filter(Boolean).join(" · ")}</span>}
       </p>
       <Heading id={titleId} className="b-needs__title">
         {request.title}

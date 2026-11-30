@@ -63,6 +63,10 @@ export function useComposer(space: Space, conversation: Conversation, live: bool
   const [checkProblem, setCheckProblem] = useState<string>();
   const [announcement, setAnnouncement] = useState("");
   const [dropping, setDropping] = useState(false);
+  // A room that stops following along may stop taking drops mid-drag, as when it's held; don't leave it looking ready.
+  useEffect(() => {
+    if (!live) setDropping(false);
+  }, [live]);
   const [models, setModels] = useState<readonly ModelOption[]>([]);
   const field = useRef<HTMLTextAreaElement>(null);
   const inFlight = useRef(false);

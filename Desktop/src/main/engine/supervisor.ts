@@ -105,6 +105,8 @@ export class EngineSupervisor {
       ...(this.portHolder !== undefined ? { portHolder: this.portHolder } : {}),
       executableOverride: this.options.settings.executableOverride,
       routes: this.routes,
+      port: this.port,
+      dataFolder: this.baseDirectory,
     };
   }
 

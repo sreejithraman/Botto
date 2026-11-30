@@ -109,6 +109,14 @@
   color: var(--color-ink-secondary);
   font: var(--type-code);
 }
+/* A path to copy, as BottoMac's Settings lets you select it. */
+.settings__path--selectable {
+  user-select: text;
+  cursor: text;
+}
+.settings__number {
+  font-variant-numeric: tabular-nums;
+}
 
 /* The tunnel: a full-width field over its actions. */
 .settings__row--form {

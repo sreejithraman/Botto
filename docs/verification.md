@@ -30,9 +30,10 @@ these checks again. Each row compares Botto Desktop with BottoMac.
   opt-in DNS check. Under heavy load, one of the timing checks in
   `src/main/engine/leftover.test.ts` and `supervisor.test.ts` can time out.
   Each passed when run again.
-- **Engine suite:** `npm run test:e2e:parity` passes 26 cases. Five of those
+- **Engine suite:** `npm run test:e2e:parity` passes 26 cases. Three of those
   pass by failing as expected: they are the gaps marked below, and each will
-  fail its run once its gap is closed. Five are skipped. Earlier, on
+  fail its run once its gap is closed. Five are skipped. W36 reran it at
+  `0a811b8c`, when `desktop.spaces.a6` and `desktop.settings.a1` closed. Earlier, on
   `389c2e99`, `npm run check:live` passed 10 cases and `npm run test:e2e:engine`
   passed 5.
 
@@ -73,7 +74,7 @@ lands, and **untested**. A fake pass covers the screen, not the engine path.
 | `desktop.spaces.a3` New Space ⌘N | failed (W16-F7, routed to W26) | No menu command |
 | `desktop.spaces.a4` rename, Main too | passed (engine) | |
 | `desktop.spaces.a5` pin, not Main | passed (engine) | |
-| `desktop.spaces.a6` archive, archived state | failed (W16-F4, routed to W36) | Archive and Restore pass on the engine. An open archived Space doesn't say it's archived. |
+| `desktop.spaces.a6` archive, archived state | passed (engine) | Archive and Restore pass on the engine. An open archived Space says "This Space is archived." with Unarchive, which restores it in place with the composer focused (W36). |
 | `desktop.spaces.a7` unread | passed (engine) | Another client's send marks the Space unread, and opening it clears that on the engine. News that lands while the Space is open marks it unread again, and nothing clears that (W16-F19). |
 | `desktop.spaces.a8` needs you | blocked (needs provider); passed (fake) | No real engine request without a model turn |
 | `desktop.spaces.a9` search | passed (fake); pending (W26) | `findOrStart.spec`, in the gallery |
@@ -92,7 +93,7 @@ lands, and **untested**. A fake pass covers the screen, not the engine path.
 | `desktop.conversation.a6` streaming, work, Markdown | blocked (needs provider); passed (fake) | `conversation.spec`, `replies.spec` |
 | `desktop.conversation.a7` queued messages | blocked (needs provider); untested (fake) | They render, but no test covers them (W16-F16, routed to W38). |
 | `desktop.conversation.a8` unknown outcome, no replay | passed (fake) | `conversation.spec` (ADR 0005) |
-| `desktop.conversation.a9` routine runs in their Space | failed (W16-F10, routed to W36) | Workflow-routine runs and their questions show only on the bot's page. |
+| `desktop.conversation.a9` routine runs in their Space | blocked (needs provider); passed (fake) | `conversation.spec`: a routine's question shows in its Space and is answered there once, its last run shows as a line, and the bot's page still lists it (W36). Runs on the engine need a model turn. |
 | `desktop.requests.a1` approval | blocked (needs provider); passed (fake) | |
 | `desktop.requests.a2` confirm "always" | passed (fake); blocked (needs provider) on the engine | `requests.spec`: Cancel sends nothing, confirming sends once, and Needs you asks too (W33). |
 | `desktop.requests.a3` question | blocked (needs provider); passed (fake) | |
@@ -118,7 +119,7 @@ lands, and **untested**. A fake pass covers the screen, not the engine path.
 | `desktop.pairing.a2` Pair a Phone command | pending (W26) | |
 | `desktop.notifications.a1` bridge | passed (Vitest) | The bridge tests, plus BottoCore's five observer tests ported to `activity.test.ts` |
 | `desktop.notifications.a2` Settings code | passed (engine) | A relay on a free port, and Copy Code per route |
-| `desktop.settings.a1` t3, port, data folder | failed (W16-F8, routed to W36) | The t3 in use shows, but the port and data folder don't. |
+| `desktop.settings.a1` t3, port, data folder | passed (engine, fake) | The t3 in use, the engine's port and its data folder show on the engine. Selecting the folder passes on the fake (`settings.spec`). Show in Finder for it waits for W35's file bridge (W36-F1). |
 | `desktop.settings.a2` updates | failed (W16-F7, routed to W26) | Stable, Beta and Check for Updates show in Settings on the engine. Switching channels and checking pass on the fake (`settings.spec`). The app menu has no Check for Updates item. |
 | `desktop.settings.a3` ⌘, | passed (engine) | |
 | `desktop.quit.a1` quit saves prose | passed (engine) | |
@@ -127,8 +128,9 @@ lands, and **untested**. A fake pass covers the screen, not the engine path.
 
 ### Desktop screens
 
-Each screen in light and dark, from the engine run at `15fd1fcb`. The pairing
-code and this Mac's addresses are masked.
+Each screen in light and dark, from the engine run at `15fd1fcb`; Archived Space
+and Settings are from W36's run. The pairing code, this Mac's addresses and its
+paths are masked.
 
 | Screen | Light | Dark |
 | --- | --- | --- |
@@ -140,7 +142,7 @@ code and this Mac's addresses are masked.
 | A Space | <img src="screenshots/desktop/space-light.png" width="300"> | <img src="screenshots/desktop/space-dark.png" width="300"> |
 | Failed run | <img src="screenshots/desktop/send-no-provider-light.png" width="300"> | <img src="screenshots/desktop/send-no-provider-dark.png" width="300"> |
 | Sent file (W16-F3, routed to W35) | <img src="screenshots/desktop/attachments-light.png" width="300"> | <img src="screenshots/desktop/attachments-dark.png" width="300"> |
-| Archived Space (W16-F4, routed to W36) | <img src="screenshots/desktop/space-archived-light.png" width="300"> | <img src="screenshots/desktop/space-archived-dark.png" width="300"> |
+| Archived Space | <img src="screenshots/desktop/space-archived-light.png" width="300"> | <img src="screenshots/desktop/space-archived-dark.png" width="300"> |
 | Bot's page | <img src="screenshots/desktop/bot-page-light.png" width="300"> | <img src="screenshots/desktop/bot-page-dark.png" width="300"> |
 | Prose conflict | <img src="screenshots/desktop/bot-conflict-light.png" width="300"> | <img src="screenshots/desktop/bot-conflict-dark.png" width="300"> |
 | Routines | <img src="screenshots/desktop/routines-light.png" width="300"> | <img src="screenshots/desktop/routines-dark.png" width="300"> |
