@@ -18,8 +18,14 @@ it("keeps BottoMac's engine override until Desktop saves an override or clears i
   const oldPath = file("custom/t3");
   const settings = engineSettingsFile(root, () => oldPath);
   expect(settings.executableOverride).toBe(oldPath);
-  settings.setExecutableOverride("");
-  expect(engineSettingsFile(root, () => oldPath).executableOverride).toBe("");
+  const tunnel = "https://pair.example.test";
+  settings.setPairingTunnel(tunnel);
+  const reopened = engineSettingsFile(root, () => oldPath);
+  expect(reopened.executableOverride).toBe(oldPath);
+  reopened.setExecutableOverride("");
+  const cleared = engineSettingsFile(root, () => oldPath);
+  expect(cleared.executableOverride).toBe("");
+  expect(cleared.pairingTunnel).toBe(tunnel);
 });
 
 function file(path: string, mode = 0o755): string {
