@@ -194,12 +194,16 @@ jobs:
         env:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/parity
         run: npm run test:e2e:parity -- --output=test-results/parity
-      - name: Save Playwright reports
+      - name: Save Playwright reports and screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: desktop-engine-playwright-${{ github.run_attempt }}
-          path: Desktop/playwright-report
+          # Keep the first-run and Space screenshots without pairing captures or app profiles.
+          path: |
+            Desktop/playwright-report
+            Desktop/test-results/engine/engineClient-*/engine-*.png
+            Desktop/test-results/engine/firstRunEngine-*/engine-*.png
           if-no-files-found: ignore
           retention-days: 7
 
