@@ -154,7 +154,7 @@ The licence is in `LICENSES/Allo.txt` and ships inside each app.
 | `IconButton` | Icon-only actions; always has a `label`. `action` is the round send, `stop` stops a turn. |
 | `LinkButton` | A text action in a sentence. |
 | `TextField`, `TextArea`, `SearchField` | Labelled fields with a hint and an error that says how to fix it. |
-| `Count`, `Tag`, `Dot`, `Kbd`, `Switch`, `Segmented` | Small marks and controls. |
+| `Count`, `Tag`, `Dot`, `Kbd`, `Switch`, `Segmented` | Small marks and controls. A `Switch` in a row that names it, such as a routine's, hides its label (`labelHidden`) and keeps it for VoiceOver. |
 | `BotFace` | W5's avatar with the halo and Botto's Activity cues (question mark, error mark, no signal). |
 | `BotSays` | The bot speaking: `large` fills a screen, `small` floats as one line, `inline` sits in a conversation. |
 | `LookPicker` | The bot's look: its face, Surprise me with keep toggles and earlier rolls, and its shape, colour and texture. `step` in first run, `inline` on the bot page. It never saves; the host saves each change, or holds it until setup. Arrow keys move through choices, Space picks. |
@@ -223,6 +223,8 @@ shortcuts stay quiet while a sheet or dialog is open.
 | Motion | Hover and press feedback, 150 ms. | Touch feedback and haptics. | Both. | Input. |
 | Shortcuts | ⇧⌘H, ⌘[, ⌘], plus the switcher's. | None. | With a keyboard, the desktop set. | Keyboard. |
 | Drag and drop | Files onto the composer. | The share sheet and the attach button. | Both. | Platform convention. |
+| The bot's page | The face and name in a column beside every section, on one page: personality, memory, skills, routines, default model. | The same sections in the same order, one column. | The desktop layout. | Width. |
+| Unsaved prose on the way out | Quit and closing the window wait for personality and memory to save; if they can't, Botto stays open and asks (keep open, copy, try again, or leave without saving). | Saves when the editor closes; iOS can’t refuse to close an app. | As iPhone. | Platform convention. |
 
 Everything else is the same: the words (GLOSSARY.md), the flow, the colours,
 the components, the bot's face and its Activity cues.

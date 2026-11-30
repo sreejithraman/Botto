@@ -1,7 +1,16 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 
-import { type BottoDesktopBridge, ipcChannels } from "../contract/bridge.ts";
+import { type BottoDesktopBridge, ipcChannels, type LeaveReason } from "../contract/bridge.ts";
 import type { BottoEvent } from "../contract/service.ts";
+
+let leaveHandler: ((reason: LeaveReason) => Promise<boolean>) | undefined;
+ipcRenderer.on(ipcChannels.leaveRequest, (_event: IpcRendererEvent, id: unknown, reason: unknown) => {
+  const handler = leaveHandler;
+  const answer = handler ? handler(reason === "close" ? "close" : "quit").catch(() => false) : Promise.resolve(true);
+  void answer.then((go) => ipcRenderer.send(ipcChannels.leaveAnswer, id, go === true));
+});
+// This page can answer from now on; until it says so, the main process doesn't wait on it.
+ipcRenderer.send(ipcChannels.leaveReady);
 
 // The renderer is sandboxed with no Node. This object is all it can reach.
 const bridge: BottoDesktopBridge = {
@@ -18,6 +27,12 @@ const bridge: BottoDesktopBridge = {
   openExternal: (url) => ipcRenderer.invoke(ipcChannels.openExternal, url),
   saveFile: (file) => ipcRenderer.invoke(ipcChannels.saveFile, file),
   openTerminal: () => ipcRenderer.invoke(ipcChannels.openTerminal),
+  onLeaveRequest: (handler) => {
+    leaveHandler = handler;
+    return () => {
+      if (leaveHandler === handler) leaveHandler = undefined;
+    };
+  },
 };
 
 contextBridge.exposeInMainWorld("botto", bridge);

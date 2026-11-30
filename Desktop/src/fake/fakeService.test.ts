@@ -449,6 +449,36 @@ describe("FakeBottoService", () => {
     expect(await service.listWorkflowRoutineActivity(mainSpaceId)).toEqual([]);
   });
 
+  it("seeds a workflow routine waiting on a question for the bot's page, answered once", async () => {
+    const service = new FakeBottoService({ now, seed: "bot" });
+    const [routine] = await service.listWorkflowRoutines();
+    expect(routine?.proposal.name).toBe("Water the seedlings");
+    const [run] = await service.listWorkflowRoutineActivity(routine?.proposal.spaceId ?? "");
+    if (!run?.question) throw new Error("The bot seed asks a question");
+    // Only in the Space it was asked in, once that Space is open, as the engine answers.
+    await expect(service.answerWorkflowRoutineQuestion(run.question, "Skip today")).rejects.toMatchObject({ code: "invalid" });
+    await service.selectSpace(mainSpaceId);
+    await expect(service.answerWorkflowRoutineQuestion(run.question, "Skip today")).rejects.toMatchObject({ code: "notFound" });
+    await service.selectSpace("thread-garden");
+    await service.answerWorkflowRoutineQuestion(run.question, "Skip today");
+    expect(await service.listWorkflowRoutineActivity("thread-garden")).toEqual([
+      { id: run.id, routineName: run.routineName, result: "Skip today" },
+    ]);
+    await expect(service.answerWorkflowRoutineQuestion(run.question, "Skip today")).rejects.toMatchObject({ code: "notFound" });
+  });
+
+  it("refuses an expected-text save after the brain changed elsewhere, naming the host's text", async () => {
+    const service = new FakeBottoService({ now });
+    const { soulMarkdown } = await service.loadBrain();
+    service.changeBrain({ soulMarkdown: "Changed on the phone." });
+    await expect(service.saveSoul("Mine", { expected: soulMarkdown })).rejects.toMatchObject({
+      code: "conflict",
+      currentText: "Changed on the phone.",
+    });
+    await service.saveSoul("Mine", { expected: "Changed on the phone." });
+    expect((await service.loadBrain()).soulMarkdown).toBe("Mine");
+  });
+
   it("changes the bot's name, look and default model", async () => {
     const service = new FakeBottoService({ now });
     const [model] = await service.listModels();

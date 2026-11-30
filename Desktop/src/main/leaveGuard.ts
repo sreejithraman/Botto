@@ -1,0 +1,114 @@
+import type { App, BrowserWindow, IpcMain, WebContents } from "electron";
+
+import { ipcChannels, type LeaveReason } from "../contract/bridge.ts";
+
+export interface LeaveGuardHost {
+  readonly app: App;
+  readonly ipcMain: IpcMain;
+  readonly windows: () => readonly BrowserWindow[];
+  /** Only the app's own pages are asked; previews and anything else close freely. */
+  readonly isAppURL: (url: string) => boolean;
+}
+
+/**
+ * Asks Botto's windows before the app quits or one of them closes, so prose
+ * that hasn't saved yet is saved first, or the person decides (BottoMac's
+ * `applicationShouldTerminate`). A window answers through the preload's
+ * `onLeaveRequest`; one that has crashed or gone never holds anything up.
+ *
+ * Install it before the first window opens. It runs in `before-quit`, ahead of
+ * `will-quit`, so the engine stop and a staged update's install-on-quit (W15)
+ * happen only once every window has agreed. SIGTERM skips it, as in BottoMac.
+ */
+export function guardLeaving(host: LeaveGuardHost): void {
+  const { app, ipcMain, isAppURL } = host;
+  let nextID = 1;
+  const waiting = new Map<number, { readonly contents: WebContents; readonly answer: (go: boolean) => void }>();
+  ipcMain.on(ipcChannels.leaveAnswer, (event, id: unknown, go: unknown) => {
+    const entry = typeof id === "number" ? waiting.get(id) : undefined;
+    if (entry?.contents === event.sender) entry.answer(go === true);
+  });
+  // Pages whose preload is listening. A page that's replaced (a reload, a load
+  // that failed) isn't, until its new preload says so.
+  const ready = new WeakSet<WebContents>();
+  ipcMain.on(ipcChannels.leaveReady, (event) => ready.add(event.sender));
+
+  const asks = (window: BrowserWindow): boolean => {
+    if (window.isDestroyed()) return false;
+    const contents = window.webContents;
+    return !contents.isDestroyed() && !contents.isCrashed() && ready.has(contents) && isAppURL(contents.getURL());
+  };
+
+  const ask = (window: BrowserWindow, reason: LeaveReason): Promise<boolean> => {
+    if (!asks(window)) return Promise.resolve(true);
+    const contents = window.webContents;
+    return new Promise((resolve) => {
+      const id = nextID++;
+      // Nothing is left to save in a page that's gone.
+      const gone = () => answer(true);
+      // A page replaced mid-question (a reload, say) drops it: stay open, and ask the new page next time.
+      const replaced = () => answer(false);
+      const failed = (_event: unknown, code: number, _description: string, _url: string, isMainFrame: boolean) => {
+        if (replacesPage(code, isMainFrame)) answer(false);
+      };
+      const answer = (go: boolean) => {
+        if (!waiting.delete(id)) return;
+        contents.removeListener("render-process-gone", gone);
+        contents.removeListener("destroyed", gone);
+        contents.removeListener("did-navigate", replaced);
+        contents.removeListener("did-fail-load", failed);
+        resolve(go);
+      };
+      waiting.set(id, { contents, answer });
+      contents.once("render-process-gone", gone);
+      contents.once("destroyed", gone);
+      contents.once("did-navigate", replaced);
+      contents.on("did-fail-load", failed);
+      contents.send(ipcChannels.leaveRequest, id, reason);
+    });
+  };
+
+  let quitAgreed = false;
+  let askingToQuit = false;
+  app.on("before-quit", (event) => {
+    if (quitAgreed) return;
+    event.preventDefault();
+    // A second Quit while the windows are still answering waits for that answer.
+    if (askingToQuit) return;
+    askingToQuit = true;
+    void Promise.all(host.windows().map((window) => ask(window, "quit"))).then((answers) => {
+      askingToQuit = false;
+      if (!answers.every(Boolean)) return;
+      quitAgreed = true;
+      app.quit();
+    });
+  });
+
+  const closeAgreed = new WeakSet<BrowserWindow>();
+  const askingToClose = new WeakSet<BrowserWindow>();
+  app.on("browser-window-created", (_event, window) => {
+    // Only a navigation that replaces the page counts: one the app refuses (security.ts) leaves this page,
+    // and its listening preload, in place. A hash change is `did-navigate-in-page`, and changes nothing.
+    window.webContents.on("did-navigate", () => ready.delete(window.webContents));
+    window.webContents.on("did-fail-load", (_event, code, _description, _url, isMainFrame) => {
+      if (replacesPage(code, isMainFrame)) ready.delete(window.webContents);
+    });
+    window.on("close", (event) => {
+      if (quitAgreed || closeAgreed.has(window) || !asks(window)) return;
+      event.preventDefault();
+      if (askingToClose.has(window)) return;
+      askingToClose.add(window);
+      void ask(window, "close").then((go) => {
+        askingToClose.delete(window);
+        if (!go || window.isDestroyed()) return;
+        closeAgreed.add(window);
+        window.close();
+      });
+    });
+  });
+}
+
+/** A main-frame load that failed for real. An aborted one (-3, ERR_ABORTED) leaves the page in place. */
+function replacesPage(code: number, isMainFrame: boolean): boolean {
+  return isMainFrame && code !== -3;
+}

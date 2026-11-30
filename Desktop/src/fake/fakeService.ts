@@ -147,6 +147,8 @@ export interface FakeControls {
   phoneScans(): boolean;
   /** A phone paired before this window opened, with no event. */
   pairedPhone(): void;
+  /** Personality or memory changes elsewhere, as another device or the bot itself would change it. */
+  changeBrain(change: { readonly soulMarkdown?: string; readonly memoryMarkdown?: string }): void;
 }
 
 /** The engine's words for a Main Space it can't replace (ADR 0014). */
@@ -267,6 +269,10 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   lookWrites(): number {
     return this.writes;
+  }
+
+  changeBrain(change: { readonly soulMarkdown?: string; readonly memoryMarkdown?: string }): void {
+    this.brain = { ...this.brain, ...change };
   }
 
   reset(seed: FakeSeedName | FakeSeed = "default"): void {
@@ -917,17 +923,16 @@ export class FakeBottoService implements BottoService, FakeControls {
     choice: string,
   ): Promise<void> {
     this.begin("answerWorkflowRoutineQuestion");
-    for (const [spaceId, activity] of this.workflowActivity) {
-      const run = activity.find((entry) => entry.id === question.runId);
-      if (!run?.question) continue;
-      if (!run.question.choices.includes(choice)) throw invalid("That choice isn't offered.");
-      const answered: WorkflowRoutineActivity = { id: run.id, routineName: run.routineName, result: choice };
-      const next = activity.map((entry) => (entry.id === run.id ? answered : entry));
-      this.workflowActivity.set(spaceId, next);
-      this.sync();
-      return;
-    }
-    throw notFound("That question was already answered.");
+    // As the engine does, a question is answered in the open Space it was asked in (ADR 0003).
+    const spaceId = this.selectedSpaceId;
+    if (spaceId === undefined) throw invalid("Open this Space again to continue.");
+    const activity = this.workflowActivity.get(spaceId) ?? [];
+    const run = activity.find((entry) => entry.id === question.runId);
+    if (!run?.question) throw notFound("That Routine question changed or has already been answered.");
+    if (!run.question.choices.includes(choice)) throw invalid("That choice isn't offered.");
+    const answered: WorkflowRoutineActivity = { id: run.id, routineName: run.routineName, result: choice };
+    this.workflowActivity.set(spaceId, activity.map((entry) => (entry.id === run.id ? answered : entry)));
+    this.sync();
   }
 
   // Providers and models
@@ -998,8 +1003,8 @@ export class FakeBottoService implements BottoService, FakeControls {
       this.files.set(path, { name: file.name, mimeType: file.mimeType, data });
     }
     this.routines = [...seed.routines];
-    this.workflowRoutines = [];
-    this.workflowActivity = new Map();
+    this.workflowRoutines = [...(seed.workflowRoutines ?? [])];
+    this.workflowActivity = new Map(Object.entries(seed.workflowActivity ?? {}).map(([spaceId, runs]) => [spaceId, [...runs]]));
     this.providers = [...seed.providers];
     this.models = [...seed.models];
   }

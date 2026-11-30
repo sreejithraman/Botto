@@ -27,6 +27,9 @@ export interface PreviewRequest {
 
 export type DesktopOS = "darwin" | "win32" | "linux";
 
+/** Why the main process asks a window before going on: the app is quitting, or this window is closing. */
+export type LeaveReason = "quit" | "close";
+
 /**
  * The one API the preload script exposes to renderers, as `window.botto`.
  * The renderer has no Node and reaches the main process only through this.
@@ -50,6 +53,12 @@ export interface BottoDesktopBridge {
   saveFile(file: DownloadedFile): Promise<ServiceResult<{ readonly saved: boolean }>>;
   /** Opens the system terminal, for provider sign-in commands. */
   openTerminal(): Promise<ServiceResult<void>>;
+  /**
+   * Answers before the app quits or this window closes. The handler resolves
+   * true to go on, after saving or asking the person; false keeps Botto open.
+   * One handler at a time; a window without one never holds a quit.
+   */
+  onLeaveRequest(handler: (reason: LeaveReason) => Promise<boolean>): () => void;
 }
 
 /** IPC channel names shared by main and preload. */
@@ -60,4 +69,7 @@ export const ipcChannels = {
   openExternal: "botto:open-external",
   saveFile: "botto:save-file",
   openTerminal: "botto:open-terminal",
+  leaveReady: "botto:leave-ready",
+  leaveRequest: "botto:leave-request",
+  leaveAnswer: "botto:leave-answer",
 } as const;

@@ -7,6 +7,8 @@ import type {
   ProviderStatus,
   Routine,
   Space,
+  WorkflowRoutine,
+  WorkflowRoutineActivity,
 } from "../contract/model.ts";
 import { chooseLook, mirrorV1 } from "../core/look.ts";
 import { richConversation, richSeedFiles, richSpace, type SeedFile } from "./richSeed.ts";
@@ -23,7 +25,9 @@ export type FakeSeedName =
   /** The default world plus a Space of rich replies and the files they name (richSeed.ts). */
   | "rich"
   /** Pip before look v2, with a deliberate teal squircle. */
-  | "legacy";
+  | "legacy"
+  /** The default world plus a workflow routine waiting on a question, for the bot's page. */
+  | "bot";
 
 export interface FakeSeed {
   readonly bot?: Omit<Bot, "look">;
@@ -37,6 +41,9 @@ export interface FakeSeed {
   /** Host files beyond the outputs, by path, such as the files replies name. */
   readonly files?: Readonly<Record<string, SeedFile>>;
   readonly routines: readonly Routine[];
+  readonly workflowRoutines?: readonly WorkflowRoutine[];
+  /** Recent workflow routine runs, by Space ID. */
+  readonly workflowActivity?: Readonly<Record<string, readonly WorkflowRoutineActivity[]>>;
   readonly providers: readonly ProviderStatus[];
   readonly models: readonly ModelOption[];
 }
@@ -311,6 +318,33 @@ const richSeed: FakeSeed = {
   files: richSeedFiles,
 };
 
+const waterPlants = {
+  id: "workflow-water",
+  name: "Water the seedlings",
+  prompt: "Check the forecast and remind me to water the seedlings.",
+  schedule: { hour: 7, minute: 30, days: [1, 3, 5] },
+  spaceId: "thread-garden",
+};
+
+const botSeed: FakeSeed = {
+  ...defaultSeed,
+  workflowRoutines: [{ id: waterPlants.id, proposal: waterPlants, enabled: true, version: 1 }],
+  workflowActivity: {
+    "thread-garden": [
+      {
+        id: "run-water-1",
+        routineName: waterPlants.name,
+        question: {
+          routineId: waterPlants.id,
+          runId: "run-water-1",
+          title: "Rain is likely today. Water the seedlings anyway?",
+          choices: ["Water them", "Skip today"],
+        },
+      },
+    ],
+  },
+};
+
 export const fakeSeeds: Readonly<Record<FakeSeedName, FakeSeed>> = {
   default: defaultSeed,
   fresh: freshSeed,
@@ -319,6 +353,7 @@ export const fakeSeeds: Readonly<Record<FakeSeedName, FakeSeed>> = {
     ...defaultSeed,
     botFile: { avatar: { shape: "squircle", color: "hsl(180 68% 58%)", custom: true, imageKind: "shape" } },
   },
+  bot: botSeed,
 };
 
 export function isFakeSeedName(value: unknown): value is FakeSeedName {
