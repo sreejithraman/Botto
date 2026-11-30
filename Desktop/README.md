@@ -149,10 +149,35 @@ Checks and side-by-side runs never touch your own engine:
 `BOTTO_DESKTOP_SERVICE` picks the service: `engine` (the default) or `fake`.
 The fake simulates the engine too. For the fake:
 
-- `BOTTO_DESKTOP_FAKE_SEED`: `default` (Pip, its Main Space and four Spaces) or
-  `fresh` (no bot yet).
+- `BOTTO_DESKTOP_FAKE_SEED`: `default` (Pip, its Main Space and four Spaces),
+  `fresh` (no bot yet) or `rich` (the default plus Kitchen redo, whose replies
+  use Markdown, code, file cards and every preview kind, with real file bytes).
 - `BOTTO_DESKTOP_FAKE_REPLY_MS`: how long the fake bot takes to reply.
 - `BOTTO_DESKTOP_USER_DATA`: a settings folder, so runs don't share state.
+
+## Rich replies and previews
+
+`src/renderer/src/replies` fills the conversation's reply-content slot. It ports
+BottoCore's `ReplyContent` and `ArtifactReferences`, and reads the same fixtures
+as their Swift tests. An assistant reply's Markdown reads as prose, and its code
+shows highlighted, with Copy. HTML and SVG fences open as previews, with their
+source a click away. Mermaid stays code. Every file the reply delivers
+(`MEDIA:`, `@file:`, `::preview{file=…}`, its attachments) or names (links to
+host paths, `file://`) becomes a card or an inline chip. Each card previews or
+saves its file, and its download names the Space it shows in. Other roles stay
+plain text, and raw HTML in prose shows as its source.
+
+A preview opens in its own window (`src/main/preview.ts`, ADR 0004). Each window
+gets an in-memory session that serves only `botto-preview://preview`: the
+viewer page (`src/renderer/src/previews/viewer`), the file's description and the
+file. The window has no preload, so no bridge, and it runs sandboxed with no
+permissions, downloads or dialogs. Every request off that scheme is cancelled,
+and anything else would go to a proxy that isn't there. HTML and SVG run in a
+sandboxed frame with an opaque origin, under a CSP that fetches nothing.
+Pictures and PDFs (Chromium's own viewer) draw as themselves. Text, code,
+Markdown and tables read as text. Anything else is refused: save it instead.
+Escape closes a preview. `tests/e2e/replies.spec.ts` proves that an HTML
+preview's network requests and host calls are refused.
 
 ## Bot avatars
 

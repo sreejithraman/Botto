@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 
 import { AppShell, hashHistory } from "../../ui/shell/index.ts";
+import { RichReplyContent } from "./replies/index.ts";
 import { routes } from "./routes.tsx";
 import { service, useServiceSnapshot } from "./service.ts";
+import { ReplyContentProvider } from "./slots/ReplyContent.tsx";
 
 const history = hashHistory();
 
@@ -10,13 +12,15 @@ const history = hashHistory();
 export function App(): ReactNode {
   const state = useServiceSnapshot();
   return (
-    <AppShell
-      routes={routes}
-      service={service}
-      state={state}
-      history={history}
-      os={window.botto.os}
-      reload={() => window.location.reload()}
-    />
+    <ReplyContentProvider renderer={RichReplyContent}>
+      <AppShell
+        routes={routes}
+        service={service}
+        state={state}
+        history={history}
+        os={window.botto.os}
+        reload={() => window.location.reload()}
+      />
+    </ReplyContentProvider>
   );
 }

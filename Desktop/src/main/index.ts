@@ -9,7 +9,7 @@ import { stopEngineWhenAppEnds } from "./engine/lifetime.ts";
 import { engineSettingsFile } from "./engine/settings.ts";
 import { EngineSupervisor } from "./engine/supervisor.ts";
 import { exposeBridge } from "./ipc.ts";
-import { unavailablePreviewHost } from "./preview.ts";
+import { createPreviewHost, hostResolverRules } from "./preview.ts";
 import { hardenWebContents } from "./security.ts";
 import { createService, serviceSettings } from "./serviceHost.ts";
 import { createMainWindow } from "./window.ts";
@@ -20,6 +20,8 @@ if (userData) app.setPath("userData", userData);
 
 app.setName("Botto");
 registerAppScheme();
+// Chromium resolves no hostname but localhost, so previews can't leak through DNS; add any host Chromium's own networking needs (e.g. an update feed) to resolvableHosts in preview.ts.
+app.commandLine.appendSwitch("host-resolver-rules", hostResolverRules());
 
 // electron-vite sets this only while `npm run dev` serves the renderer.
 const devServer = process.env["ELECTRON_RENDERER_URL"];
@@ -73,7 +75,13 @@ async function start(): Promise<void> {
   } else {
     serveApp(join(import.meta.dirname, "../renderer"));
   }
-  exposeBridge({ service: host.service, preview: unavailablePreviewHost, platform, isAppURL });
+  const preview = createPreviewHost({
+    rendererRoot: join(import.meta.dirname, "../renderer"),
+    devServer,
+    os: platform.os,
+    windowOptions: platform.windowOptions,
+  });
+  exposeBridge({ service: host.service, preview, platform, isAppURL });
   // While the engine stops on the way out, no new window opens.
   const ending = engine ? stopEngineWhenAppEnds(app, engine, host.closeNotifications) : { exiting: false };
   if (engine) {

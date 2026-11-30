@@ -106,6 +106,14 @@ JavaScript click callbacks, and Mermaid themes are unsupported. No math or
 custom icon provider loads; TeX labels remain source. See
 [third-party notices](../THIRD_PARTY_NOTICES.md).
 
+## Botto Desktop
+
+Botto Desktop parses replies with the same rules and fixtures
+([Desktop README](../Desktop/README.md#rich-replies-and-previews)). Its window
+can't host isolated content inline, so HTML and SVG fences, `::preview` files
+and every file card open in a separate preview window. That window has its own
+in-memory session, no bridge to the app, and no network. Mermaid shows as code.
+
 ## File previews
 
 Open workspace outputs from Botto's page. The Spaces drawer can search for

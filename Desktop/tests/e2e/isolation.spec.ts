@@ -98,6 +98,7 @@ test("host actions refuse unsafe input", async ({ page }) => {
     call: await window.botto.call("subscribe" as never, [] as never),
   }));
   expect(results.external).toMatchObject({ ok: false, error: { code: "invalid" } });
-  expect(results.preview).toMatchObject({ ok: false, error: { code: "unavailable" } });
+  // An empty file has nothing to preview.
+  expect(results.preview).toMatchObject({ ok: false, error: { code: "invalid" } });
   expect(results.call).toMatchObject({ ok: false, error: { code: "invalid" } });
 });

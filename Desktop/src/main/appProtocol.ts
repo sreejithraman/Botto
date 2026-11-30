@@ -2,6 +2,8 @@ import { net, protocol } from "electron";
 import { extname, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { previewScheme } from "../contract/preview.ts";
+
 /** The renderer loads from this privileged scheme, never from file:. */
 export const appScheme = "botto-app";
 export const appOrigin = `${appScheme}://app`;
@@ -34,10 +36,11 @@ export const rendererContentSecurityPolicy = [
   "frame-ancestors 'none'",
 ].join("; ");
 
-/** Must run before the app is ready. */
+/** Must run before the app is ready. The preview scheme is served only in preview windows' own sessions (preview.ts). */
 export function registerAppScheme(): void {
   protocol.registerSchemesAsPrivileged([
     { scheme: appScheme, privileges: { standard: true, secure: true, supportFetchAPI: true } },
+    { scheme: previewScheme, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
   ]);
 }
 

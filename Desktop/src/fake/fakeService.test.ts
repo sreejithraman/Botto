@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { applyEvent } from "../contract/snapshot.ts";
 import type { BottoEvent } from "../contract/service.ts";
 import { BottoServiceError } from "../contract/service.ts";
+import { richSeedFiles, richSpaceId } from "./richSeed.ts";
 import { FakeBottoService } from "./fakeService.ts";
 import { mainSpaceId } from "./seed.ts";
 
@@ -313,9 +314,24 @@ describe("FakeBottoService", () => {
     expect(attachment).toMatchObject({ name: "a.txt", byteCount: 5 });
     const downloaded = await service.downloadAttachment(attachment);
     expect(new TextDecoder().decode(downloaded.data)).toBe("hello");
+    // A file card names its Space; only the open Space downloads.
+    await service.selectSpace(mainSpaceId);
+    expect((await rejection(service.downloadAttachment(attachment, { spaceId: "thread-lisbon" }))).code).toBe("invalid");
+    expect((await service.downloadAttachment(attachment, { spaceId: mainSpaceId })).data).toEqual(data);
     const large = new Uint8Array(10 * 1024 * 1024 + 1);
     const error = await rejection(service.uploadAttachment({ spaceId: mainSpaceId, name: "big.png", mimeType: "image/png", data: large }));
     expect(error.code).toBe("invalid");
+  });
+
+  it("the rich seed holds every file its replies name", async () => {
+    const service = new FakeBottoService({ now, seed: "rich" });
+    await service.selectSpace(richSpaceId);
+    for (const [path, file] of Object.entries(richSeedFiles)) {
+      const downloaded = await service.downloadAttachment({ name: file.name, path, mimeType: file.mimeType }, { spaceId: richSpaceId });
+      expect(downloaded.data.byteLength, path).toBeGreaterThan(0);
+    }
+    const png = await service.downloadAttachment({ name: "kitchen-layout.png", path: Object.keys(richSeedFiles)[0] ?? "", mimeType: "image/png" });
+    expect([...png.data.slice(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
   });
 
   it("saves prose only while the host holds the expected text", async () => {

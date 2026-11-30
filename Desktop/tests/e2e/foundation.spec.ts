@@ -15,16 +15,17 @@ test("opens a Space and follows live changes from the service", async ({ app, pa
   await page.getByRole("button", { name: "Lisbon trip", exact: true }).click();
   const conversation = page.getByRole("main", { name: "Lisbon trip" });
   await expect(page.getByRole("heading", { level: 1, name: "Lisbon trip" })).toBeVisible();
-  await expect(conversation.getByRole("listitem")).toHaveText([
+  await expect(conversation.getByRole("list", { name: "Messages" }).locator(":scope > li")).toHaveText([
     "Plan three days in Lisbon.",
-    "Here is a first plan. Day 2 could start at the Alfama viewpoints.",
+    // The reply shows the plan it delivered as a file card (W11).
+    /^Here is a first plan\. Day 2 could start at the Alfama viewpoints\.lisbon-plan\.md/u,
   ]);
 
   await withFake(app, (fake) => fake.renameSpace("thread-lisbon", "Porto trip"));
   await expect(page.getByRole("heading", { level: 1, name: "Porto trip" })).toBeVisible();
 
   await withFake(app, (fake) => fake.receiveReply("thread-lisbon", "Porto has great tiles too."));
-  await expect(page.getByRole("main", { name: "Porto trip" }).getByRole("listitem").last()).toHaveText(
+  await expect(page.getByRole("main", { name: "Porto trip" }).getByRole("list", { name: "Messages" }).locator(":scope > li").last()).toHaveText(
     "Porto has great tiles too.",
   );
 

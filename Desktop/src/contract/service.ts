@@ -99,7 +99,11 @@ export interface BottoService {
     readonly mimeType: string;
     readonly data: Uint8Array;
   }): Promise<Attachment>;
-  downloadAttachment(attachment: Attachment): Promise<DownloadedFile>;
+  /**
+   * Downloads a message's file. With `spaceId`, it rejects with `invalid` unless
+   * that Space is the open one, so a file a reply names never resolves in another Space.
+   */
+  downloadAttachment(attachment: Attachment, options?: { readonly spaceId?: string }): Promise<DownloadedFile>;
   respondToRequest(input: {
     readonly spaceId: string;
     readonly requestId: string;

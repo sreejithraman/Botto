@@ -1,0 +1,226 @@
+/* The preview window. Its own window chrome: the header is the title bar. */
+
+.viewer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--color-paper);
+}
+.viewer__head {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--space-3);
+  min-height: 64px;
+  padding: 12px var(--space-5);
+  border-bottom: 1px solid var(--color-line-subtle);
+  background: var(--color-raised);
+  -webkit-app-region: drag;
+  user-select: none;
+}
+/* macOS draws its window buttons in the header's leading corner. */
+:root[data-os="darwin"] .viewer__head {
+  padding-left: 88px;
+}
+.viewer__title {
+  flex: 1;
+  min-width: 160px;
+}
+.viewer__title h1 {
+  margin: 0;
+  overflow: hidden;
+  font: var(--type-title3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.viewer__title p {
+  margin: 1px 0 0;
+  color: var(--color-ink-tertiary);
+  font: var(--type-subheadline);
+}
+.viewer__note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-ink-secondary);
+  font: var(--type-subheadline);
+}
+.viewer__note svg {
+  flex: none;
+  color: var(--color-running);
+}
+.viewer__body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+.viewer__frame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: #ffffff;
+}
+.viewer--svg .viewer__frame {
+  background: var(--color-raised);
+}
+.viewer__problem {
+  max-width: 520px;
+  margin: 15vh auto 0;
+  padding: 0 var(--space-6);
+  color: var(--color-ink-secondary);
+  font: var(--type-body);
+  text-align: center;
+}
+
+/* Pictures fit the window; a click shows actual pixels. */
+.viewer__picture {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 0;
+  padding: var(--space-8);
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+.viewer__picture img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 6px;
+  box-shadow: var(--elevation-2);
+  object-fit: contain;
+}
+.viewer__picture--actual {
+  place-items: start center;
+  overflow: auto;
+  cursor: zoom-out;
+}
+.viewer__picture--actual img {
+  max-width: none;
+  max-height: none;
+}
+.viewer__picture:focus-visible {
+  outline: 2.5px solid var(--color-action);
+  outline-offset: -6px;
+}
+
+/* Text, code, Markdown and tables */
+.viewer__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 0;
+  padding: var(--space-5) var(--space-6) var(--space-8);
+}
+.viewer__text > .b-segmented {
+  flex: none;
+}
+.viewer__page {
+  width: min(720px, 100%);
+  padding: 36px 44px 44px;
+  border-radius: var(--radius-large);
+  background: var(--color-raised);
+  box-shadow: var(--elevation-1);
+}
+.viewer__markdown {
+  font: var(--type-body);
+  font-size: 15.5px;
+  line-height: 1.65;
+}
+.viewer__markdown .md__heading--1 {
+  margin-bottom: 12px;
+  font: var(--type-title1);
+}
+.viewer__markdown .md__heading--2 {
+  margin-top: 24px;
+  font: var(--type-title3);
+  font-size: 19px;
+}
+.viewer__source {
+  display: flex;
+  width: 100%;
+  min-height: 0;
+  overflow: auto;
+  border-radius: var(--radius-large);
+  background: var(--color-raised);
+  box-shadow: var(--elevation-1);
+  font: var(--type-code);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.viewer__source:focus-visible,
+.viewer__table:focus-visible {
+  outline: 2.5px solid var(--color-action);
+  outline-offset: 2px;
+}
+.viewer__gutter,
+.viewer__code {
+  margin: 0;
+  padding: 14px 0 18px;
+  font: inherit;
+}
+.viewer__gutter {
+  position: sticky;
+  left: 0;
+  flex: none;
+  min-width: 48px;
+  padding-right: 12px;
+  padding-left: 12px;
+  border-right: 1px solid var(--color-line-subtle);
+  background: var(--color-surface);
+  color: var(--color-ink-tertiary);
+  text-align: right;
+  user-select: none;
+}
+.viewer__code {
+  flex: 1;
+  padding-right: 18px;
+  padding-left: 16px;
+  color: var(--color-ink);
+  tab-size: 2;
+}
+.viewer__code code {
+  font: inherit;
+  white-space: pre;
+}
+.viewer__table {
+  max-width: 100%;
+  overflow: auto;
+  border-radius: var(--radius-large);
+  background: var(--color-raised);
+  box-shadow: var(--elevation-1);
+}
+.viewer__table table {
+  border-collapse: collapse;
+  font: var(--type-callout);
+  font-variant-numeric: tabular-nums;
+}
+.viewer__table th,
+.viewer__table td {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--color-line-subtle);
+  text-align: left;
+  white-space: nowrap;
+}
+.viewer__table th {
+  position: sticky;
+  top: 0;
+  background: var(--color-surface);
+  color: var(--color-ink-secondary);
+  font: var(--type-footnote);
+}
+.viewer__table tbody tr:last-child td {
+  border-bottom: 0;
+}

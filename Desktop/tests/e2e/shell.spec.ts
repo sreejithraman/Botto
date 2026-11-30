@@ -52,9 +52,10 @@ test("moves between Home and a Space with the keyboard alone", async ({ page }, 
   await expect(page.getByRole("heading", { level: 1, name: "Lisbon trip" })).toBeVisible();
   const room = page.getByRole("main", { name: "Lisbon trip" });
   await expect(room).toBeFocused();
-  await expect(room.getByRole("list", { name: "Messages" }).getByRole("listitem")).toHaveText([
+  await expect(room.getByRole("list", { name: "Messages" }).locator(":scope > li")).toHaveText([
     "Plan three days in Lisbon.",
-    "Here is a first plan. Day 2 could start at the Alfama viewpoints.",
+    // The reply shows the plan it delivered as a file card (W11).
+    /^Here is a first plan\. Day 2 could start at the Alfama viewpoints\.lisbon-plan\.md/u,
   ]);
   await expect(places.getByRole("button", { name: /^Home/u })).not.toHaveAttribute("aria-current");
   await shoot(page, testInfo.outputPath("shell-space.png"));
@@ -84,11 +85,11 @@ test("moves between Home and a Space with the keyboard alone", async ({ page }, 
 test("selects the open Space in the service and follows its live changes", async ({ app, page }) => {
   await page.getByRole("button", { name: "Lisbon trip", exact: true }).click();
   const room = page.getByRole("main", { name: "Lisbon trip" });
-  await expect(room.getByRole("listitem")).toHaveCount(2);
+  await expect(room.getByRole("list", { name: "Messages" }).locator(":scope > li")).toHaveCount(2);
   expect(await withFake(app, (fake) => fake.snapshot().then((value) => value.selectedSpaceId))).toBe("thread-lisbon");
 
   await withFake(app, (fake) => fake.receiveReply("thread-lisbon", "Porto has great tiles too."));
-  await expect(room.getByRole("listitem").last()).toHaveText("Porto has great tiles too.");
+  await expect(room.getByRole("list", { name: "Messages" }).locator(":scope > li").last()).toHaveText("Porto has great tiles too.");
 
   await withFake(app, (fake) => fake.renameSpace("thread-lisbon", "Porto trip"));
   await expect(page.getByRole("heading", { level: 1, name: "Porto trip" })).toBeVisible();
@@ -108,11 +109,11 @@ test("speaks a lost connection over the content and reconnects", async ({ app, p
 
 test("offers Start when the engine stops under content, and keeps the screen mounted", async ({ app, page }, testInfo) => {
   await page.getByRole("button", { name: "Lisbon trip", exact: true }).click();
-  await expect(page.getByRole("main", { name: "Lisbon trip" }).getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("main", { name: "Lisbon trip", exact: true }).getByRole("list", { name: "Messages" }).locator(":scope > li")).toHaveCount(2);
   await withFake(app, (fake) => fake.setEngine("stopped"));
   const banner = page.getByRole("status").filter({ hasText: "Pip isn’t running. Your draft is safe." });
   await expect(banner).toBeVisible();
-  await expect(page.getByRole("main", { name: "Lisbon trip" }).getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("main", { name: "Lisbon trip" }).getByRole("list", { name: "Messages" }).locator(":scope > li")).toHaveCount(2);
   await shoot(page, testInfo.outputPath("shell-engine-stopped.png"));
   await banner.getByRole("button", { name: "Start" }).click();
   await expect(banner).toBeHidden();
@@ -141,12 +142,12 @@ test("says a Space didn't open, and opens it on Try again", async ({ app, page }
 
 test("selects a Space again on every visit, so the service marks it seen", async ({ app, page }) => {
   await page.getByRole("button", { name: "Lisbon trip", exact: true }).click();
-  await expect(page.getByRole("main", { name: "Lisbon trip" }).getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("main", { name: "Lisbon trip", exact: true }).getByRole("list", { name: "Messages" }).locator(":scope > li")).toHaveCount(2);
   await page.keyboard.press("Meta+Shift+H");
   // The next selection fails; if the revisit didn't select, opening Garden plan would.
   await withFake(app, (fake) => fake.failNext("selectSpace", { code: "failed", message: "Refused." }));
   await page.getByRole("button", { name: "Lisbon trip", exact: true }).click();
-  await expect(page.getByRole("main", { name: "Lisbon trip" }).getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("main", { name: "Lisbon trip", exact: true }).getByRole("list", { name: "Messages" }).locator(":scope > li")).toHaveCount(2);
   await page.keyboard.press("Meta+Shift+H");
   await page.getByRole("button", { name: "Garden plan, unread" }).click();
   await expect(page.getByRole("main", { name: "Garden plan" }).getByRole("list", { name: "Messages" })).toBeVisible();

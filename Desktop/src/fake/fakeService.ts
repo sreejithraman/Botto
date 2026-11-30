@@ -400,8 +400,9 @@ export class FakeBottoService implements BottoService, FakeControls {
     return { name: input.name, path, mimeType: input.mimeType, byteCount: input.data.byteLength };
   }
 
-  async downloadAttachment(attachment: Attachment): Promise<DownloadedFile> {
+  async downloadAttachment(attachment: Attachment, options?: { readonly spaceId?: string }): Promise<DownloadedFile> {
     this.begin("downloadAttachment");
+    if (options?.spaceId !== undefined && options.spaceId !== this.selectedSpaceId) throw invalid("That file isn't in the open Space.");
     return clone(this.file(attachment.path));
   }
 
@@ -704,6 +705,10 @@ export class FakeBottoService implements BottoService, FakeControls {
         { name: output.name, mimeType: output.mimeType, data: new TextEncoder().encode(output.text) },
       ]),
     );
+    for (const [path, file] of Object.entries(seed.files ?? {})) {
+      const data = file.base64 === undefined ? new TextEncoder().encode(file.text ?? "") : Uint8Array.from(atob(file.base64), (character) => character.charCodeAt(0));
+      this.files.set(path, { name: file.name, mimeType: file.mimeType, data });
+    }
     this.routines = [...seed.routines];
     this.workflowRoutines = [];
     this.workflowActivity = new Map();

@@ -464,6 +464,12 @@ describe("the engine service", () => {
       name: "report.pdf",
     });
     expect(engine.assetRequests.at(-1)).toEqual({ _tag: "workspace-file", threadId: "lisbon", path: "./outputs/report.pdf" });
+    // A file card names the Space it shows in; another open Space refuses it before asking the engine.
+    const requests = engine.assetRequests.length;
+    const named = { name: "report.pdf", path: "./outputs/report.pdf", mimeType: "application/pdf" };
+    await expect(service.downloadAttachment(named, { spaceId: "garden" })).rejects.toMatchObject({ code: "invalid" });
+    expect(engine.assetRequests).toHaveLength(requests);
+    await expect(service.downloadAttachment(named, { spaceId: "lisbon" })).resolves.toMatchObject({ name: "report.pdf" });
     await service.selectSpace("garden");
     await expect(service.downloadAttachment(shown!)).rejects.toMatchObject({ code: "invalid" });
     await service.selectSpace("lisbon");
