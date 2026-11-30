@@ -105,6 +105,10 @@ export interface CredentialStore {
 }
 
 export type EngineMethod = "startEngine" | "stopEngine" | "restartEngine" | "setEngineExecutable" | "refreshEngineRoutes" | "engineLog";
+type Notifications = Pick<BottoService, "notificationBridgeStatus" | "createNotificationPairingCode"> & {
+  /** Reports the active Space shells when they change, or undefined on disconnect. */
+  onSpaceActivity(session: SpaceActivitySession | undefined): void;
+};
 
 /** The engine Botto runs: in the app, the main process's `EngineSupervisor`. */
 export interface EngineHost extends Pick<BottoService, EngineMethod> {
@@ -114,6 +118,13 @@ export interface EngineHost extends Pick<BottoService, EngineMethod> {
 
 /** An engine started outside the service (another client of it, or a check): always running, with nothing to control. */
 const externalEngine: Engine = { state: "running", executableOverride: "", routes: {} };
+
+/** A verified project on the current connection, for main-process activity consumers. */
+export interface SpaceActivitySession {
+  readonly scope: { readonly environmentID: string; readonly projectID: string };
+  readonly shells: ReadonlyMap<string, Readonly<JsonObject>>;
+  subscribeThread(spaceId: string): Subscription<Reply<"orchestration.subscribeThread">> | undefined;
+}
 
 export interface EngineServiceOptions {
   readonly access: EngineAccess;
@@ -129,6 +140,7 @@ export interface EngineServiceOptions {
   /** How long a stream may take to send its first snapshot. */
   readonly subscribeTimeoutMs?: number;
   readonly now?: () => Date;
+  readonly notifications?: Notifications;
 }
 
 /**
@@ -192,6 +204,7 @@ class Session {
   shell: Subscription<Reply<"orchestration.subscribeShell">> | undefined;
   selection: Selection | undefined;
   ready = false;
+  activity: SpaceActivitySession | undefined;
   failure: Error | undefined;
   /** Manifest edits apply one at a time, each to what the previous one saved. */
   manifestTail: Promise<unknown> = Promise.resolve();
@@ -283,6 +296,18 @@ export class EngineBottoService implements BottoService {
   }
   async engineLog(): Promise<readonly string[]> {
     return this.host().engineLog();
+  }
+
+  async notificationBridgeStatus(): ReturnType<BottoService["notificationBridgeStatus"]> {
+    return this.options.notifications?.notificationBridgeStatus() ?? { state: "notConfigured" };
+  }
+
+  async createNotificationPairingCode(
+    route: Parameters<BottoService["createNotificationPairingCode"]>[0],
+  ): Promise<string> {
+    const notifications = this.options.notifications;
+    if (!notifications) throw failure("unavailable", "Phone notifications are unavailable.");
+    return notifications.createNotificationPairingCode(route);
   }
 
   private host(): EngineHost {
@@ -869,6 +894,17 @@ export class EngineBottoService implements BottoService {
       this.clearReconnect();
       this.connectedAt = this.now().getTime();
       this.setConnection({ state: "connected" });
+      if (this.session === session && this.options.notifications) {
+        session.activity = {
+          scope: { environmentID: session.pairing.environmentID, projectID: session.projectID },
+          shells: session.shells,
+          subscribeThread: (spaceId) => {
+            if (this.session !== session || !session.shells.has(spaceId)) return undefined;
+            return this.threadStream(session, spaceId);
+          },
+        };
+        this.options.notifications.onSpaceActivity(session.activity);
+      }
     } catch (error) {
       if (this.session?.rpc === rpc) this.stopConnection();
       rpc.close();
@@ -1036,7 +1072,10 @@ export class EngineBottoService implements BottoService {
     // ADR 0015: a Space missing from the directory loses its live access, while connecting too.
     // It stays wanted, so it reopens if it comes back by the next connection.
     if (open && !this.listed(session, open.spaceId)) this.retire(session, open, { keep: true });
-    if (session.ready) this.sync();
+    if (session.ready) {
+      if (session.activity) this.options.notifications?.onSpaceActivity(session.activity);
+      this.sync();
+    }
   }
 
   private async refreshArchive(session: Session): Promise<void> {
@@ -1216,12 +1255,16 @@ export class EngineBottoService implements BottoService {
     for (const [path, upload] of session.uploads) if (upload.selection === selection) session.uploads.delete(path);
   }
 
-  private async subscribeThread(session: Session, selection: Selection): Promise<void> {
-    const stream = session.rpc.subscribe("orchestration.subscribeThread", {
-      threadId: selection.spaceId,
+  private threadStream(session: Session, spaceId: string): Subscription<Reply<"orchestration.subscribeThread">> {
+    return session.rpc.subscribe("orchestration.subscribeThread", {
+      threadId: spaceId,
       requestCompletionMarker: true,
-      acceptBoundedSnapshot: asObject(session.config)?.["threadSnapshotPagination"] === true,
+      acceptBoundedSnapshot: session.config["threadSnapshotPagination"] === true,
     });
+  }
+
+  private async subscribeThread(session: Session, selection: Selection): Promise<void> {
+    const stream = this.threadStream(session, selection.spaceId);
     selection.subscription = stream;
     const synchronized = deferred<void>();
     void (async () => {
@@ -1442,6 +1485,7 @@ export class EngineBottoService implements BottoService {
     if (!session) return;
     this.session = undefined;
     session.ready = false;
+    if (session.activity) this.options.notifications?.onSpaceActivity(undefined);
     if (session.selection) this.wantedSpaceId = session.selection.spaceId;
     this.closeSelection(session);
     session.shell?.close();

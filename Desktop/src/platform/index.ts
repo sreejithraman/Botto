@@ -23,6 +23,8 @@ export interface DesktopPlatform {
    * When it can't, the pairing stays in memory and the app pairs again next launch.
    */
   hasSecretStore(): boolean;
+  /** Reads a notification relay from the platform's existing app preferences, when supported. */
+  notificationRelay?(): string;
   /** Marks a file Botto wrote as downloaded, so the system and the apps that open it treat it as untrusted. */
   markDownloaded(path: string): Promise<void>;
   readonly engine: EnginePlatform;

@@ -1,9 +1,13 @@
 // The engine service at the BottoService boundary, against a scripted engine:
 // the rules a real engine can't be made to break on demand (ADR 0003, 0005).
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
 import type { Engine } from "../contract/model.ts";
 import type { BottoEvent } from "../contract/service.ts";
+import { PhoneNotifications } from "../main/push/notifications.ts";
 import { type CredentialStore, EngineBottoService, type EngineHost } from "./engineService.ts";
 import { stableID } from "./identity.ts";
 import { Http, type JsonObject, type Socket, WireError } from "./wire.ts";
@@ -253,6 +257,144 @@ async function connected(engine = new ScriptedEngine(), reconnectDelaysMs: numbe
 }
 
 describe("the engine service", () => {
+  test("forwards activity from an unopened Space on the current connection", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "botto-push-connection-"));
+    const file = join(directory, "bridge.json");
+    const relay = "https://relay.example";
+    const scope = { environmentID: environmentId, projectID: projectId };
+    const deviceID = "1".repeat(32);
+    const events: JsonObject[] = [];
+    let now = 1_800_000_000;
+    const time = () => new Date(now * 1_000).toISOString();
+    writeFileSync(file, JSON.stringify({
+      relay, token: "ab".repeat(32),
+      devices: { [deviceID]: {
+        codeExpiry: now - 300,
+        confirmed: true,
+        registration: { scope, generation: 1, target: {
+          token: "12".repeat(32), bundleID: "com.sree.botto", environment: "sandbox",
+        } },
+      } },
+    }));
+    const notifications = new PhoneNotifications({
+      relay, file, port: 0, host: "127.0.0.1", now: () => now,
+      routes: () => ({ lan: "http://127.0.0.1:4100" }),
+      fetch: async (_url, init) => {
+        events.push(JSON.parse(String(init.body)));
+        return Response.json({ v: 1, status: "accepted" });
+      },
+    });
+    const engine = new ScriptedEngine();
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("garden", "Garden plan", {
+        activityRunStatus: "completed", latestRunId: "old-run", latestRunCompletedAt: time(),
+      }),
+      engine.shell("foreign", "Different workspace", { projectId: "another-project" }),
+    ];
+    now += 5;
+    const service = new EngineBottoService({
+      access: { origin, pair: async () => `${origin}/pair#token=code` },
+      credentials: new MemoryCredentials(),
+      workspaceRoot: workspace,
+      http: engine.http(),
+      openSocket: engine.open,
+      reconnectDelaysMs: [],
+      notifications,
+    });
+    try {
+      expect(await service.notificationBridgeStatus()).toEqual({ state: "waitingForConnection" });
+      await service.connect();
+      expect(await service.notificationBridgeStatus()).toEqual({ state: "ready", routes: ["lan"] });
+      const rawCode = await service.createNotificationPairingCode("lan");
+      const code = JSON.parse(Buffer.from(rawCode.slice("botto-push-v1.".length), "base64").toString());
+      expect(code).toMatchObject({ host: "127.0.0.1", scope, expiresAt: now + 300 });
+      expect(code.port).not.toBe(3775);
+      expect(engine.sockets).toHaveLength(1);
+      const { socket, id } = engine.request("orchestration.subscribeThread", "garden");
+      expect(socket.requests.filter(({ tag }) => tag === "orchestration.subscribeThread").map(({ payload }) =>
+        (payload as JsonObject)["threadId"])).toEqual(["main", "garden"]);
+
+      const request = {
+        id: "request-1", kind: "user_input", status: "pending", createdAt: time(), responseCapability: { type: "direct" },
+      };
+      const sendRequest = (threadId: string, status: string) => socket.push({
+        _tag: "Chunk", requestId: id, values: [{
+          kind: "event", event: { type: "runtime-request.updated", threadId, payload: { ...request, status } },
+        }],
+      });
+      sendRequest("foreign", "pending");
+      sendRequest("garden", "pending");
+      sendRequest("garden", "pending");
+      sendRequest("garden", "resolved");
+      await waitFor(async () => expect(events.map(({ kind }) => kind)).toEqual(["question", undefined]));
+      const completed = engine.shell("garden", "Garden plan", {
+        activityRunStatus: "completed", latestRunId: "new-run", latestRunCompletedAt: time(),
+      });
+      engine.pushShell({ kind: "thread.updated", thread: {
+        ...completed, title: "Work still running", pendingBackgroundTasks: [{ kind: "background_task" }],
+      } });
+      await waitFor(async () => expect((await service.snapshot()).spaces.find(({ id }) => id === "garden")?.title)
+        .toBe("Work still running"));
+      expect(events).toHaveLength(2);
+      engine.pushShell({ kind: "thread.updated", thread: completed });
+      await waitFor(async () => expect(events.map(({ kind }) => kind)).toEqual(["question", undefined, "reply"]));
+      expect(events[0]?.["targets"]).toMatchObject([{ device_id: deviceID, generation: 1 }]);
+      expect(events[0]?.["request_id"]).toMatch(/^[a-f0-9]{64}$/);
+      expect(events[1]?.["request_id"]).toBe(events[0]?.["request_id"]);
+      expect((await service.snapshot()).selectedSpaceId).toBeUndefined();
+
+      engine.pushShell({ kind: "thread.removed", threadId: "garden" });
+      await waitFor(async () => expect((await service.snapshot()).spaces.map(({ id }) => id)).toEqual(["main"]));
+      sendRequest("garden", "expired");
+      socket.drop();
+      await waitFor(async () => expect(await service.notificationBridgeStatus()).toEqual({ state: "waitingForConnection" }));
+      await expect(service.createNotificationPairingCode("lan")).rejects.toMatchObject({ code: "disconnected" });
+      expect(events).toHaveLength(3);
+    } finally {
+      await service.disconnect();
+      await notifications.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("reconnects if opening the notification stream synchronously loses the connection", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip")];
+    const service = new EngineBottoService({
+      access: { origin, pair: async () => `${origin}/pair#token=code` },
+      credentials: new MemoryCredentials(),
+      workspaceRoot: workspace,
+      http: engine.http(),
+      openSocket: async () => {
+        const socket = await engine.open();
+        const send = socket.send.bind(socket);
+        if (engine.sockets.length === 1) {
+          socket.send = (message) => {
+            if (JSON.parse(message).tag === "orchestration.subscribeThread") throw new Error("Connection closed");
+            send(message);
+          };
+        }
+        return socket;
+      },
+      notifications: {
+        notificationBridgeStatus: async () => ({ state: "ready", routes: [] }),
+        createNotificationPairingCode: async () => { throw new Error("No notification route"); },
+        onSpaceActivity: (session) => session?.subscribeThread("main"),
+      },
+      reconnectDelaysMs: [10],
+    });
+    try {
+      await service.connect();
+      expect((await service.snapshot()).connection.state).toBe("disconnected");
+      await waitFor(async () => expect((await service.snapshot()).connection.state).toBe("connected"));
+      expect(engine.sockets).toHaveLength(2);
+      expect((await service.snapshot()).bot?.mainSpaceId).toBe("main");
+    } finally {
+      await service.disconnect();
+    }
+  });
+
   test("connects, adopts the Main Space from bot.json and lists Spaces in shelf order", async () => {
     const { service, events } = await connected();
     const snapshot = await service.snapshot();

@@ -1,4 +1,4 @@
-import { shell } from "electron";
+import { shell, systemPreferences } from "electron";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -35,6 +35,8 @@ export const darwinPlatform: DesktopPlatform = {
   ],
   // Without the user's keychains, safeStorage waits on a prompt to create one, and that holds the app open.
   hasSecretStore: () => existsSync(join(homedir(), "Library", "Keychains")),
+  // The release bundle keeps BottoMac's preference domain.
+  notificationRelay: () => systemPreferences.getUserDefault("T3PushRelayURL", "string"),
   markDownloaded: async (path) => {
     // The quarantine flag makes Gatekeeper and apps such as Office open the file as a download.
     const stamp = Math.floor(Date.now() / 1000).toString(16);
