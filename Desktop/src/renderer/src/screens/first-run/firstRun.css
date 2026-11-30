@@ -1,0 +1,152 @@
+/* First run: meet the bot, then get a provider working. One column, centred, scrolling when short. */
+.first-run {
+  justify-self: stretch;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  min-height: 100%;
+  text-align: center;
+}
+.first-run:focus {
+  outline: none;
+}
+.first-run__title {
+  margin: 0;
+  font: var(--type-large-title);
+  font-size: 38px;
+  letter-spacing: var(--type-large-title-tracking);
+  color: var(--color-ink);
+}
+.first-run__lede {
+  margin: var(--space-2) 0 0;
+  font: var(--type-body);
+  font-size: 15.5px;
+  color: var(--color-ink-secondary);
+}
+
+/* Meet */
+.first-run__name {
+  width: min(300px, 100%);
+  margin-top: var(--space-6);
+}
+.first-run__name .b-field__input {
+  height: 52px;
+  border-radius: var(--radius-large);
+  background: var(--color-raised);
+  text-align: center;
+  font: var(--type-title2);
+  font-size: 22px;
+  box-shadow: var(--elevation-1);
+}
+.first-run__name .b-field__hint {
+  text-align: center;
+}
+.first-run__look {
+  margin-top: var(--space-6);
+}
+.first-run__picker {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+}
+.first-run__problem {
+  margin: var(--space-4) 0 0;
+  max-width: 420px;
+  font: var(--type-callout);
+  color: var(--color-error);
+}
+.first-run__go {
+  margin-top: var(--space-6);
+}
+
+/* Providers */
+.first-run--providers {
+  gap: var(--space-8);
+}
+.first-run__providers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-4);
+  width: min(720px, 100%);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.first-run__providers > li {
+  display: flex;
+}
+.first-run__provider {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  text-align: left;
+}
+.first-run__provider-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+}
+/* On a surface card, soft actions sit raised, as the composer's do on paper. */
+.first-run__provider .b-button--soft {
+  background: var(--color-raised);
+  box-shadow: var(--elevation-1);
+}
+.first-run__provider .b-button--soft:hover:not(:disabled, .is-busy) {
+  background: var(--color-surface-strong);
+}
+.first-run__provider-name {
+  margin: 0;
+  font: var(--type-title3);
+  letter-spacing: var(--type-title3-tracking);
+}
+.first-run__state {
+  margin: 0;
+  font: var(--type-subheadline);
+  color: var(--color-ink-secondary);
+}
+.first-run__state--close {
+  color: var(--color-action);
+  font-weight: 600;
+}
+.first-run__step {
+  margin: 0;
+  font: var(--type-callout);
+  color: var(--color-ink-secondary);
+}
+.first-run__command {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
+  border-radius: var(--radius-medium);
+  background: var(--color-raised);
+}
+.first-run__command code {
+  font: var(--type-code);
+  font-family: var(--font-mono);
+  user-select: all;
+}
+.first-run__check {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+}
+.first-run__hint {
+  margin: 0;
+  max-width: 420px;
+  font: var(--type-footnote);
+  font-weight: 400;
+  color: var(--color-ink-tertiary);
+}
+.first-run__check .first-run__problem {
+  margin: 0;
+}

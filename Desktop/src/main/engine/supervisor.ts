@@ -3,12 +3,13 @@ import { homedir, networkInterfaces } from "node:os";
 import { delimiter } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import type { Engine, EngineRoutes, EngineState } from "../../contract/model.ts";
+import type { Engine, EnginePortHolder, EngineRoutes, EngineState } from "../../contract/model.ts";
 import type { BottoEvent } from "../../contract/service.ts";
 import type { EnginePlatform } from "../../platform/index.ts";
 import { EngineCommand } from "./command.ts";
 import { EngineError } from "./errors.ts";
 import { describeEngine, executableSearchPath, findExecutable, resolveEngineExecutable } from "./executable.ts";
+import { isLeftoverEngine, portAnswers, portHolder, portInUseReason, stopLeftover } from "./leftover.ts";
 import { ServerLog, stripColors } from "./log.ts";
 import { pairingOrigin, PairingOutput, routePairingURL } from "./pairing.ts";
 import { discoverRoutes, engineOrigin, type NetworkInterfaces, tailscaleAddress } from "./routes.ts";
@@ -36,7 +37,11 @@ export interface EngineSupervisorOptions {
     readonly stopGraceMs?: number;
     /** How often log changes are sent at most. */
     readonly logEventMs?: number;
+    /** How long a leftover engine has between SIGTERM and SIGKILL. */
+    readonly leftoverGraceMs?: number;
   };
+  /** This user's ID, to recognise an engine this user's earlier Botto left behind. */
+  readonly uid?: number;
 }
 
 /**
@@ -59,6 +64,9 @@ export class EngineSupervisor {
   private readonly serverLog = new ServerLog();
   private state: EngineState = "stopped";
   private reason: string | undefined;
+  private portHolder: EnginePortHolder | undefined;
+  /** A line for the top of the next run's log. */
+  private note: string | undefined;
   private routes: EngineRoutes = {};
   private server: EngineCommand | undefined;
   private pairing: EngineCommand | undefined;
@@ -94,6 +102,7 @@ export class EngineSupervisor {
     return {
       state: this.state,
       ...(this.reason !== undefined ? { reason: this.reason } : {}),
+      ...(this.portHolder !== undefined ? { portHolder: this.portHolder } : {}),
       executableOverride: this.options.settings.executableOverride,
       routes: this.routes,
     };
@@ -118,12 +127,17 @@ export class EngineSupervisor {
     return () => this.listeners.delete(listener);
   }
 
-  start(): Promise<void> {
+  /**
+   * Starts the engine unless it runs. With `stopLeftover`, first stops an engine
+   * an earlier Botto run left on the port, checked again now, and nothing else (W2-F5).
+   */
+  start(options?: { readonly stopLeftover?: boolean }): Promise<void> {
     return this.serialize(async () => {
       if (this.server) return;
       // A run that just died may still hold the port through its children.
       await Promise.all([...this.endedServers].map((command) => this.end(command)));
-      this.launch();
+      if (options?.stopLeftover === true) await this.stopLeftoverEngine();
+      await this.launch();
     });
   }
 
@@ -134,7 +148,7 @@ export class EngineSupervisor {
   restart(): Promise<void> {
     return this.serialize(async () => {
       await this.terminate();
-      this.launch();
+      await this.launch();
     });
   }
 
@@ -266,11 +280,45 @@ export class EngineSupervisor {
     return command.stop().finally(() => this.commands.delete(command));
   }
 
-  private launch(): void {
+  /** Which process holds the port, and whether it is a leftover Botto may stop. */
+  private async inspectPort(): Promise<{ readonly holder: EnginePortHolder; readonly stop?: () => Promise<boolean> }> {
+    const listener = await this.options.platform.findPortListener?.(this.port).catch(() => undefined);
+    const expected = { port: this.port, baseDirectory: this.baseDirectory, uid: this.options.uid ?? process.getuid?.() };
+    const leftover = listener !== undefined && isLeftoverEngine(listener, expected);
+    const holder = portHolder(listener, leftover);
+    if (!listener || !leftover) return { holder };
+    return { holder, stop: () => stopLeftover(listener, this.port, this.options.timeouts?.leftoverGraceMs ?? 5_000) };
+  }
+
+  private async stopLeftoverEngine(): Promise<void> {
+    const { stop } = await this.inspectPort();
+    if (!stop || this.closed) return;
+    const stopped = await stop();
+    // The next run's log starts with it, so Show details says what happened.
+    this.note = stopped
+      ? `Stopped the engine an earlier Botto run left on port ${this.port}.`
+      : `The engine an earlier Botto run left on port ${this.port} didn’t stop.`;
+  }
+
+  private async launch(): Promise<void> {
     if (this.server || this.closed) return;
     this.startupLinks = new PairingOutput();
     this.serverLog.reset();
+    const note = this.note;
+    this.note = undefined;
+    if (note) this.serverLog.append(note);
     this.setState("starting");
+    // An engine t3 can't bind fails late and vaguely; say who holds the port instead.
+    if (await portAnswers(this.port)) {
+      if (this.server || this.closed) return;
+      const { holder } = await this.inspectPort();
+      const reason = portInUseReason(holder, this.port);
+      this.serverLog.append(reason);
+      this.emitLog();
+      this.setState("failed", reason, holder);
+      return;
+    }
+    if (this.server || this.closed) return;
     let command: EngineCommand;
     try {
       const executable = resolveEngineExecutable({
@@ -280,6 +328,7 @@ export class EngineSupervisor {
         home: this.options.home ?? homedir(),
       });
       this.serverLog.reset(describeEngine(executable));
+      if (note) this.serverLog.append(note);
       this.emitLog();
       mkdirSync(this.baseDirectory, { recursive: true, mode: 0o700 });
       command = new EngineCommand({
@@ -359,10 +408,11 @@ export class EngineSupervisor {
     return ms === undefined ? {} : { stopGraceMs: ms };
   }
 
-  private setState(state: EngineState, reason?: string): void {
-    if (this.state === state && this.reason === reason) return;
+  private setState(state: EngineState, reason?: string, holder?: EnginePortHolder): void {
+    if (this.state === state && this.reason === reason && this.portHolder === holder) return;
     this.state = state;
     this.reason = reason;
+    this.portHolder = holder;
     this.emitEngine();
   }
 

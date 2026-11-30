@@ -335,8 +335,8 @@ export class EngineBottoService implements BottoService {
 
   // Engine
 
-  async startEngine(): Promise<void> {
-    return this.host().startEngine();
+  async startEngine(options?: { readonly stopLeftover?: boolean }): Promise<void> {
+    return this.host().startEngine(options);
   }
   async stopEngine(): Promise<void> {
     return this.host().stopEngine();

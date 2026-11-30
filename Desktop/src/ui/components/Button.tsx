@@ -40,15 +40,20 @@ export function Button(props: ButtonProps): ReactNode {
     children,
     disabled,
     type = "button",
+    onClick,
     ...rest
   } = props;
+  // Busy refuses presses without `disabled`, which would drop keyboard focus mid-action.
+  const holding = busy && !disabled;
   return (
     <button
       {...rest}
-      type={type}
+      type={holding ? "button" : type}
       className={cx("b-button", `b-button--${variant}`, `b-button--${size}`, busy && "is-busy", className)}
-      disabled={disabled || busy}
+      disabled={disabled}
+      aria-disabled={holding || undefined}
       aria-busy={busy || undefined}
+      onClick={holding ? (event) => event.preventDefault() : onClick}
     >
       {icon && <Icon name={icon} size={size === "large" ? 18 : 15} />}
       <span className="b-button__label">{children}</span>
