@@ -123,7 +123,7 @@ struct BotAvatarMaterialTests {
             for shape in BotLook.catalog {
                 let request = BotAvatarMaterialStill(definition: BotLook.definition(for: shape.id), color: "#1f7cf2",
                                                      texture: texture, state: .idle, mood: .neutral, points: 44, scale: 2)
-                try #require(await renderer.still(request), "\(shape.id) \(texture)")
+                _ = try #require(await renderer.still(request), "\(shape.id) \(texture)")
             }
         }
     }
