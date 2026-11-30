@@ -1,4 +1,5 @@
 import CryptoKit
+import OSLog
 import SwiftUI
 import WebKit
 import BottoCore
@@ -114,6 +115,8 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
     static let world = WKContentWorld.world(name: "BottoAvatarMaterial")
     static let timeout: Duration = .seconds(2)
     static let retryAfter: Duration = .seconds(30)
+    private static let navigationTimeout: Duration = .seconds(45)
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Botto", category: "AvatarMaterial")
 
     private let memory = NSCache<NSString, UIImage>()
     private let directory: URL?
@@ -210,7 +213,10 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
             }
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: Self.timeout)
-                if answer.give(nil) { self?.reset() }
+                if answer.give(nil) {
+                    Self.logger.error("Avatar material frame timed out after the page loaded.")
+                    self?.reset()
+                }
             }
         }
         guard let base64, let data = Data(base64Encoded: base64) else { return nil }
@@ -252,12 +258,23 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
                 view.alpha = 0
                 window.insertSubview(view, at: 0)
             }
+            let started = ContinuousClock.now
+            let deadline = started + Self.navigationTimeout
             view.loadHTMLString(Self.page, baseURL: nil)
-            // Loading happens once, so it may take longer than one still.
-            for _ in 0..<250 where web === view && (view.isLoading || !navigated) {
+            // A cold WebKit process must finish loading the bundled page before the frame budget starts.
+            while web === view && (!navigated || view.isLoading) && ContinuousClock.now < deadline {
                 try? await Task.sleep(for: .milliseconds(20))
             }
-            return web === view && navigated && !view.isLoading ? view : nil
+            guard web === view else { return nil }
+            let elapsed = started.duration(to: .now)
+            guard navigated && !view.isLoading else {
+                Self.logger.error("Avatar material page did not load in \(String(describing: elapsed), privacy: .public). Attached: \(view.window != nil).")
+                return nil
+            }
+            if elapsed > .seconds(5) {
+                Self.logger.notice("Avatar material page took \(String(describing: elapsed), privacy: .public) to load.")
+            }
+            return view
         }
         ready = task
         let view = await task.value

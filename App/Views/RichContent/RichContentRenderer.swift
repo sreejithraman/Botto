@@ -7,8 +7,8 @@ import WebKit
 /// never receives the app's service, session, URL request, cookies or credentials.
 @MainActor @Observable
 final class RichContentRenderer: NSObject {
-    // Hosted WebKit startup has reached the former fifteen-second pre-commit limit.
-    private nonisolated static let hostStartupTimeout: Duration = .seconds(30)
+    // Hosted WebKit startup has exceeded 35 seconds before the trusted host commits.
+    private nonisolated static let hostStartupTimeout: Duration = .seconds(45)
     private nonisolated static let documentInitializationTimeout: Duration = .seconds(5)
     private nonisolated static let diagramCaptureTimeout: Duration = .seconds(5)
     nonisolated static var maximumAttachedLoadDuration: Duration {

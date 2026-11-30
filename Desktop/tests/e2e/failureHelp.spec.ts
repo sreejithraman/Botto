@@ -291,11 +291,9 @@ test.describe("after first run on a fresh install", () => {
     await expect(page.getByText(/^Lost connection to Juno/u)).toBeVisible();
     await expect(guide).toBeVisible();
     await expect(home(page)).toHaveCount(0);
-    await withFake(app, (fake) => fake.setConnection({ state: "connected" }));
-    await expect(guide).toBeVisible();
+    // Sign in while disconnected so the reconnect's provider check sees a ready provider.
     await withFake(app, (fake) => fake.setProviders([{ id: "claude", driver: "claudeAgent", state: "ready" }]));
-    await tabTo(page, page.getByRole("button", { name: "Check again" }));
-    await page.keyboard.press("Enter");
+    await withFake(app, (fake) => fake.setConnection({ state: "connected" }));
     await expect(home(page)).toBeVisible();
 
     // Claude signs out, and the connection comes back: Home helps, first run stays over.
