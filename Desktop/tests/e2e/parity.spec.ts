@@ -2,7 +2,8 @@
 // on a disposable real engine. Each test is titled with its assertion ID. A gap
 // the checklist records is `test.fail` with its follow-up ID, so the suite passes
 // while the gap is open and fails once it closes, as a prompt to update the
-// record. Something that lands with a pending PR is skipped and names it.
+// record. Something that lands with a pending PR is skipped and names it, and so
+// is a row left out on purpose, which names its decision.
 //
 // Run with `npm run test:e2e:parity`. Set BOTTO_PARITY_SHOTS to a folder to keep
 // the screenshots. The engine has no provider, so nothing here runs a model turn.
@@ -138,6 +139,15 @@ test.describe("desktop.engine", () => {
     } finally {
       await phone.disconnect();
     }
+  });
+
+  // Left out on purpose: the engine runs while Botto runs (docs/design/README.md, "Named divergences from BottoMac").
+  test("desktop.engine.a6: the person can put Botto to sleep and wake it", async () => {
+    test.skip(true, "Not carried over (W16-D1): the engine runs while Botto runs and stops on Quit.");
+  });
+
+  test("desktop.engine.a7: a menu bar item shows whether Botto is awake, with the engine items", async () => {
+    test.skip(true, "Not carried over (W16-D1): Botto has no menu bar item; it's in the Dock and keeps running when the window closes.");
   });
 
   test("desktop.engine.a11: closing the window leaves Botto running, and it opens again", async ({ app, page }) => {
