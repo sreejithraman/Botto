@@ -22,6 +22,8 @@ The runner does not select a Simulator, run native/UI tests, or perform Files
 export/readback. Use [the full check script](../scripts/check.sh) for that
 additional coverage.
 
+The two WKWebView material tests need a canvas-capable Mac to compare mounted avatar pixels and verify exported PNGs. Each test first reads a pixel from a plain 320 × 320 canvas. If that readback is unavailable, Swift Testing reports the test as skipped. On a capable Mac, both run as part of `scripts/check.sh`. [Hosted canvas failure](https://github.com/sreejithraman/Botto/actions/runs/46330951883/job/141560381625)
+
 ## Contributor CI and native diagnosis
 
 The [iOS workflow](../.github/workflows/ios.yml) runs independent core, tooling,

@@ -4,34 +4,23 @@ import Testing
 import WebKit
 @testable import BottoCore
 
+private let canvasReadback = ConditionTrait.enabled("Canvas readback unavailable in this WKWebView host (plain-canvas control failed)") { @MainActor in
+    let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 320))
+    let result = try await web.callAsyncJavaScript("""
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 320;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return false;
+        ctx.fillRect(0, 0, 320, 320);
+        try { return ctx.getImageData(160, 160, 1, 1).data[3] === 255; }
+        catch (error) { if (error.name === 'InvalidStateError') return false; throw error; }
+        """, contentWorld: .page)
+    return try #require(result as? Bool)
+}
+
 @MainActor struct OpenBotAvatarMaterialTests {
-    private func renderer() async throws -> (WKWebView, NSWindow) {
-        _ = NSApplication.shared
-        let bounds = CGRect(x: 0, y: 0, width: 320, height: 320)
-        let window = NSWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
-        let web = WKWebView(frame: bounds)
-        window.contentView = web
-        window.orderBack(nil)
-        web.loadHTMLString("<!doctype html><body id='material-test'></body>", baseURL: nil)
-        let deadline = ContinuousClock.now + .seconds(45)
-        while web.isLoading, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        try #require(!web.isLoading)
-        let body = try await web.evaluateJavaScript("document.body.id")
-        try #require(body as? String == "material-test")
-        // Temporary hosted-runner diagnostic using only the standard canvas APIs.
-        let control = try await web.callAsyncJavaScript("""
-            const c = document.createElement('canvas');
-            c.width = c.height = 320;
-            const ctx = c.getContext('2d');
-            ctx.fillRect(0, 0, 320, 320);
-            const probe = fn => { try { return fn(); } catch (e) { return String(e); } };
-            return JSON.stringify({readAlpha: probe(() => ctx.getImageData(160,160,1,1).data[3]),
-                png: probe(() => c.toDataURL().slice(0,32)), dpr: devicePixelRatio,
-                webgl2: Boolean(document.createElement('canvas').getContext('webgl2'))});
-            """, contentWorld: .page)
-        print("W21 standalone canvas before loading Botto", control ?? "nil")
+    private func renderer() async throws -> WKWebView {
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 320))
         let script = try String(contentsOf: #require(BotAvatarEngine.materialScriptURL), encoding: .utf8)
         let fixture = try #require(Bundle.module.url(forResource: "cat", withExtension: "json", subdirectory: "Fixtures/OpenBotAvatar"))
         let definition = try String(contentsOf: fixture, encoding: .utf8)
@@ -43,12 +32,11 @@ import WebKit
             window.definition = \(definition);
             \(script)
             """)
-        return (web, window)
+        return web
     }
 
-    @Test func stateUpdatePreservesMaterialAndMood() async throws {
-        let (web, window) = try await renderer()
-        defer { window.orderOut(nil) }
+    @Test(canvasReadback) func stateUpdatePreservesMaterialAndMood() async throws {
+        let web = try await renderer()
         let matches = try await web.callAsyncJavaScript("""
             const host = document.body.appendChild(document.createElement('div'));
             host.style.width = host.style.height = '160px';
@@ -67,9 +55,8 @@ import WebKit
         #expect(matches as? Bool == true)
     }
 
-    @Test func stillUsesTheMountedCanvasRectangleAtExportScale() async throws {
-        let (web, window) = try await renderer()
-        defer { window.orderOut(nil) }
+    @Test(canvasReadback) func stillUsesTheMountedCanvasRectangleAtExportScale() async throws {
+        let web = try await renderer()
         let result = try await web.callAsyncJavaScript("""
             const copy = CanvasRenderingContext2D.prototype.drawImage;
             let matches = 0;
