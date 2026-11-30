@@ -792,8 +792,11 @@ export class EngineBottoService implements BottoService {
 
   async listModels(): Promise<readonly ModelOption[]> {
     const session = this.requireSession();
-    const config = await this.call(session, "server.getConfig", {});
-    session.config = config as unknown as JsonObject;
+    const before = session.config["providers"];
+    const config = (await this.call(session, "server.getConfig", {})) as unknown as JsonObject;
+    const providers = session.config["providers"];
+    // A provider check can finish while this read is out. Keep its newer provider list.
+    session.config = providers === before ? config : { ...config, providers };
     if (!this.currentMain(session)) await this.ensureMain(session).catch(() => {});
     this.checkSession(session);
     this.syncWorkflowActivity();
@@ -1267,10 +1270,7 @@ export class EngineBottoService implements BottoService {
         .catch(() => {})
         .finally(() => (session.manifestRefresh = false));
     }
-    const open = session.selection;
-    // ADR 0015: a Space missing from the directory loses its live access, while connecting too.
-    // It stays wanted, so it reopens if it comes back by the next connection.
-    if (open && !this.listed(session, open.spaceId)) this.retire(session, open, { keep: true });
+    this.retireUnlistedSpace(session);
     if (session.ready) {
       if (session.activity) this.options.notifications?.onSpaceActivity(session.activity);
       this.sync();
@@ -1286,7 +1286,15 @@ export class EngineBottoService implements BottoService {
     if (sequence < (session.archiveSequence ?? 0)) return;
     session.archiveSequence = sequence;
     index(session, session.archived, snapshot["threads"]);
+    this.retireUnlistedSpace(session);
     if (session.ready) this.sync();
+  }
+
+  private retireUnlistedSpace(session: Session): void {
+    const open = session.selection;
+    // ADR 0015: a Space missing from the directory loses live access, including while connecting.
+    // It stays wanted, so it reopens if the next connection lists it again.
+    if (open && !this.listed(session, open.spaceId)) this.retire(session, open, { keep: true });
   }
 
   // The Main Space

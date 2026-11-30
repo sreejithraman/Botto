@@ -130,51 +130,53 @@ function ShellFrame(props: AppShellProps): ReactNode {
   // Every visit selects it again, which also marks it seen. A Space that's gone
   // stays unselected and the screen says so; any other failure is offered again.
   const connected = snapshot.connection.state === "connected";
-  const selecting = useRef<string | undefined>(undefined);
-  // Only the latest open speaks for the Space: a retry supersedes one still in flight.
-  const ticket = useRef(0);
+  const pendingOpen = useRef<{ readonly spaceId: string }>(undefined);
   const [openFailure, setOpenFailure] = useState<{ readonly spaceId: string; readonly message: string }>();
-  const [openAttempt, setOpenAttempt] = useState(0);
   const open = useCallback(
     (id: string) => {
-      if (selecting.current === id) return;
-      selecting.current = id;
-      const mine = ++ticket.current;
+      if (pendingOpen.current?.spaceId === id) return;
+      const attempt = { spaceId: id };
+      pendingOpen.current = attempt;
       setOpenFailure(undefined);
-      service
+      void service
         .selectSpace(id)
-        .then(
-          () => {},
-          (error: unknown) => {
-            if (mine === ticket.current) setOpenFailure({ spaceId: id, message: error instanceof Error ? error.message : String(error) });
-          },
-        )
+        .catch((error: unknown) => {
+          if (pendingOpen.current === attempt) setOpenFailure({ spaceId: id, message: error instanceof Error ? error.message : String(error) });
+        })
         .finally(() => {
-          if (mine === ticket.current) selecting.current = undefined;
+          if (pendingOpen.current === attempt) pendingOpen.current = undefined;
         });
     },
     [service],
   );
-  // First run comes first: nothing opens a Space for a bot that isn't set up.
   const firstRun = Boolean(props.setup);
-  useEffect(() => {
-    if (spaceId && connected && state.loaded && !firstRun) open(spaceId);
-  }, [spaceId, connected, state.loaded, firstRun, openAttempt, open]);
+  const target = connected && state.loaded && !firstRun ? spaceId : undefined;
+  const liveSelection = target !== undefined && snapshot.conversation?.spaceId === target ? snapshot.conversation.selection : undefined;
+  // A Space that opened another way (such as Check) supersedes this open and its failure.
+  if (liveSelection !== undefined && openFailure) setOpenFailure(undefined);
+  useLayoutEffect(() => {
+    if (liveSelection !== undefined) pendingOpen.current = undefined;
+  }, [liveSelection]);
+  useLayoutEffect(() => {
+    if (target) open(target);
+    return () => {
+      // A reply from before leaving or disconnecting belongs to the previous visit.
+      pendingOpen.current = undefined;
+    };
+  }, [target, open]);
   // Something else changed the selection while this Space shows: select it again.
   const selectedSpaceId = snapshot.selectedSpaceId;
   useEffect(() => {
-    if (!spaceId || !connected || !state.loaded || firstRun || selectedSpaceId === undefined || selectedSpaceId === spaceId) return;
-    if (openFailure?.spaceId !== spaceId) open(spaceId);
+    if (!target || selectedSpaceId === undefined || selectedSpaceId === target) return;
+    if (openFailure?.spaceId !== target) open(target);
     // Only a change of selection should prompt this.
   }, [selectedSpaceId]);
   const opening = {
-    failure: openFailure && openFailure.spaceId === spaceId ? openFailure.message : undefined,
+    failure: openFailure && openFailure.spaceId === target ? openFailure.message : undefined,
     retry: () => {
-      // An open still in flight answers for an earlier attempt, so its failure no longer counts.
-      ticket.current += 1;
-      selecting.current = undefined;
-      setOpenFailure(undefined);
-      setOpenAttempt((n) => n + 1);
+      if (!target) return;
+      pendingOpen.current = undefined;
+      open(target);
     },
   };
 

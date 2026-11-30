@@ -5,6 +5,7 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 
 import type { RunFailure } from "../../src/contract/model.ts";
+import type { FakeBottoService } from "../../src/fake/fakeService.ts";
 import { expect, test, withFake } from "./fixtures.ts";
 
 async function shoot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
@@ -175,6 +176,43 @@ test.describe("while nothing on this Mac can answer", () => {
     await page.keyboard.press("Enter");
     await expect(sheet).toBeHidden();
     await expect(lisbon.getByRole("button", { name: "Model: Claude Opus" })).toBeVisible();
+  });
+
+  test("a provider that becomes ready after the first check fails brings its models", async ({ app, page }) => {
+    await openFromHome(page, "Lisbon trip");
+    const model = room(page, "Lisbon trip").getByRole("button", { name: /^Model: /u });
+    await expect(model).toHaveCount(0);
+    await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
+    const reconnect = page.getByRole("button", { name: "Reconnect" });
+    await expect(reconnect).toBeVisible();
+
+    const firstReads = await app.evaluateHandle(() => {
+      const fake = (globalThis as typeof globalThis & { bottoFake: FakeBottoService }).bottoFake;
+      fake.failNext("checkProviders", { code: "failed", message: "The provider check didn’t answer." });
+      const check = fake.checkProviders;
+      const models = fake.listModels;
+      const checked = Promise.withResolvers<void>();
+      const loaded = Promise.withResolvers<void>();
+      fake.checkProviders = () => {
+        fake.checkProviders = check;
+        return check().finally(checked.resolve);
+      };
+      fake.listModels = () => {
+        fake.listModels = models;
+        return models().finally(loaded.resolve);
+      };
+      return { done: Promise.all([checked.promise, loaded.promise]) };
+    });
+    await reconnect.click();
+    await expect(reconnect).toBeHidden();
+    await firstReads.evaluate((reads) => reads.done);
+
+    await withFake(app, (fake) => {
+      fake.setProviders([{ id: "claude", driver: "claudeAgent", state: "ready" }]);
+      fake.setModels([{ id: "claude:opus", providerInstanceId: "claude", providerName: "Claude", modelId: "claude-opus", label: "Claude Opus" }]);
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(model).toHaveAccessibleName("Model: Claude Opus");
   });
 
   test("a failure that isn't about the provider keeps the line above, with its own words", async ({ app, page }) => {

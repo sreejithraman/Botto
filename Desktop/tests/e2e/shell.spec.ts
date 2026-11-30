@@ -1,10 +1,34 @@
 // The app shell on the fake: Home and a Space as routes, keyboard navigation
 // between them through the switcher slot, and the window-wide states.
-import type { Page } from "@playwright/test";
+import type { ElectronApplication, Page } from "@playwright/test";
 
+import type { FakeBottoService } from "../../src/fake/fakeService.ts";
 import { expect, test, withFake } from "./fixtures.ts";
 
 const shoot = (page: Page, path: string) => page.screenshot({ path, animations: "disabled" });
+
+/** One open stays in flight while the window navigates or the host disconnects. */
+function holdOpen(app: ElectronApplication) {
+  return app.evaluateHandle(() => {
+    const fake = (globalThis as typeof globalThis & { bottoFake: FakeBottoService }).bottoFake;
+    const select = fake.selectSpace;
+    const opened = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const finished = Promise.withResolvers<void>();
+    fake.selectSpace = async (id) => {
+      fake.selectSpace = select;
+      opened.resolve();
+      try {
+        await resume.promise;
+        fake.failNext("selectSpace", { code: "disconnected", message: "The engine stopped answering." });
+        return await select(id);
+      } finally {
+        finished.resolve();
+      }
+    };
+    return { opened: opened.promise, release: () => resume.resolve(), finished: finished.promise };
+  });
+}
 
 test("opens on Home with the bot's greeting and every live Space", async ({ page }, testInfo) => {
   await expect(page).toHaveTitle("Botto");
@@ -138,6 +162,75 @@ test("says a Space didn't open, and opens it on Try again", async ({ app, page }
   await expect(alert).toContainText("The engine didn’t answer.");
   await alert.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("main", { name: "Garden plan" }).getByRole("list", { name: "Messages" })).toBeVisible();
+});
+
+test("keeps a conversation and its draft when a reopen fails offline", async ({ app, page }, testInfo) => {
+  await page.getByRole("button", { name: "Lisbon trip", exact: true }).click();
+  const room = page.getByRole("main", { name: "Lisbon trip" });
+  const messages = room.getByRole("list", { name: "Messages" });
+  const draft = room.getByRole("textbox", { name: "Message Pip" });
+  await expect(messages).toContainText("Plan three days in Lisbon.");
+  await draft.fill("Keep this draft.");
+
+  await withFake(app, (fake) => fake.selectSpace(null));
+  const pending = await holdOpen(app);
+  await room.getByRole("button", { name: "Open again" }).click();
+  await pending.evaluate((open) => open.opened);
+  await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
+  const reconnect = page.getByRole("button", { name: "Reconnect" });
+  await expect(reconnect).toBeVisible();
+  await pending.evaluate(async (open) => {
+    open.release();
+    await open.finished;
+  });
+  await shoot(page, testInfo.outputPath("open-interrupted-offline.png"));
+
+  await expect(messages).toContainText("Plan three days in Lisbon.");
+  await expect(draft).toHaveValue("Keep this draft.");
+  await reconnect.click();
+  await expect(reconnect).toBeHidden();
+  await expect(draft).toHaveValue("Keep this draft.");
+});
+
+for (const interruption of ["leaving", "disconnecting"] as const) {
+  test(`can open the same Space after ${interruption} while the first open is pending`, async ({ app, page }) => {
+    const card = page.getByRole("button", { name: "Lisbon trip", exact: true });
+    const room = page.getByRole("main", { name: "Lisbon trip" });
+    const pending = await holdOpen(app);
+    await card.click();
+    await pending.evaluate((open) => open.opened);
+
+    if (interruption === "leaving") {
+      await page.keyboard.press("Meta+Shift+H");
+      await card.click();
+    } else {
+      await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
+      await page.getByRole("button", { name: "Reconnect" }).click();
+    }
+
+    const messages = room.getByRole("list", { name: "Messages" });
+    await expect(messages).toContainText("Plan three days in Lisbon.");
+    await pending.evaluate(async (open) => {
+      open.release();
+      await open.finished;
+    });
+    await withFake(app, (fake) => fake.selectSpace(null));
+    await expect(room.getByRole("button", { name: "Open again" })).toBeVisible();
+  });
+}
+
+test("forgets a failed open after the Space opens another way", async ({ app, page }) => {
+  await withFake(app, (fake) => fake.failNext("selectSpace", { code: "failed", message: "The engine didn’t answer." }));
+  await page.getByRole("button", { name: "Lisbon trip", exact: true }).click();
+  const room = page.getByRole("main", { name: "Lisbon trip" });
+  await expect(room.getByRole("heading", { name: "Lisbon trip didn’t open" })).toBeVisible();
+
+  await withFake(app, (fake) => fake.selectSpace("thread-lisbon"));
+  const messages = room.getByRole("list", { name: "Messages" });
+  await expect(messages).toContainText("Plan three days in Lisbon.");
+  await withFake(app, (fake) => fake.selectSpace(null));
+  await expect(room.getByRole("button", { name: "Open again" })).toBeVisible();
+  await expect(messages).toContainText("Plan three days in Lisbon.");
 });
 
 test("selects a Space again on every visit, so the service marks it seen", async ({ app, page }) => {
