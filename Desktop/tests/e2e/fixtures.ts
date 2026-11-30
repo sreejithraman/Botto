@@ -1,12 +1,13 @@
 import { _electron as electron, type ElectronApplication, expect, type Locator, type Page, test as base, type TestInfo } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { FakeBottoService } from "../../src/fake/fakeService.ts";
 import { EngineBottoService } from "../../src/core/engineService.ts";
 import { rollLook } from "../../src/core/look.ts";
-import { type EngineSandbox, engineSandbox, MemoryCredentials, startDisposableEngine } from "../engine/disposableEngine.ts";
+import { supervisedAccess } from "../../src/main/engine/service.ts";
+import { type DisposableEngine, type EngineSandbox, engineSandbox, MemoryCredentials, startDisposableEngine } from "../engine/disposableEngine.ts";
 import type { FakeSeedName } from "../../src/fake/seed.ts";
 import type { ServiceKind } from "../../src/main/serviceHost.ts";
 
@@ -39,9 +40,10 @@ export const test = base.extend<BottoFixtures>({
   fakeReplyMs: [50, { option: true }],
   engineModel: [true, { option: true }],
   engineBotSetUp: [true, { option: true }],
-  engine: async ({ service, engineModel, engineBotSetUp }, use) => {
+  // Seeding starts and stops a real engine before the test opens any windows.
+  engine: [async ({ service, engineModel, engineBotSetUp }, use, testInfo) => {
     if (service !== "engine") return use(undefined);
-    const sandbox = await engineSandbox();
+    const sandbox = await engineSandbox(basename(testInfo.outputDir));
     try {
       if (engineModel || engineBotSetUp) {
         // T3 keeps its settings in the data folder, so the app's engine starts with them.
@@ -57,11 +59,14 @@ export const test = base.extend<BottoFixtures>({
     } finally {
       sandbox.remove();
     }
-  },
+  }, { timeout: 60_000 }],
   app: async ({ service, fakeSeed, fakeReplyMs, engine }, use, testInfo) => {
     const app = await launchBotto({ service, fakeSeed, fakeReplyMs, engine, userData: testInfo.outputPath("user-data") });
-    await use(app);
-    await app.close();
+    try {
+      await use(app);
+    } finally {
+      await app.close();
+    }
   },
   page: async ({ app }, use) => {
     const page = await app.firstWindow();
@@ -113,9 +118,9 @@ export async function launchBotto(options: {
 }
 
 /** Sets the bot up as first run would, through another client, keeping the name Botto. */
-async function setUpBot(engine: EngineSandbox): Promise<void> {
+async function setUpBot(engine: DisposableEngine): Promise<void> {
   const client = new EngineBottoService({
-    access: { origin: engine.origin, pair: async () => engine.pair() },
+    access: supervisedAccess(engine.supervisor),
     credentials: new MemoryCredentials(),
     workspaceRoot: engine.workspaceRoot,
   });
