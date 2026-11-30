@@ -1,4 +1,4 @@
-import { stateOptions } from './states';
+import { customStates, stateOptions } from './states';
 import { avatarFrame, createAnimator, validateAvatar } from './upstream/index.js';
 import { preparedVolume } from './upstream/render.js';
 import { parsePath, flattenPath } from './upstream/path.js';
@@ -34,9 +34,6 @@ const answer = (work: () => unknown) => {
   }
 };
 const pathValue = (d: string, evenOdd: boolean) => ({ commands: parsePath(d, false), evenOdd });
-function sliceValue(slice: any) {
-  return pathValue(slice.d, slice.evenOdd);
-}
 
 function eye(mark: any) {
   if (mark.shape === 'pill') return mark;
@@ -51,7 +48,7 @@ function hotFrame(entry: any, options: any) {
   let canonical;
   try { canonical = avatarFrame(entry.def, stateOptions(options)); }
   catch (error) {
-    if (!['asking', 'sleeping', 'replying'].includes(options.state)) throw error;
+    if (!Object.prototype.hasOwnProperty.call(customStates, options.state)) throw error;
     canonical = avatarFrame(entry.def, stateOptions(options, false));
   }
   const ids = new Map(canonical.paths.map((path) => [path.id, entry.ids.get(path.d)]));
@@ -88,7 +85,7 @@ export function prepareValue(raw: string, depth = 6) {
       if (ids.has(slice.d)) continue;
       const id = `p${ids.size}`;
       ids.set(slice.d, id);
-      paths[id] = sliceValue(slice);
+      paths[id] = pathValue(slice.d, slice.evenOdd);
     }
   }
   const entry = { def, ids, asset: null as any };

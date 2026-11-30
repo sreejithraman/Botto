@@ -24,10 +24,10 @@ export const customStates = {
   replying: { id: 'botto-replying', pose: (ctx) => ({ ...stateDefinition('working').pose(ctx), ribbons: 0 }) },
 };
 
+const fallback = { asking: 'waiting', sleeping: 'idle', replying: 'working' };
 
 export function stateOptions(options: any, useCustom = true) {
   const state = options.state ?? (options.motion === 'thinking' ? 'thinking' : 'idle');
   const mood = options.mood ?? (options.motion === 'happy' || state === 'replying' ? 'happy' : 'neutral');
-  const fallback = { asking: 'waiting', sleeping: 'idle', replying: 'working' };
   return { ...options, state: (useCustom ? customStates[state] : undefined) ?? fallback[state] ?? state, mood };
 }

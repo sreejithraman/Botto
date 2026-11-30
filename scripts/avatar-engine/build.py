@@ -22,24 +22,26 @@ def main():
         if actual != expected: raise SystemExit(f"Pinned upstream source changed: {name}")
     resources = ROOT / "Sources/BottoCore/Resources"
     with tempfile.TemporaryDirectory(prefix="botto-avatar-engine-") as scratch:
-        bundle = Path(scratch) / "engine.js"
-        subprocess.run(["npm", "exec", "--yes", "--package=esbuild@0.28.2", "--", "esbuild",
-                        str(HERE / "bridge.ts"), "--bundle", "--format=iife", "--global-name=BottoAvatarEngine",
-                        "--target=es2020", "--minify", "--legal-comments=none", f"--outfile={bundle}"], check=True, cwd=ROOT)
-        material = Path(scratch) / "material.js"
-        subprocess.run(["npm", "exec", "--yes", "--package=esbuild@0.28.2", "--", "esbuild",
-                        str(HERE / "material.ts"), "--bundle", "--format=iife", "--global-name=BottoAvatarMaterial",
-                        "--target=es2020", "--minify", "--legal-comments=none", f"--outfile={material}"], check=True, cwd=ROOT)
-        material_destination = resources / "OpenBotAvatarMaterial.js"
-        material_bytes = (HEADER + material.read_text()).encode()
-        if args.check:
-            if material_destination.read_bytes() != material_bytes: raise SystemExit("OpenBotAvatarMaterial.js is stale")
-        else: material_destination.write_bytes(material_bytes)
-        engine = (HEADER + bundle.read_text()).encode()
-        destination = resources / "OpenBotAvatarEngine.js"
-        if args.check:
-            if destination.read_bytes() != engine: raise SystemExit("OpenBotAvatarEngine.js is stale")
-        else: destination.write_bytes(engine)
+        def emit(name, data):
+            destination = resources / name
+            if args.check:
+                if destination.read_bytes() != data:
+                    raise SystemExit(f"{name} is stale")
+            else:
+                destination.write_bytes(data)
+
+        def bundle(entry, component):
+            name = f"BottoAvatar{component}"
+            output = Path(scratch) / f"{name}.js"
+            subprocess.run(["npm", "exec", "--yes", "--package=esbuild@0.28.2", "--", "esbuild",
+                            str(HERE / entry), "--bundle", "--format=iife", f"--global-name={name}",
+                            "--target=es2020", "--minify", "--legal-comments=none", f"--outfile={output}"],
+                           check=True, cwd=ROOT)
+            emit(f"OpenBotAvatar{component}.js", HEADER.encode() + output.read_bytes())
+            return output
+
+        engine = bundle("bridge.ts", "Engine")
+        bundle("material.ts", "Material")
         catalog = resources / "AvatarPresetDefinitions.json"
         if catalog.exists():
             script = """
@@ -55,11 +57,8 @@ const assets = definitions.map(definition => {
 });
 process.stdout.write(JSON.stringify(assets));
 """
-            assets = subprocess.check_output(["node", "-e", script, str(bundle), str(catalog)], cwd=ROOT)
-            destination = resources / "AvatarPresetFrames.json"
-            if args.check:
-                if destination.read_bytes() != assets: raise SystemExit("AvatarPresetFrames.json is stale")
-            else: destination.write_bytes(assets)
+            assets = subprocess.check_output(["node", "-e", script, str(engine), str(catalog)], cwd=ROOT)
+            emit("AvatarPresetFrames.json", assets)
     print("Open Bot Avatar bundle and preset frames match" if args.check else "Built Open Bot Avatar bundle and preset frames")
 
 if __name__ == "__main__": main()
