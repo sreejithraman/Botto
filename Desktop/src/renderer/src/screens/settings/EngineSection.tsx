@@ -23,7 +23,9 @@ export function EngineSection(): ReactNode {
   const inUse = engineInUse(log);
   const [starting, setStarting] = useState(false);
   const [choosing, setChoosing] = useState(false);
-  const [problem, setProblem] = useState<{ readonly where: "status" | "custom" | "folder"; readonly message: string }>();
+  const [problem, setProblem] = useState<{ readonly where: "status" | "custom"; readonly message: string }>();
+  // The folder's own outcome, so showing it neither clears nor hides the engine's problems.
+  const [folderProblem, setFolderProblem] = useState<string>();
   const [showingFolder, setShowingFolder] = useState(false);
   const folderButton = useRef<HTMLButtonElement>(null);
   useHeldFocus(showingFolder, folderButton);
@@ -75,9 +77,9 @@ export function EngineSection(): ReactNode {
   // The main process finds the folder from the engine itself; the renderer only names it.
   const showFolder = () => {
     setShowingFolder(true);
-    setProblem(undefined);
+    setFolderProblem(undefined);
     showLocalFile({ kind: "engineData" })
-      .catch((error: unknown) => setProblem({ where: "folder", message: messageOf(error) }))
+      .catch((error: unknown) => setFolderProblem(messageOf(error)))
       .finally(() => setShowingFolder(false));
   };
 
@@ -120,7 +122,7 @@ export function EngineSection(): ReactNode {
               {showInFolderLabel}
             </Button>
           }
-          footer={problem?.where === "folder" && <Problem message={`The data folder didn’t ${showInFolderLabel.replace(/^Show/u, "show")}. ${problem.message}`} />}
+          footer={folderProblem && <Problem message={`The data folder didn’t ${showInFolderLabel.replace(/^Show/u, "show")}. ${folderProblem}`} />}
         >
           <code className="settings__path settings__path--selectable">{engine.dataFolder}</code>
           <p className="settings__detail">Where the engine keeps your Spaces and its settings.</p>

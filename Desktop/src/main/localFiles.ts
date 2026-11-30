@@ -36,18 +36,28 @@ async function real(path: string): Promise<string | undefined> {
   }
 }
 
+/** What is at a path now; undefined when it's gone or can't be read, so a race reads as missing. */
+async function kindAt(path: string): Promise<"file" | "folder" | "other" | undefined> {
+  try {
+    const found = await stat(path);
+    return found.isFile() ? "file" : found.isDirectory() ? "folder" : "other";
+  } catch {
+    return undefined;
+  }
+}
+
 export async function findLocalFile(service: LocalFileService, value: unknown): Promise<FoundFile> {
   const file = localFileIn(value);
   if (!file) throw failure("invalid", "That file isn’t in Botto’s folder.");
   if (file.kind === "engineData") {
     const { dataFolder } = (await service.snapshot()).engine;
     const folder = dataFolder && isAbsolute(dataFolder) ? await real(dataFolder) : undefined;
-    if (!folder || !(await stat(folder)).isDirectory()) throw failure("notFound", "The engine’s data folder isn’t on this computer.");
+    if (!folder || (await kindAt(folder)) !== "folder") throw failure("notFound", "The engine’s data folder isn’t on this computer.");
     return { path: folder, kind: "folder" };
   }
   const { workspaceRoot } = await service.loadBrain();
   const root = isAbsolute(workspaceRoot) ? await real(workspaceRoot) : undefined;
-  if (!root || !(await stat(root)).isDirectory()) throw failure("notFound", "Botto’s folder isn’t on this computer.");
+  if (!root || (await kindAt(root)) !== "folder") throw failure("notFound", "Botto’s folder isn’t on this computer.");
   if (file.kind === "botFolder") return { path: root, kind: "folder" };
 
   // Only a file the service lists right now.
@@ -57,6 +67,8 @@ export async function findLocalFile(service: LocalFileService, value: unknown): 
   if (!path) throw failure("notFound", "That file isn’t in Botto’s folder anymore.");
   // A link may point anywhere; what it reaches must still be inside the folder.
   if (!path.startsWith(root + sep)) throw failure("invalid", "That file isn’t in Botto’s folder.");
-  if (!(await stat(path)).isFile()) throw failure("invalid", "That isn’t a file in Botto’s folder.");
+  const kind = await kindAt(path);
+  if (!kind) throw failure("notFound", "That file isn’t in Botto’s folder anymore.");
+  if (kind !== "file") throw failure("invalid", "That isn’t a file in Botto’s folder.");
   return { path, kind: "file" };
 }

@@ -458,13 +458,16 @@ test("shows the engine's data folder in Finder, as the engine names it, never th
     const show = engine.getByRole("button", { name: "Show in Finder: the engine’s data folder" });
     await tabTo(page, show);
     await page.keyboard.press("Enter");
-    await expect.poll(() => shellCalls(app)).toEqual([["show", folder]]);
+    // Reading the stub empties it, so every call read is kept: a wrong or extra one shows.
+    let calls: Awaited<ReturnType<typeof shellCalls>> = [];
+    await expect.poll(async () => (calls = [...calls, ...(await shellCalls(app))]).length).toBeGreaterThan(0);
+    expect(calls).toEqual([["show", folder]]);
     await shootBoth(page, engine, testInfo, "settings-engine-data-folder");
 
     // A path from the page goes nowhere: the main process asks the engine for its folder.
     const fromPage = await page.evaluate(() => window.botto.showInFolder({ kind: "engineData", path: "/etc" } as never));
     expect(fromPage).toEqual({ ok: true, value: undefined });
-    await expect.poll(() => shellCalls(app)).toEqual([["show", folder]]);
+    expect(await shellCalls(app)).toEqual([["show", folder]]);
 
     // A folder that's gone says so beside the button, and nothing is shown.
     rmSync(folder, { recursive: true, force: true });

@@ -30,8 +30,9 @@ export type DesktopOS = "darwin" | "win32" | "linux";
 /**
  * A file on this computer, named by what the service handed the renderer:
  * one of the bot's outputs by its `relativePath`, the bot's folder itself, or
- * the engine's data folder. Never a path. The main process finds the file from
- * the service again and refuses anything outside the bot's folder.
+ * the engine's data folder. Never a path. The main process finds each from the
+ * service again: an output only inside the bot's folder, and the engine's data
+ * folder only as the engine names it.
  */
 export type LocalFile =
   | { readonly kind: "output"; readonly relativePath: string }
