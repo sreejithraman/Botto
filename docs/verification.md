@@ -25,9 +25,9 @@ these checks again. Each row compares Botto Desktop with BottoMac.
 - **Engine checks:** the pinned engine runs on a free loopback port with
   temporary data and no provider. That's an unsigned development build on an
   Apple Silicon Mac. No model turn runs.
-- **Fake checks:** `npm run check`. Vitest passes 808 tests, and
-  Playwright passes 135 cases and skips 40: 39 that need the engine (a6 and a7
-  among them) and one opt-in DNS check. Under heavy load, one of the timing checks in
+- **Fake checks:** `npm run check`. Vitest passes 813 tests, and
+  Playwright passes 148 cases and skips 41: those that need the engine (a6 and
+  a7 among them) and one opt-in DNS check. Under heavy load, one of the timing checks in
   `src/main/engine/leftover.test.ts` and `supervisor.test.ts` can time out.
   Each passed when run again.
 - **Engine suite:** `npm run test:e2e:parity` passes 26 cases. Three of those
@@ -35,7 +35,7 @@ these checks again. Each row compares Botto Desktop with BottoMac.
   fail its run once its gap is closed. Five are skipped. W36 reran it at
   `0a811b8c`, when `desktop.spaces.a6` and `desktop.settings.a1` closed. Since
   W16-D1, `desktop.engine.a6` and `a7` are skipped too, each naming that
-  decision: at W42_REV the suite passes W42_PASS cases and skips W42_SKIP. Earlier, on
+  decision: on `6ae28a24` with that change, the suite passes 26 cases and skips 7. Earlier, on
   `389c2e99`, `npm run check:live` passed 10 cases and `npm run test:e2e:engine`
   passed 5.
 
