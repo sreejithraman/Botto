@@ -143,7 +143,8 @@ const documentExtensions = new Set([
 
 /** Whether Open with Default App opens a file of this name. */
 export function opensWithDefaultApp(name: string): boolean {
-  const leaf = name.slice(name.lastIndexOf("/") + 1);
+  // The main process checks a real path, which uses \ on Windows.
+  const leaf = name.slice(Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\")) + 1);
   const dot = leaf.lastIndexOf(".");
   return dot > 0 && documentExtensions.has(leaf.slice(dot + 1).toLowerCase());
 }
