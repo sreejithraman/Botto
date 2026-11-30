@@ -111,6 +111,8 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
     return () => clearTimeout(timer);
   }, [connected, isLive]);
   const room = useRef<HTMLDivElement>(null);
+  const requests = useRef<HTMLDivElement>(null);
+  useFocusAfterCardLeaves(requests, composer.field);
   const stickToEnd = useStickToEnd(room, [
     conversation.messages.length,
     conversation.messages.at(-1)?.text.length,
@@ -230,24 +232,26 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
             )}
           </div>
         )}
-        {conversation.pendingRequests.map((request, index) => (
-          <NeedsYouCard
-            // Keyed by ID and which copy it is, so answering one card never remounts another.
-            key={`${request.id}#${conversation.pendingRequests.slice(0, index).filter((other) => other.id === request.id).length}`}
-            className="room__request"
-            request={request}
-            access={`${space.id}/${conversation.selection}`}
-            {...(repeated.has(request.id)
-              ? { withdrawn: `This request shows up more than once, so ${botName} can’t tell which one an answer is for.` }
-              : {})}
-            {...(paused ? { paused } : {})}
-            onRespond={(response) =>
-              service.respondToRequest({ spaceId: space.id, selection: conversation.selection, requestId: request.id, response, revision: request })
-            }
-          />
-        ))}
-        {/* As BottoMac, an archived Space runs no routines, so it shows none. */}
-        {!archived && <RoutineRuns spaceId={space.id} live={isLive} {...(paused ? { paused } : {})} />}
+        <div ref={requests}>
+          {conversation.pendingRequests.map((request, index) => (
+            <NeedsYouCard
+              // Keyed by ID and which copy it is, so answering one card never remounts another.
+              key={`${request.id}#${conversation.pendingRequests.slice(0, index).filter((other) => other.id === request.id).length}`}
+              className="room__request"
+              request={request}
+              access={`${space.id}/${conversation.selection}`}
+              {...(repeated.has(request.id)
+                ? { withdrawn: `This request shows up more than once, so ${botName} can’t tell which one an answer is for.` }
+                : {})}
+              {...(paused ? { paused } : {})}
+              onRespond={(response) =>
+                service.respondToRequest({ spaceId: space.id, selection: conversation.selection, requestId: request.id, response, revision: request })
+              }
+            />
+          ))}
+          {/* As BottoMac, an archived Space runs no routines, so it shows none. */}
+          {!archived && <RoutineRuns spaceId={space.id} live={isLive} {...(paused ? { paused } : {})} />}
+        </div>
       </div>
       <div className="room__dock">
         {stalled && (
@@ -442,6 +446,49 @@ function Files(props: { readonly names: readonly string[] }): ReactNode {
       ))}
     </ul>
   );
+}
+
+/**
+ * When an answered card leaves while it had keyboard focus, focus moves to the
+ * card in its place, or the one before it, or else to the composer, instead of
+ * dropping to the page. Cards leave as their answer goes through, whichever
+ * list they came from, so this watches the cards themselves.
+ */
+function useFocusAfterCardLeaves(container: RefObject<HTMLDivElement | null>, composer: RefObject<HTMLTextAreaElement | null>): void {
+  useEffect(() => {
+    const element = container.current;
+    if (!element) return;
+    const cards = () => [...element.querySelectorAll<HTMLElement>(".b-needs")];
+    // The card that last held focus, and where it stood.
+    let last: { readonly card: HTMLElement; readonly index: number } | undefined;
+    const onFocusIn = (event: FocusEvent) => {
+      const card = (event.target as Element).closest<HTMLElement>(".b-needs");
+      last = card ? { card, index: cards().indexOf(card) } : undefined;
+    };
+    const onFocusOut = (event: FocusEvent) => {
+      // Focus went somewhere else on purpose, such as a dialog or the composer.
+      if (event.relatedTarget instanceof Node && !element.contains(event.relatedTarget)) last = undefined;
+    };
+    const observer = new MutationObserver(() => {
+      if (!last || last.card.isConnected) return;
+      const { index } = last;
+      last = undefined;
+      const active = document.activeElement;
+      if (active && active !== document.body) return;
+      const left = cards();
+      const next = left[Math.min(index, left.length - 1)];
+      const target = next?.querySelector<HTMLElement>(".b-needs__answers button:not([disabled]), .b-needs__answers input:not([disabled])");
+      (target ?? composer.current)?.focus();
+    });
+    element.addEventListener("focusin", onFocusIn);
+    element.addEventListener("focusout", onFocusOut);
+    observer.observe(element, { childList: true, subtree: true });
+    return () => {
+      element.removeEventListener("focusin", onFocusIn);
+      element.removeEventListener("focusout", onFocusOut);
+      observer.disconnect();
+    };
+  }, [container, composer]);
 }
 
 /**

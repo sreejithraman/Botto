@@ -458,6 +458,8 @@ test.describe("with a workflow routine that asks in its Space", () => {
     await tabTo(page, asked.getByRole("button", { name: "Skip today" }));
     await page.keyboard.press("Enter");
     await expect(asked).toBeHidden();
+    // Focus moves on to the card still waiting, the Space's own request.
+    await expect(room.getByRole("article", { name: "Order seed trays" }).getByRole("button", { name: "Allow" })).toBeFocused();
     const runs = room.getByRole("list", { name: "Routine runs" });
     await expect(runs.getByRole("listitem")).toHaveText(["Water the seedlings · Skip today"]);
     expect(await withFake(app, (fake) => fake.listWorkflowRoutineActivity("thread-garden"))).toEqual([
@@ -484,4 +486,22 @@ test.describe("with a workflow routine that asks in its Space", () => {
     await page.evaluate(() => (window.location.hash = "/bot"));
     await expect(page.getByRole("region", { name: "Routines", exact: true }).getByRole("article", { name: "Dry and sunny. Water the seedlings now?" })).toBeVisible();
   });
+});
+
+test("answering a card by keyboard moves focus to the next card, then to the composer", async ({ app, page }) => {
+  const room = await openByKeyboard(page, "Garden plan");
+  await withFake(app, (fake) =>
+    fake.ask("thread-garden", { id: "request-soil", kind: "approval", title: "Order potting soil", detail: "Spend $9 at the garden store.", choices: [{ id: "accept", label: "Allow" }, { id: "decline", label: "Decline" }] }),
+  );
+  const trays = room.getByRole("article", { name: "Order seed trays" });
+  const soil = room.getByRole("article", { name: "Order potting soil" });
+  await tabTo(page, trays.getByRole("button", { name: "Allow" }));
+  await page.keyboard.press("Enter");
+  await expect(trays).toBeHidden();
+  await expect(soil.getByRole("button", { name: "Allow" })).toBeFocused();
+
+  // The last card leaves: focus goes to the composer.
+  await page.keyboard.press("Enter");
+  await expect(soil).toBeHidden();
+  await expect(room.getByRole("textbox", { name: "Message Pip" })).toBeFocused();
 });
