@@ -24,11 +24,13 @@ export interface SheetProps {
 
 function useModal(open: boolean, onClose: () => void) {
   const ref = useRef<HTMLDialogElement>(null);
-  const wanted = useRef(open);
-  wanted.current = open;
+  // Whether the dialog should be showing, updated as it is shown or closed rather than at
+  // render, so a `close` event from before a reopen can't land between the two.
+  const wanted = useRef(false);
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
+    wanted.current = open;
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
   }, [open]);
