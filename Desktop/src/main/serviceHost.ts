@@ -1,4 +1,5 @@
 import { app, safeStorage } from "electron";
+import { validateAvatar } from "open-bot-avatar";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -84,6 +85,10 @@ export function createService(settings: ServiceSettings, engine?: EngineSupervis
       // It connects when the supervisor reports the engine running.
       const service = new EngineBottoService({
         access: supervisedAccess(engine),
+        validateAvatar: (definition) => {
+          const result = validateAvatar(definition);
+          return result.ok ? result.value : undefined;
+        },
         engine: supervisedEngine(engine),
         credentials: encryptedFileCredentials(
           join(app.getPath("userData"), "local-pairing.bin"),

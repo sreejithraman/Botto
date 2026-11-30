@@ -9,19 +9,26 @@ import { mountAvatar, type AvatarMaterial } from "open-bot-avatar/dom";
 import { fluffy } from "open-bot-avatar/materials/fluffy";
 import { glass } from "open-bot-avatar/materials/glass";
 
+import type { BotLook, TextureId } from "../../../contract/model.ts";
 import { avatarLook, botActivities, type BotActivity } from "../activity.ts";
 import { BotAvatar } from "../BotAvatar.tsx";
-import { catalog, materialNames, type MaterialName } from "../catalog.ts";
-import catalogData from "../catalog.json";
+import { type CatalogShape, type MaterialName, shapes, textureIds } from "../catalog.ts";
 
 const params = new URLSearchParams(location.search);
 const number = (name: string, fallback: number) => {
   const value = Number(params.get(name));
   return Number.isFinite(value) && value > 0 ? value : fallback;
 };
-const material = (params.get("material") ?? "flat") as MaterialName;
+/** `texture` names any texture; `material` (the engine comparisons) names one of the engine's own. */
+const texture = (params.get("texture") ?? params.get("material") ?? "flat") as TextureId;
+const material = (["flat", "fluffy", "glass"].includes(texture) ? texture : "flat") as MaterialName;
 const activity = (params.get("activity") ?? "idle") as BotActivity;
 const size = number("size", 72);
+/** A catalog shape as a saved look, in its own colour unless given one. */
+function lookFor(shape: CatalogShape, finish: TextureId = texture, color = shape.color): BotLook {
+  return { v: 2, shape: shape.id, definition: shape.definition, color, texture: finish, origin: "chosen" };
+}
+
 /** When the page opened: the start time of every activity it shows from the outset. */
 const openedAt = Date.now();
 
@@ -35,23 +42,25 @@ export function AvatarGallery(): ReactNode {
       return <Single />;
     case "lifecycle":
       return <Lifecycle />;
+    case "sizes":
+      return <Sizes />;
     default:
       return <ContactSheet />;
   }
 }
 
-/** Every look in every material, then every activity for a few looks. */
+/** Every shape in every texture, then every activity for a few shapes. */
 function ContactSheet(): ReactNode {
-  const sample = catalog.filter((look) => ["chat", "cat", "cloud", "rocket"].includes(look.id));
+  const sample = shapes.filter((look) => ["bot", "cat", "jelly", "rocket"].includes(look.id));
   return (
     <main className="gallery-sheet">
       <h1>Bot avatars</h1>
-      <p>Open Bot Avatar 0.5.2, placeholder catalog. Reduced motion, so every face holds its pose.</p>
+      <p>Open Bot Avatar 0.5.2, Botto's catalog (W20-D1): 26 shapes in their own colours, 5 textures. Reduced motion, so every face holds its pose.</p>
       <table>
         <thead>
           <tr>
             <th scope="col">Look</th>
-            {materialNames.map((name) => (
+            {textureIds.map((name) => (
               <th scope="col" key={name}>
                 {name}
               </th>
@@ -59,12 +68,12 @@ function ContactSheet(): ReactNode {
           </tr>
         </thead>
         <tbody>
-          {catalog.map((look) => (
+          {shapes.map((look) => (
             <tr key={look.id}>
-              <th scope="row">{look.definition.name}</th>
-              {materialNames.map((name) => (
+              <th scope="row">{look.name}</th>
+              {textureIds.map((name) => (
                 <td key={name}>
-                  <BotAvatar look={{ definition: look.id, material: name }} size={64} reducedMotion />
+                  <BotAvatar look={lookFor(look, name)} size={64} reducedMotion />
                 </td>
               ))}
             </tr>
@@ -87,14 +96,14 @@ function ContactSheet(): ReactNode {
         </thead>
         <tbody>
           {sample.flatMap((look) =>
-            materialNames.map((name) => (
+            textureIds.map((name) => (
               <tr key={`${look.id}-${name}`}>
                 <th scope="row">
-                  {look.definition.name} · {name}
+                  {look.name} · {name}
                 </th>
                 {botActivities.map((cue) => (
                   <td key={cue}>
-                    <BotAvatar look={{ definition: look.id, material: name }} activity={cue} activitySince={openedAt} size={64} reducedMotion />
+                    <BotAvatar look={lookFor(look, name)} activity={cue} activitySince={openedAt} size={64} reducedMotion />
                   </td>
                 ))}
               </tr>
@@ -119,7 +128,7 @@ function Compare(): ReactNode {
   return (
     <main className="gallery-compare">
       <div className="grid" data-grid="reference" aria-label="Engine still output">
-        {catalogData.looks.map((look) => (
+        {shapes.map((look) => (
           <EngineStill key={look.id} definition={look.definition as AvatarDefinition} color={look.color} state={shown.state} mood={shown.mood} />
         ))}
       </div>
@@ -128,9 +137,9 @@ function Compare(): ReactNode {
       </button>
       {shownAt !== undefined && (
         <div className="grid" data-grid="component" aria-label="BotAvatar">
-          {catalog.map((look) => (
+          {shapes.map((look) => (
             <div className="cell" key={look.id}>
-              <BotAvatar look={{ definition: look.id, material }} activity={activity} activitySince={shownAt} size={size} reducedMotion />
+              <BotAvatar look={lookFor(look, material)} activity={activity} activitySince={shownAt} size={size} reducedMotion />
             </div>
           ))}
         </div>
@@ -173,7 +182,7 @@ function EngineStill(props: {
 function Many(): ReactNode {
   const count = number("count", 60);
   const rows = Array.from({ length: count }, (_, index) => {
-    const look = catalog[index % catalog.length]!;
+    const look = shapes[index % shapes.length]!;
     const cue = botActivities[index % botActivities.length]!;
     return { key: index, look, cue };
   });
@@ -182,9 +191,9 @@ function Many(): ReactNode {
       <ul>
         {rows.map((row) => (
           <li key={row.key}>
-            <BotAvatar look={{ definition: row.look.id, material }} activity={row.cue} size={size} />
+            <BotAvatar look={lookFor(row.look)} activity={row.cue} size={size} />
             <span>
-              {row.look.definition.name} · {row.cue}
+              {row.look.name} · {row.cue}
             </span>
           </li>
         ))}
@@ -206,7 +215,7 @@ function Lifecycle(): ReactNode {
     <main className="gallery-lifecycle">
       <BotAvatar
         key={mount}
-        look={{ definition: params.get("look") ?? "chat", material }}
+        look={lookFor(shapeNamed(params.get("look")))}
         activity={current}
         activitySince={since}
         size={size}
@@ -241,13 +250,55 @@ function Single(): ReactNode {
   return (
     <main className="gallery-single">
       <BotAvatar
-        look={{ definition: params.get("look") ?? "chat", material }}
+        look={lookFor(shapeNamed(params.get("look")))}
         activity={activity}
         activitySince={openedAt}
         size={size}
         reducedMotion={reduced === "true" ? true : reduced === "false" ? false : "system"}
         label="Test bot"
       />
+    </main>
+  );
+}
+
+function shapeNamed(id: string | null): CatalogShape {
+  return shapes.find((shape) => shape.id === id) ?? shapes[0]!;
+}
+
+/**
+ * Every shape at the sizes screens draw it: a list row (22), a message (28)
+ * and the toolbar (30), then a tile (72). One texture per page, `texture=`,
+ * on Botto's paper in `theme=light` (default) or `theme=dark`.
+ */
+function Sizes(): ReactNode {
+  const sizes = [22, 28, 30, 72] as const;
+  return (
+    <main className="gallery-sizes" data-theme={params.get("theme") === "dark" ? "dark" : "light"}>
+      <h1>Every shape at screen sizes · {texture}</h1>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Shape</th>
+            {sizes.map((px) => (
+              <th scope="col" key={px}>
+                {px}px
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {shapes.map((shape) => (
+            <tr key={shape.id}>
+              <th scope="row">{shape.name}</th>
+              {sizes.map((px) => (
+                <td key={px}>
+                  <BotAvatar look={lookFor(shape)} size={px} still />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </main>
   );
 }

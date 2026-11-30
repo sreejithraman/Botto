@@ -28,6 +28,8 @@ export default defineConfig({
           "avatar-gallery": resolve(import.meta.dirname, "src/renderer/avatar-gallery.html"),
           // The design system's gallery: every token and component, light and dark.
           "ui-gallery": resolve(import.meta.dirname, "src/renderer/ui-gallery.html"),
+          // The look picker on the running service, for its checks until the bot page hosts it.
+          "look-lab": resolve(import.meta.dirname, "src/renderer/look-lab.html"),
           // The isolated preview window's viewer (ADR 0004): no preload, its own session.
           preview: resolve(import.meta.dirname, "src/renderer/preview.html"),
         },

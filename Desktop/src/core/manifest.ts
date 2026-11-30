@@ -5,7 +5,7 @@
  * `JSONEncoder` writes it (sorted keys, Swift's pretty spacing), so a save from
  * the desktop doesn't rewrite every line for the phone.
  */
-import type { BotAppearance, ModelRef } from "../contract/model.ts";
+import type { ModelRef } from "../contract/model.ts";
 import { asObject, type JsonObject, text } from "./wire.ts";
 
 export const manifestPath = "bot.json";
@@ -61,23 +61,6 @@ export function defaultModel(manifest: Manifest): ModelRef | undefined {
   return manifest.providerInstanceID && manifest.model
     ? { providerInstanceId: manifest.providerInstanceID, model: manifest.model }
     : undefined;
-}
-
-/** `BotAppearance`: the shared look, with the shape kept verbatim. */
-export function appearance(manifest: Manifest): BotAppearance | undefined {
-  const object = asObject(manifest.raw["avatar"]);
-  if (!object) return undefined;
-  const shape = text(object["shape"]);
-  const color = text(object["color"]);
-  const imageKind = text(object["imageKind"]);
-  const expression = text(object["expression"]);
-  return {
-    custom: object["custom"] === true,
-    ...(shape !== undefined ? { shape } : {}),
-    ...(color !== undefined ? { color } : {}),
-    ...(imageKind !== undefined ? { imageKind } : {}),
-    ...(expression !== undefined ? { expression } : {}),
-  };
 }
 
 /** `JSONEncoder` with `.prettyPrinted, .sortedKeys, .withoutEscapingSlashes`. */

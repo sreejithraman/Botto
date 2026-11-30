@@ -1,0 +1,9 @@
+.look-lab {
+  display: grid;
+  gap: var(--space-5);
+  max-width: 920px;
+  padding: var(--space-8);
+}
+.look-lab h1 {
+  font: var(--type-title1);
+}

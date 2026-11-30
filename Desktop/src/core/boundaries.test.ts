@@ -20,6 +20,10 @@ describe("the T3 client's boundaries", () => {
     expect(imports("shelf.ts")).toEqual(["../contract/model.ts"]);
   });
 
+  test("look rules share only the contract and avatar catalog across processes", () => {
+    expect(imports("look.ts")).toEqual(["../contract/model.ts", "./avatarCatalog.json"]);
+  });
+
   test("only the wire module reaches T3's contracts", () => {
     for (const name of sources) {
       const reaches = imports(name).some((source) => source.includes("vendor/t3-contracts") || source.startsWith("effect"));

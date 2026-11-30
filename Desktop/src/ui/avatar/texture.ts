@@ -3,7 +3,8 @@ import { type RefObject, useEffect, useLayoutEffect, useState, useSyncExternalSt
 import type { MaterialName } from "./catalog.ts";
 
 /**
- * When a face gets its fluffy or glass texture. The engine shares one WebGL2
+ * When a face gets its fluffy or glass material (Sticker and Neon cost
+ * nothing extra, so they always draw). The engine shares one WebGL2
  * context per material, but repaints every animating textured face each frame,
  * so small faces (list rows) and faces past the cap draw flat instead.
  */

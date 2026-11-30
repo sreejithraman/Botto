@@ -2,13 +2,12 @@ import type {
   Attachment,
   Bot,
   BotBrain,
-  BotFace,
+  BotLook,
   Connection,
   Conversation,
   DownloadedFile,
   Engine,
   EngineRoutes,
-  LookChoice,
   ModelOption,
   NotificationBridgeStatus,
   NotificationRoute,
@@ -134,9 +133,21 @@ export interface BottoService {
 
   // Bot setup, name and look
 
-  setUpBot(input: { readonly name: string; readonly face: BotFace }): Promise<Bot>;
+  /**
+   * Names the bot and saves its look in one `bot.json` edit, then gives the
+   * Main Space the same name. First run proposes the look unsaved (a roll, or
+   * the person's pick) and this is what saves it. A setup another device
+   * already saved wins, and trying again is safe.
+   */
+  setUpBot(input: { readonly name: string; readonly look: BotLook }): Promise<Bot>;
   renameBot(name: string): Promise<Bot>;
-  setLook(choice: LookChoice): Promise<Bot>;
+  /**
+   * Saves a whole look (a pick with origin `chosen`, or Surprise me with
+   * `random`), with the v1 `avatar` mirror older clients draw. Rejects with
+   * `invalid` for a definition, colour, texture or origin it can't save, and
+   * with `conflict` when another device changed the look since this one read it.
+   */
+  setLook(look: BotLook): Promise<Bot>;
 
   // Bot brain: personality (soul), memory and skills
 

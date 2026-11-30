@@ -4,3 +4,22 @@
   flex: none;
   vertical-align: middle;
 }
+
+/*
+ * Host textures, with the catalog's constants (BottoAvatarCatalog.json `textures[].host`).
+ * One unit is 2.5% of the face, at least one pixel.
+ * Sticker: a white edge one unit wide, then a shadow 1.5 units down with a 1.5-unit blur.
+ */
+.botto-avatar[data-texture="sticker"] {
+  --u: var(--avatar-unit);
+  filter:
+    drop-shadow(var(--u) 0 0 #ffffff) drop-shadow(calc(-1 * var(--u)) 0 0 #ffffff)
+    drop-shadow(0 var(--u) 0 #ffffff) drop-shadow(0 calc(-1 * var(--u)) 0 #ffffff)
+    drop-shadow(0 calc(1.5 * var(--u)) calc(1.5 * var(--u)) rgba(0, 0, 0, 0.28));
+}
+
+/* Neon: a glow in the bot's own colour, 0.8 and 2.5 units wide. */
+.botto-avatar[data-texture="neon"] {
+  --u: var(--avatar-unit);
+  filter: drop-shadow(0 0 calc(0.8 * var(--u)) var(--avatar-color)) drop-shadow(0 0 calc(2.5 * var(--u)) var(--avatar-color));
+}

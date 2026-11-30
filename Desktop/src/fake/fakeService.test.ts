@@ -5,7 +5,8 @@ import type { BottoEvent } from "../contract/service.ts";
 import { BottoServiceError } from "../contract/service.ts";
 import { richSeedFiles, richSpaceId } from "./richSeed.ts";
 import { FakeBottoService } from "./fakeService.ts";
-import { mainSpaceId } from "./seed.ts";
+import { chooseLook, mirrorV1, rollLook } from "../core/look.ts";
+import { fakeSeeds, mainSpaceId } from "./seed.ts";
 
 const now = () => new Date("2026-11-29T12:00:00.000Z");
 
@@ -53,13 +54,63 @@ describe("FakeBottoService", () => {
   it("sets up a bot with a Main Space", async () => {
     const service = new FakeBottoService({ seed: "fresh", now });
     const events = record(service);
-    const bot = await service.setUpBot({ name: " Juno ", face: { shape: "cloud", color: "coral" } });
+    const look = rollLook();
+    const bot = await service.setUpBot({ name: " Juno ", look });
     expect(bot.name).toBe("Juno");
-    expect(bot.appearance).toMatchObject({ shape: "cloud", color: "coral", custom: true });
+    expect(bot.look).toEqual(look);
+    expect(service.botFile()).toEqual({ look, avatar: mirrorV1(look, look.definition!) });
     const { spaces } = await service.snapshot();
     expect(spaces).toHaveLength(1);
     expect(spaces[0]).toMatchObject({ isMain: true, title: "Juno" });
     expect(events.map((event) => event.type).sort()).toEqual(["bot", "spaces"]);
+  });
+
+  it("reads an unconfigured default-named bot without saving the proposed look", async () => {
+    const service = new FakeBottoService();
+    service.reset({ ...fakeSeeds.fresh, bot: { id: "project", name: "Botto", description: "", status: "idle" } });
+    await service.connect();
+    await service.loadBrain();
+    expect((await service.snapshot()).bot?.look).toBeUndefined();
+    expect(service.lookWrites()).toBe(0);
+    const look = chooseLook(undefined, { shape: "cat" });
+    expect(await service.setUpBot({ name: "Juno", look })).toMatchObject({ look, lookRevision: 1 });
+    expect(service.lookWrites()).toBe(1);
+  });
+
+  it("migrates the legacy seed once on read", async () => {
+    const service = new FakeBottoService({ seed: "legacy", connected: false });
+    expect(service.lookWrites()).toBe(0);
+    await service.connect();
+    const look = (await service.snapshot()).bot!.look!;
+    expect(look).toMatchObject({ shape: "bot", color: "#14b3a5", texture: "flat", origin: "migrated" });
+    expect(service.botFile()).toEqual({ look, avatar: mirrorV1(look, look.definition!) });
+    await service.connect();
+    expect(service.lookWrites()).toBe(1);
+  });
+
+  it("preserves stored fields across random and chosen look saves", async () => {
+    const service = new FakeBottoService();
+    const initial = (await service.snapshot()).bot!.look!;
+    expect(initial).toMatchObject({ shape: "mug", color: "#ff6a1a", texture: "fluffy", origin: "chosen" });
+    service.reset({ ...fakeSeeds.default, botFile: { look: { ...initial, extra: [1] }, avatar: { expression: "happy" } } });
+    for (const look of [rollLook(), chooseLook(initial, { texture: "glass" })]) {
+      expect((await service.setLook(look)).look).toEqual(look);
+      expect(service.botFile()).toEqual({ look: { ...look, extra: [1] }, avatar: { ...mirrorV1(look, look.definition!), expression: "happy" } });
+    }
+    expect(service.lookWrites()).toBe(2);
+  });
+
+  it("rejects invalid looks in setup and edits before changing the bot", async () => {
+    const service = new FakeBottoService();
+    const initial = service.botFile();
+    const look = chooseLook(undefined, { shape: "cat" });
+    for (const changes of [{ shape: "mug" }, { color: "#bad" }, { texture: "marble" }, { origin: "migrated" }]) {
+      const invalid = { ...look, ...changes };
+      await expect(service.setLook(invalid)).rejects.toMatchObject({ code: "invalid" });
+      await expect(service.setUpBot({ name: "Juno", look: invalid })).rejects.toMatchObject({ code: "invalid" });
+    }
+    expect(service.botFile()).toEqual(initial);
+    expect(service.lookWrites()).toBe(0);
   });
 
   it("opens a Space and delivers its conversation", async () => {
@@ -402,7 +453,7 @@ describe("FakeBottoService", () => {
     const [model] = await service.listModels();
     if (!model) throw new Error("The seed has models");
     expect((await service.renameBot("Pippa")).name).toBe("Pippa");
-    expect((await service.setLook({ kind: "shape", shape: "hexagon" })).appearance?.shape).toBe("hexagon");
+    expect((await service.setLook(chooseLook(undefined, { shape: "mug" }))).look?.shape).toBe("mug");
     expect((await service.setDefaultModel(model)).defaultModel).toEqual({ providerInstanceId: model.providerInstanceId, model: model.modelId });
     expect((await service.setDefaultModel(null)).defaultModel).toBeUndefined();
     await service.setSpaceModel(mainSpaceId, model);

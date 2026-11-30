@@ -1,6 +1,18 @@
 /** Sample data for the gallery's components and shell windows. */
-import type { PendingRequest, ServiceSnapshot, Space } from "../../contract/model.ts";
+import type { BotLook, PendingRequest, ServiceSnapshot, Space } from "../../contract/model.ts";
 import type { BottoService } from "../../contract/service.ts";
+import { catalogShape } from "../avatar/index.ts";
+
+/** Pip's look: the fluffy orange mug. */
+export const pipLook: BotLook = {
+  v: 2,
+  shape: "mug",
+  definition: catalogShape("mug")!.definition,
+  color: "#ff6a1a",
+  texture: "fluffy",
+  mood: "neutral",
+  origin: "chosen",
+};
 
 const space = (fields: Partial<Space> & Pick<Space, "id" | "title">): Space => ({
   isMain: false,
@@ -63,7 +75,7 @@ export const snapshot: ServiceSnapshot = {
     name: "Pip",
     description: "",
     status: "waiting",
-    appearance: { shape: "mug", color: "#FF6A1A", custom: true },
+    look: pipLook,
     mainSpaceId: "main",
   },
   spaces,

@@ -5,23 +5,16 @@
 import type { ReactNode } from "react";
 
 import type { Bot } from "../../contract/model.ts";
-import { BotAvatar, type BotActivity, catalogLook, type BotLook } from "../avatar/index.ts";
+import { BotAvatar, type BotActivity, type BotLook, placeholderLook } from "../avatar/index.ts";
 import { cx } from "./cx.ts";
 
-/** The look a bot wears until W22's look v2 lands: Pip's fluffy orange mug, or a catalog look the bot names. */
-export const defaultLook: BotLook = { definition: "mug", color: "#FF6A1A", material: "fluffy" };
-
 /**
- * The look to draw for a bot. Placeholder until W22 replaces the shared look:
- * a shape naming a catalog look is used as it is, anything else draws the default.
+ * The look to draw for a bot: its saved look v2, or, with none saved yet,
+ * the placeholder (the signature bot in Gray) every client draws until a
+ * look is saved.
  */
 export function lookOf(bot: Bot | undefined): BotLook {
-  const shape = bot?.appearance?.shape;
-  const color = bot?.appearance?.color;
-  if (shape && catalogLook(shape)) {
-    return { definition: shape, ...(color?.startsWith("#") ? { color } : {}), material: "fluffy" };
-  }
-  return defaultLook;
+  return bot?.look ?? placeholderLook;
 }
 
 /** What the person reads for an activity, as a status line under a name; nothing when all is quiet. */
@@ -49,6 +42,8 @@ export function activityWords(activity: BotActivity): string | undefined {
 export interface BotFaceProps {
   readonly look: BotLook;
   readonly activity?: BotActivity;
+  /** When `activity` began, if known; see `BotAvatarProps.activitySince`. */
+  readonly activitySince?: number;
   readonly size?: number;
   /** The warm glow behind the hero face on Home and in big messages. */
   readonly halo?: boolean;
@@ -69,7 +64,13 @@ export function BotFace(props: BotFaceProps): ReactNode {
       aria-label={label || undefined}
     >
       {halo && <span className="b-face__halo" aria-hidden="true" />}
-      <BotAvatar look={look} activity={activity} size={size} {...(still === undefined ? {} : { still })} />
+      <BotAvatar
+        look={look}
+        activity={activity}
+        activitySince={props.activitySince}
+        size={size}
+        {...(still === undefined ? {} : { still })}
+      />
       {cue && size >= 24 && (
         <span
           className={cx("b-face__cue", `b-face__cue--${cue}`, size >= 96 && "b-face__cue--large")}

@@ -1,0 +1,231 @@
+/* The look picker. Every value comes from a token. */
+.b-look {
+  display: grid;
+  gap: var(--space-6);
+  color: var(--color-ink);
+}
+.b-look--step {
+  grid-template-columns: minmax(240px, 280px) minmax(0, 1fr);
+  gap: var(--space-10);
+  align-items: start;
+}
+.b-look--inline .b-look__stage {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "face caption"
+    "face actions"
+    "face keep"
+    "face earlier";
+  column-gap: var(--space-5);
+  row-gap: var(--space-2);
+  justify-items: start;
+  align-items: center;
+}
+.b-look--inline .b-face {
+  grid-area: face;
+}
+.b-look--inline .b-look__caption {
+  grid-area: caption;
+  text-align: left;
+  align-self: end;
+}
+.b-look--inline .b-look__stage > .b-button {
+  grid-area: actions;
+}
+.b-look--inline .b-look__keep {
+  grid-area: keep;
+}
+.b-look--inline .b-look__earlier {
+  grid-area: earlier;
+  justify-content: flex-start;
+}
+
+.b-look__stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+}
+.b-look__caption {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  text-align: center;
+}
+.b-look__name {
+  font: var(--type-title3);
+}
+.b-look__detail {
+  font: var(--type-subheadline);
+  color: var(--color-ink-secondary);
+}
+
+.b-look__label {
+  font: var(--type-footnote);
+  color: var(--color-ink-secondary);
+}
+.b-look__hint {
+  font: var(--type-caption);
+  color: var(--color-ink-tertiary);
+}
+
+/* Keep toggles and earlier looks */
+.b-look__keep,
+.b-look__earlier {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1-5);
+}
+.b-look__keep .b-look__label,
+.b-look__earlier .b-look__label {
+  margin-right: var(--space-1);
+}
+.b-look__toggle {
+  height: 26px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-ink-secondary);
+  font: var(--type-footnote);
+  transition: background-color var(--motion-quick) var(--ease-standard), color var(--motion-quick) var(--ease-standard);
+}
+.b-look__toggle:hover {
+  background: var(--color-surface-strong);
+}
+.b-look__toggle[aria-pressed="true"] {
+  background: var(--color-ink);
+  color: var(--color-paper);
+}
+.b-look__history {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-medium);
+  background: var(--color-surface);
+}
+.b-look__history:hover {
+  background: var(--color-surface-strong);
+}
+
+/* Choices */
+.b-look__choices {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+.b-look__group {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* A choice is checked with an ink ring, so it never reads as keyboard focus (action orange). */
+.b-look__shapes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+  gap: var(--space-1-5);
+}
+.b-look--step .b-look__shapes {
+  grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
+}
+.b-look__shape {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+  transition: background-color var(--motion-quick) var(--ease-standard);
+}
+.b-look__shape:hover {
+  background: var(--color-surface-strong);
+}
+.b-look__shape[aria-checked="true"],
+.b-look__texture[aria-checked="true"] {
+  background: var(--color-raised);
+  box-shadow: inset 0 0 0 2px var(--color-ink), var(--elevation-1);
+}
+
+.b-look__colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+}
+.b-look__swatch {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--swatch);
+  /* A hairline keeps White visible on paper and Gray on dark. */
+  box-shadow: inset 0 0 0 1px var(--color-line);
+}
+/* Suited colours wear a ring in their own colour. */
+.b-look__swatch.is-suited::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 2px solid var(--swatch);
+  border-radius: 50%;
+  opacity: 0.55;
+}
+.b-look__swatch[aria-checked="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  border-radius: 50%;
+  background: var(--color-paper);
+  box-shadow: 0 0 0 2px var(--color-ink);
+}
+
+.b-look__textures {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-1-5);
+}
+.b-look__texture {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-1) var(--space-1-5);
+  border: 0;
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  transition: background-color var(--motion-quick) var(--ease-standard);
+}
+.b-look__texture:hover {
+  background: var(--color-surface-strong);
+}
+.b-look__choice-name {
+  font: var(--type-footnote);
+}
+
+/* While a save runs, choices hold still and take no pick. */
+.b-look.is-busy .b-look__choices,
+.b-look.is-busy .b-look__earlier {
+  opacity: 0.6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .b-look * {
+    transition: none;
+  }
+}
+
+/* The face inside a choice, hidden from assistive tech: the choice's name says it. */
+.b-look [role="radio"] > span[aria-hidden="true"] {
+  display: grid;
+  place-items: center;
+  line-height: 0;
+}

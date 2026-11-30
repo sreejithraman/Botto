@@ -236,3 +236,24 @@ body {
   width: 720px;
   height: 200px;
 }
+
+/* The look picker, each in a frame as wide as the screen that hosts it. */
+.gallery__look {
+  display: grid;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-6);
+  border-radius: var(--radius-card);
+  background: var(--color-raised);
+  box-shadow: var(--elevation-1);
+}
+.gallery__look:first-child {
+  max-width: 880px;
+}
+.gallery__look:last-child {
+  max-width: 560px;
+}
+.gallery__caption {
+  font: var(--type-footnote);
+  color: var(--color-ink-tertiary);
+}

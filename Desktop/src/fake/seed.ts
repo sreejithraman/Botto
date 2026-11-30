@@ -8,6 +8,7 @@ import type {
   Routine,
   Space,
 } from "../contract/model.ts";
+import { chooseLook, mirrorV1 } from "../core/look.ts";
 import { richConversation, richSeedFiles, richSpace, type SeedFile } from "./richSeed.ts";
 
 /** Which starting world the fake holds. */
@@ -17,10 +18,13 @@ export type FakeSeedName =
   /** A fresh install: connected, no bot set up yet, no Spaces. */
   | "fresh"
   /** The default world plus a Space of rich replies and the files they name (richSeed.ts). */
-  | "rich";
+  | "rich"
+  /** Pip before look v2, with a deliberate teal squircle. */
+  | "legacy";
 
 export interface FakeSeed {
-  readonly bot?: Bot;
+  readonly bot?: Omit<Bot, "look">;
+  readonly botFile?: { readonly look?: unknown; readonly avatar?: unknown };
   readonly spaces: readonly Space[];
   /** Each opening of a Space gives its conversation a new `selection`. */
   readonly conversations: readonly Omit<Conversation, "selection">[];
@@ -88,13 +92,14 @@ function space(fields: Partial<Space> & Pick<Space, "id" | "title">): Space {
   };
 }
 
+const mug = chooseLook(undefined, { shape: "mug", color: "#ff6a1a", texture: "fluffy" });
 const defaultSeed: FakeSeed = {
+  botFile: { look: mug, avatar: mirrorV1(mug, mug.definition!) },
   bot: {
     id: "project-pip",
     name: "Pip",
     description: "A helpful bot.",
     status: "waiting",
-    appearance: { shape: "squircle", color: "teal", custom: true, imageKind: "shape" },
     lookRevision: 1,
     defaultModel: { providerInstanceId: "claude", model: "claude-opus" },
     mainSpaceId,
@@ -306,6 +311,10 @@ export const fakeSeeds: Readonly<Record<FakeSeedName, FakeSeed>> = {
   default: defaultSeed,
   fresh: freshSeed,
   rich: richSeed,
+  legacy: {
+    ...defaultSeed,
+    botFile: { avatar: { shape: "squircle", color: "hsl(180 68% 58%)", custom: true, imageKind: "shape" } },
+  },
 };
 
 export function isFakeSeedName(value: unknown): value is FakeSeedName {

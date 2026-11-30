@@ -9,6 +9,7 @@ import { type Engine, phonePairingLabel, type PhonePairing } from "../contract/m
 import type { BottoEvent } from "../contract/service.ts";
 import { PhoneNotifications } from "../main/push/notifications.ts";
 import { type CredentialStore, EngineBottoService, type EngineHost } from "./engineService.ts";
+import { chooseLook, mirrorV1, rollLook } from "./look.ts";
 import { stableID } from "./identity.ts";
 import { Http, type JsonObject, type Socket, WireError } from "./wire.ts";
 
@@ -1165,9 +1166,23 @@ describe("the engine service", () => {
     await expect(service.pairPhone()).rejects.toMatchObject({ code: "unavailable" });
   });
 
-  test("look editing remains unavailable", async () => {
-    const { service } = await connected();
-    await expect(service.setLook()).rejects.toMatchObject({ code: "unavailable" });
+  test("look edits preserve newer manifest fields and publish a revision for every save", async () => {
+    const engine = new ScriptedEngine();
+    const original = rollLook();
+    engine.manifest = JSON.stringify({
+      displayName: "Pip", mainThreadID: "main", look: { ...original, future: [true] }, avatar: { expression: "happy" },
+    });
+    const { service, events } = await connected(engine);
+    const look = chooseLook(original, { shape: "cat" });
+    await expect(service.setLook({ ...look, origin: "migrated" })).rejects.toMatchObject({ code: "invalid" });
+    for (const lookRevision of [1, 2]) {
+      expect(await service.setLook(look)).toMatchObject({ look, lookRevision });
+      expect(events).toContainEqual(expect.objectContaining({ type: "bot", bot: expect.objectContaining({ look, lookRevision }) }));
+    }
+    expect(JSON.parse(engine.manifest!)).toMatchObject({
+      look: { ...look, future: [true] }, avatar: { ...mirrorV1(look, look.definition!), expression: "happy" },
+    });
+    await service.disconnect();
   });
 });
 

@@ -25,7 +25,7 @@ for (const theme of ["light", "dark"] as const) {
     const problems = await open(page, theme);
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(theme);
     await page.screenshot({ path: testInfo.outputPath(`gallery-${theme}.png`), fullPage: true, animations: "disabled" });
-    for (const id of ["colors", "type", "buttons", "fields", "marks", "faces", "needs-you", "lists", "problems", "states", "composer", "overlays", "windows"]) {
+    for (const id of ["colors", "type", "buttons", "fields", "marks", "faces", "looks", "needs-you", "lists", "problems", "states", "composer", "overlays", "windows"]) {
       const section = page.locator(`#${id}`);
       await section.scrollIntoViewIfNeeded();
       await section.screenshot({ path: testInfo.outputPath(`${id}-${theme}.png`), animations: "disabled" });
@@ -40,7 +40,7 @@ for (const theme of ["light", "dark"] as const) {
 test("holds its accessibility tree", async ({ page }) => {
   await open(page, "light");
   // Exact text snapshots; `npx playwright test --update-snapshots` rewrites them after a deliberate change.
-  for (const id of ["buttons", "fields", "marks", "faces", "needs-you", "lists", "problems", "states", "composer", "overlays", "windows"]) {
+  for (const id of ["buttons", "fields", "marks", "faces", "looks", "needs-you", "lists", "problems", "states", "composer", "overlays", "windows"]) {
     expect(await page.locator(`#${id}`).ariaSnapshot()).toMatchSnapshot(`gallery-${id}.aria.yml`);
   }
 });
