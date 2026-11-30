@@ -170,6 +170,8 @@ function ShellFrame(props: AppShellProps): ReactNode {
   const opening = {
     failure: openFailure && openFailure.spaceId === spaceId ? openFailure.message : undefined,
     retry: () => {
+      // An open still in flight answers for an earlier attempt, so its failure no longer counts.
+      ticket.current += 1;
       selecting.current = undefined;
       setOpenFailure(undefined);
       setOpenAttempt((n) => n + 1);

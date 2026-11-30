@@ -246,9 +246,13 @@ test("a Space off the list for a moment closes its open sheet, and an open that 
   // and well within the two seconds after which a Space that stays away is gone anyway.
   await expect(page.locator("dialog[open]")).toHaveCount(0, { timeout: 1_000 });
   // A reconnect meanwhile tries to open it again, which fails while it's away.
+  const opens = async () =>
+    (await withFake(app, (fake) => fake.mutationLog())).filter((call) => call.method === "selectSpace" && call.args[0] === "thread-garden").length;
+  const before = await opens();
   await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
+  await expect(page.getByText("Lost connection to Pip. Your draft is safe.")).toBeVisible();
   await withFake(app, (fake) => fake.setConnection({ state: "connected" }));
-  await page.waitForTimeout(300);
+  await expect.poll(opens).toBeGreaterThan(before);
 
   // Back on the list, it opens again: no error, and the keyboard is back in the composer.
   await withFake(app, (fake) => fake.setSpaceAway("thread-garden", false));
