@@ -29,11 +29,13 @@ which always has WebGL2 on iOS 18:
   Until a still arrives, and whenever the renderer fails (a crashed web content
   process, a lost WebGL context, or two seconds without an answer, twice), the
   face is drawn flat. A live face shows its still or flat face until the engine
-  has painted. The stored look never changes because of a drawing failure.
-- **Large faces can be live.** The bot's page and a Space's header may mount a
-  visible, transparent web view that plays the material, at most two at once.
-  Everywhere else, and under Reduce Motion or Low Power Mode, the face is a
-  still.
+  has painted. A still that failed is tried again 30 seconds later at the
+  earliest. The stored look never changes because of a drawing failure.
+- **Large faces can be live.** A moving face of 64 points or more (setup, the
+  bot's page, the look preview and a new Space's welcome) may mount a visible,
+  transparent web view that plays the material, at most two at once. List rows,
+  Space headers and picker tiles, and every face under Reduce Motion or Low
+  Power Mode, are stills.
 
 The alternatives were a Metal port of both materials, about 2,600 lines that
 would drift from every engine release; pre-rendered sprites, which can't cover

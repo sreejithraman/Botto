@@ -88,6 +88,8 @@ struct BotAvatarMaterialTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let renderer = BotAvatarMaterialRenderer(directory: directory)
+        defer { renderer.close() }
+        var bodies: [[UInt8]] = []
         for texture in [BotAvatarTexture.fluffy, .glass] {
             let request = BotAvatarMaterialStill(definition: BotLook.definition(for: "bear"), color: "#a8693f",
                                                  texture: texture, state: .idle, mood: .neutral, points: 64, scale: 3)
@@ -100,16 +102,23 @@ struct BotAvatarMaterialTests {
             let center = try alpha(of: cg, x: 96, y: 110), corner = try alpha(of: cg, x: 2, y: 2)
             #expect(center > (texture == .fluffy ? 200 : 40), "\(texture): the bear's body covers the middle of its still")
             #expect(corner == 0, "\(texture): the still is transparent around the face")
+            // The engine falls back to a flat fill without WebGL2; a material shades its body.
+            let body = try patch(of: cg, x: 84, y: 98, size: 24)
+            #expect(Set(stride(from: 0, to: body.count, by: 4).map { Array(body[$0..<$0 + 4]) }).count > 40,
+                    "\(texture): the body is shaded, not a flat fill")
+            bodies.append(body)
             #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent("\(request.key).png").path))
             let fresh = BotAvatarMaterialRenderer(directory: directory)
             #expect(fresh.cached(request) != nil, "A still drawn once is read from disk")
         }
+        #expect(bodies[0] != bodies[1], "Fluffy and glass draw differently")
     }
 
     @Test(canvasReadback) func everyShapeRendersInEveryMaterial() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let renderer = BotAvatarMaterialRenderer(directory: directory)
+        defer { renderer.close() }
         for texture in [BotAvatarTexture.fluffy, .glass] {
             for shape in BotLook.catalog {
                 let request = BotAvatarMaterialStill(definition: BotLook.definition(for: shape.id), color: "#1f7cf2",
@@ -149,6 +158,12 @@ struct BotAvatarMaterialTests {
             context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         }
         return bytes
+    }
+
+    /// RGBA bytes of a square of the image.
+    private func patch(of image: CGImage, x: Int, y: Int, size: Int) throws -> [UInt8] {
+        let all = try bytes(of: image)
+        return (y..<y + size).flatMap { row in all[(row * image.width + x) * 4..<(row * image.width + x + size) * 4] }
     }
 
     private func alpha(of image: CGImage, x: Int, y: Int) throws -> UInt8 {

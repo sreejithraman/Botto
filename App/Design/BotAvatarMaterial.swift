@@ -105,18 +105,22 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
 
 /// One hidden `WKWebView` that runs the unmodified engine's material bundle and answers with PNG
 /// stills of fluffy and glass faces (ADR 0018). It loads no network content and allows no
-/// navigation. Stills render one at a time; one that fails or takes longer than two seconds, twice,
-/// is drawn flat and tried again on a later appearance. The view sits invisibly in the key window,
-/// because WebKit barely loads a page outside one.
+/// navigation. Stills render one at a time, and only while a face still wants them. A still that
+/// fails or takes longer than two seconds, twice, is drawn flat and tried again on an appearance at
+/// least 30 seconds later. The view sits invisibly in the key window, because WebKit barely loads
+/// a page outside one.
 @MainActor final class BotAvatarMaterialRenderer: NSObject, WKNavigationDelegate {
     static let shared = BotAvatarMaterialRenderer()
     static let world = WKContentWorld.world(name: "BottoAvatarMaterial")
     static let timeout: Duration = .seconds(2)
+    static let retryAfter: Duration = .seconds(30)
 
     private let memory = NSCache<NSString, UIImage>()
     private let directory: URL?
     private var pending: [String: Task<UIImage?, Never>] = [:]
-    private var failures: [String: Int] = [:]
+    /// Each waiting face, by still: a queued still nobody waits for any more is skipped.
+    private var waiting: [String: Set<UUID>] = [:]
+    private var failedAt: [String: ContinuousClock.Instant] = [:]
     private var queue: Task<Void, Never>?
     private var web: WKWebView?
     private var ready: Task<WKWebView?, Never>?
@@ -143,28 +147,47 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
     func still(_ request: BotAvatarMaterialStill) async -> UIImage? {
         if let image = cached(request) { return image }
         let key = request.key
-        guard failures[key, default: 0] < 2 else { return nil }
-        if let task = pending[key] { return await task.value }
-        // One still at a time: the timeout measures a render, not its wait behind a full grid.
+        if let failed = failedAt[key], ContinuousClock.now - failed < Self.retryAfter { return nil }
+        let waiter = UUID()
+        waiting[key, default: []].insert(waiter)
+        let task = pending[key] ?? enqueue(request)
+        let image = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            Task { @MainActor in self.stopWaiting(waiter, for: key) }
+        }
+        stopWaiting(waiter, for: key)
+        return image
+    }
+
+    private func stopWaiting(_ waiter: UUID, for key: String) {
+        waiting[key]?.remove(waiter)
+        if waiting[key]?.isEmpty == true { waiting[key] = nil }
+    }
+
+    /// One still at a time: the timeout measures a render, not its wait behind a full grid.
+    private func enqueue(_ request: BotAvatarMaterialStill) -> Task<UIImage?, Never> {
+        let key = request.key
         let previous = queue
         let task = Task { () -> UIImage? in
             await previous?.value
+            defer { pending[key] = nil }
+            guard waiting[key] != nil else { return nil }
             // A fresh renderer's first frame can outlast the timeout, so one retry comes at once.
-            if let image = await render(request) { return image }
-            return await render(request)
+            var image = await render(request)
+            if image == nil { image = await render(request) }
+            if let image {
+                failedAt[key] = nil
+                memory.setObject(image, forKey: key as NSString)
+                store(image, key: key)
+            } else {
+                failedAt[key] = .now
+            }
+            return image
         }
         pending[key] = task
         queue = Task { _ = await task.value }
-        let image = await task.value
-        pending[key] = nil
-        if let image {
-            failures[key] = nil
-            memory.setObject(image, forKey: key as NSString)
-            store(image, key: key)
-        } else {
-            failures[key, default: 0] += 1
-        }
-        return image
+        return task
     }
 
     private func render(_ request: BotAvatarMaterialStill) async -> UIImage? {
@@ -223,22 +246,28 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
             }
             view.loadHTMLString(Self.page, baseURL: nil)
             // Loading happens once, so it may take longer than one still.
-            for _ in 0..<250 where view.isLoading || !navigated {
+            for _ in 0..<250 where web === view && (view.isLoading || !navigated) {
                 try? await Task.sleep(for: .milliseconds(20))
             }
-            return view.isLoading ? nil : view
+            return web === view && navigated && !view.isLoading ? view : nil
         }
         ready = task
         let view = await task.value
-        if view == nil { reset() }
+        // Only the attempt still in charge cleans up; a reset may already have started another.
+        if view == nil, ready == task { reset() }
         return view
     }
 
+    /// Takes the renderer out of the window; the next still starts a fresh one.
+    func close() { reset() }
+
     private func reset() {
+        web?.navigationDelegate = nil
         web?.stopLoading()
         web?.removeFromSuperview()
         web = nil
         ready = nil
+        navigated = false
     }
 
     // MARK: Isolation
@@ -288,16 +317,16 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
         // Only the renderer's own blank page loads; nothing navigates anywhere.
-        guard !navigated, navigationAction.request.url?.absoluteString == "about:blank" else { return .cancel }
+        guard webView === web, !navigated, navigationAction.request.url?.absoluteString == "about:blank" else { return .cancel }
         return .allow
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        navigated = true
+        if webView === web { navigated = true }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        reset()
+        if webView === web { reset() }
     }
 }
 
@@ -355,6 +384,7 @@ struct BotAvatarLiveMaterial: UIViewRepresentable {
 
     func updateUIView(_ view: UIView, context: Context) {
         context.coordinator.onFailure = onFailure
+        context.coordinator.onReady = onReady
         context.coordinator.update(input)
     }
 
@@ -369,6 +399,8 @@ struct BotAvatarLiveMaterial: UIViewRepresentable {
         var onReady: () -> Void = {}
         private var mounted = false
         private var navigated = false
+        private var destroyed = false
+        private var mounting: Task<Void, Never>?
         private var sent = ""
 
         func update(_ next: [String: Any]) {
@@ -385,7 +417,12 @@ struct BotAvatarLiveMaterial: UIViewRepresentable {
         }
 
         func destroy() {
-            guard let web else { return }
+            destroyed = true
+            mounting?.cancel()
+            if let web { Self.tearDown(web) }
+        }
+
+        private static func tearDown(_ web: WKWebView) {
             Task { _ = try? await web.callAsyncJavaScript("window.bottoAvatar?.destroy(); window.bottoAvatar = null;",
                                                            arguments: [:], in: nil, contentWorld: BotAvatarMaterialRenderer.world) }
             web.navigationDelegate = nil
@@ -401,11 +438,22 @@ struct BotAvatarLiveMaterial: UIViewRepresentable {
             return .allow
         }
 
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fail() }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { fail() }
+
+        private func fail() {
+            guard !destroyed else { return }
+            mounted = false
+            onFailure()
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard !destroyed else { return }
             navigated = true
             let initial = input
             sent = Self.signature(initial)
-            Task {
+            mounting = Task {
                 do {
                     _ = try await webView.callAsyncJavaScript("""
                         const value = JSON.parse(JSON.stringify(input));
@@ -414,23 +462,24 @@ struct BotAvatarLiveMaterial: UIViewRepresentable {
                         host.style.cssText = 'position:fixed;inset:0';
                         window.bottoAvatar = BottoAvatarMaterial.mount(host, value);
                         """, arguments: ["input": initial], in: nil, contentWorld: BotAvatarMaterialRenderer.world)
+                    // Taken down while mounting: undo the mount rather than leave it playing.
+                    guard !destroyed else { return Self.tearDown(webView) }
                     mounted = true
                     if Self.signature(input) != sent { update(input) }
                     // Shown once the engine has painted, so the face never blinks out while it loads.
-                    _ = try await webView.callAsyncJavaScript("""
+                    let painted = try await webView.callAsyncJavaScript("""
                         for (let i = 0; i < 60 && !document.querySelector('canvas')?.width; i++)
                             await new Promise(requestAnimationFrame);
+                        return Boolean(document.querySelector('canvas')?.width);
                         """, arguments: [:], in: nil, contentWorld: BotAvatarMaterialRenderer.world)
-                    onReady()
+                    guard !destroyed else { return Self.tearDown(webView) }
+                    if painted as? Bool == true { onReady() } else { fail() }
                 } catch {
-                    onFailure()
+                    fail()
                 }
             }
         }
 
-        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-            mounted = false
-            onFailure()
-        }
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { fail() }
     }
 }

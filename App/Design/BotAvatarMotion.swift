@@ -45,6 +45,8 @@ struct BotAvatarMotion: View {
     @State private var liveID = UUID()
     @State private var live = false
     @State private var liveReady = false
+    /// When a material face last looked at the time: a finished turn rests after its celebration.
+    @State private var materialClock = Date.now
     @Environment(\.displayScale) private var displayScale
 
     private var look: BotLook { profile.look ?? .fallback }
@@ -71,8 +73,21 @@ struct BotAvatarMotion: View {
         .task(id: materialRequest) {
             guard let request = materialRequest else { materialStill = nil; return }
             let renderer = BotAvatarMaterialRenderer.shared
-            materialStill = renderer.cached(request)
-            if materialStill == nil { materialStill = await renderer.still(request) }
+            if let cached = renderer.cached(request) { materialStill = cached; return }
+            materialStill = nil
+            let image = await renderer.still(request)
+            // A face whose look changed meanwhile must not show the earlier look's still.
+            guard !Task.isCancelled, request == materialRequest else { return }
+            materialStill = image
+        }
+        .task(id: presentation) {
+            materialClock = .now
+            guard texture.isMaterial, presentation.activity == .finished else { return }
+            let remaining = BotAvatarActivityStyle.finishedDuration - Date.now.timeIntervalSince(presentation.enteredAt)
+            if remaining > 0 {
+                do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+            }
+            materialClock = .now
         }
         .task(id: wantsLive) {
             live = wantsLive && BotAvatarLiveMaterialSlots.shared.claim(liveID)
@@ -87,7 +102,8 @@ struct BotAvatarMotion: View {
     }
 
     private var materialState: (state: BotAvatarFrameOptions.State, mood: BotAvatarFrameOptions.Mood) {
-        let state = BotAvatarActivityStyle.state(for: presentation.activity, elapsed: 0)
+        let elapsed = still ? .infinity : max(0, materialClock.timeIntervalSince(presentation.enteredAt))
+        let state = BotAvatarActivityStyle.state(for: presentation.activity, elapsed: elapsed)
         return (state, BotAvatarActivityStyle.mood(for: state, profile: profile))
     }
 
@@ -128,7 +144,7 @@ struct BotAvatarMotion: View {
                 if live {
                     let pose = materialState
                     BotAvatarLiveMaterial(definition: look.displayDefinition, color: color, texture: texture,
-                                          state: pose.state, mood: pose.mood, onReady: { liveReady = true }) {
+                                          state: pose.state, mood: pose.mood, onReady: { if live { liveReady = true } }) {
                         live = false
                         liveReady = false
                         BotAvatarLiveMaterialSlots.shared.release(liveID)

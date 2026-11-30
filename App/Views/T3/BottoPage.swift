@@ -1243,9 +1243,12 @@ struct T3FaceEditor: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                BotAvatar(profile: preview, size: 110)
+                // The face hides itself from VoiceOver; this element speaks for it.
+                ZStack { BotAvatar(profile: preview, size: 110) }
                     .frame(maxWidth: .infinity)
                     .frame(height: 120)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isImage)
                     .accessibilityLabel("Preview of \(preview.name)’s look: \(BotLookPicker.summary(of: look))")
                     .accessibilityIdentifier("botto-look-preview")
                 if connectionRequested, !store.isConnected { ConnectionStatusView(store: store) }
