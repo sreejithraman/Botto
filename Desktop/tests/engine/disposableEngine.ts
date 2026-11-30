@@ -7,14 +7,17 @@
 // provider CLIs, as scripts/check-t3-live.py does. So no model turn can run,
 // even when the supervisor's own search path would find `claude` or `codex`.
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { CredentialStore } from "../../src/core/engineService.ts";
 import { Http, openSocket, pairingCode, RpcClient } from "../../src/core/wire.ts";
+import { EngineCommand } from "../../src/main/engine/command.ts";
+import { isLoggable, ServerLog, stripColors } from "../../src/main/engine/log.ts";
+import { PairingOutput } from "../../src/main/engine/pairing.ts";
 import { memoryEngineSettings } from "../../src/main/engine/settings.ts";
 import { EngineSupervisor } from "../../src/main/engine/supervisor.ts";
 import type { EnginePlatform } from "../../src/platform/index.ts";
@@ -31,15 +34,15 @@ export interface EngineSandbox {
   /** Starts `t3` in the clean environment; the supervisor's executable override. */
   readonly wrapper: string;
   /** Mints a one-time pairing URL with `t3 pair`, for another client. */
-  pair(): string;
+  pair(): Promise<string>;
   /**
    * Points the engine's default model at a provider it can't start, through
    * T3's own settings RPC. Spaces can then exist and sends are accepted; their
    * runs fail, as a turn would without a working provider.
    */
   setDefaultModel(): Promise<void>;
-  /** Deletes the data folder. */
-  remove(): void;
+  /** Deletes the data folder, saving diagnostics if enabled and requested. */
+  remove(keepLogs?: boolean): void;
 }
 
 export interface DisposableEngine extends EngineSandbox {
@@ -92,26 +95,44 @@ export function enginePin(): { readonly ref: string; readonly commit: string } {
   return JSON.parse(readFileSync(join(repositoryRoot, "scripts/t3-engine-pin.json"), "utf8"));
 }
 
-export async function engineSandbox(): Promise<EngineSandbox> {
+export async function engineSandbox(logLabel?: string): Promise<EngineSandbox> {
   const t3 = stagedEngine();
   const baseDir = mkdtempSync(join(tmpdir(), "botto-desktop-t3-"));
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
   // T3 reads PATH from a login shell. Keep provider CLIs out of it, as check-t3-live.py does.
   const path = "/usr/bin:/bin:/usr/sbin:/sbin";
+  const engineLogs = process.env["BOTTO_TEST_ENGINE_LOGS"];
+  const cliLogs = join(baseDir, "cli-logs");
+  // Drain the engine's shutdown output even when its whole group receives SIGTERM.
+  const capture = engineLogs
+    ? `capture() { trap '' TERM INT; exec /usr/bin/tee "$1"; }\nlog=${quote(cliLogs)}/"$1-$$"\n`
+    : "";
+  const streams = engineLogs ? ` > >(capture "$log.stdout.log") 2> >(capture "$log.stderr.log" >&2)` : "";
+  if (engineLogs) mkdirSync(cliLogs);
   writeFileSync(join(baseDir, ".bash_profile"), `export PATH=${path}\n`);
   const wrapper = join(baseDir, "t3-clean");
   writeFileSync(
     wrapper,
-    `#!/bin/sh\nexec /usr/bin/env -i HOME=${quote(baseDir)} TMPDIR=${quote(baseDir)} PATH=${path} SHELL=/bin/bash NO_COLOR=1 ${quote(t3)} "$@"\n`,
+    `#!/bin/bash\n${capture}exec /usr/bin/env -i HOME=${quote(baseDir)} TMPDIR=${quote(baseDir)} PATH=${path} SHELL=/bin/bash NO_COLOR=1 ${quote(t3)} "$@"${streams}\n`,
   );
   chmodSync(wrapper, 0o755);
-  const pair = () => {
-    const output = execFileSync(wrapper, ["pair", "--base-dir", baseDir], { cwd: baseDir, encoding: "utf8", timeout: 12_000 });
-    const line = output.split("\n").find((candidate) => candidate.startsWith("Pairing URL:"));
-    const url = line?.slice("Pairing URL:".length).trim();
-    if (!url) throw new Error("t3 pair printed no pairing URL for the disposable engine.");
-    return url;
+  const pair = async () => {
+    const command = new EngineCommand({
+      executable: wrapper,
+      args: ["pair", "--base-dir", baseDir],
+      cwd: baseDir,
+      env: {},
+    });
+    const output = new PairingOutput();
+    const log = new ServerLog();
+    const status = await command.collect(12_000, (line) => {
+      const clean = stripColors(line);
+      if (!output.consume(clean) && !hasWireCredential(clean)) log.append(clean);
+    });
+    if (status === 0 && output.pairingURL) return output.pairingURL;
+    const reason = status === undefined ? "timed out" : status === 0 ? "printed no pairing URL" : `exited with status ${status}`;
+    throw new Error([`Disposable t3 pair ${reason}.`, ...log.lines].join("\n"));
   };
   return {
     port,
@@ -122,7 +143,7 @@ export async function engineSandbox(): Promise<EngineSandbox> {
     pair,
     setDefaultModel: async () => {
       const http = new Http();
-      const token = await http.exchange(origin, pairingCode(pair()) ?? "", "Botto test setup");
+      const token = await http.exchange(origin, pairingCode(await pair()) ?? "", "Botto test setup");
       const rpc = new RpcClient(await openSocket(origin, await http.socketTicket(origin, token)));
       try {
         await rpc.call("server.updateSettings", {
@@ -132,8 +153,38 @@ export async function engineSandbox(): Promise<EngineSandbox> {
         rpc.close();
       }
     },
-    remove: () => rmSync(baseDir, { recursive: true, force: true }),
+    remove: (keepLogs = true) => {
+      try {
+        if (engineLogs && keepLogs) saveLogs(baseDir, join(engineLogs, logLabel ?? "live", basename(baseDir)));
+      } finally {
+        rmSync(baseDir, { recursive: true, force: true });
+      }
+    },
   };
+}
+
+/** Save only disposable engine logs, before dropping the sandbox and its credentials. */
+function saveLogs(baseDir: string, destination: string): void {
+  for (const directory of ["cli-logs", "userdata/logs"]) {
+    const source = join(baseDir, directory);
+    if (!existsSync(source)) continue;
+    for (const entry of readdirSync(source, { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      const file = join(entry.parentPath, entry.name);
+      const output = join(destination, relative(baseDir, file));
+      const lines = readFileSync(file, "utf8").split("\n").map(stripColors).filter((line) =>
+        isLoggable(line) && !hasWireCredential(line),
+      );
+      mkdirSync(dirname(output), { recursive: true });
+      writeFileSync(output, lines.length > 0 ? `${lines.join("\n")}\n` : "");
+    }
+  }
+}
+
+/** Credentials can also appear in T3's OAuth and WebSocket fields. */
+function hasWireCredential(line: string): boolean {
+  const decoded = line.replace(/%([\da-f]{2})/gi, (_escape, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+  return /\bbearer\s+|\b(?:access_?token|subject_?token|refresh_?token|wsTicket|socketTicket|pairingCode|ticket)(?:\\?["'])?\s*[=:]/iu.test(decoded);
 }
 
 /** No search path and no LAN route: the engine finds nothing but the wrapper. */

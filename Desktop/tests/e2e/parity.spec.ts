@@ -45,7 +45,7 @@ async function connected(page: Page): Promise<void> {
 /** Another Botto client on the same engine, as a phone would be. */
 async function otherClient(engine: EngineSandbox): Promise<EngineBottoService> {
   const client = new EngineBottoService({
-    access: { origin: engine.origin, pair: async () => engine.pair() },
+    access: { origin: engine.origin, pair: engine.pair },
     credentials: new MemoryCredentials(),
     workspaceRoot: engine.workspaceRoot,
   });
@@ -144,8 +144,11 @@ test.describe("desktop.engine", () => {
     await connected(page);
     await page.close();
     await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(0);
-    await app.evaluate(({ app: electronApp }) => electronApp.emit("activate"));
-    await connected(await app.waitForEvent("window", { timeout: 30_000 }));
+    const [reopened] = await Promise.all([
+      app.waitForEvent("window", { timeout: 30_000 }),
+      app.evaluate(({ app: electronApp }) => electronApp.emit("activate")),
+    ]);
+    await connected(reopened);
   });
 });
 

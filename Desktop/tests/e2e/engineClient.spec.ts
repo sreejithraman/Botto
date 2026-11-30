@@ -20,11 +20,13 @@ const spaceTiles = (page: Page) =>
 
 test.skip(process.env["BOTTO_E2E_ENGINE"] !== "1", "Set BOTTO_E2E_ENGINE=1 (npm run test:e2e:engine) to run against a real engine.");
 test.use({ service: "engine" });
+// Restart and other-client checks have their own readiness waits. Leave room for each to finish.
+test.describe.configure({ timeout: 90_000 });
 
 /** Another Botto client on the same engine, as a phone would be. */
 async function otherClient(engine: EngineSandbox): Promise<EngineBottoService> {
   const client = new EngineBottoService({
-    access: { origin: engine.origin, pair: async () => engine.pair() },
+    access: { origin: engine.origin, pair: engine.pair },
     credentials: new MemoryCredentials(),
     workspaceRoot: engine.workspaceRoot,
   });
@@ -49,7 +51,7 @@ test("opens a Botto window on the engine's Main Space and Spaces", async ({ page
   } finally {
     await phone.disconnect();
   }
-  await page.screenshot({ path: testInfo.outputPath("engine-window.png") });
+  await page.screenshot({ path: testInfo.outputPath("engine-window.png"), animations: "disabled" });
 });
 
 test("opens a Space and follows live changes from the engine", async ({ page, engine }, testInfo) => {
@@ -70,7 +72,7 @@ test("opens a Space and follows live changes from the engine", async ({ page, en
     await expect(page.getByRole("main", { name: "Porto trip" }).getByRole("listitem").first()).toHaveText(
       "Plan three days in Porto.",
     );
-    await page.screenshot({ path: testInfo.outputPath("engine-conversation.png") });
+    await page.screenshot({ path: testInfo.outputPath("engine-conversation.png"), animations: "disabled" });
   } finally {
     await phone.disconnect();
   }
