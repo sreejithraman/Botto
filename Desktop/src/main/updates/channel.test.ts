@@ -119,3 +119,47 @@ it("forgets a download macOS refused, and reports a failed check in plain words"
   await expect(updates.checkNow()).rejects.toMatchObject({ code: "failed", message: expect.stringMatching(/couldn’t check for updates/u) });
   warn.mockRestore();
 });
+
+it("answers a person at once while an automatic download runs", async () => {
+  const { updater, updates } = fixture();
+  const download = Promise.withResolvers<string[]>();
+  updater.downloadUpdate.mockReturnValueOnce(download.promise);
+  updater.checkForUpdates.mockResolvedValueOnce({
+    isUpdateAvailable: true,
+    updateInfo: { version: "1.1.0" },
+    cancellationToken: { cancel: vi.fn() },
+  } as unknown as UpdateCheckResult);
+  updates.check();
+  await vi.waitFor(() => expect(updater.downloadUpdate).toHaveBeenCalledTimes(1));
+  await expect(updates.checkNow()).resolves.toEqual({ state: "downloading", version: "1.1.0" });
+  expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
+  download.resolve([]);
+});
+
+it("never reports a download cancelled by a channel switch as ready", async () => {
+  const { updater, native, updates } = fixture();
+  const download = Promise.withResolvers<string[]>();
+  updater.downloadUpdate.mockReturnValueOnce(download.promise);
+  updater.checkForUpdates.mockResolvedValueOnce({
+    isUpdateAvailable: true,
+    updateInfo: { version: "1.1.0-beta.1" },
+    cancellationToken: { cancel: vi.fn() },
+  } as unknown as UpdateCheckResult);
+  updates.write("beta");
+  await vi.waitFor(() => expect(updater.downloadUpdate).toHaveBeenCalledTimes(1));
+  updates.write("stable");
+  // The download finishes anyway; with nothing to install on Quit, macOS never hears of it.
+  updater.emit("update-downloaded", { version: "1.1.0-beta.1" });
+  download.resolve([]);
+  void native;
+  await expect(updates.checkNow()).resolves.toEqual({ state: "upToDate" });
+});
+
+it("keeps the build macOS staged when it refuses a later one", async () => {
+  const { updater, native, updates } = fixture();
+  updater.emit("update-downloaded", { version: "1.0.1" });
+  native.emit("update-downloaded");
+  updater.emit("update-downloaded", { version: "1.0.2" });
+  native.emit("error", new Error("Native staging failed"));
+  await expect(updates.checkNow()).resolves.toEqual({ state: "ready", version: "1.0.1" });
+});

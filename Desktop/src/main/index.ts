@@ -101,14 +101,16 @@ async function start(): Promise<void> {
   // The app menu's commands go to the main window, never a preview, opening one first if none is open.
   const command = (name: MenuCommand) => {
     if (ending.exiting) return;
-    if (window.isDestroyed()) {
-      window = createMainWindow(platform, entryURL);
-      window.webContents.once("did-finish-load", () => window.webContents.send(ipcChannels.menuCommand, name));
-    } else {
-      window.webContents.send(ipcChannels.menuCommand, name);
-    }
-    if (window.isMinimized()) window.restore();
-    window.focus();
+    if (window.isDestroyed()) window = createMainWindow(platform, entryURL);
+    // A window still loading hears nothing until its renderer runs, so the command waits for it.
+    const target = window;
+    const send = () => {
+      if (!target.isDestroyed()) target.webContents.send(ipcChannels.menuCommand, name);
+    };
+    if (target.webContents.isLoading()) target.webContents.once("did-finish-load", send);
+    else send();
+    if (target.isMinimized()) target.restore();
+    target.focus();
   };
   Menu.setApplicationMenu(Menu.buildFromTemplate(platform.applicationMenu(app.name, command)));
   app.on("second-instance", () => {

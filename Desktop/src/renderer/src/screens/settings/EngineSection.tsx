@@ -1,12 +1,12 @@
 /** The engine: whether it runs, which t3 it runs, choosing another, restarting, and its log. */
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { Engine } from "../../../../contract/model.ts";
 import { unwrap } from "../../../../contract/transport.ts";
 import { Button, Dot, Sheet } from "../../../../ui/components/index.ts";
 import { useShell } from "../../../../ui/shell/index.ts";
 import { type EngineInUse, engineInUse, restartChangesEngine } from "./engine.ts";
-import { messageOf, SettingRow, SettingsGroup } from "./SettingsScreen.tsx";
+import { messageOf, SettingRow, SettingsGroup, useHeldFocus } from "./SettingsScreen.tsx";
 
 const stateWords: Record<Engine["state"], string> = {
   running: "Running",
@@ -24,6 +24,19 @@ export function EngineSection(): ReactNode {
   const [choosing, setChoosing] = useState(false);
   const [problem, setProblem] = useState<{ readonly where: "status" | "custom"; readonly message: string }>();
   const [showingLog, setShowingLog] = useState(false);
+  const chooseButton = useRef<HTMLButtonElement>(null);
+  const restartButton = useRef<HTMLButtonElement>(null);
+  const restartBusy = starting || engine.state === "starting";
+  useHeldFocus(restartBusy, restartButton);
+  useHeldFocus(choosing, chooseButton);
+  // Reset hides itself once the engine hears of it, so the keyboard goes on from Choose….
+  const [resetting, setResetting] = useState(false);
+  useEffect(() => {
+    if (!resetting || choosing || engine.executableOverride) return;
+    setResetting(false);
+    const active = document.activeElement;
+    if (!active || active === document.body) chooseButton.current?.focus();
+  }, [resetting, choosing, engine.executableOverride]);
 
   const down = engine.state === "stopped" || engine.state === "failed";
   const changes = restartChangesEngine(engine, inUse);
@@ -36,25 +49,19 @@ export function EngineSection(): ReactNode {
       .finally(() => setStarting(false));
   };
 
-  const choose = (path: string) => {
+  /** Saves a t3 path, or one the person picks in the file chooser; "" resets to automatic. Holds the buttons until done. */
+  const choose = (path: string | (() => Promise<string | null>)) => {
     setChoosing(true);
     setProblem(undefined);
-    void service
-      .setEngineExecutable(path)
+    void (async () => {
+      const chosen = typeof path === "string" ? path : await path();
+      if (chosen !== null) await service.setEngineExecutable(chosen);
+    })()
       .catch((error: unknown) => setProblem({ where: "custom", message: messageOf(error) }))
       .finally(() => setChoosing(false));
   };
 
-  const pick = () => {
-    setProblem(undefined);
-    void window.botto.chooseExecutable().then(
-      (result) => {
-        const path = unwrap(result);
-        if (path !== null) choose(path);
-      },
-      (error: unknown) => setProblem({ where: "custom", message: messageOf(error) }),
-    );
-  };
+  const pick = () => choose(async () => unwrap(await window.botto.chooseExecutable()));
 
   return (
     <SettingsGroup id="settings-engine" title="Engine">
@@ -64,8 +71,9 @@ export function EngineSection(): ReactNode {
           <Button
             size="small"
             variant={changes || engine.state === "failed" ? "primary" : "soft"}
-            busy={starting || engine.state === "starting"}
+            busy={restartBusy}
             onClick={startOrRestart}
+            ref={restartButton}
           >
             {down ? "Start" : "Restart"}
           </Button>
@@ -86,11 +94,19 @@ export function EngineSection(): ReactNode {
         actions={
           <>
             {engine.executableOverride && (
-              <Button size="small" variant="ghost" disabled={choosing} onClick={() => choose("")}>
+              <Button
+                size="small"
+                variant="ghost"
+                disabled={choosing}
+                onClick={() => {
+                  setResetting(true);
+                  choose("");
+                }}
+              >
                 Reset
               </Button>
             )}
-            <Button size="small" variant="soft" busy={choosing} onClick={pick}>
+            <Button size="small" variant="soft" busy={choosing} onClick={pick} ref={chooseButton}>
               Choose…
             </Button>
           </>

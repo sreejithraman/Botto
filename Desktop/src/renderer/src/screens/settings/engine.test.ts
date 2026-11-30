@@ -27,5 +27,9 @@ describe("the engine in use", () => {
     expect(restartChangesEngine(engine("/opt/homebrew/bin/t3"), custom)).toBe(true);
     expect(restartChangesEngine(engine(""), custom)).toBe(true);
     expect(restartChangesEngine(engine("/opt/t3", "stopped"), bundled)).toBe(false);
+    // BottoMac may have saved a home-relative path; the engine runs it expanded.
+    const fromHome = { kind: "override", path: "/Users/alice/bin/t3" } as const;
+    expect(restartChangesEngine(engine("~/bin/t3"), fromHome)).toBe(false);
+    expect(restartChangesEngine(engine("~/other/t3"), fromHome)).toBe(true);
   });
 });

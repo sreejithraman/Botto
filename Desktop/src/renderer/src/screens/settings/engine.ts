@@ -29,5 +29,11 @@ export function engineInUse(log: readonly string[]): EngineInUse | undefined {
 export function restartChangesEngine(engine: Engine, inUse: EngineInUse | undefined): boolean {
   if (engine.state !== "running" || !inUse) return false;
   const chosen = engine.executableOverride;
-  return chosen ? inUse.kind !== "override" || inUse.path !== chosen : inUse.kind === "override";
+  if (!chosen) return inUse.kind === "override";
+  return inUse.kind !== "override" || !samePath(chosen, inUse.path);
+}
+
+/** A saved path against the one the engine ran, which expands a leading `~/` to the home folder. */
+function samePath(chosen: string, ran: string): boolean {
+  return chosen.startsWith("~/") ? ran.endsWith(chosen.slice(1)) && ran.startsWith("/") : chosen === ran;
 }

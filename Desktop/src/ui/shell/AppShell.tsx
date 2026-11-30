@@ -261,6 +261,9 @@ function ShellFrame(props: AppShellProps): ReactNode {
   const room = route?.kind === "space";
   const roomActivity = room ? activity(spaceId) : undefined;
   const engineDown = snapshot.engine.state === "stopped" || snapshot.engine.state === "starting";
+  // A route that stands alone over a failed engine says so itself, with the fix; reconnecting can't help.
+  const showsBanner =
+    (!blocking || showsSetup) && !connected && hasContent && !(standsAlone && snapshot.engine.state === "failed");
 
   return (
     <ShellContext.Provider value={shell}>
@@ -302,7 +305,7 @@ function ShellFrame(props: AppShellProps): ReactNode {
             <div className="b-toolbar__end">{toolbarEnd}</div>
           </header>
         )}
-        {(!blocking || showsSetup) && !connected && hasContent && (
+        {showsBanner && (
           <div className="b-shell__banner">
             <Reconnect service={service} look={look} botName={botName} snapshot={snapshot} engineDown={engineDown} />
           </div>
@@ -316,7 +319,7 @@ function ShellFrame(props: AppShellProps): ReactNode {
             tabIndex={-1}
             hidden={isBlocked}
             inert={isBlocked}
-            className={cx("b-shell__main", "b-scroll", !connected && "has-banner")}
+            className={cx("b-shell__main", "b-scroll", showsBanner && "has-banner")}
             aria-label={room ? (current ? spaceTitle(current) : title) : title}
           >
             {route?.render(params)}

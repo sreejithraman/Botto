@@ -16,22 +16,29 @@ export function desktopUpdates(
   let work = Promise.resolve();
   let download: UpdateCheckResult["cancellationToken"];
   let betaHandoff: "pending" | "staged" | undefined;
-  /** The version downloaded to install on Quit, until macOS refuses it. */
-  let downloaded: string | undefined;
-  let staged = false;
+  /** The version downloading now, for a person who checks meanwhile. */
+  let downloading: string | undefined;
+  /** The version handed to macOS to install on Quit, until it stages or refuses it. */
+  let handedOver: string | undefined;
+  /** The version macOS has staged to install on Quit. */
+  let staged: string | undefined;
+  const ready = () => handedOver ?? staged;
   updater.autoDownload = false;
   updater.on("update-downloaded", ({ version }) => {
-    downloaded = version;
+    // A download cancelled by a channel switch can still finish; it isn't handed to macOS.
+    if (!updater.autoInstallOnAppQuit) return;
+    handedOver = version;
     // On Mac this event immediately precedes handing the ZIP to Squirrel, which cannot unstage it.
-    if (updater.autoInstallOnAppQuit && version.includes("-")) betaHandoff = "pending";
+    if (version.includes("-")) betaHandoff = "pending";
   });
 
   native.on("error", () => {
     if (betaHandoff === "pending") betaHandoff = undefined;
-    if (!staged) downloaded = undefined;
+    handedOver = undefined;
   });
   native.on("update-downloaded", () => {
-    staged = true;
+    if (handedOver) staged = handedOver;
+    handedOver = undefined;
     if (betaHandoff === "pending") betaHandoff = "staged";
   });
 
@@ -44,7 +51,8 @@ export function desktopUpdates(
     const channel = preferences.read();
     const found = Promise.withResolvers<UpdateCheck | undefined>();
     work = work.then(async () => {
-      if (byPerson && downloaded) return found.resolve({ state: "ready", version: downloaded });
+      const waiting = ready();
+      if (byPerson && waiting) return found.resolve({ state: "ready", version: waiting });
       if (channel !== preferences.read()) return found.resolve(byPerson ? lookup(true) : undefined);
       if ((!byPerson && !preferences.automaticChecks()) || betaHandoff) return found.resolve(undefined);
       updater.channel = channel === "beta" ? "beta" : "latest";
@@ -55,13 +63,16 @@ export function desktopUpdates(
       if (preferences.read() !== channel) return found.resolve(byPerson ? lookup(true) : undefined);
       if (!result?.isUpdateAvailable) return found.resolve({ state: "upToDate" });
       // Typed as always present, but a feed's metadata comes from outside.
-      found.resolve({ state: "downloading", version: (result.updateInfo as typeof result.updateInfo | undefined)?.version ?? "" });
+      const version = (result.updateInfo as typeof result.updateInfo | undefined)?.version ?? "";
+      found.resolve({ state: "downloading", version });
       download = result.cancellationToken;
+      downloading = version;
       updater.autoInstallOnAppQuit = true;
       try {
         await updater.downloadUpdate(download);
       } finally {
         download = undefined;
+        downloading = undefined;
       }
     }).catch((error: unknown) => {
       console.warn("Checking for Botto updates failed:", error);
@@ -88,11 +99,20 @@ export function desktopUpdates(
       if (download) {
         updater.autoInstallOnAppQuit = false;
         download.cancel();
+        downloading = undefined;
       }
       check();
     },
     check,
-    /** A check the person asked for, from Settings. */
-    checkNow: () => lookup(true).then((result) => result ?? { state: "upToDate" as const }),
+    /**
+     * A check the person asked for, from Settings. What's already downloading
+     * or waiting for Quit answers at once, without queueing behind a download.
+     */
+    checkNow(): Promise<UpdateCheck> {
+      const waiting = ready();
+      if (waiting) return Promise.resolve({ state: "ready", version: waiting });
+      if (downloading !== undefined) return Promise.resolve({ state: "downloading", version: downloading });
+      return lookup(true).then((result) => result ?? { state: "upToDate" });
+    },
   };
 }

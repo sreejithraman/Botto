@@ -4,7 +4,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import type { NotificationBridgeStatus, NotificationRoute } from "../../../../contract/model.ts";
 import { Button, Dot } from "../../../../ui/components/index.ts";
 import { useShell } from "../../../../ui/shell/index.ts";
-import { computer, messageOf, SettingRow, SettingsGroup } from "./SettingsScreen.tsx";
+import { computer, messageOf, SettingRow, SettingsGroup, useHeldFocus } from "./SettingsScreen.tsx";
 
 const routeNames: Record<NotificationRoute, string> = { lan: "Local network", tailscale: "Tailscale" };
 
@@ -13,14 +13,14 @@ export function NotificationsSection(): ReactNode {
   const [status, setStatus] = useState<NotificationBridgeStatus>();
   const [looking, setLooking] = useState(false);
   const attempt = useRef(0);
+  const lookButton = useRef<HTMLButtonElement>(null);
+  useHeldFocus(looking, lookButton);
 
   // Routes first, as BottoMac's Settings looked for them, so the codes name current addresses.
-  const look = useCallback(() => {
+  const look = useCallback((refresh = true) => {
     const mine = ++attempt.current;
     setLooking(true);
-    service
-      .refreshEngineRoutes()
-      .catch(() => {})
+    (refresh ? service.refreshEngineRoutes().catch(() => {}) : Promise.resolve())
       .then(() => service.notificationBridgeStatus())
       .then(
         (read) => mine === attempt.current && setStatus(read),
@@ -36,6 +36,15 @@ export function NotificationsSection(): ReactNode {
       attempt.current += 1;
     };
   }, [look, connection]);
+  // A route found later, such as Tailscale answering after the engine starts, gets its code too.
+  const { lan, tailscale } = snapshot.engine.routes;
+  const seenRoutes = useRef(`${lan} ${tailscale}`);
+  useEffect(() => {
+    const now = `${lan} ${tailscale}`;
+    if (now === seenRoutes.current) return;
+    seenRoutes.current = now;
+    look(false);
+  }, [look, lan, tailscale]);
 
   return (
     <SettingsGroup id="settings-notifications" title="Phone notifications">
@@ -44,7 +53,7 @@ export function NotificationsSection(): ReactNode {
         actions={
           status?.state === "ready" &&
           status.routes.length === 0 && (
-            <Button size="small" variant="soft" busy={looking} onClick={look}>
+            <Button size="small" variant="soft" busy={looking} onClick={() => look()} ref={lookButton}>
               Look Again
             </Button>
           )
@@ -94,6 +103,8 @@ function RouteCode(props: { readonly route: NotificationRoute; readonly origin: 
   const { service } = useShell();
   const { route, origin } = props;
   const [copying, setCopying] = useState(false);
+  const copyButton = useRef<HTMLButtonElement>(null);
+  useHeldFocus(copying, copyButton);
   const [outcome, setOutcome] = useState<{ readonly copied: boolean; readonly message: string }>();
   const copy = () => {
     setCopying(true);
@@ -111,7 +122,7 @@ function RouteCode(props: { readonly route: NotificationRoute; readonly origin: 
     <SettingRow
       label={routeNames[route]}
       actions={
-        <Button size="small" variant="soft" busy={copying} onClick={copy} aria-label={`Copy ${routeNames[route]} code`}>
+        <Button size="small" variant="soft" busy={copying} onClick={copy} aria-label={`Copy ${routeNames[route]} code`} ref={copyButton}>
           Copy Code
         </Button>
       }

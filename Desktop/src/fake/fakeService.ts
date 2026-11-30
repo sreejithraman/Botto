@@ -145,8 +145,10 @@ export interface FakeControls {
   loseNextAck(method: BottoServiceMethod, options?: { readonly disconnect?: boolean }): void;
   /** Every call that may change something, oldest first, failed ones included. */
   mutationLog(): readonly FakeMutation[];
-  /** The routes the next `pairPhone` finds, as route discovery would. */
+  /** The routes the next `pairPhone` or `refreshEngineRoutes` finds, as route discovery would. */
   setPairingRoutes(routes: EngineRoutes): void;
+  /** Route discovery finishes on its own, as Tailscale can answer after the engine starts: the engine's routes change now. */
+  discoverRoutes(routes: EngineRoutes): void;
   /** How long links from the next `pairPhone` work. */
   setPairingLifetime(ms: number): void;
   /** A phone uses the newest pairing link that still works. False when none does. */
@@ -349,6 +351,12 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.pairingRoutes = clone(routes);
   }
 
+  discoverRoutes(routes: EngineRoutes): void {
+    this.pairingRoutes = clone(routes);
+    this.engine = { ...this.engine, routes: clone(routes) };
+    this.sync();
+  }
+
   setPairingLifetime(ms: number): void {
     this.pairingLifetimeMs = ms;
   }
@@ -471,9 +479,9 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   async refreshEngineRoutes(): Promise<EngineRoutes> {
     this.take("refreshEngineRoutes");
-    this.engine = { ...this.engine, routes: fakeRoutes };
+    this.engine = { ...this.engine, routes: clone(this.pairingRoutes) };
     this.sync();
-    return clone(fakeRoutes);
+    return clone(this.pairingRoutes);
   }
 
   async engineLog(): Promise<readonly string[]> {

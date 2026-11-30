@@ -1,10 +1,10 @@
 /** Updates: this build's version, Check for Updates, and the stable or beta channel. */
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { UpdateChannel, UpdateCheck, UpdateStatus } from "../../../../contract/service.ts";
 import { Button, Segmented } from "../../../../ui/components/index.ts";
 import { useShell } from "../../../../ui/shell/index.ts";
-import { messageOf, SettingRow, SettingsGroup } from "./SettingsScreen.tsx";
+import { messageOf, SettingRow, SettingsGroup, useHeldFocus } from "./SettingsScreen.tsx";
 
 type Outcome = { readonly found: UpdateCheck } | { readonly failed: string };
 
@@ -20,6 +20,18 @@ export function UpdatesSection(): ReactNode {
   const [checking, setChecking] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>();
   const [channelProblem, setChannelProblem] = useState<string>();
+  // Each check and switch counts; an answer to an earlier one is no longer what the screen shows.
+  const latestCheck = useRef(0);
+  const latestSwitch = useRef(0);
+  const checkButton = useRef<HTMLButtonElement>(null);
+  useHeldFocus(checking, checkButton);
+  useEffect(
+    () => () => {
+      latestCheck.current += 1;
+      latestSwitch.current += 1;
+    },
+    [],
+  );
 
   useEffect(() => {
     let current = true;
@@ -37,27 +49,37 @@ export function UpdatesSection(): ReactNode {
   }, [service]);
 
   const check = () => {
+    const mine = ++latestCheck.current;
     setChecking(true);
     setOutcome(undefined);
-    service
-      .checkForUpdates()
-      .then(
-        (found) => setOutcome({ found }),
-        (error: unknown) => setOutcome({ failed: messageOf(error) }),
-      )
-      .finally(() => setChecking(false));
+    // The answer and the button's return land together, so the button is ready once the answer shows.
+    const settle = (next: Outcome) => {
+      if (mine !== latestCheck.current) return;
+      setOutcome(next);
+      setChecking(false);
+    };
+    service.checkForUpdates().then(
+      (found) => settle({ found }),
+      (error: unknown) => settle({ failed: messageOf(error) }),
+    );
   };
 
   const switchTo = (next: UpdateChannel) => {
     if (next === channel) return;
-    const before = channel;
+    const mine = ++latestSwitch.current;
+    // What a check found, or is still finding, was for the other channel.
+    latestCheck.current += 1;
+    setChecking(false);
+    setOutcome(undefined);
     setChannel(next);
     setChannelProblem(undefined);
-    // What a check found was for the other channel.
-    setOutcome(undefined);
     service.setUpdateChannel(next).catch((error: unknown) => {
-      setChannel(before);
-      setChannelProblem(messageOf(error));
+      // Show the channel the updater actually kept.
+      void service.getUpdateChannel().then(
+        (kept) => mine === latestSwitch.current && setChannel(kept),
+        () => {},
+      );
+      if (mine === latestSwitch.current) setChannelProblem(messageOf(error));
     });
   };
 
@@ -67,7 +89,7 @@ export function UpdatesSection(): ReactNode {
       <SettingRow
         label="Version"
         actions={
-          <Button size="small" variant="soft" busy={checking} disabled={!canCheck} onClick={check}>
+          <Button size="small" variant="soft" busy={checking} disabled={!canCheck} onClick={check} ref={checkButton}>
             Check for Updates
           </Button>
         }

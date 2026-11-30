@@ -4,7 +4,7 @@
  * It stands alone, so it opens even while the engine can't start: the fix for
  * an engine that won't start (its executable) lives here.
  */
-import type { ReactNode } from "react";
+import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
 
 import type { Place, ScreenRoute } from "../../../../ui/shell/index.ts";
 import { AboutSection } from "./AboutSection.tsx";
@@ -80,4 +80,31 @@ export function SettingRow(props: {
 /** A failure's words, for a message beside the control that failed. */
 export function messageOf(error: unknown): string {
   return error instanceof Error && error.message ? error.message : "Something went wrong. Try again.";
+}
+
+/**
+ * A busy button is disabled, which drops keyboard focus to the page. When a
+ * control that held focus as it went busy is ready again, focus goes back to
+ * it, or to `fallback` when it has gone or stays disabled (Remove hides
+ * itself, and Save waits for the next change).
+ */
+export function useHeldFocus(
+  busy: boolean,
+  control: RefObject<HTMLElement | null>,
+  fallback?: RefObject<HTMLElement | null>,
+): void {
+  const held = useRef(false);
+  // Layout effects run before the browser moves focus off a disabled control.
+  useLayoutEffect(() => {
+    if (busy) {
+      held.current = document.activeElement === control.current;
+      return;
+    }
+    if (!held.current) return;
+    held.current = false;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const ready = control.current && !control.current.matches(":disabled") ? control.current : undefined;
+    (ready ?? fallback?.current)?.focus();
+  }, [busy]);
 }

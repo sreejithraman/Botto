@@ -91,11 +91,13 @@ test("chooses a custom t3, restarts into it, then resets to the one Botto comes 
   await tabTo(page, choose);
   await page.keyboard.press("Enter");
   await expect(engine).toContainText("None. Botto runs the engine it comes with");
+  await expect(choose).toBeFocused();
 
   // A file that isn't an executable is refused, with the fix.
   await chooser("/Users/me/Documents/notes.txt");
   await page.keyboard.press("Enter");
   await expect(engine.getByRole("alert")).toHaveText("The t3 path in Botto Settings must point to an executable file.");
+  await expect(choose).toBeFocused();
 
   // An executable is saved; it runs from the next restart, which becomes the main action.
   await chooser("/opt/homebrew/bin/t3");
@@ -108,6 +110,7 @@ test("chooses a custom t3, restarts into it, then resets to the one Botto comes 
   await tabTo(page, restart, { backwards: true });
   await page.keyboard.press("Enter");
   await expect(engine).toContainText("Your custom t3/opt/homebrew/bin/t3");
+  await expect(restart).toBeFocused();
   await expect(engine).not.toContainText("Restart the engine to use it.");
   await expect(restart).not.toHaveClass(/b-button--primary/u);
   await shootBoth(page, engine, testInfo, "settings-engine-custom");
@@ -118,6 +121,7 @@ test("chooses a custom t3, restarts into it, then resets to the one Botto comes 
   await page.keyboard.press("Enter");
   await expect(engine).toContainText("None. Botto runs the engine it comes with");
   await expect(engine).toContainText("Restart the engine to use it.");
+  await expect(choose).toBeFocused();
   await tabTo(page, restart, { backwards: true });
   await page.keyboard.press("Enter");
   await expect(engine).toContainText("The one Botto comes with");
@@ -157,6 +161,9 @@ test("stays open while the engine can't start, where its fix is", async ({ app, 
   const engine = group(page, "Engine");
   await withFake(app, (fake) => fake.setEngine("failed", "The t3 path in Botto Settings must point to an executable file."));
   await expect(engine).toContainText("Couldn’t start");
+  // Settings names the problem and its fix; no banner offers a reconnect that can't help.
+  await expect(page.getByText(/^Lost connection to /u)).toBeHidden();
+  await expect(page.getByRole("button", { name: "Reconnect" })).toBeHidden();
   await expect(engine).toContainText("The t3 path in Botto Settings must point to an executable file.");
   const start = engine.getByRole("button", { name: "Start" });
   await expect(start).toHaveClass(/b-button--primary/u);
@@ -206,11 +213,14 @@ test("switches the update channel, and checks for updates", async ({ app, page }
   await tabTo(page, check);
   await page.keyboard.press("Enter");
   await expect(updates.getByRole("status")).toHaveText("You’re up to date.");
+  await expect(check).toBeFocused();
   await withFake(app, (fake) => fake.setUpdates({ found: { state: "downloading", version: "0.5.0-beta.1" } }));
   await page.keyboard.press("Enter");
   await expect(updates.getByRole("status")).toHaveText("Botto 0.5.0-beta.1 is downloading. It installs when you quit Botto.");
+  await expect(check).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(updates.getByRole("status")).toHaveText("Botto 0.5.0-beta.1 is ready. It installs when you quit Botto.");
+  await expect(check).toBeFocused();
   await shootBoth(page, updates, testInfo, "settings-updates-ready");
 
   // A check that fails says so in plain words.
@@ -232,6 +242,17 @@ test("can't check for updates in a build that can't update itself", async ({ app
   await shootBoth(page, updates, testInfo, "settings-updates-unavailable");
 });
 
+test("offers a code for a route found after Settings opened", async ({ app, page }) => {
+  await withFake(app, (fake) => fake.setPairingRoutes({ lan: "http://192.168.1.20:3774" }));
+  await openSettings(app, page);
+  const notifications = group(page, "Phone notifications");
+  await expect(notifications.getByRole("button", { name: "Copy Local network code" })).toBeVisible();
+  await expect(notifications.getByRole("button", { name: "Copy Tailscale code" })).toBeHidden();
+  // Tailscale answers late, while Settings shows.
+  await withFake(app, (fake) => fake.discoverRoutes({ lan: "http://192.168.1.20:3774", tailscale: "http://100.101.102.103:3774" }));
+  await expect(notifications.getByRole("button", { name: "Copy Tailscale code" })).toBeVisible();
+});
+
 test("copies a notification code for each route, and names a bridge that can't run", async ({ app, page }, testInfo) => {
   await openSettings(app, page);
   const notifications = group(page, "Phone notifications");
@@ -242,6 +263,7 @@ test("copies a notification code for each route, and names a bridge that can't r
   await expect(notifications.getByRole("status").filter({ hasText: "Code copied" })).toHaveText(
     "Code copied. Paste it in Notifications in Botto on your phone within five minutes.",
   );
+  await expect(lan).toBeFocused();
   const code = await app.evaluate(({ clipboard }) => clipboard.readText());
   expect(code).toMatch(/^botto-push-v1\./u);
   expect(JSON.parse(atob(code.slice("botto-push-v1.".length)))).toMatchObject({ host: "192.168.1.20", port: 3775 });

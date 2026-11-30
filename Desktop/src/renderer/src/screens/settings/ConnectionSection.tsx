@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button, LinkButton, TextField, useToast } from "../../../../ui/components/index.ts";
 import { useShell } from "../../../../ui/shell/index.ts";
 import { pairPlace } from "../pairing/PairingScreen.tsx";
-import { computer, messageOf, SettingsGroup } from "./SettingsScreen.tsx";
+import { computer, messageOf, SettingsGroup, useHeldFocus } from "./SettingsScreen.tsx";
 import { tunnelProblem } from "./tunnel.ts";
 
 export function ConnectionSection(): ReactNode {
@@ -16,6 +16,20 @@ export function ConnectionSection(): ReactNode {
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const field = useRef<HTMLInputElement>(null);
+  /** The draft as typed now, so a save that finishes later never replaces newer typing. */
+  const draft = useRef(value);
+  draft.current = value;
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const removeButton = useRef<HTMLButtonElement>(null);
+  useHeldFocus(saving, saveButton, field);
+  useHeldFocus(saving, removeButton, field);
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
 
   useEffect(() => {
     let current = true;
@@ -33,6 +47,7 @@ export function ConnectionSection(): ReactNode {
   }, [service]);
 
   const save = (origin: string) => {
+    if (saving) return;
     const problem = tunnelProblem(origin);
     if (problem) {
       setError(problem);
@@ -46,16 +61,19 @@ export function ConnectionSection(): ReactNode {
       .then(() => service.pairingTunnel())
       .then(
         (tunnel) => {
+          if (!mounted.current) return;
           setSaved(tunnel);
-          setValue(tunnel);
+          // Show the address as saved, unless the person has typed on since.
+          if (draft.current === origin) setValue(tunnel);
           toast.show(tunnel ? "Tunnel saved" : "Tunnel removed");
         },
         (failure: unknown) => {
+          if (!mounted.current) return;
           setError(messageOf(failure));
           field.current?.focus();
         },
       )
-      .finally(() => setSaving(false));
+      .finally(() => mounted.current && setSaving(false));
   };
 
   const changed = saved !== undefined && value.trim() !== saved;
@@ -88,11 +106,20 @@ export function ConnectionSection(): ReactNode {
           <LinkButton onClick={() => go(pairPlace)}>Pair a phone…</LinkButton>
           <span className="settings__grow" />
           {saved && (
-            <Button size="small" variant="ghost" disabled={saving} onClick={() => save("")}>
+            <Button
+              size="small"
+              variant="ghost"
+              disabled={saving}
+              ref={removeButton}
+              onClick={() => {
+                setValue("");
+                save("");
+              }}
+            >
               Remove
             </Button>
           )}
-          <Button size="small" variant="soft" type="submit" busy={saving} disabled={!changed}>
+          <Button size="small" variant="soft" type="submit" busy={saving} disabled={!changed} ref={saveButton}>
             Save
           </Button>
         </div>
