@@ -26,7 +26,7 @@ export function desktopUpdates(
   /** What a person asking now hears at once: a build waiting for Quit, or one downloading. */
   const known = (): UpdateCheck | undefined => {
     const waiting = ready();
-    if (waiting) return { state: "ready", version: waiting };
+    if (waiting !== undefined) return { state: "ready", version: waiting };
     return downloading === undefined ? undefined : { state: "downloading", version: downloading };
   };
   /** People still waiting on the feed, told whenever a download starts or a build is handed over. */
@@ -49,7 +49,7 @@ export function desktopUpdates(
     handedOver = undefined;
   });
   native.on("update-downloaded", () => {
-    if (handedOver) staged = handedOver;
+    if (handedOver !== undefined) staged = handedOver;
     handedOver = undefined;
     if (betaHandoff === "pending") betaHandoff = "staged";
   });
@@ -64,9 +64,9 @@ export function desktopUpdates(
     const answer = Promise.withResolvers<UpdateCheck | undefined>();
     const turn = { channel, found: answer.promise };
     unsettled.add(turn);
-    // A turn stops being joinable once it decides, even when it hands a person on to another turn.
+    // A turn stops being joinable once it decides.
     const found = {
-      resolve(value: UpdateCheck | undefined | Promise<UpdateCheck | undefined>) {
+      resolve(value: UpdateCheck | undefined) {
         unsettled.delete(turn);
         answer.resolve(value);
       },
@@ -77,15 +77,15 @@ export function desktopUpdates(
     };
     work = work.then(async () => {
       const waiting = ready();
-      if (byPerson && waiting) return found.resolve({ state: "ready", version: waiting });
-      if (channel !== preferences.read()) return found.resolve(byPerson ? checkNow() : undefined);
+      if (byPerson && waiting !== undefined) return found.resolve({ state: "ready", version: waiting });
+      if (channel !== preferences.read()) return found.resolve(undefined);
       if ((!byPerson && !preferences.automaticChecks()) || betaHandoff) return found.resolve(undefined);
       updater.channel = channel === "beta" ? "beta" : "latest";
       updater.allowPrerelease = channel === "beta";
       // The channel setter enables downgrades even for a beta-to-stable switch.
       updater.allowDowngrade = false;
       const result = await updater.checkForUpdates();
-      if (preferences.read() !== channel) return found.resolve(byPerson ? checkNow() : undefined);
+      if (preferences.read() !== channel) return found.resolve(undefined);
       if (!result?.isUpdateAvailable) return found.resolve({ state: "upToDate" });
       // Typed as always present, but a feed's metadata comes from outside.
       const version = (result.updateInfo as typeof result.updateInfo | undefined)?.version ?? "";

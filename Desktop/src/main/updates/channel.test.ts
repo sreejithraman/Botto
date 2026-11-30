@@ -252,3 +252,27 @@ it("asks the feed nothing more for a person once they have their answer", async 
   expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
   expect(updater.downloadUpdate).toHaveBeenCalledTimes(1);
 });
+
+it("sends no one round again from a person's check that a channel switch overtook after they were answered", async () => {
+  const { updater, native, prefs, updates } = fixture();
+  prefs.automaticChecks = () => false;
+  const checking = Promise.withResolvers<UpdateCheckResult | null>();
+  updater.checkForUpdates.mockReturnValueOnce(checking.promise);
+  const answer = updates.checkNow();
+  await vi.waitFor(() => expect(updater.checkForUpdates).toHaveBeenCalledTimes(1));
+  updater.emit("update-downloaded", { version: "1.0.9" });
+  await expect(answer).resolves.toEqual({ state: "ready", version: "1.0.9" });
+  native.emit("error", new Error("Native staging failed"));
+  updates.write("beta");
+  checking.resolve(null);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
+});
+
+it("treats a build handed over with no version as waiting for Quit, not as nothing", async () => {
+  const { updater, native, updates } = fixture();
+  updater.emit("update-downloaded", { version: "1.0.0-beta.1" });
+  updater.emit("update-downloaded", { version: "" });
+  native.emit("update-downloaded");
+  await expect(updates.checkNow()).resolves.toEqual({ state: "ready", version: "" });
+});
