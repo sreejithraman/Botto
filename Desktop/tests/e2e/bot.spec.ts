@@ -1,7 +1,8 @@
 // The bot's page on the fake, by keyboard alone (W12): every section; a rename
 // and a look change that survive a reload; personality and memory saving
 // themselves; an expected-text conflict that keeps both versions; quitting
-// refused while prose can't save; routines created, answered and deleted; and
+// refused while prose can't save; Restart and leaving the page never losing
+// waiting prose (W41); routines created, answered and deleted; and
 // the default model.
 import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
 
@@ -347,6 +348,164 @@ test("closing the window asks the same question", async ({ app, page }) => {
   await page.keyboard.press("Enter").catch(() => undefined);
   await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(0);
   expect((await brain(app)).soulMarkdown).toBe("Unsaved.");
+});
+
+/** Chooses the app menu's Settings… (⌘,), which leaves the bot's page. */
+async function openSettings(app: ElectronApplication, page: Page): Promise<Locator> {
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("settings")?.click());
+  const engine = page.getByRole("main", { name: "Settings" }).getByRole("region", { name: "Engine" });
+  await expect(engine.getByRole("button", { name: "Restart" })).toBeVisible();
+  return engine;
+}
+
+/** While `failing` is set in the main process, every save of `method` fails, as a full disk would. */
+async function failSaves(app: ElectronApplication, method: "saveSoul" | "saveMemory"): Promise<void> {
+  await withFake(app, (fake, name: "saveSoul" | "saveMemory") => {
+    const flags = globalThis as unknown as { failing?: boolean };
+    flags.failing = true;
+    const save = fake[name].bind(fake);
+    fake[name] = (markdown: string, options?: { readonly expected?: string }) => {
+      if (flags.failing) fake.failNext(name, { code: "failed", message: "The disk is full." });
+      return save(markdown, options);
+    };
+  }, method);
+}
+const saveAgain = (app: ElectronApplication) => app.evaluate(() => void ((globalThis as unknown as { failing?: boolean }).failing = false));
+
+/** Each engine restart, with the personality the host held as it began. */
+async function recordRestarts(app: ElectronApplication): Promise<() => Promise<readonly string[]>> {
+  await withFake(app, (fake) => {
+    const seen: string[] = [];
+    (globalThis as unknown as { restarts: string[] }).restarts = seen;
+    const restart = fake.restartEngine.bind(fake);
+    fake.restartEngine = () => {
+      seen.push((fake as unknown as { brain: { soulMarkdown: string } }).brain.soulMarkdown);
+      return restart();
+    };
+  });
+  return () => app.evaluate(() => (globalThis as unknown as { restarts: string[] }).restarts);
+}
+
+test("Restart saves waiting personality before the engine stops", async ({ app, page }) => {
+  await openBotPage(page);
+  const restarts = await recordRestarts(app);
+  // A slow disk: the save that leaving the page starts is still underway when Restart is chosen.
+  await withFake(app, (fake) => {
+    const save = fake.saveSoul.bind(fake);
+    fake.saveSoul = async (...args: Parameters<typeof save>) => {
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      return save(...args);
+    };
+  });
+  await retype(page, personality(page), "Saved before the restart.");
+  const engine = await openSettings(app, page);
+  const restart = engine.getByRole("button", { name: "Restart" });
+  await tabTo(page, restart);
+  await page.keyboard.press("Enter");
+  await expect.poll(restarts, { timeout: 5_000 }).toEqual(["Saved before the restart."]);
+  await expect(engine).toContainText("Running");
+  await expect(restart).toBeFocused();
+});
+
+test("leaving the bot's page keeps a save that fails, and shows it on return", async ({ app, page }) => {
+  await openBotPage(page);
+  await failSaves(app, "saveMemory");
+  await retype(page, memory(page), "- Has a cat called Miso.");
+  // Leave before the pause ends: the save starts on the way out, and fails.
+  await openSettings(app, page);
+  await expect.poll(() => withFake(app, (fake) => fake.mutationLog().filter((call) => call.method === "saveMemory").length)).toBeGreaterThan(0);
+
+  // Back on the page, the text and why it didn't save are where they were.
+  await page.evaluate(() => (window.location.hash = "/bot"));
+  const remembers = section(page, "What Pip remembers");
+  await expect(memory(page)).toHaveValue("- Has a cat called Miso.");
+  await expect(remembers.getByRole("status")).toHaveText("Couldn’t save yet: The disk is full.");
+  expect((await brain(app)).memoryMarkdown).not.toBe("- Has a cat called Miso.");
+
+  // Leaving again with it still unsaved, Quit asks instead of losing it.
+  await openSettings(app, page);
+  expect(await quit(app)).toBe(false);
+  const question = page.getByRole("alertdialog", { name: "Botto couldn’t save your changes" });
+  await expect(question).toContainText("What Pip remembers hasn’t saved yet. The disk is full.");
+  await tabTo(page, question.getByRole("button", { name: "Keep Botto open" }));
+  await page.keyboard.press("Enter");
+  await expect(memory(page)).toHaveValue("- Has a cat called Miso.");
+
+  await saveAgain(app);
+  await tabTo(page, remembers.getByRole("button", { name: "Try again" }));
+  await page.keyboard.press("Enter");
+  await expect(remembers.getByRole("status")).toHaveText("Saved");
+  expect((await brain(app)).memoryMarkdown).toBe("- Has a cat called Miso.");
+});
+
+test("Restart is refused while prose can't save, until it saves", async ({ app, page }, testInfo) => {
+  await openBotPage(page);
+  const restarts = await recordRestarts(app);
+  await failSaves(app, "saveSoul");
+  await retype(page, personality(page), "Gentle, and asks before acting.");
+  const engine = await openSettings(app, page);
+  await tabTo(page, engine.getByRole("button", { name: "Restart" }));
+  await page.keyboard.press("Enter");
+
+  const question = page.getByRole("alertdialog", { name: "Botto couldn’t save your changes" });
+  await expect(question).toContainText("Personality hasn’t saved yet. The disk is full.");
+  await expect(question.getByRole("button", { name: "Don’t restart" })).toBeFocused();
+  await expect(question.getByRole("button", { name: "Restart anyway" })).toBeVisible();
+  expect(await restarts()).toEqual([]);
+  await shoot(page, testInfo, "13-restart-refused");
+
+  // Copy keeps the text safe; nothing restarts.
+  await tabTo(page, question.getByRole("button", { name: "Copy the unsaved text" }));
+  await page.keyboard.press("Enter");
+  await expect(question.getByRole("status")).toHaveText("Copied. Paste it somewhere safe.");
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe("Personality\n\nGentle, and asks before acting.");
+
+  // Trying again while it still can't save keeps asking.
+  await tabTo(page, question.getByRole("button", { name: "Try again" }));
+  await page.keyboard.press("Enter");
+  await expect(question.getByRole("button", { name: "Try again" })).toBeEnabled();
+  await expect(question).toBeVisible();
+  expect(await restarts()).toEqual([]);
+
+  // Once it can save, Try again saves it and the restart goes on.
+  await saveAgain(app);
+  await tabTo(page, question.getByRole("button", { name: "Try again" }));
+  await page.keyboard.press("Enter");
+  await expect(question).toBeHidden();
+  await expect.poll(restarts).toEqual(["Gentle, and asks before acting."]);
+});
+
+test("Don’t restart goes to the unsaved text; Restart anyway keeps it there", async ({ app, page }) => {
+  await openBotPage(page);
+  const restarts = await recordRestarts(app);
+  await failSaves(app, "saveSoul");
+  await retype(page, personality(page), "Kept through a restart.");
+  let engine = await openSettings(app, page);
+  await tabTo(page, engine.getByRole("button", { name: "Restart" }));
+  await page.keyboard.press("Enter");
+  const question = page.getByRole("alertdialog", { name: "Botto couldn’t save your changes" });
+  await expect(question.getByRole("button", { name: "Don’t restart" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(question).toBeHidden();
+  await expect(personality(page)).toHaveValue("Kept through a restart.");
+  await expect(section(page, "Personality").getByRole("status")).toHaveText("Couldn’t save yet: The disk is full.");
+  expect(await restarts()).toEqual([]);
+
+  engine = await openSettings(app, page);
+  await tabTo(page, engine.getByRole("button", { name: "Restart" }));
+  await page.keyboard.press("Enter");
+  await tabTo(page, question.getByRole("button", { name: "Restart anyway" }));
+  await page.keyboard.press("Enter");
+  await expect(question).toBeHidden();
+  await expect.poll(restarts).toHaveLength(1);
+  // The text stays on the bot's page, still waiting to save.
+  await page.evaluate(() => (window.location.hash = "/bot"));
+  await expect(personality(page)).toHaveValue("Kept through a restart.");
+  await saveAgain(app);
+  await tabTo(page, section(page, "Personality").getByRole("button", { name: "Try again" }));
+  await page.keyboard.press("Enter");
+  await expect(section(page, "Personality").getByRole("status")).toHaveText("Saved");
+  expect((await brain(app)).soulMarkdown).toBe("Kept through a restart.");
 });
 
 test("a routine is created, paused and deleted, and a workflow routine asks in place", async ({ app, page }, testInfo) => {

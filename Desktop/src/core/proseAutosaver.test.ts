@@ -347,6 +347,56 @@ describe("ProseAutosaver on Desktop", () => {
     expect(saver.hasUnsavedEdits).toBe(false);
   });
 
+  // Leaving the bot's page starts a flush without waiting; Restart flushes again and waits (W41).
+  it("finishes a flush only once a save an earlier flush started has ended", async () => {
+    const gate = new Gate();
+    const host = { text: "" };
+    const saver = new ProseAutosaver(
+      "",
+      async (value) => {
+        await gate.wait();
+        host.text = value;
+      },
+      60_000,
+    );
+    saver.edit("Kind and brief.");
+    void saver.flush();
+    await gate.entered();
+    let done = false;
+    const second = saver.flush().then(() => (done = true));
+    await sleep(20);
+    expect(done).toBe(false);
+    expect(saver.hasUnsavedEdits).toBe(true);
+    gate.release();
+    await second;
+    expect(host.text).toBe("Kind and brief.");
+    expect(saver.hasUnsavedEdits).toBe(false);
+  });
+
+  it("keeps the text and the failure of a save that failed after nobody waited, and the next flush retries it", async () => {
+    const attempts: string[] = [];
+    let fail = true;
+    const saver = new ProseAutosaver(
+      "",
+      async (value) => {
+        attempts.push(value);
+        if (fail) throw offline();
+      },
+      60_000,
+    );
+    saver.edit("- Has a cat called Miso.");
+    void saver.flush();
+    await sleep(0);
+    await sleep(0);
+    expect(saver.state).toMatchObject({ kind: "failed", message: "Offline." });
+    expect(saver.text).toBe("- Has a cat called Miso.");
+    expect(saver.hasUnsavedEdits).toBe(true);
+    fail = false;
+    await saver.flush();
+    expect(attempts).toEqual(["- Has a cat called Miso.", "- Has a cat called Miso."]);
+    expect(saver.hasUnsavedEdits).toBe(false);
+  });
+
   it("tells listeners about each change, with a stable snapshot between them", async () => {
     const saver = new ProseAutosaver("", async () => {}, 10);
     const seen: string[] = [];

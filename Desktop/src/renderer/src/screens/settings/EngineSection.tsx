@@ -6,6 +6,7 @@ import { unwrap } from "../../../../contract/transport.ts";
 import { Button, Dot, Sheet } from "../../../../ui/components/index.ts";
 import { useShell } from "../../../../ui/shell/index.ts";
 import { showInFolderLabel, showLocalFile } from "../../previews/host.ts";
+import { askBeforeLeaving } from "../bot/leave.tsx";
 import { type EngineInUse, engineInUse, restartChangesEngine } from "./engine.ts";
 import { messageOf, SettingRow, SettingsGroup, useHeldFocus } from "./SettingsScreen.tsx";
 
@@ -17,7 +18,7 @@ const stateWords: Record<Engine["state"], string> = {
 };
 
 export function EngineSection(): ReactNode {
-  const { service, snapshot } = useShell();
+  const { service, snapshot, botName } = useShell();
   const engine = snapshot.engine;
   const log = useEngineLog();
   const inUse = engineInUse(log);
@@ -52,7 +53,11 @@ export function EngineSection(): ReactNode {
   const startOrRestart = () => {
     setStarting(true);
     setProblem(undefined);
-    void (down ? service.startEngine() : service.restartEngine())
+    void (async () => {
+      if (down) return service.startEngine();
+      // Waiting personality and memory save before the engine stops; if they can't, the person decides (W41).
+      if (await askBeforeLeaving("restart", () => botName)) await service.restartEngine();
+    })()
       .catch((error: unknown) => setProblem({ where: "status", message: messageOf(error) }))
       .finally(() => setStarting(false));
   };
