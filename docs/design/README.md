@@ -198,7 +198,8 @@ run, it's starting or connecting with nothing to show, and otherwise the
 routed place. First run (`screens/first-run`) shows while the bot is one
 nobody has named, drawn or talked to, and, in the window that set it up,
 until a provider works or the person picks Not now; no routed screen mounts
-behind it, and the connection banner floats over it. When the engine can't
+behind it, the connection banner floats over it, and when it ends the window
+lands on Home, whatever address it opened at. When the engine can't
 start because something holds its port, the problem says what: an engine an
 earlier Botto run left behind after a crash, which its one fix stops before
 starting again, or another app, which Botto never stops and asks the person
