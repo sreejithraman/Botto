@@ -244,7 +244,7 @@ test("Home keeps an in-place answer open through reconnect when Main is missing"
   await expect(retry).toBeEnabled();
   await expect(allow).toBeVisible();
   await allow.click();
-  await expect(page.getByRole("status").filter({ hasText: "Answer sent." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Answer sent. Pip’s on it in Garden plan." })).toBeVisible();
   await expect(request).toHaveCount(0);
 });
 

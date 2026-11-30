@@ -55,7 +55,7 @@ export function useFirstRun(options: {
   const [finished, setFinished] = useState(false);
   // The guide keeps what the last check found while the connection is down, as it keeps the draft.
   const [seen, setSeen] = useState<readonly ProviderStatus[]>();
-  if (!finished && checks.providers !== undefined && checks.providers !== seen) setSeen(checks.providers);
+  if (saved && !finished && checks.providers !== undefined && checks.providers !== seen) setSeen(checks.providers);
   const providers = checks.providers ?? seen ?? (unchecked ? [] : undefined);
 
   // Coming back from Terminal or a download page re-checks for the whole window (useProviders).

@@ -11,14 +11,14 @@ export function DefaultModel(props: { readonly connected: boolean }): ReactNode 
   const { connected } = props;
   const { service, bot } = useShell();
   // A provider that just started working brings its models.
-  const { becameReady } = useWindowProviders();
+  const { becameReady, canReadModels } = useWindowProviders();
   const heading = useId();
   const [models, setModels] = useState<readonly ModelOption[]>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
 
   useEffect(() => {
-    if (!connected) return;
+    if (!canReadModels) return;
     let current = true;
     service.listModels().then(
       (options) => current && setModels(options),
@@ -27,7 +27,7 @@ export function DefaultModel(props: { readonly connected: boolean }): ReactNode 
     return () => {
       current = false;
     };
-  }, [service, connected, becameReady]);
+  }, [service, canReadModels, becameReady]);
 
   const chosen = defaultModelOf(bot?.defaultModel, models ?? []);
   const choose = (model: ModelOption | null) => {

@@ -1,11 +1,16 @@
 import type { BrowserWindow } from "electron";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { BottoServiceError } from "../contract/service.ts";
 import { type FileCopyHost, fileCopies, safeFileName } from "./share.ts";
+
+vi.mock(import("node:fs/promises"), { spy: true });
 
 let temp: string;
 beforeEach(() => {
@@ -61,6 +66,37 @@ describe("safe file names", () => {
 });
 
 describe("Share", () => {
+  test("startup removes only directories whose owner process is gone", async () => {
+    const stopped = spawnSync(process.execPath, ["-e", ""], { timeout: 5_000 });
+    expect(stopped.status).toBe(0);
+    const stale = mkdtempSync(join(temp, `botto-file-${stopped.pid}-`));
+    const running = spawn(process.execPath, ["-e", "process.stdin.resume()"], { stdio: ["pipe", "ignore", "ignore"] });
+    const exited = once(running, "exit");
+    const inaccessiblePid = 1;
+    const kill = process.kill.bind(process);
+    const probe = vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+      if (pid === inaccessiblePid && signal === 0) throw Object.assign(new Error("Permission denied"), { code: "EPERM" });
+      return kill(pid, signal);
+    });
+    try {
+      const live = mkdtempSync(join(temp, `botto-file-${running.pid}-`));
+      const inaccessible = mkdtempSync(join(temp, `botto-file-${inaccessiblePid}-`));
+      const unowned = mkdtempSync(join(temp, "botto-file-"));
+      const unrelated = mkdtempSync(join(temp, "someone-elses-file-"));
+      const nonDirectory = join(temp, `botto-file-${stopped.pid}-file01`);
+      writeFileSync(nonDirectory, "keep");
+      fileCopies(host().host);
+      await expect.poll(() => existsSync(stale)).toBe(false);
+      expect(vi.mocked(rm).mock.calls.map(([path]) => path)).toEqual([stale]);
+      for (const path of [live, inaccessible, unowned, unrelated, nonDirectory]) expect(existsSync(path)).toBe(true);
+    } finally {
+      probe.mockRestore();
+      vi.mocked(rm).mockClear();
+      running.stdin.end();
+      await exited;
+    }
+  });
+
   test("offers a private, marked copy", async () => {
     const { host: value, calls } = host();
     await fileCopies(value).share(window(), file("plan.md", "# Plan"));
@@ -68,6 +104,7 @@ describe("Share", () => {
     expect(shared && readFileSync(shared, "utf8")).toBe("# Plan");
     expect(calls.marked).toEqual([shared]);
     expect(statSync(shared!).mode & 0o777).toBe(0o600);
+    expect(copiesLeft()[0]).toMatch(new RegExp(`^botto-file-${process.pid}-`, "u"));
     expect(statSync(dirname(shared!)).mode & 0o777).toBe(0o700);
   });
 

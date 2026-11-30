@@ -27,6 +27,9 @@ class ScriptedEngine {
   shells: JsonObject[] = [];
   archivedShells: JsonObject[] = [];
   failNextArchiveRead = false;
+  providers: JsonObject[] = [];
+  configuredModel = "opus";
+  holdConfigReply: Promise<void> | undefined;
   manifest: string | undefined = `{"displayName":"Pip","mainThreadID":"main"}`;
   /** Thread projections by thread ID; an empty one otherwise. */
   readonly projections = new Map<string, JsonObject>();
@@ -117,8 +120,16 @@ class ScriptedEngine {
     const success = (value: unknown) => socket.push({ _tag: "Exit", requestId: id, exit: { _tag: "Success", value } });
     const chunk = (...values: unknown[]) => socket.push({ _tag: "Chunk", requestId: id, values });
     switch (frame["tag"]) {
-      case "server.getConfig":
-        return success({ environment: { environmentId }, settings: { defaultModelSelection: { instanceId: "claudeAgent", model: "opus" } }, providers: [] });
+      case "server.getConfig": {
+        const config = { environment: { environmentId }, settings: { defaultModelSelection: { instanceId: "claudeAgent", model: this.configuredModel } }, providers: this.providers };
+        if (this.holdConfigReply) {
+          void this.holdConfigReply.then(() => success(config));
+          return;
+        }
+        return success(config);
+      }
+      case "server.refreshProviders":
+        return success({ providers: this.providers });
       case "orchestration.subscribeShell":
         return chunk(
           { kind: "snapshot", snapshot: { projects: [{ id: projectId, workspaceRoot: workspace }], threads: this.shells, archivedThreads: [] } },
@@ -300,6 +311,137 @@ describe("the engine service", () => {
     });
     expect(await released.updateStatus()).toEqual({ version: "0.4.0", canCheck: true });
     expect(await released.checkForUpdates()).toEqual({ state: "downloading", version: "0.5.0" });
+  });
+
+  test("a delayed model read keeps the providers found by a more recent check", async () => {
+    const engine = new ScriptedEngine();
+    const { service } = await connected(engine);
+    const requested = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    engine.holdConfigReply = release.promise;
+    engine.onRequest = (tag) => {
+      if (tag === "server.getConfig") requested.resolve();
+    };
+    try {
+      const models = service.listModels();
+      await requested.promise;
+      engine.providers = [{
+        instanceId: "claude",
+        driver: "claudeAgent",
+        enabled: true,
+        installed: true,
+        auth: { status: "authenticated" },
+        models: [{ slug: "opus", name: "Claude Opus" }],
+      }];
+      await expect(service.checkProviders()).resolves.toEqual([{ id: "claude", driver: "claudeAgent", state: "ready" }]);
+      release.resolve();
+      await expect(models).resolves.toEqual([expect.objectContaining({ modelId: "opus", label: "Claude Opus" })]);
+    } finally {
+      release.resolve();
+      await service.disconnect();
+    }
+  });
+
+  test("a late model read cannot replace settings from a newer configuration read", async () => {
+    const engine = new ScriptedEngine();
+    const { service } = await connected(engine);
+    const requested = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    engine.holdConfigReply = release.promise;
+    engine.onRequest = (tag) => {
+      if (tag === "server.getConfig") requested.resolve();
+    };
+    try {
+      const older = service.listModels();
+      await requested.promise;
+      engine.holdConfigReply = undefined;
+      engine.configuredModel = "sonnet";
+      await service.listModels();
+      release.resolve();
+      await older;
+      const space = await service.createSpace({ title: "New notes" });
+      expect(space.model).toEqual({ providerInstanceId: "claudeAgent", model: "sonnet" });
+    } finally {
+      release.resolve();
+      await service.disconnect();
+    }
+  });
+
+  test("overlapping model reads that finish in order use the newer provider list", async () => {
+    const engine = new ScriptedEngine();
+    const { service } = await connected(engine);
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    const requested = Promise.withResolvers<void>();
+    engine.holdConfigReply = first.promise;
+    engine.onRequest = (tag) => {
+      if (tag === "server.getConfig") requested.resolve();
+    };
+    try {
+      const older = service.listModels();
+      await requested.promise;
+      engine.holdConfigReply = second.promise;
+      engine.providers = [{
+        instanceId: "claude", driver: "claudeAgent", enabled: true, installed: true,
+        auth: { status: "authenticated" }, models: [{ slug: "sonnet", name: "Claude Sonnet" }],
+      }];
+      const newer = service.listModels();
+      first.resolve();
+      await expect(older).resolves.toEqual([]);
+      second.resolve();
+      await expect(newer).resolves.toEqual([expect.objectContaining({ modelId: "sonnet" })]);
+    } finally {
+      first.resolve();
+      second.resolve();
+      await service.disconnect();
+    }
+  });
+
+  test("an automatic visit sends the rendered watermark and refuses a retired opening", async () => {
+    const engine = new ScriptedEngine();
+    const shown = "2026-11-24T12:01:00.000Z";
+    const newer = "2026-11-24T12:02:00.000Z";
+    engine.projections.set("lisbon", { thread: { id: "lisbon", createdAt: shown } });
+    const { service } = await connected(engine, [5]);
+    try {
+      const opened = await service.selectSpace("lisbon");
+      const { socket, id } = engine.request("orchestration.subscribeThread", "lisbon");
+      socket.push({ _tag: "Chunk", requestId: id, values: [{
+        kind: "event",
+        sequence: 2,
+        event: { threadId: "lisbon", type: "turn-item.updated", payload: {
+          id: "later", type: "assistant_message", text: "New reply", ordinal: 1, updatedAt: newer,
+        } },
+      }] });
+      await waitFor(async () => expect((await service.snapshot()).conversation?.messages.at(-1)?.text).toBe("New reply"));
+
+      expect(opened?.visitMark).toBe(shown);
+      expect((await service.snapshot()).conversation?.visitMark).toBe(newer);
+      const visit = { spaceId: "lisbon", selection: opened!.selection, through: shown };
+      await service.markSpaceReadThrough(visit);
+      expect(engine.commands.at(-1)).toMatchObject({ type: "thread.visit", threadId: "lisbon", visitedAt: shown });
+      expect(engine.commands.at(-1)).not.toHaveProperty("opened");
+      const visited = engine.commands.length;
+      await expect(service.markSpaceReadThrough({ ...visit, through: "2026-11-24T12:03:00.000Z" })).rejects.toMatchObject({ code: "invalid" });
+      expect(engine.commands).toHaveLength(visited);
+      const reopened = await service.selectSpace("lisbon");
+      const before = engine.commands.length;
+      await expect(service.markSpaceReadThrough(visit)).rejects.toMatchObject({ code: "invalid" });
+      expect(engine.commands).toHaveLength(before);
+
+      engine.sockets.at(-1)!.drop();
+      await waitFor(async () => {
+        const snapshot = await service.snapshot();
+        expect(snapshot.connection.state).toBe("connected");
+        expect(snapshot.conversation).toMatchObject({ spaceId: "lisbon" });
+        expect(snapshot.conversation?.selection).not.toBe(reopened?.selection);
+      });
+      const reconnected = engine.commands.length;
+      await expect(service.markSpaceReadThrough({ ...visit, selection: reopened!.selection })).rejects.toMatchObject({ code: "invalid" });
+      expect(engine.commands).toHaveLength(reconnected);
+    } finally {
+      await service.disconnect();
+    }
   });
 
   test("forwards activity from an unopened Space on the current connection", async () => {
@@ -873,6 +1015,25 @@ describe("the engine service", () => {
     expect(snapshot.spaces.find((space) => space.id === "lisbon")?.isArchived).toBe(true);
     expect(snapshot.conversation?.spaceId).toBe("lisbon");
     await service.disconnect();
+  });
+
+  test("refreshing the archive retires an open Space the archive no longer lists", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip"), engine.shell("taxes", "Tax documents")];
+    engine.archivedShells = [engine.shell("lisbon", "Lisbon trip", { archivedAt: "2026-11-25T12:00:00Z" })];
+    const { service } = await connected(engine);
+    try {
+      const open = await service.selectSpace("lisbon");
+      engine.archivedShells = [engine.shell("taxes", "Tax documents", { archivedAt: "2026-11-26T12:00:00Z" })];
+      // Archiving another Space refreshes the directory before Lisbon's removal event arrives.
+      await service.setSpaceArchived("taxes", true);
+      const snapshot = await service.snapshot();
+      expect(snapshot.spaces.map((space) => space.id)).not.toContain("lisbon");
+      expect(snapshot.conversation).toBeUndefined();
+      await expect(service.send({ spaceId: "lisbon", selection: open!.selection, text: "hello", attachments: [] })).rejects.toBeDefined();
+    } finally {
+      await service.disconnect();
+    }
   });
 
   describe("while a reconnect saves its pairing", () => {

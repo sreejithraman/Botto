@@ -215,6 +215,8 @@ export interface Conversation {
    * one they were taken on, and the host refuses an older one with `invalid`.
    */
   readonly selection: string;
+  /** Engine time of the newest change shown by this conversation. */
+  readonly visitMark?: IsoDate;
   readonly messages: readonly Message[];
   readonly hasEarlierMessages: boolean;
   readonly pendingRequests: readonly PendingRequest[];

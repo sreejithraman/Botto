@@ -5,6 +5,7 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 
 import type { RunFailure } from "../../src/contract/model.ts";
+import type { FakeBottoService } from "../../src/fake/fakeService.ts";
 import { expect, test, withFake } from "./fixtures.ts";
 
 async function shoot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
@@ -175,6 +176,65 @@ test.describe("while nothing on this Mac can answer", () => {
     await page.keyboard.press("Enter");
     await expect(sheet).toBeHidden();
     await expect(lisbon.getByRole("button", { name: "Model: Claude Opus" })).toBeVisible();
+  });
+
+  test("the Space's model list waits for the first provider check after reconnecting", async ({ app, page }) => {
+    await openFromHome(page, "Lisbon trip");
+    await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
+    const reconnect = page.getByRole("button", { name: "Reconnect" });
+    await expect(reconnect).toBeVisible();
+    const initialCheck = await app.evaluateHandle(() => {
+      const fake = (globalThis as typeof globalThis & { bottoFake: FakeBottoService }).bottoFake;
+      const check = fake.checkProviders;
+      const started = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      fake.checkProviders = async () => {
+        fake.checkProviders = check;
+        started.resolve();
+        await resume.promise;
+        fake.setProviders([{ id: "claude", driver: "claudeAgent", state: "ready" }]);
+        fake.setModels([{ id: "claude:opus", providerInstanceId: "claude", providerName: "Claude", modelId: "claude-opus", label: "Claude Opus" }]);
+        return check();
+      };
+      return { started: started.promise, release: resume.resolve };
+    });
+    await reconnect.click();
+    await expect(reconnect).toBeHidden();
+    await initialCheck.evaluate((check) => check.started);
+    await initialCheck.evaluate((check) => check.release());
+    await expect(room(page, "Lisbon trip").getByRole("button", { name: "Model: Claude Opus" })).toBeVisible();
+  });
+
+  test("a provider that becomes ready after the first check fails brings its models", async ({ app, page }) => {
+    await openFromHome(page, "Lisbon trip");
+    const model = room(page, "Lisbon trip").getByRole("button", { name: /^Model: /u });
+    await expect(model).toHaveCount(0);
+    await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
+    const reconnect = page.getByRole("button", { name: "Reconnect" });
+    await expect(reconnect).toBeVisible();
+
+    // The renderer loads models only after its initial provider check settles.
+    const firstModelRead = await app.evaluateHandle(() => {
+      const fake = (globalThis as typeof globalThis & { bottoFake: FakeBottoService }).bottoFake;
+      fake.failNext("checkProviders", { code: "failed", message: "The provider check didn’t answer." });
+      const models = fake.listModels;
+      const loaded = Promise.withResolvers<void>();
+      fake.listModels = () => {
+        fake.listModels = models;
+        return models().finally(loaded.resolve);
+      };
+      return { done: loaded.promise };
+    });
+    await reconnect.click();
+    await expect(reconnect).toBeHidden();
+    await firstModelRead.evaluate((read) => read.done);
+
+    await withFake(app, (fake) => {
+      fake.setProviders([{ id: "claude", driver: "claudeAgent", state: "ready" }]);
+      fake.setModels([{ id: "claude:opus", providerInstanceId: "claude", providerName: "Claude", modelId: "claude-opus", label: "Claude Opus" }]);
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(model).toHaveAccessibleName("Model: Claude Opus");
   });
 
   test("a failure that isn't about the provider keeps the line above, with its own words", async ({ app, page }) => {

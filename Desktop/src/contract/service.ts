@@ -139,6 +139,8 @@ export interface BottoService {
 
   // Conversation
 
+  /** Marks a shown conversation read through its watermark, if its opening is still current. */
+  markSpaceReadThrough(input: { readonly spaceId: string; readonly selection: string; readonly through: string }): Promise<void>;
   /** Sends a message with already uploaded attachments. */
   send(input: {
     readonly spaceId: string;
@@ -360,6 +362,7 @@ export const bottoServiceMethods = Object.keys({
   setSpacePinned: true,
   setSpaceArchived: true,
   markSpaceRead: true,
+  markSpaceReadThrough: true,
   setSpaceModel: true,
   send: true,
   stop: true,

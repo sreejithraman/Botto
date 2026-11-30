@@ -26,6 +26,29 @@ async function open(page: Page, title: string) {
 const sends = (app: ElectronApplication) =>
   withFake(app, (fake) => fake.mutationLog().filter((call) => call.method === "send").map((call) => call.args[0]));
 
+const readVisits = (app: ElectronApplication) => withFake(app, (fake) =>
+  fake.mutationLog().filter((call) => call.method === "markSpaceReadThrough" || call.method === "markSpaceRead").length,
+);
+
+async function afterConversationPaint(page: Page): Promise<void> {
+  // Give the read effect a paint and its IPC a round trip before counting calls.
+  const replied = await page.evaluate(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    return (await window.botto.call("snapshot", [])).ok;
+  });
+  expect(replied).toBe(true);
+}
+
+// Playwright can keep a hidden or unfocused Electron window reporting active. Deliver Chromium's state changes.
+async function windowState(page: Page, visible: boolean, focused: boolean): Promise<void> {
+  await page.evaluate(({ visible, focused }) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visible ? "visible" : "hidden" });
+    Object.defineProperty(document, "hasFocus", { configurable: true, value: () => focused });
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event(focused ? "focus" : "blur"));
+  }, { visible, focused });
+}
+
 test("a lost acknowledgment asks the person to check, and nothing sends it again", async ({ app, page }, testInfo) => {
   const room = await open(page, "Lisbon trip");
   const field = room.getByRole("textbox", { name: "Message Pip" });
@@ -154,6 +177,39 @@ test.describe("while Pip works", () => {
     await expect(queued).toHaveCount(1);
     await expect(queued).toBeVisible();
     await expect(stop).toBeVisible();
+  });
+
+  test("a reply stays unread while a turn works and if focus leaves as it stops", async ({ app, page }) => {
+    const room = await open(page, "Lisbon trip");
+    const messages = room.getByRole("list", { name: "Messages" });
+    const field = room.getByRole("textbox", { name: "Message Pip" });
+    const stop = room.getByRole("button", { name: "Stop" });
+    await windowState(page, true, true);
+    await field.fill("Find a train.");
+    await field.press("Enter");
+    await expect(stop).toBeVisible();
+
+    const before = await readVisits(app);
+    const reply = "The train leaves from platform seven.";
+    await withFake(app, (fake, text: string) => fake.receiveReply("thread-lisbon", text), reply);
+    await expect(messages).toContainText(reply);
+    await afterConversationPaint(page);
+    expect(await readVisits(app)).toBe(before);
+
+    // Report focus loss when the stopped turn reaches the DOM, before the read effect sends.
+    await room.evaluate((main) => {
+      Object.defineProperty(document, "hasFocus", {
+        configurable: true,
+        value: () => main.querySelector('button[aria-label="Stop"]') !== null,
+      });
+    });
+    await stop.click();
+    await expect(stop).toBeHidden();
+    await afterConversationPaint(page);
+    expect(await readVisits(app)).toBe(before);
+
+    await windowState(page, true, true);
+    await expect.poll(() => readVisits(app)).toBe(before + 1);
   });
 });
 
@@ -587,4 +643,121 @@ test("while an archived Space is off the list, Unarchive sends nothing", async (
   await page.keyboard.press("Enter");
   await expect(room.getByRole("textbox", { name: "Message Pip" })).toBeFocused();
   expect(await archiving()).toHaveLength(1);
+});
+
+test("new replies are read in the focused visible Space and stay unread elsewhere", async ({ app, page }, testInfo) => {
+  const room = await open(page, "Lisbon trip");
+  const unread = (id: string) => withFake(app, async (fake, spaceId: string) => (await fake.snapshot()).spaces.find((space) => space.id === spaceId)?.isUnread, id);
+  const messages = room.getByRole("list", { name: "Messages" });
+  await windowState(page, true, true);
+  await withFake(app, (fake) => {
+    fake.receiveReply("thread-lisbon", "The Alfama tour has room on Friday.");
+    fake.receiveReply("thread-taxes", "One more receipt came in.");
+  });
+  await expect(messages).toContainText("The Alfama tour has room on Friday.");
+  await expect.poll(() => unread("thread-lisbon")).toBe(false);
+  expect(await unread("thread-taxes")).toBe(true);
+  await shootBoth(page, testInfo, "unread-open-space-read");
+
+  for (const [visible, focused, reply] of [
+    [true, false, "Trams run late on Saturdays."],
+    [false, true, "The museum also opens on Sundays."],
+  ] as const) {
+    const before = await readVisits(app);
+    await windowState(page, visible, focused);
+    await withFake(app, (fake, text: string) => fake.receiveReply("thread-lisbon", text), reply);
+    await expect(messages).toContainText(reply);
+    await afterConversationPaint(page);
+    expect(await unread("thread-lisbon")).toBe(true);
+    expect(await readVisits(app)).toBe(before);
+
+    await windowState(page, true, true);
+    await expect.poll(() => unread("thread-lisbon")).toBe(false);
+    expect(await readVisits(app)).toBe(before + 1);
+  }
+
+  // After leaving, news is news again.
+  await page.getByRole("navigation", { name: "Places" }).getByRole("button", { name: "Home" }).click();
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  await withFake(app, (fake) => fake.receiveReply("thread-lisbon", "The hotel confirmed."));
+  await expect(page.getByRole("main", { name: "Home" }).getByRole("button", { name: "Lisbon trip, unread" }).first()).toBeVisible();
+  expect(await unread("thread-lisbon")).toBe(true);
+  await shootBoth(page, testInfo, "unread-after-leaving");
+});
+
+test("new replies stay unread while a modal or a hidden main covers the Space", async ({ app, page }) => {
+  const room = await open(page, "Lisbon trip");
+  await windowState(page, true, true);
+  const before = await readVisits(app);
+  const dialog = await page.evaluateHandle(() => {
+    const dialog = document.createElement("dialog");
+    document.body.append(dialog);
+    dialog.showModal();
+    return dialog;
+  });
+  const reply = "The museum opens at nine.";
+  await withFake(app, (fake, text: string) => fake.receiveReply("thread-lisbon", text), reply);
+  await expect(room.getByText(reply, { exact: true })).toBeVisible();
+  await afterConversationPaint(page);
+  expect(await readVisits(app)).toBe(before);
+  await dialog.evaluate((modal) => modal.close());
+  await expect.poll(() => readVisits(app)).toBe(before + 1);
+
+  await room.evaluate((main) => { (main as HTMLElement).hidden = true; });
+  const hiddenReply = "Tickets are half price on Sunday.";
+  await withFake(app, (fake, text: string) => fake.receiveReply("thread-lisbon", text), hiddenReply);
+  await expect(page.getByText(hiddenReply, { exact: true })).toHaveCount(1);
+  await afterConversationPaint(page);
+  expect(await readVisits(app)).toBe(before + 1);
+});
+
+/** Dispatches drag events carrying one file, as the system does while a file is dragged over the window. */
+async function fileDrag(page: Page) {
+  const transfer = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(["Receipt\n"], "receipt.txt", { type: "text/plain" }));
+    return data;
+  });
+  return async (target: Locator, ...types: string[]) => {
+    for (const type of types) await target.dispatchEvent(type, { dataTransfer: transfer });
+  };
+}
+
+test("a drop highlight goes when the Space is archived mid-drag, until a fresh drag", async ({ app, page }, testInfo) => {
+  const room = await open(page, "Tax documents");
+  const composer = room.locator(".room__composer");
+  const drag = await fileDrag(page);
+
+  // Archived from elsewhere mid-drag: the composer goes, and comes back unarchived without the highlight.
+  await drag(composer, "dragenter", "dragover");
+  await expect(composer).toHaveClass(/is-dropping/u);
+  await withFake(app, (fake) => fake.setSpaceArchived("thread-taxes", true));
+  await expect(room.getByText("This Space is archived.")).toBeVisible();
+  await withFake(app, (fake) => fake.setSpaceArchived("thread-taxes", false));
+  await expect(composer).toBeVisible();
+  await expect(composer).not.toHaveClass(/is-dropping/u);
+  await shootBoth(page, testInfo, "drop-after-archive");
+  // Only a fresh drag lights it again.
+  await drag(composer, "dragenter", "dragover");
+  await expect(composer).toHaveClass(/is-dropping/u);
+  await drag(room.locator(".room"), "dragleave");
+  await expect(composer).not.toHaveClass(/is-dropping/u);
+});
+
+test("a drop highlight goes when a room not following along is held mid-drag", async ({ app, page }) => {
+  const room = await open(page, "Tax documents");
+  const composer = room.locator(".room__composer");
+  const drag = await fileDrag(page);
+  // Not following along, a drag still lights it; held off the list mid-drag, it goes.
+  await withFake(app, (fake) => fake.selectSpace(null));
+  await expect(room.getByRole("button", { name: "Open again" })).toBeVisible();
+  await drag(composer, "dragenter", "dragover");
+  await expect(composer).toHaveClass(/is-dropping/u);
+  await withFake(app, (fake) => fake.setSpaceAway("thread-taxes", true));
+  await expect(page.locator(".room[inert]")).toBeVisible();
+  await expect(page.locator(".room__composer")).not.toHaveClass(/is-dropping/u);
+  await withFake(app, (fake) => fake.setSpaceAway("thread-taxes", false));
+  await expect.poll(async () => (await withFake(app, (fake) => fake.snapshot())).selectedSpaceId).toBe("thread-taxes");
+  await expect(page.locator(".room:not([inert])")).toBeVisible();
+  await expect(page.locator(".room__composer")).not.toHaveClass(/is-dropping/u);
 });

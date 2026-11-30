@@ -23,6 +23,8 @@ export interface Providers {
   /** The last check's answer for this connection; undefined before one has answered, or while disconnected. */
   readonly providers: readonly ProviderStatus[] | undefined;
   readonly checking: boolean;
+  /** Model lists can load after the first provider check on this connection has settled. */
+  readonly canReadModels: boolean;
   /** Why the last check didn't answer, in the host's words. */
   readonly problem: string | undefined;
   /** Looks again, or joins the look already running. Resolves with what it found, or undefined when it couldn't look. */
@@ -41,6 +43,7 @@ const anyReady = (providers: readonly ProviderStatus[] | undefined) => providers
 export function useProviders(service: BottoService, connected: boolean, host: ProviderHost): Providers {
   const [providers, setProviders] = useState<readonly ProviderStatus[]>();
   const [checking, setChecking] = useState(false);
+  const [checked, setChecked] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [becameReady, setBecameReady] = useState(0);
   // What the last check on this connection found, read when the next answers.
@@ -82,6 +85,7 @@ export function useProviders(service: BottoService, connected: boolean, host: Pr
         if (running.current !== look) return;
         running.current = undefined;
         setChecking(false);
+        setChecked(true);
       });
     running.current = look;
     return look;
@@ -93,6 +97,7 @@ export function useProviders(service: BottoService, connected: boolean, host: Pr
     // A look from the last connection answers for nobody, so this one starts its own.
     running.current = undefined;
     setChecking(false);
+    setChecked(false);
     latest.current = undefined;
     setProviders(undefined);
     setProblem(undefined);
@@ -110,7 +115,7 @@ export function useProviders(service: BottoService, connected: boolean, host: Pr
 
   // Until the effect above clears it, the last connection's answer would still show for a render
   // after the connection drops; nothing may read it as this connection's.
-  return { providers: connected ? providers : undefined, checking, problem, check, becameReady, host };
+  return { providers: connected ? providers : undefined, checking, canReadModels: connected && checked, problem, check, becameReady, host };
 }
 
 const ProvidersContext = createContext<Providers | undefined>(undefined);

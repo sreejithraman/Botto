@@ -758,6 +758,16 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   // Conversation
 
+  async markSpaceReadThrough(input: { readonly spaceId: string; readonly selection: string; readonly through: string }): Promise<void> {
+    this.begin("markSpaceReadThrough");
+    const { spaceId, selection, through } = input;
+    this.requireSelection(spaceId, selection);
+    const mark = typeof through === "string" ? Date.parse(through) : NaN;
+    const latest = Date.parse(this.openConversation()?.visitMark ?? "");
+    if (!(mark <= latest)) throw invalid("That read position is outside the conversation.");
+    if (mark === latest) this.updateSpace(spaceId, { isUnread: false });
+  }
+
   async send(input: {
     readonly spaceId: string;
     readonly selection: string;
@@ -1325,7 +1335,9 @@ export class FakeBottoService implements BottoService, FakeControls {
   /** The open Space's conversation, as this opening shows it. */
   private openConversation(): Conversation | undefined {
     const conversation = this.selectedSpaceId === undefined ? undefined : this.conversations.get(this.selectedSpaceId);
-    return conversation && { ...conversation, selection: this.selection };
+    if (!conversation) return undefined;
+    const visitMark = conversation.messages.at(-1)?.timestamp;
+    return { ...conversation, selection: this.selection, ...(visitMark === undefined ? {} : { visitMark }) };
   }
 
   private conversation(spaceId: string): StoredConversation {

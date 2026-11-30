@@ -228,6 +228,9 @@ class Session {
   readonly previews = new Map<string, string>();
   readonly uploads = new Map<string, { readonly attachment: Attachment; readonly wire: WireAttachment; readonly selection: Selection }>();
   archiveSequence: number | undefined;
+  configRead = 0;
+  appliedConfigRead = 0;
+  providerCheckVersion = 0;
   lookRevision = 0;
   attemptedLookMigration = false;
   look: BotLook | undefined;
@@ -578,7 +581,7 @@ export class EngineBottoService implements BottoService {
     const conversation = this.conversationOf(selection);
     this.sync();
     // Opening counts as a visit, by the host's clock, through what was shown.
-    void this.visit(session, spaceId, selection.projection?.visitMark(), true).catch(() => {});
+    void this.visit(session, spaceId, conversation?.visitMark, true).catch(() => {});
     return conversation;
   }
 
@@ -630,6 +633,15 @@ export class EngineBottoService implements BottoService {
   }
 
   // Conversation
+
+  async markSpaceReadThrough(input: { readonly spaceId: string; readonly selection: string; readonly through: string }): Promise<void> {
+    const { spaceId, selection, through } = input;
+    const { session, selection: open } = this.requireOpening(spaceId, selection);
+    const mark = typeof through === "string" ? Date.parse(through) : NaN;
+    const latest = Date.parse(open.projection?.visitMark() ?? "");
+    if (!(mark <= latest)) throw failure("invalid", "That read position is outside the conversation.");
+    await this.visit(session, spaceId, through, false);
+  }
 
   /** A conversation action from the UI: it must name the current opening, so one taken on an earlier opening is refused (W3-F11). */
   private requireOpening(spaceId: string, token: unknown): { session: Session; selection: Selection } {
@@ -792,8 +804,14 @@ export class EngineBottoService implements BottoService {
 
   async listModels(): Promise<readonly ModelOption[]> {
     const session = this.requireSession();
-    const config = await this.call(session, "server.getConfig", {});
-    session.config = config as unknown as JsonObject;
+    const read = ++session.configRead;
+    const checked = session.providerCheckVersion;
+    const config = (await this.call(session, "server.getConfig", {})) as unknown as JsonObject;
+    if (read > session.appliedConfigRead) {
+      session.appliedConfigRead = read;
+      // A provider check can finish while this read is out. Keep its newer provider list.
+      session.config = session.providerCheckVersion === checked ? config : { ...config, providers: session.config["providers"] };
+    }
     if (!this.currentMain(session)) await this.ensureMain(session).catch(() => {});
     this.checkSession(session);
     this.syncWorkflowActivity();
@@ -803,6 +821,7 @@ export class EngineBottoService implements BottoService {
   async checkProviders(): Promise<readonly ProviderStatus[]> {
     const session = this.requireSession();
     const { providers } = await this.call(session, "server.refreshProviders", {});
+    session.providerCheckVersion += 1;
     session.config = { ...session.config, providers };
     return providerStatuses(providers);
   }
@@ -1267,10 +1286,7 @@ export class EngineBottoService implements BottoService {
         .catch(() => {})
         .finally(() => (session.manifestRefresh = false));
     }
-    const open = session.selection;
-    // ADR 0015: a Space missing from the directory loses its live access, while connecting too.
-    // It stays wanted, so it reopens if it comes back by the next connection.
-    if (open && !this.listed(session, open.spaceId)) this.retire(session, open, { keep: true });
+    this.retireUnlistedSpace(session);
     if (session.ready) {
       if (session.activity) this.options.notifications?.onSpaceActivity(session.activity);
       this.sync();
@@ -1286,7 +1302,15 @@ export class EngineBottoService implements BottoService {
     if (sequence < (session.archiveSequence ?? 0)) return;
     session.archiveSequence = sequence;
     index(session, session.archived, snapshot["threads"]);
+    this.retireUnlistedSpace(session);
     if (session.ready) this.sync();
+  }
+
+  private retireUnlistedSpace(session: Session): void {
+    const open = session.selection;
+    // ADR 0015: a Space missing from the directory loses live access, including while connecting.
+    // It stays wanted, so it reopens if the next connection lists it again.
+    if (open && !this.listed(session, open.spaceId)) this.retire(session, open, { keep: true });
   }
 
   // The Main Space
@@ -1549,7 +1573,13 @@ export class EngineBottoService implements BottoService {
 
   private conversationOf(selection: Selection | undefined): Conversation | null {
     if (!selection?.projection) return null;
-    return { ...selection.projection.conversation(), spaceId: selection.spaceId, selection: selection.token };
+    const visitMark = selection.projection.visitMark();
+    return {
+      ...selection.projection.conversation(),
+      spaceId: selection.spaceId,
+      selection: selection.token,
+      ...(visitMark === undefined ? {} : { visitMark }),
+    };
   }
 
   // Commands

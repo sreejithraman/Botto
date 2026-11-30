@@ -4,7 +4,7 @@
  * Space's model. A send whose acknowledgment is lost is never sent again on
  * its own (ADR 0005): the person checks, or sends it again themselves.
  */
-import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { Conversation, Message, RunFailure, Space } from "../../../../contract/model.ts";
 import { BottoServiceError } from "../../../../contract/service.ts";
@@ -50,7 +50,7 @@ export const spaceRoute: ScreenRoute = {
 };
 
 function SpaceScreen(props: { readonly spaceId: string }): ReactNode {
-  const { snapshot, look, botName, go, opening } = useShell();
+  const { snapshot, look, go, opening } = useShell();
   const listed = snapshot.spaces.find((candidate) => candidate.id === props.spaceId);
   // A Space can leave the list for a moment while T3 moves it, as when it leaves the archive before it
   // shows as active. The last one seen stays a moment longer; only a Space that stays away is gone.
@@ -88,7 +88,7 @@ function SpaceScreen(props: { readonly spaceId: string }): ReactNode {
   if (live) lastSeen.current = live;
   // A Space off the list can't open; until the hold ends, that isn't a failure to show.
   const failure = holding ? undefined : opening.failure;
-  const conversation = live ?? (failure ? undefined : lastSeen.current);
+  const conversation = live ?? (connected && failure ? undefined : lastSeen.current);
 
   if (!space) {
     return (
@@ -97,27 +97,30 @@ function SpaceScreen(props: { readonly spaceId: string }): ReactNode {
       </EmptyState>
     );
   }
-  if (!conversation) {
-    if (failure) {
-      const offline = snapshot.connection.state !== "connected";
-      return (
-        <ErrorState
-          look={look}
-          title={`${spaceTitle(space)} didn’t open`}
-          actions={
-            <Button variant="primary" onClick={opening.retry} disabled={offline}>
-              Try again
-            </Button>
-          }
-        >
-          <p>{failure}</p>
-          {offline && <p>It can open again once {botName} is connected.</p>}
-        </ErrorState>
-      );
-    }
-    return <LoadingState label={`Opening ${spaceTitle(space)}…`} fill />;
+  if (conversation) {
+    return <Room space={space} conversation={conversation} live={conversation === live && !missing} held={missing} />;
   }
-  return <Room space={space} conversation={conversation} live={conversation === live && !missing} held={missing} />;
+  if (failure) return <SpaceOpenError title={spaceTitle(space)} message={failure} />;
+  return <LoadingState label={`Opening ${spaceTitle(space)}…`} fill />;
+}
+
+function SpaceOpenError({ title, message }: { readonly title: string; readonly message: string }): ReactNode {
+  const { snapshot, look, botName, opening } = useShell();
+  const offline = snapshot.connection.state !== "connected";
+  return (
+    <ErrorState
+      look={look}
+      title={`${title} didn’t open`}
+      actions={
+        <Button variant="primary" onClick={opening.retry} disabled={offline}>
+          Try again
+        </Button>
+      }
+    >
+      <p>{message}</p>
+      {offline && <p>It can open again once {botName} is connected.</p>}
+    </ErrorState>
+  );
 }
 
 function Room(props: {
@@ -129,12 +132,16 @@ function Room(props: {
 }): ReactNode {
   const { space, conversation, live: isLive, held } = props;
   const { service, look, botName, activity, snapshot, opening } = useShell();
-  const composer = useComposer(space, conversation, isLive);
+  const archived = space.isArchived;
+  // An archived Space takes no files until it's unarchived, and a held one none at all.
+  const takesDrops = !archived && !held;
+  const composer = useComposer(space, conversation, isLive, takesDrops);
+  const room = useRef<HTMLDivElement>(null);
+  useSeenWhileShown(room, space.isUnread, conversation, isLive);
   const connected = snapshot.connection.state === "connected";
   // Connected but still showing the last-seen conversation: normally a moment while it reopens.
   // If it lasts, the Space stopped following along, and the person can open it again.
   const [stalled, setStalled] = useState(false);
-  const archived = space.isArchived;
   // Once Unarchive goes through, the composer takes the bar's place and keyboard focus moves to it.
   const unarchiving = useRef(false);
   useEffect(() => {
@@ -159,7 +166,6 @@ function Room(props: {
     const timer = setTimeout(() => setStalled(true), 2000);
     return () => clearTimeout(timer);
   }, [connected, isLive, held]);
-  const room = useRef<HTMLDivElement>(null);
   // A held room can't be used, so a sheet open in it would trap the whole window; close it, as the shell does.
   useEffect(() => {
     if (held) room.current?.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach((dialog) => dialog.close());
@@ -218,10 +224,9 @@ function Room(props: {
       className="room"
       // Shown as last seen while it's off the list: readable, but nothing in it can be used or sent.
       inert={held}
-      // An archived Space takes no files until it's unarchived, and a held one none at all.
-      {...(archived || held
-        ? {}
-        : { onDragEnter: composer.drag.enter, onDragOver: composer.drag.over, onDragLeave: composer.drag.leave, onDrop: composer.drag.drop })}
+      {...(takesDrops
+        ? { onDragEnter: composer.drag.enter, onDragOver: composer.drag.over, onDragLeave: composer.drag.leave, onDrop: composer.drag.drop }
+        : {})}
     >
       <div className="room__column">
         {/* A failure that already points to the guide says it where it happened. */}
@@ -348,6 +353,36 @@ function Room(props: {
       <ProviderSheet open={guideOpen} onClose={closeGuide} />
     </div>
   );
+}
+
+/** Like iPhone, mark settled news read through the conversation actually shown. */
+function useSeenWhileShown(room: RefObject<HTMLDivElement | null>, unread: boolean, conversation: Conversation, live: boolean): void {
+  const { service } = useShell();
+  const active = useSyncExternalStore(onReadingWindowChange, readingWindowIsActive);
+  const { spaceId, selection, visitMark, isWorking } = conversation;
+  useEffect(() => {
+    if (!live || isWorking || !unread || visitMark === undefined || room.current?.closest("main[hidden]")) return;
+    // Window focus can change after React renders this conversation.
+    if (!readingWindowIsActive()) return;
+    void service.markSpaceReadThrough({ spaceId, selection, through: visitMark }).catch(() => {});
+  }, [service, room, live, active, isWorking, unread, spaceId, selection, visitMark]);
+}
+
+function readingWindowIsActive(): boolean {
+  return document.visibilityState === "visible" && document.hasFocus() && !document.querySelector("dialog[open]:modal");
+}
+
+function onReadingWindowChange(changed: () => void): () => void {
+  document.addEventListener("visibilitychange", changed);
+  document.addEventListener("close", changed, true);
+  window.addEventListener("focus", changed, true);
+  window.addEventListener("blur", changed, true);
+  return () => {
+    document.removeEventListener("visibilitychange", changed);
+    document.removeEventListener("close", changed, true);
+    window.removeEventListener("focus", changed, true);
+    window.removeEventListener("blur", changed, true);
+  };
 }
 
 /** In place of the composer: the Space is archived, and Unarchive brings it back here. */
