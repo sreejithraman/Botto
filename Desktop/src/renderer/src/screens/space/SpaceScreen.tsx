@@ -18,6 +18,7 @@ import {
   Tag,
   TurnFailureNotice,
   UncertainSendNotice,
+  useToast,
 } from "../../../../ui/components/index.ts";
 import { Icon } from "../../../../ui/icons.tsx";
 import { home, type ScreenRoute, spaceTitle, useShell } from "../../../../ui/shell/index.ts";
@@ -25,7 +26,7 @@ import { ReplyContent } from "../../slots/ReplyContent.tsx";
 import { guideForInstance } from "../first-run/rules.ts";
 import { ProviderBanner, ProviderGuidePanel, ProviderSheet, useProviderHelp } from "../providers/ProviderHelp.tsx";
 import { useWindowProviders } from "../providers/useProviders.tsx";
-import { failureWords } from "./failure.ts";
+import { failureWords, pointsToProviderHelp } from "./failure.ts";
 import { SpaceComposer, useComposer } from "./SpaceComposer.tsx";
 import { repeatedRequestIds } from "./sending.ts";
 import "./space.css";
@@ -115,6 +116,7 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
   const providerHelp = useProviderHelp();
   const [guideOpen, setGuideOpen] = useState(false);
   const closeGuide = useCallback(() => setGuideOpen(false), []);
+  const openGuide = useCallback(() => setGuideOpen(true), []);
   // The newest failure, with nothing said or sent after it, is the one the person acts on.
   const latestFailure = last?.role === "failure" && !conversation.isWorking && !composer.unconfirmed ? last : undefined;
   const replying = conversation.isWorking && last?.role === "assistant";
@@ -124,6 +126,19 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
     conversation.pendingRequests.length === 0 &&
     !composer.unconfirmed &&
     !conversation.isWorking;
+  // The guide filling an empty Space goes once a provider works: say so, and keep the keyboard in the room.
+  const toast = useToast();
+  const checked = useWindowProviders().providers !== undefined;
+  const guideFills = empty && providerHelp.shows;
+  const guideFilled = useRef(guideFills);
+  useEffect(() => {
+    // Not when the connection dropped: that hides the help too, but nothing was solved.
+    const solved = guideFilled.current && !guideFills && empty && checked;
+    guideFilled.current = guideFills;
+    if (!solved) return;
+    toast.show({ text: `${botName} can think now.` });
+    if (!document.activeElement || document.activeElement === document.body) composer.field.current?.focus();
+  }, [guideFills]);
 
   return (
     <div
@@ -136,7 +151,9 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
     >
       <div className="room__column">
         {/* A failure that already points to the guide says it where it happened. */}
-        {!empty && !(latestFailure && providerHelp.shows) && <ProviderBanner className="room__provider" />}
+        {!empty && !pointsToProviderHelp(latestFailure?.failure, providerHelp.shows) && (
+          <ProviderBanner className="room__provider" onShowGuide={openGuide} />
+        )}
         {conversation.hasEarlierMessages && <p className="room__earlier">Earlier messages aren’t shown here.</p>}
         {empty && providerHelp.shows ? (
           <ProviderGuidePanel />
@@ -152,7 +169,7 @@ function Room(props: { readonly space: Space; readonly conversation: Conversatio
                   key={`${message.id}-${index}`}
                   message={message}
                   latest={message === latestFailure}
-                  onShowGuide={() => setGuideOpen(true)}
+                  onShowGuide={openGuide}
                 />
               ) : (
                 <MessageView

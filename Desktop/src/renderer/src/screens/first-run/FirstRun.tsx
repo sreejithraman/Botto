@@ -16,6 +16,7 @@ import type { BottoService } from "../../../../contract/service.ts";
 import { BotSays, Button, TextField } from "../../../../ui/components/index.ts";
 import type { ShellState } from "../../../../ui/shell/index.ts";
 import { ProviderGuide } from "../providers/ProviderGuide.tsx";
+import { guideIntro } from "../providers/ProviderHelp.tsx";
 import type { Providers } from "../providers/useProviders.tsx";
 import { LookPicker, proposeLook, type ProposedLook, setupInput } from "./look.tsx";
 import { firstRunStep, type ProviderCard, providerCards, providersNeedingSetup, setupMessage } from "./rules.ts";
@@ -54,7 +55,12 @@ export function useFirstRun(options: {
   const providers = checks.providers ?? (unchecked ? [] : undefined);
 
   // Coming back from Terminal or a download page re-checks for the whole window (useProviders).
-  const step = state.loaded && !state.error ? firstRunStep({ bot, spaces, saving, saved, providers, notNow }) : undefined;
+  const next = state.loaded && !state.error ? firstRunStep({ bot, spaces, saving, saved, providers, notNow }) : undefined;
+  // Once first run hands the window over after setup, it stays over: a later check that finds no
+  // provider, after a reconnect say, is Home's and the Space's help to show, not first run's.
+  const [finished, setFinished] = useState(false);
+  if (saved && !saving && next === undefined && !finished) setFinished(true);
+  const step = finished ? undefined : next;
 
   if (!step || !bot) return undefined;
   const name = draft.name.trim() || bot.name;
@@ -180,9 +186,7 @@ function ProvidersStep(props: {
   return (
     <div className="first-run first-run--providers" ref={page} tabIndex={-1}>
       <BotSays look={look} activity={checks.checking ? "thinking" : "needsYou"} size="large" title={`${botName} needs a brain`}>
-        <p>
-          {botName} thinks with Claude or Codex, using your own account. Set up either one and {botName} wakes right up.
-        </p>
+        <p>{guideIntro(botName)}</p>
       </BotSays>
       <ProviderGuide
         cards={cards}

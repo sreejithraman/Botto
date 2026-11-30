@@ -27,13 +27,24 @@ export interface Providers {
   readonly problem: string | undefined;
   /** Looks again, or joins the look already running. Resolves with what it found, or undefined when it couldn't look. */
   readonly check: () => Promise<readonly ProviderStatus[] | undefined>;
+  /**
+   * Counts checks that found a working provider after none worked on this
+   * connection. Model lists load again when it changes, since a provider that
+   * just became ready brings its models (and, with them, the Main Space).
+   */
+  readonly becameReady: number;
   readonly host: ProviderHost;
 }
+
+const anyReady = (providers: readonly ProviderStatus[] | undefined) => providers?.some((provider) => provider.state === "ready") === true;
 
 export function useProviders(service: BottoService, connected: boolean, host: ProviderHost): Providers {
   const [providers, setProviders] = useState<readonly ProviderStatus[]>();
   const [checking, setChecking] = useState(false);
   const [problem, setProblem] = useState<string>();
+  const [becameReady, setBecameReady] = useState(0);
+  // What the last check on this connection found, read when the next answers.
+  const latest = useRef<readonly ProviderStatus[]>(undefined);
   // A second ask while a look runs shares that look's answer.
   const running = useRef<Promise<readonly ProviderStatus[] | undefined>>(undefined);
   // A check that answers after the connection it asked on has ended says nothing about the next one.
@@ -49,6 +60,13 @@ export function useProviders(service: BottoService, connected: boolean, host: Pr
       .then(
         (found) => {
           if (asked !== connection.current) return undefined;
+          // BottoMac's loadProviders: a provider that just became ready brings its models, and the
+          // engine's model read also restores the Main Space a bot without a model couldn't have.
+          if (latest.current !== undefined && !anyReady(latest.current) && anyReady(found)) {
+            setBecameReady((count) => count + 1);
+            void service.listModels().catch(() => {});
+          }
+          latest.current = found;
           setProviders(found);
           return found;
         },
@@ -72,6 +90,7 @@ export function useProviders(service: BottoService, connected: boolean, host: Pr
     // A look from the last connection answers for nobody, so this one starts its own.
     running.current = undefined;
     setChecking(false);
+    latest.current = undefined;
     setProviders(undefined);
     setProblem(undefined);
     if (connected) void check();
@@ -86,7 +105,7 @@ export function useProviders(service: BottoService, connected: boolean, host: Pr
     return () => window.removeEventListener("focus", again);
   }, [wantsCheck, check]);
 
-  return { providers, checking, problem, check, host };
+  return { providers, checking, problem, check, becameReady, host };
 }
 
 const ProvidersContext = createContext<Providers | undefined>(undefined);

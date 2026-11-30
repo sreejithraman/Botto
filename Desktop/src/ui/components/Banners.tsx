@@ -166,7 +166,7 @@ export interface TurnFailureNoticeProps {
   readonly fix?: ReactNode;
   /** The engine's own words, behind Show details. Never the main text. */
   readonly details?: string | undefined;
-  /** `status` for a failure that just happened; none for one the conversation already held. */
+  /** `status` while it's the failure the person acts on now, so a new one is announced. */
   readonly role?: "status";
 }
 
@@ -197,7 +197,8 @@ export function TurnFailureNotice(props: TurnFailureNoticeProps): ReactNode {
         )
       }
       footer={
-        open && (
+        open &&
+        showsDetails && (
           <pre id={detailsId} className="b-log" aria-label="What the provider reported">
             {details}
           </pre>

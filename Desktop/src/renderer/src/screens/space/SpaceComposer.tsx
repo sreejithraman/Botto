@@ -12,6 +12,7 @@ import { ComposerFrame, IconButton, MenuButton } from "../../../../ui/components
 import { cx } from "../../../../ui/components/cx.ts";
 import { Icon } from "../../../../ui/icons.tsx";
 import { useShell } from "../../../../ui/shell/index.ts";
+import { useWindowProviders } from "../providers/useProviders.tsx";
 import { currentModel, hasArrived, kept, restoredDraft, type Unconfirmed, unconfirmedSend } from "./sending.ts";
 
 /** A file on its way into the next message. */
@@ -48,6 +49,8 @@ const messageOf = (error: unknown): string => {
  */
 export function useComposer(space: Space, conversation: Conversation, live: boolean) {
   const { service, snapshot, bot, botName } = useShell();
+  // A provider that just started working brings its models.
+  const { becameReady } = useWindowProviders();
   const spaceId = space.id;
   const connected = snapshot.connection.state === "connected";
   const draft = useSyncExternalStore(kept.subscribe, () => kept.draft(spaceId));
@@ -97,7 +100,7 @@ export function useComposer(space: Space, conversation: Conversation, live: bool
     return () => {
       current = false;
     };
-  }, [connected, service]);
+  }, [connected, service, becameReady]);
 
   // An upload from an earlier opening of the Space (after a reconnect or a check) has to be attached again.
   const files = uploads.map((file): PendingFile =>

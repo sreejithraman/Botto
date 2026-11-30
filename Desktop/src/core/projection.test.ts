@@ -410,6 +410,18 @@ describe("a failed run says why (W34)", () => {
     expect(new ThreadProjection(failedRun(item, status), 1, false).conversation().messages.map((message) => message.role)).toEqual(["user"]);
   });
 
+  test("a retried error shows once its run fails live, even with no final error", () => {
+    const retrying = `,{"position":1,"item":${error(
+      "only",
+      `{"class":"transport_error","message":"Socket closed","code":null,"retryable":true}`,
+      `,"retry":{"attempt":3,"maxAttempts":3,"retryDelayMs":1000}`,
+    )}}`;
+    const projection = new ThreadProjection(failedRun(retrying, "running"), 1, false);
+    expect(projection.conversation().messages.map((message) => message.role)).toEqual(["user"]);
+    projection.apply(event("run.updated", `{"id":"run","status":"failed","ordinal":1,"providerInstanceId":"claudeAgent"}`), 2, true);
+    expect(projection.conversation().messages.at(-1)).toMatchObject({ role: "failure", text: "Socket closed", failure: { reason: "connection" } });
+  });
+
   test("an error that arrives live joins the conversation", () => {
     const projection = new ThreadProjection(failedRun("", "running"), 1, false);
     projection.apply(event("turn-item.updated", error("e", `{"class":"permission_error","message":"401","code":"auth","retryable":false}`).replaceAll("\n", "")), 2, true);

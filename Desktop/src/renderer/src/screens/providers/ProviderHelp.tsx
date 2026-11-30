@@ -4,7 +4,7 @@
  * can answer, Home and a Space say so with Show me how, and an empty Space
  * holds the whole guide. All of it goes once one provider works.
  */
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 import { BotSays, Button, Sheet, useToast } from "../../../../ui/components/index.ts";
 import { useShell } from "../../../../ui/shell/index.ts";
@@ -32,12 +32,17 @@ export function useProviderHelp(): ProviderHelp {
   return { shows, signInNeeded };
 }
 
-/** The one line on Home and over a conversation, with the guide a press away. */
-export function ProviderBanner(props: { readonly className?: string }): ReactNode {
+/**
+ * The one line on Home and over a conversation, with the guide a press away.
+ * A place that holds its own sheet passes `onShowGuide`, so the sheet outlives this line.
+ */
+export function ProviderBanner(props: { readonly className?: string; readonly onShowGuide?: () => void }): ReactNode {
   const { look, botName } = useShell();
   const { providers } = useWindowProviders();
   const help = useProviderHelp();
   const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  const show = props.onShowGuide ?? (() => setOpen(true));
   if (!help.shows && !open) return null;
   return (
     <div className={props.className}>
@@ -49,20 +54,21 @@ export function ProviderBanner(props: { readonly className?: string }): ReactNod
           className="provider-banner"
           title={providerSummary(providers ?? [], botName)}
           actions={
-            <Button variant="soft" size="small" onClick={() => setOpen(true)}>
+            <Button variant="soft" size="small" onClick={show}>
               Show me how
             </Button>
           }
         />
       )}
-      <ProviderSheet open={open} onClose={() => setOpen(false)} />
+      {!props.onShowGuide && <ProviderSheet open={open} onClose={close} />}
     </div>
   );
 }
 
 /**
- * The guide over the window. When a check finds a provider that works, the
- * sheet closes itself and says so, and the keyboard goes back to the place.
+ * The guide over the window. It closes itself once the help goes: when a check
+ * finds a provider that works, it says so; either way the keyboard goes back to
+ * the place, since the button that opened it may be gone.
  */
 export function ProviderSheet(props: { readonly open: boolean; readonly onClose: () => void }): ReactNode {
   const { open, onClose } = props;
@@ -72,11 +78,11 @@ export function ProviderSheet(props: { readonly open: boolean; readonly onClose:
   const toast = useToast();
   const wasShowing = useRef(help.shows);
   useEffect(() => {
-    const solved = open && wasShowing.current && !help.shows && checks.providers !== undefined;
+    const solved = wasShowing.current && !help.shows && checks.providers !== undefined;
     wasShowing.current = help.shows;
-    if (!solved) return;
+    if (!open || help.shows) return;
     onClose();
-    toast.show({ text: `${botName} can think now.` });
+    if (solved) toast.show({ text: `${botName} can think now.` });
     document.querySelector<HTMLElement>("main:not([hidden])")?.focus({ preventScroll: true });
   }, [open, help.shows, checks.providers, onClose, toast, botName]);
   return (
@@ -84,7 +90,7 @@ export function ProviderSheet(props: { readonly open: boolean; readonly onClose:
       open={open && help.shows}
       onClose={onClose}
       title={`${botName} needs a brain`}
-      subtitle={`${botName} thinks with Claude or Codex, using your own account. Set up either one and ${botName} wakes right up.`}
+      subtitle={guideIntro(botName)}
       width="wide"
       className="provider-sheet"
     >
@@ -94,10 +100,16 @@ export function ProviderSheet(props: { readonly open: boolean; readonly onClose:
         connected={snapshot.connection.state === "connected"}
         problem={checks.problem}
         host={checks.host}
+        headingLevel={3}
         onCheck={() => void checks.check()}
       />
     </Sheet>
   );
+}
+
+/** What the guide says first, wherever it shows. */
+export function guideIntro(botName: string): string {
+  return `${botName} thinks with Claude or Codex, using your own account. Set up either one and ${botName} wakes right up.`;
 }
 
 /** The whole guide in a Space nobody has talked in yet, in place of its empty state. */
@@ -113,9 +125,7 @@ export function ProviderGuidePanel(): ReactNode {
         headingLevel={2}
         title={`${botName} needs a brain`}
       >
-        <p>
-          {botName} thinks with Claude or Codex, using your own account. Set up either one and {botName} wakes right up.
-        </p>
+        <p>{guideIntro(botName)}</p>
       </BotSays>
       <ProviderGuide
         cards={providerCards(providersNeedingSetup(checks.providers ?? []))}

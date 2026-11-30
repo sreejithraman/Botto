@@ -4,6 +4,7 @@ import type { Bot, ProviderStatus, Space } from "../../../../contract/model.ts";
 import { BottoServiceError } from "../../../../contract/service.ts";
 import {
   firstRunStep,
+  guideForInstance,
   needsBotSetup,
   providerCards,
   providerSummary,
@@ -172,5 +173,17 @@ describe("showsProviderHelp (MacProviderBanner, W34)", () => {
   it("leaves a bot nobody has set up to first run", () => {
     expect(showsProviderHelp({ ...base, bot: fresh, spaces: [] })).toBe(false);
     expect(showsProviderHelp({ ...base, bot: undefined })).toBe(false);
+  });
+});
+
+describe("guideForInstance (W34)", () => {
+  it("names the provider a turn ran on, by driver or through the host's providers", () => {
+    expect(guideForInstance("claudeAgent")?.name).toBe("Claude");
+    expect(guideForInstance("work-codex", [{ id: "work-codex", driver: "codex", state: "ready" }])?.name).toBe("Codex");
+  });
+
+  it("names none it doesn't explain", () => {
+    expect(guideForInstance(undefined)).toBeUndefined();
+    expect(guideForInstance("opencode", [{ id: "opencode", driver: "opencode", state: "ready" }])).toBeUndefined();
   });
 });

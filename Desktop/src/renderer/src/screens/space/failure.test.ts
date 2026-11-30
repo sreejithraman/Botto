@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { RunFailure } from "../../../../contract/model.ts";
-import { type FailureInput, failureWords } from "./failure.ts";
+import { type FailureInput, failureWords, pointsToProviderHelp } from "./failure.ts";
 
 const now = new Date("2026-11-30T12:00:00Z");
 const words = (failure: RunFailure, fields: Partial<FailureInput> = {}) =>
@@ -60,5 +60,20 @@ describe("failureWords (W34)", () => {
     // A dropped connection or a usage limit is still that, even then.
     expect(words({ reason: "connection" }, { providerHelp: true }).fix).toBeUndefined();
     expect(words({ reason: "usageLimit" }, { providerHelp: true }).fix).toBeUndefined();
+  });
+});
+
+describe("pointsToProviderHelp (W34)", () => {
+  it("is the one rule for whether a failure carries the guide, so the Space's line steps aside only then", () => {
+    for (const reason of ["provider", "permission", "request", "unknown"] as const) {
+      expect(pointsToProviderHelp({ reason }, true)).toBe(true);
+      expect(words({ reason }, { providerHelp: true }).fix).toBe("providerHelp");
+    }
+    for (const reason of ["connection", "usageLimit"] as const) {
+      expect(pointsToProviderHelp({ reason }, true)).toBe(false);
+      expect(words({ reason }, { providerHelp: true }).fix).toBeUndefined();
+    }
+    expect(pointsToProviderHelp({ reason: "provider" }, false)).toBe(false);
+    expect(pointsToProviderHelp(undefined, true)).toBe(false);
   });
 });

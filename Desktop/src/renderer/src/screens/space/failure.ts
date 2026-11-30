@@ -30,12 +30,20 @@ export interface FailureInput {
 
 const sendAgain = "then send your message again.";
 
+/**
+ * While nothing on this Mac can answer, that is why a turn failed, whatever the
+ * provider said, so the guide is the fix. A dropped connection or a usage limit
+ * is still that.
+ */
+export function pointsToProviderHelp(failure: RunFailure | undefined, providerHelp: boolean): boolean {
+  return providerHelp && failure !== undefined && failure.reason !== "connection" && failure.reason !== "usageLimit";
+}
+
 export function failureWords(input: FailureInput): FailureWords {
   const { failure, providerHelp } = input;
   const provider = input.providerName ?? "the model";
   const Provider = capitalized(provider);
-  // While nothing can answer, that is why: whatever the provider said, the guide is the fix.
-  if (providerHelp && failure.reason !== "connection" && failure.reason !== "usageLimit") {
+  if (pointsToProviderHelp(failure, providerHelp)) {
     return {
       title: input.signInNeeded ? "I can’t answer until you sign in to Claude or Codex." : "I need Claude or Codex on this Mac to answer.",
       next: `Set one up, ${sendAgain}`,

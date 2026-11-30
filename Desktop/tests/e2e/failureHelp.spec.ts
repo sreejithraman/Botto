@@ -98,6 +98,9 @@ test.describe("while nothing on this Mac can answer", () => {
     await page.keyboard.press("Enter");
     await expect(packing.getByText("What should Pip do here?")).toBeVisible();
     await expect(packing.getByRole("heading", { name: "Pip needs a brain" })).toBeHidden();
+    // The guide's button went with it: the keyboard stays in the room, and the bot says so.
+    await expect(field(page, "Packing list")).toBeFocused();
+    await expect(page.getByRole("status").getByText("Pip can think now.")).toBeVisible();
     await page.keyboard.press("Meta+Shift+H");
     await expect(home(page)).toBeVisible();
     await expect(banner(home(page))).toBeHidden();
@@ -110,14 +113,45 @@ test.describe("while nothing on this Mac can answer", () => {
     const sheet = page.getByRole("dialog", { name: "Pip needs a brain" });
     await expect(sheet).toBeVisible();
     // Still nothing: the guide stays.
-    await tabTo(page, sheet.getByRole("button", { name: "Check again" }));
+    const check = sheet.getByRole("button", { name: "Check again" });
+    await tabTo(page, check);
     await page.keyboard.press("Enter");
     await expect(sheet).toBeVisible();
+    // A busy button refuses a second press, so wait for the first look to answer.
+    await expect(check).not.toHaveAttribute("aria-busy", "true");
+    await expect(check).toBeFocused();
     await withFake(app, (fake) => fake.setProviders([{ id: "codex", driver: "codex", state: "ready" }]));
     await page.keyboard.press("Enter");
     await expect(sheet).toBeHidden();
     await expect(page.getByRole("status").getByText("Pip can think now.")).toBeVisible();
     await expect(home(page)).toBeFocused();
+  });
+
+  test("a dropped connection closes the open guide and never reopens it on its own", async ({ app, page }) => {
+    const showMeHow = home(page).getByRole("button", { name: "Show me how" });
+    await tabTo(page, showMeHow);
+    await page.keyboard.press("Enter");
+    const sheet = page.getByRole("dialog", { name: "Pip needs a brain" });
+    await expect(sheet).toBeVisible();
+    await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
+    await expect(sheet).toBeHidden();
+    await expect(home(page)).toBeFocused();
+    await expect(page.getByRole("status").getByText("Pip can think now.")).toHaveCount(0);
+    await withFake(app, (fake) => fake.setConnection({ state: "connected" }));
+    await expect(home(page).getByText("Pip can’t think until you sign in to Claude or Codex.")).toBeVisible();
+    await expect(sheet).toBeHidden();
+  });
+
+  test("a failure that isn't about the provider keeps the line above, with its own words", async ({ app, page }) => {
+    await openFromHome(page, "Lisbon trip");
+    await failNextTurn(app, { reason: "connection", providerInstanceId: "claude", text: "fetch failed: ECONNRESET" });
+    await send(page, "Lisbon trip", "Still there?");
+    await expect(messages(page, "Lisbon trip").getByRole("status")).toContainText("I couldn’t reach Claude.");
+    await expect(room(page, "Lisbon trip").getByText("Pip can’t think until you sign in to Claude or Codex.")).toBeVisible();
+    // Its Show me how opens the Space's guide.
+    await tabTo(page, room(page, "Lisbon trip").getByRole("button", { name: "Show me how" }));
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog", { name: "Pip needs a brain" })).toBeVisible();
   });
 
   test("a run that fails points to the guide, in place of the line above", async ({ app, page }, testInfo) => {
@@ -205,4 +239,28 @@ test("the engine problem opens Settings, where its fix is", async ({ app, page }
   // An engine that stopped just starts: no Settings detour.
   await withFake(app, (fake) => fake.setEngine("stopped"));
   await expect(page.getByRole("button", { name: "Open Settings" })).toBeHidden();
+});
+
+test.describe("after first run on a fresh install", () => {
+  test.use({ fakeSeed: "fresh" });
+
+  test("first run, once over, never comes back; a provider that stops working later gets the help instead", async ({ app, page }) => {
+    const nameField = page.getByRole("textbox", { name: "Your bot’s name" });
+    await expect(nameField).toBeFocused();
+    await page.keyboard.type("Juno");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { level: 1, name: "Juno needs a brain" })).toBeVisible();
+    await withFake(app, (fake) => fake.setProviders([{ id: "claude", driver: "claudeAgent", state: "ready" }]));
+    await tabTo(page, page.getByRole("button", { name: "Check again" }));
+    await page.keyboard.press("Enter");
+    await expect(home(page)).toBeVisible();
+
+    // Claude signs out, and the connection comes back: Home helps, first run stays over.
+    await withFake(app, (fake) => fake.setProviders([{ id: "claude", driver: "claudeAgent", state: "needsSignIn" }]));
+    await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
+    await expect(page.getByText(/^Lost connection to Juno/u)).toBeVisible();
+    await withFake(app, (fake) => fake.setConnection({ state: "connected" }));
+    await expect(home(page).getByText("Juno can’t think until you sign in to Claude or Codex.")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Juno needs a brain" })).toHaveCount(0);
+  });
 });
