@@ -83,7 +83,8 @@ struct BotAvatarMotion: View {
         .task(id: MaterialClock(presentation: presentation, isMaterial: texture.isMaterial, still: still)) {
             materialClock = .now
             guard texture.isMaterial, !still, presentation.activity == .finished else { return }
-            let rest = presentation.enteredAt.addingTimeInterval(BotAvatarActivityStyle.finishedDuration)
+            // A millisecond past the celebration, so rounding can't leave the face a hair short of rest.
+            let rest = presentation.enteredAt.addingTimeInterval(BotAvatarActivityStyle.finishedDuration + 0.001)
             let remaining = rest.timeIntervalSinceNow
             if remaining > 0 {
                 do { try await Task.sleep(for: .seconds(remaining)) } catch { return }

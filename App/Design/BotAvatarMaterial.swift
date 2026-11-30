@@ -176,7 +176,11 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
             guard waiting[key] != nil else { return nil }
             // A fresh renderer's first frame can outlast the timeout, so one retry comes at once.
             var image = await render(request)
-            if image == nil, waiting[key] != nil { image = await render(request) }
+            if image == nil {
+                // Nobody waits any more: no retry, and no failure held against the next appearance.
+                guard waiting[key] != nil else { return nil }
+                image = await render(request)
+            }
             if let image {
                 failedAt[key] = nil
                 memory.setObject(image, forKey: key as NSString)
@@ -413,6 +417,7 @@ struct BotAvatarLiveMaterial: UIViewRepresentable {
         private var mounted = false
         private var navigated = false
         private var destroyed = false
+        private var tornDown = false
         private var mounting: Task<Void, Never>?
         private var sent = ""
 
@@ -432,15 +437,20 @@ struct BotAvatarLiveMaterial: UIViewRepresentable {
         func destroy() {
             destroyed = true
             mounting?.cancel()
-            if let web { Self.tearDown(web) }
+            if let web { tearDown(web) }
         }
 
-        private static func tearDown(_ web: WKWebView) {
-            Task { _ = try? await web.callAsyncJavaScript("window.bottoAvatar?.destroy(); window.bottoAvatar = null;",
-                                                           arguments: [:], in: nil, contentWorld: BotAvatarMaterialRenderer.world) }
+        /// Stops the engine, then replaces its page with a blank one that runs no engine, so no
+        /// pending script keeps the view alive. Runs once.
+        private func tearDown(_ web: WKWebView) {
+            guard !tornDown else { return }
+            tornDown = true
+            // Sent before the blank page loads, so the engine stops while its page still exists.
+            web.evaluateJavaScript("window.bottoAvatar?.destroy(); window.bottoAvatar = null;",
+                                   in: nil, in: BotAvatarMaterialRenderer.world) { _ in }
             web.navigationDelegate = nil
+            web.configuration.userContentController.removeAllUserScripts()
             web.stopLoading()
-            // A blank page ends the engine's page, so no pending script keeps the view alive.
             web.loadHTMLString("", baseURL: nil)
         }
 
@@ -478,7 +488,7 @@ struct BotAvatarLiveMaterial: UIViewRepresentable {
                         window.bottoAvatar = BottoAvatarMaterial.mount(host, value);
                         """, arguments: ["input": initial], in: nil, contentWorld: BotAvatarMaterialRenderer.world)
                     // Taken down while mounting: undo the mount rather than leave it playing.
-                    guard !destroyed else { return Self.tearDown(webView) }
+                    guard !destroyed else { return tearDown(webView) }
                     mounted = true
                     if Self.signature(input) != sent { update(input) }
                     // Shown once the engine has painted, so the face never blinks out while it loads.
@@ -489,7 +499,7 @@ struct BotAvatarLiveMaterial: UIViewRepresentable {
                             await new Promise(resolve => setTimeout(resolve, 50));
                         return Boolean(window.bottoAvatar && document.querySelector('canvas')?.width);
                         """, arguments: [:], in: nil, contentWorld: BotAvatarMaterialRenderer.world)
-                    guard !destroyed else { return Self.tearDown(webView) }
+                    guard !destroyed else { return tearDown(webView) }
                     if painted as? Bool == true { onReady() } else { fail() }
                 } catch {
                     fail()
