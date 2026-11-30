@@ -9,8 +9,7 @@
   width: 100%;
   max-width: var(--layout-reading-column);
   margin: 0 auto;
-  /* The shell's Space header floats over the top (W26); until it lands, the usual gap. */
-  padding: var(--layout-space-header, 26px) var(--space-8) var(--space-6);
+  padding: 26px var(--space-8) var(--space-6);
 }
 .room__earlier {
   margin: 0 0 var(--space-5);
