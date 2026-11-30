@@ -46,6 +46,17 @@ export const darwinPlatform: DesktopPlatform = {
     const failure = await shell.openPath("/System/Applications/Utilities/Terminal.app");
     if (failure) throw new Error(failure);
   },
+  updatePreferences(version) {
+    // Register fallbacks in memory. Existing Sparkle preferences in BottoMac's bundle domain win.
+    const betaKey = "BottoIncludeBetaUpdates";
+    const autoKey = "SUEnableAutomaticChecks";
+    systemPreferences.registerDefaults({ [betaKey]: version.includes("-beta."), [autoKey]: true });
+    return {
+      read: () => systemPreferences.getUserDefault(betaKey, "boolean") ? "beta" : "stable",
+      write: (channel) => systemPreferences.setUserDefault(betaKey, "boolean", channel === "beta"),
+      automaticChecks: () => systemPreferences.getUserDefault(autoKey, "boolean"),
+    };
+  },
   engine: {
     runsBundledEngine: process.arch === "arm64",
     // Apps opened from the Finder get a minimal PATH; Homebrew installs t3 and tailscale here.

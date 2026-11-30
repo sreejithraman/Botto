@@ -35,6 +35,8 @@ import {
   type BottoServiceErrorInfo,
   type BottoServiceMethod,
   bottoServiceMethods,
+  type UpdateChannel,
+  validateUpdateChannel,
 } from "../contract/service.ts";
 import { validateAvatar } from "open-bot-avatar";
 import { type AvatarMirror, mergeLook, migrateLook, mirrorV1, prepareLook, readLook, rollLook } from "../core/look.ts";
@@ -320,6 +322,19 @@ export class FakeBottoService implements BottoService, FakeControls {
   appendEngineLog(line: string): void {
     this.engineLines = [...this.engineLines, line].slice(-100);
     this.sync();
+  }
+
+  private channel: UpdateChannel = "stable";
+
+  async getUpdateChannel(): Promise<UpdateChannel> {
+    this.take("getUpdateChannel");
+    return this.channel;
+  }
+
+  async setUpdateChannel(channel: UpdateChannel): Promise<void> {
+    this.take("setUpdateChannel");
+    validateUpdateChannel(channel);
+    this.channel = channel;
   }
 
   // Engine

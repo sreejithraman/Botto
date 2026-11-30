@@ -1,5 +1,7 @@
 import { app, safeStorage } from "electron";
+import updater from "electron-updater";
 import { validateAvatar } from "open-bot-avatar";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -12,6 +14,7 @@ import { type Cipher, encryptedFileCredentials } from "./credentials.ts";
 import { supervisedAccess, supervisedEngine } from "./engine/service.ts";
 import type { EngineSupervisor } from "./engine/supervisor.ts";
 import { PhoneNotifications } from "./push/notifications.ts";
+import { checkForUpdates } from "./updates/check.ts";
 
 /**
  * Which `BottoService` the app runs on. This is the one fixture flag the
@@ -82,8 +85,22 @@ export function createService(settings: ServiceSettings, engine?: EngineSupervis
         port: 3775,
         routes: () => engine.engine.routes,
       }) : undefined;
+      const updates = platform.updatePreferences?.(app.getVersion());
+      if (updates && app.isPackaged && process.env["BOTTO_DISABLE_UPDATES"] !== "1" &&
+          existsSync(join(process.resourcesPath, "app-update.yml"))) {
+        const check = () => {
+          if (updates.automaticChecks()) {
+            void checkForUpdates(updater.autoUpdater, updates.read()).catch((reason: unknown) => {
+              console.warn("Checking for Botto updates failed:", reason);
+            });
+          }
+        };
+        check();
+        setInterval(check, 6 * 60 * 60 * 1000).unref();
+      }
       // It connects when the supervisor reports the engine running.
       const service = new EngineBottoService({
+        ...(updates ? { updates } : {}),
         access: supervisedAccess(engine),
         validateAvatar: (definition) => {
           const result = validateAvatar(definition);

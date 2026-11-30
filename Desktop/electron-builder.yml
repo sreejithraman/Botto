@@ -1,5 +1,4 @@
-# Local and CI packages with an ad-hoc signature only. Developer ID signing,
-# notarization, the release bundle ID and updates belong to the signed-build work.
+# Local and CI packaging. The signed release configuration extends this file.
 appId: com.sree.botto.desktop.dev
 productName: Botto
 directories:
