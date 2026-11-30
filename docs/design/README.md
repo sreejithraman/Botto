@@ -241,7 +241,7 @@ what it leaves out on purpose. Each one is named here with its reason.
 
 | BottoMac | Botto Desktop | Checklist |
 | --- | --- | --- |
-| Put Botto to Sleep and Wake Botto, in the Engine menu. | Neither. The engine runs while Botto runs and stops on Quit. If it stops on its own, the window says so and offers Start. Restart and the server log are in Settings. | `desktop.engine.a6` |
+| Put Botto to Sleep and Wake Botto, in the Engine menu. | Neither. The engine runs while Botto runs and stops on Quit. If it stops on its own, the window says so and offers Try again. Restart and the server log are in Settings. | `desktop.engine.a6` |
 | A menu bar item that shows whether Botto is awake, with the engine items, Open Botto and Quit. | None. Botto is in the Dock, and closing the window leaves it running. | `desktop.engine.a7` |
 
 **Why.** Both ask the person to look after the engine, and the redesign sets

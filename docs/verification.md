@@ -26,8 +26,8 @@ these checks again. Each row compares Botto Desktop with BottoMac.
   temporary data and no provider. That's an unsigned development build on an
   Apple Silicon Mac. No model turn runs.
 - **Fake checks:** `npm run check`. Vitest passes 808 tests, and
-  Playwright passes 135 cases and skips 38: 37 that need the engine and one
-  opt-in DNS check. Under heavy load, one of the timing checks in
+  Playwright passes 135 cases and skips 40: 39 that need the engine (a6 and a7
+  among them) and one opt-in DNS check. Under heavy load, one of the timing checks in
   `src/main/engine/leftover.test.ts` and `supervisor.test.ts` can time out.
   Each passed when run again.
 - **Engine suite:** `npm run test:e2e:parity` passes 26 cases. Three of those

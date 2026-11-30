@@ -162,4 +162,4 @@ BottoMac: `MacBottoDelegate.applicationShouldTerminate`.
 
 - `a1` Quitting saves waiting personality and memory text first.
 - `a2` If the text can't save, quitting is refused with Keep Botto Open or Quit Without Saving.
-- `a3` Putting Botto to sleep or restarting the engine saves waiting text first.
+- `a3` Restarting the engine saves waiting text first. (BottoMac's Sleep does too; Sleep isn't carried over, W16-D1.)
