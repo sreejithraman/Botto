@@ -24,10 +24,14 @@ let asking: { readonly reason: Leaving; readonly answer: Promise<boolean> } | un
 
 /** True lets the app quit, the window close, or the engine restart. */
 export function askBeforeLeaving(reason: Leaving, botName: () => string): Promise<boolean> {
-  if (asking) {
-    // A second Quit, or a close during a quit, gets the same answer. A Quit while
-    // Restart asks, or the other way round, waits until the open question is answered.
-    return (asking.reason === "restart") === (reason === "restart") ? asking.answer : Promise.resolve(false);
+  const open = asking;
+  if (open) {
+    // A second Quit, or a close during a quit, gets the same answer.
+    if (open.reason !== "restart" && reason !== "restart") return open.answer;
+    // A Quit or close while Restart saves or asks waits for that, then asks for itself.
+    if (open.reason === "restart" && reason !== "restart") return open.answer.then(() => askBeforeLeaving(reason, botName));
+    // Restart while another question is open doesn't restart; the person answers that one first.
+    return Promise.resolve(false);
   }
   const answer = decide(reason, botName).finally(() => (asking = undefined));
   asking = { reason, answer };

@@ -386,25 +386,76 @@ async function recordRestarts(app: ElectronApplication): Promise<() => Promise<r
   return () => app.evaluate(() => (globalThis as unknown as { restarts: string[] }).restarts);
 }
 
-test("Restart saves waiting personality before the engine stops", async ({ app, page }) => {
-  await openBotPage(page);
-  const restarts = await recordRestarts(app);
-  // A slow disk: the save that leaving the page starts is still underway when Restart is chosen.
+/** Holds every personality save open until `releaseSaves`, as a slow disk would. */
+async function holdSaves(app: ElectronApplication): Promise<void> {
   await withFake(app, (fake) => {
+    const gate = globalThis as unknown as { releaseSaves?: () => void; held?: Promise<void> };
+    gate.held = new Promise((resolve) => (gate.releaseSaves = resolve));
     const save = fake.saveSoul.bind(fake);
-    fake.saveSoul = async (...args: Parameters<typeof save>) => {
-      await new Promise((resolve) => setTimeout(resolve, 1_500));
-      return save(...args);
+    fake.saveSoul = async (markdown: string, options?: { readonly expected?: string }) => {
+      await gate.held;
+      return save(markdown, options);
     };
   });
+}
+const releaseSaves = (app: ElectronApplication) =>
+  app.evaluate(() => (globalThis as unknown as { releaseSaves: () => void }).releaseSaves());
+
+test("Restart saves waiting personality before the engine stops, and runs once", async ({ app, page }) => {
+  await openBotPage(page);
+  const restarts = await recordRestarts(app);
+  await holdSaves(app);
   await retype(page, personality(page), "Saved before the restart.");
-  const engine = await openSettings(app, page);
+  // Leaving the page starts the save; it's still underway when Restart is chosen.
+  let engine = await openSettings(app, page);
+  await tabTo(page, engine.getByRole("button", { name: "Restart" }));
+  await page.keyboard.press("Enter");
+  await expect(engine.getByRole("button", { name: "Restart" })).toHaveAttribute("aria-busy", "true");
+  await page.waitForTimeout(300);
+  expect(await restarts()).toEqual([]);
+
+  // Leaving Settings and coming back shows the same Restart underway, and doesn't start another.
+  await page.evaluate(() => (window.location.hash = "/"));
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  engine = await openSettings(app, page);
   const restart = engine.getByRole("button", { name: "Restart" });
+  await expect(restart).toHaveAttribute("aria-busy", "true");
   await tabTo(page, restart);
   await page.keyboard.press("Enter");
-  await expect.poll(restarts, { timeout: 5_000 }).toEqual(["Saved before the restart."]);
+
+  await releaseSaves(app);
+  await expect.poll(restarts).toEqual(["Saved before the restart."]);
+  await expect(restart).not.toHaveAttribute("aria-busy", "true");
   await expect(engine).toContainText("Running");
-  await expect(restart).toBeFocused();
+  await page.waitForTimeout(300);
+  expect(await restarts()).toHaveLength(1);
+});
+
+test("Quit while Restart saves waits for it, then quits", async ({ app, page }, testInfo) => {
+  await openBotPage(page);
+  // What the host holds as the app ends, written down before the process goes.
+  const record = testInfo.outputPath("soul-at-quit.txt");
+  await app.evaluate(({ app: electronApp }, path) => {
+    const fake = (globalThis as unknown as { bottoFake: { brain: { soulMarkdown: string } } }).bottoFake;
+    electronApp.on("will-quit", () => process.getBuiltinModule("node:fs").writeFileSync(path, fake.brain.soulMarkdown));
+  }, record);
+  await holdSaves(app);
+  await retype(page, personality(page), "Saved before quitting.");
+  const engine = await openSettings(app, page);
+  await tabTo(page, engine.getByRole("button", { name: "Restart" }));
+  await page.keyboard.press("Enter");
+  await expect(engine.getByRole("button", { name: "Restart" })).toHaveAttribute("aria-busy", "true");
+  // Neither refused nor quit while the save is underway.
+  let ended = false;
+  const closed = app.waitForEvent("close").then(() => (ended = true));
+  void app.evaluate(({ app: electronApp }) => electronApp.quit()).catch(() => undefined);
+  await page.waitForTimeout(500);
+  expect(ended).toBe(false);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await releaseSaves(app).catch(() => undefined);
+  await closed;
+  const { readFileSync } = await import("node:fs");
+  expect(readFileSync(record, "utf8")).toBe("Saved before quitting.");
 });
 
 test("leaving the bot's page keeps a save that fails, and shows it on return", async ({ app, page }) => {

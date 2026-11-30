@@ -10,6 +10,22 @@ import { askBeforeLeaving } from "../bot/leave.tsx";
 import { type EngineInUse, engineInUse, restartChangesEngine } from "./engine.ts";
 import { messageOf, SettingRow, SettingsGroup, useHeldFocus } from "./SettingsScreen.tsx";
 
+/**
+ * A Restart underway, kept outside the screen: it saves waiting prose first,
+ * which can take a while, so leaving and reopening Settings meanwhile neither
+ * starts a second one nor hides this one. Once the person has chosen Restart,
+ * it goes on even if Settings closes.
+ */
+let restarting: Promise<void> | undefined;
+
+/** Saves waiting personality and memory before the engine stops; if they can't, the person decides (W41). */
+function restartAfterSaving(restart: () => Promise<void>, botName: () => string): Promise<void> {
+  restarting ??= (async () => {
+    if (await askBeforeLeaving("restart", botName)) await restart();
+  })().finally(() => (restarting = undefined));
+  return restarting;
+}
+
 const stateWords: Record<Engine["state"], string> = {
   running: "Running",
   starting: "Starting…",
@@ -22,7 +38,17 @@ export function EngineSection(): ReactNode {
   const engine = snapshot.engine;
   const log = useEngineLog();
   const inUse = engineInUse(log);
-  const [starting, setStarting] = useState(false);
+  const [starting, setStarting] = useState(() => restarting !== undefined);
+  // Reopened while a Restart is still underway: busy until it ends.
+  useEffect(() => {
+    const underway = restarting;
+    if (!underway) return;
+    let shown = true;
+    void underway.catch(() => undefined).finally(() => shown && setStarting(false));
+    return () => {
+      shown = false;
+    };
+  }, []);
   const [choosing, setChoosing] = useState(false);
   const [problem, setProblem] = useState<{ readonly where: "status" | "custom"; readonly message: string }>();
   // The folder's own outcome, so showing it neither clears nor hides the engine's problems.
@@ -53,11 +79,7 @@ export function EngineSection(): ReactNode {
   const startOrRestart = () => {
     setStarting(true);
     setProblem(undefined);
-    void (async () => {
-      if (down) return service.startEngine();
-      // Waiting personality and memory save before the engine stops; if they can't, the person decides (W41).
-      if (await askBeforeLeaving("restart", () => botName)) await service.restartEngine();
-    })()
+    void (down ? service.startEngine() : restartAfterSaving(() => service.restartEngine(), () => botName))
       .catch((error: unknown) => setProblem({ where: "status", message: messageOf(error) }))
       .finally(() => setStarting(false));
   };
