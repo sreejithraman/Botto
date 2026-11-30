@@ -1,0 +1,20 @@
+- region "Problems the bot speaks":
+  - heading "Problems the bot speaks" [level=2]
+  - paragraph: Engine, connection and uncertain send. Each has one fix.
+  - alert:
+    - heading "Pip couldn’t start" [level=1]
+    - paragraph: Another app is using port 3774.
+    - button "Try again"
+    - button "Show details"
+  - status:
+    - paragraph: Lost connection to Pip. Your draft is safe.
+    - button "Reconnect"
+  - status:
+    - paragraph: Reconnecting to Pip…
+    - button "Reconnect" [disabled]
+  - paragraph: Book the Kyoto ryokan for April 8–11, please.
+  - text: Not confirmed
+  - status:
+    - paragraph: Pip may not have received this. Check before sending again.
+    - button "Check"
+    - button "Send again"

@@ -1,0 +1,8 @@
+- region "Menus, sheets, dialogs and toasts":
+  - heading "Menus, sheets, dialogs and toasts" [level=2]
+  - button "Actions for Japan trip"
+  - button "Open a sheet"
+  - button "Open a dialog"
+  - button "Show a toast"
+  - text: Archived Japan trip
+  - button "Undo"

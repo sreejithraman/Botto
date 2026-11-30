@@ -26,11 +26,11 @@ test("the window reaches the engine's state, routes and log through the bridge",
     ok: true,
     value: { engine: { state: "failed", reason: "T3 exited with status 1." }, connection: { state: "disconnected" } },
   });
-  await expect(page.getByRole("status")).toHaveText("Connection: disconnected");
+  await expect(page.getByRole("alert").getByRole("heading", { name: "Pip couldn’t start" })).toBeVisible();
 
   expect(await call("setEngineExecutable", [42])).toMatchObject({ ok: false, error: { code: "invalid" } });
   expect(await call("setEngineExecutable", ["/opt/homebrew/bin/t3"])).toEqual({ ok: true });
   expect(await call("snapshot")).toMatchObject({ value: { engine: { executableOverride: "/opt/homebrew/bin/t3" } } });
   expect(await call("startEngine")).toEqual({ ok: true });
-  await expect(page.getByRole("status")).toHaveText("Connection: connected");
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
 });

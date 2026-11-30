@@ -1,0 +1,20 @@
+- region "Composer frame":
+  - heading "Composer frame" [level=2]
+  - paragraph: "The conversation fills its slots: attach, the model menu, chips."
+  - textbox "What are we getting into?"
+  - radiogroup "Where to start":
+    - radio "New space" [checked]
+    - radio "Ask in Main Space"
+  - text: ↵ to start
+  - button "Send" [disabled]
+  - textbox "Message Pip": Also move the dentist to Friday?
+  - button "Attach a file"
+  - button "Claude Opus"
+  - button "Send"
+  - textbox "Message Pip, while it works"
+  - button "Stop"
+  - textbox "Message Pip, sending": Book it.
+  - button "Send" [disabled]
+  - paragraph: Connecting… your message is kept.
+  - textbox "Message Pip, files over it"
+  - button "Send" [disabled]

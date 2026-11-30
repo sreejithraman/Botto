@@ -1,0 +1,24 @@
+- region "The bot's face and speech":
+  - heading "The bot's face and speech" [level=2]
+  - paragraph: "W5's BotAvatar, framed: halo, Activity cues and the speech bubble."
+  - img "Pip, idle"
+  - text: idle
+  - img "Pip, working"
+  - text: working
+  - img "Pip, thinking"
+  - text: thinking
+  - img "Pip, tools"
+  - text: tools
+  - img "Pip, replying"
+  - text: replying
+  - img "Pip, needsYou"
+  - text: needsYou
+  - img "Pip, succeeded"
+  - text: succeeded
+  - img "Pip, failed"
+  - text: failed
+  - img "Pip, offline"
+  - text: offline
+  - heading "Good morning" [level=2]
+  - paragraph: Kitchen renovation needs a decision from you. There’s news in Japan trip.
+  - paragraph: Saved to your outputs.

@@ -1,0 +1,29 @@
+- region "Rows, tiles and cards":
+  - heading "Rows, tiles and cards" [level=2]
+  - region "While you were away":
+    - heading "While you were away" [level=3]
+    - list:
+      - listitem:
+        - button "Main Space, unread": Main Space Morning! Your week is planned — three things need a decision.
+      - listitem:
+        - button "Japan trip, unread": Japan trip Found three ryokan under ¥30k a night.
+      - listitem:
+        - button "Running plan": Running plan Rebuilding next week around your race… now
+  - text: A surface card sits quietly on paper. A raised card floats. A tinted card needs the person.
+  - paragraph: Main Space
+  - heading "Pip, unread" [level=3]:
+    - button "Pip, unread": Pip
+  - paragraph: Morning! Your week is planned — three things need a decision.
+  - heading "Kitchen renovation, unread" [level=3]:
+    - button "Kitchen renovation, unread": Kitchen renovation
+  - paragraph: Can I run the quote comparison?
+  - text: Needs you
+  - button "Actions for Kitchen renovation"
+  - heading "Running plan" [level=3]:
+    - button "Running plan"
+  - paragraph: Rebuilding next week around your race…
+  - text: Working
+  - heading "Book club" [level=3]:
+    - button "Book club"
+  - paragraph: "Next pick: “The Overstory”."
+  - text: Nov 12

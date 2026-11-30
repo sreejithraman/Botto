@@ -11,7 +11,8 @@ import type { DesktopPlatform } from "./index.ts";
 export const darwinPlatform: DesktopPlatform = {
   os: "darwin",
   quitsWithLastWindow: false,
-  windowOptions: {},
+  // The window buttons sit inside Botto's toolbar (src/ui/shell/shell.css), centred in its 52 px.
+  windowOptions: { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 20, y: 20 } },
   applicationMenu: (appName) => [
     {
       label: appName,

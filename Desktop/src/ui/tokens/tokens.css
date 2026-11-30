@@ -1,0 +1,175 @@
+/* Generated from tokens.ts by tokens.test.ts. Edit tokens.ts, then run `npm test -- -u`. */
+
+:root {
+  color-scheme: light;
+  --color-paper: #FBF9F4;
+  --color-surface: #F1EEE9;
+  --color-surface-strong: #E9E6DE;
+  --color-raised: #FFFFFF;
+  --color-ink: #1F1F1C;
+  --color-ink-secondary: #64605A;
+  --color-ink-tertiary: #736E66;
+  --color-line: rgba(31, 31, 28, 0.14);
+  --color-line-subtle: rgba(31, 31, 28, 0.08);
+  --color-action: #A84000;
+  --color-action-pressed: #8F3300;
+  --color-on-action: #FFFFFF;
+  --color-selection: #F6E3D9;
+  --color-selection-line: rgba(168, 64, 0, 0.35);
+  --color-on-selection: #A84000;
+  --color-outgoing: #1F1F1C;
+  --color-on-outgoing: #FFFFFF;
+  --color-error: #A61F1F;
+  --color-running: #2E7A47;
+  --color-scrim: rgba(40, 30, 20, 0.30);
+  --color-code: rgba(31, 31, 28, 0.07);
+  --color-halo: rgba(255, 150, 90, 0.30);
+  --elevation-1: 0 1px 2px rgba(60, 40, 20, 0.06), 0 0 0 1px rgba(31, 31, 28, 0.05);
+  --elevation-2: 0 10px 28px -12px rgba(60, 40, 20, 0.22), 0 2px 6px rgba(60, 40, 20, 0.06);
+  --elevation-3: 0 36px 80px -24px rgba(50, 30, 10, 0.38), 0 10px 28px rgba(50, 30, 10, 0.12);
+  --font-display: ui-rounded, "SF Pro Rounded", "SF Compact Rounded", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-text: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+  --type-large-title: 800 34px/1.08 var(--font-display);
+  --type-large-title-size: 34px;
+  --type-large-title-tracking: -0.015em;
+  --type-title1: 800 26px/1.15 var(--font-display);
+  --type-title1-size: 26px;
+  --type-title1-tracking: -0.01em;
+  --type-title2: 750 20px/1.2 var(--font-display);
+  --type-title2-size: 20px;
+  --type-title2-tracking: 0em;
+  --type-title3: 750 17px/1.25 var(--font-display);
+  --type-title3-size: 17px;
+  --type-title3-tracking: 0em;
+  --type-headline: 700 15px/1.3 var(--font-display);
+  --type-headline-size: 15px;
+  --type-headline-tracking: 0em;
+  --type-body: 400 15px/1.55 var(--font-text);
+  --type-body-size: 15px;
+  --type-body-tracking: 0em;
+  --type-callout: 400 14px/1.45 var(--font-text);
+  --type-callout-size: 14px;
+  --type-callout-tracking: 0em;
+  --type-subheadline: 400 13px/1.4 var(--font-text);
+  --type-subheadline-size: 13px;
+  --type-subheadline-tracking: 0em;
+  --type-footnote: 600 12px/1.35 var(--font-text);
+  --type-footnote-size: 12px;
+  --type-footnote-tracking: 0em;
+  --type-caption: 500 11px/1.3 var(--font-text);
+  --type-caption-size: 11px;
+  --type-caption-tracking: 0em;
+  --type-code: 400 12.5px/1.45 var(--font-mono);
+  --type-code-size: 12.5px;
+  --type-code-tracking: 0em;
+  --space-0: 0px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-0-5: 2px;
+  --space-1-5: 6px;
+  --radius-small: 8px;
+  --radius-medium: 12px;
+  --radius-large: 16px;
+  --radius-card: 22px;
+  --radius-sheet: 26px;
+  --radius-pill: 999px;
+  --motion-quick: 150ms;
+  --motion-standard: 220ms;
+  --motion-slow: 320ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-arrive: cubic-bezier(0.2, 0.9, 0.3, 1.1);
+  --ease-leave: cubic-bezier(0.4, 0, 1, 1);
+  --layout-toolbar: 52px;
+  --layout-reading-column: 720px;
+  --layout-home-column: 1000px;
+  --layout-target: 28px;
+}
+
+/* Dark follows the system unless a window pins light; `data-theme` on <html> pins either. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --color-paper: #131211;
+    --color-surface: #22211F;
+    --color-surface-strong: #2D2B28;
+    --color-raised: #2A2826;
+    --color-ink: #F2EEE8;
+    --color-ink-secondary: #B2ACA3;
+    --color-ink-tertiary: #9B958B;
+    --color-line: rgba(242, 238, 232, 0.14);
+    --color-line-subtle: rgba(242, 238, 232, 0.08);
+    --color-action: #FF8C70;
+    --color-action-pressed: #FFA68A;
+    --color-on-action: #000000;
+    --color-selection: #452921;
+    --color-selection-line: rgba(255, 140, 112, 0.35);
+    --color-on-selection: #FF8C70;
+    --color-outgoing: #E0DBD1;
+    --color-on-outgoing: #000000;
+    --color-error: #FF6961;
+    --color-running: #73CC85;
+    --color-scrim: rgba(0, 0, 0, 0.55);
+    --color-code: rgba(242, 238, 232, 0.08);
+    --color-halo: rgba(255, 140, 112, 0.18);
+    --elevation-1: 0 0 0 1px rgba(242, 238, 232, 0.06);
+    --elevation-2: 0 14px 34px -14px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(242, 238, 232, 0.06);
+    --elevation-3: 0 40px 90px -20px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(242, 238, 232, 0.08);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-paper: #131211;
+  --color-surface: #22211F;
+  --color-surface-strong: #2D2B28;
+  --color-raised: #2A2826;
+  --color-ink: #F2EEE8;
+  --color-ink-secondary: #B2ACA3;
+  --color-ink-tertiary: #9B958B;
+  --color-line: rgba(242, 238, 232, 0.14);
+  --color-line-subtle: rgba(242, 238, 232, 0.08);
+  --color-action: #FF8C70;
+  --color-action-pressed: #FFA68A;
+  --color-on-action: #000000;
+  --color-selection: #452921;
+  --color-selection-line: rgba(255, 140, 112, 0.35);
+  --color-on-selection: #FF8C70;
+  --color-outgoing: #E0DBD1;
+  --color-on-outgoing: #000000;
+  --color-error: #FF6961;
+  --color-running: #73CC85;
+  --color-scrim: rgba(0, 0, 0, 0.55);
+  --color-code: rgba(242, 238, 232, 0.08);
+  --color-halo: rgba(255, 140, 112, 0.18);
+  --elevation-1: 0 0 0 1px rgba(242, 238, 232, 0.06);
+  --elevation-2: 0 14px 34px -14px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(242, 238, 232, 0.06);
+  --elevation-3: 0 40px 90px -20px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(242, 238, 232, 0.08);
+}
+
+/* Increase Contrast. */
+@media (prefers-contrast: more) {
+  :root {
+    --color-action: #8F3300;
+  }
+}
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --color-action: #FFA68A;
+    --color-error: #FF7F78;
+  }
+}
+@media (prefers-contrast: more) {
+  :root[data-theme="dark"] {
+    --color-action: #FFA68A;
+    --color-error: #FF7F78;
+  }
+}

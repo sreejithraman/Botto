@@ -1,0 +1,16 @@
+- region "Buttons":
+  - heading "Buttons" [level=2]
+  - button "Try again"
+  - button "Start"
+  - button "Reconnect"
+  - button "New space"
+  - button "Show details"
+  - button "Saving" [disabled]
+  - button "Disabled" [disabled]
+  - button "Name it"
+  - button "Attach a file"
+  - button "More actions"
+  - button "Send"
+  - button "Send (nothing written)" [disabled]
+  - button "Stop"
+  - group "Icons"

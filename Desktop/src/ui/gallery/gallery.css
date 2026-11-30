@@ -1,0 +1,212 @@
+/* The gallery page only. */
+html,
+body {
+  height: auto;
+  overflow: auto;
+}
+.gallery {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: var(--space-10) var(--space-10) var(--space-16);
+}
+.gallery__header h1 {
+  font: var(--type-large-title);
+  letter-spacing: var(--type-large-title-tracking);
+}
+.gallery__header p {
+  margin-top: var(--space-2);
+  color: var(--color-ink-secondary);
+}
+.gallery__block {
+  margin-top: var(--space-12);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--color-line-subtle);
+}
+.gallery__block > h2 {
+  margin-bottom: var(--space-2);
+  font: var(--type-title2);
+}
+.gallery__note {
+  margin-bottom: var(--space-5);
+  color: var(--color-ink-secondary);
+  font: var(--type-subheadline);
+}
+.gallery__label {
+  display: block;
+  color: var(--color-ink-tertiary);
+  font: var(--type-caption);
+}
+.gallery__hint {
+  color: var(--color-ink-tertiary);
+  font: var(--type-subheadline);
+}
+.gallery__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+.gallery__row--end {
+  align-items: flex-end;
+}
+.gallery__stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-6);
+}
+.gallery__stack > .b-composer {
+  max-width: 720px;
+}
+.gallery__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5);
+}
+.gallery__split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: var(--space-5);
+  margin-bottom: var(--space-6);
+}
+.gallery__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  align-items: start;
+  gap: 14px;
+}
+.gallery__tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: minmax(136px, auto);
+  gap: 14px;
+  margin-top: var(--space-6);
+}
+.gallery__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gallery__swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gallery__swatches li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font: var(--type-caption);
+  color: var(--color-ink-secondary);
+}
+.gallery__swatches b {
+  color: var(--color-ink);
+  font-weight: 650;
+}
+.gallery__swatch {
+  height: 44px;
+  margin-bottom: var(--space-1);
+  border-radius: var(--radius-medium);
+  box-shadow: inset 0 0 0 1px var(--color-line);
+}
+.gallery__type {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.gallery__space {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  font: var(--type-caption);
+  color: var(--color-ink-tertiary);
+}
+.gallery__space i {
+  background: var(--color-action);
+  border-radius: 2px;
+}
+.gallery__radius,
+.gallery__elevation {
+  display: grid;
+  place-items: center;
+  width: 110px;
+  height: 64px;
+  background: var(--color-raised);
+  box-shadow: inset 0 0 0 1px var(--color-line);
+  font: var(--type-caption);
+}
+.gallery__elevation {
+  box-shadow: none;
+}
+.gallery__icons {
+  color: var(--color-ink-secondary);
+}
+.gallery__switch {
+  width: 220px;
+}
+.gallery__face {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  width: 80px;
+  font: var(--type-caption);
+  color: var(--color-ink-secondary);
+}
+.gallery__conversation {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+  width: 100%;
+  max-width: 720px;
+}
+.gallery__conversation .b-says {
+  align-self: flex-start;
+  margin-top: var(--space-3);
+}
+.gallery__bubble {
+  padding: 10px var(--space-4);
+  border-radius: 22px 22px 7px 22px;
+  background: var(--color-outgoing);
+  color: var(--color-on-outgoing);
+  opacity: 0.6;
+}
+.gallery__windows {
+  display: grid;
+  gap: var(--space-8);
+}
+.gallery__window {
+  margin: 0;
+}
+.gallery__window figcaption {
+  margin-bottom: var(--space-2);
+  color: var(--color-ink-secondary);
+  font: var(--type-footnote);
+}
+.gallery__frame {
+  position: relative;
+  height: 460px;
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow: var(--elevation-2);
+  /* The window is fixed to its frame here, not to the page. */
+  transform: translateZ(0);
+}
+.gallery__frame .b-shell {
+  position: absolute;
+}
+.gallery__window-note {
+  padding: var(--space-10);
+  color: var(--color-ink-tertiary);
+  text-align: center;
+}
+.gallery__frame--narrow {
+  width: 720px;
+  height: 200px;
+}
