@@ -113,6 +113,7 @@ struct BotAvatarCanvas: View {
                             for shape in frame.shapes {
                                 var painter = layer
                                 switch shape {
+                                case .ribbon: continue
                                 case .slice(_, let identifier, let matrix):
                                     guard let path = asset.paths[identifier], let source = asset.source.paths[identifier] else { continue }
                                     painter.concatenate(matrix.native)
@@ -140,6 +141,7 @@ struct BotAvatarCanvas: View {
             for shape in frame.shapes {
                 var painter = context
                 switch shape {
+                case .ribbon: continue
                 case .slice(_, let identifier, let matrix):
                     guard let path = asset.paths[identifier], let source = asset.source.paths[identifier] else { continue }
                     painter.concatenate(matrix.native)
@@ -157,6 +159,7 @@ struct BotAvatarCanvas: View {
     private func paint(_ mark: BotAvatarRenderFrame.EyeMark, in context: inout GraphicsContext) {
         let ink = GraphicsContext.Shading.color(Color.botEyes(on: color))
         switch mark {
+        case .path: return
         case .pill(let x, let y, let width, let height, let radius):
             let shownHeight = eyes == .sleeping ? max(0.8, width * 0.22) : height
             let shownWidth = eyes == .surprised ? width * 1.12 : width

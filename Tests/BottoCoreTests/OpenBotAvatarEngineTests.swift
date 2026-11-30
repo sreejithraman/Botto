@@ -18,6 +18,78 @@ import Darwin
         return try Data(contentsOf: url)
     }
 
+    @Test func sixStatesAndCustomStatesProduceNativeFrames() async throws {
+        let geometry = try BotAvatarGeometry(json: String(decoding: fixture("cat"), as: UTF8.self))
+        let engine = BotAvatarEngine()
+        for state in [BotAvatarFrameOptions.State.idle, .thinking, .working, .waiting, .blocked, .done, .asking, .sleeping, .replying] {
+            let frame = try await engine.frame(geometry, options: .init(time: 1.2, state: state, mood: .happy, stateAge: 0.7))
+            #expect(!frame.shapes.isEmpty)
+            #expect(frame.root.a.isFinite)
+            if state == .done {
+                #expect(frame.shapes.contains { if case .ribbon = $0 { true } else { false } })
+            }
+        }
+    }
+
+    @Test func validatedGearKeepsGeneratedCrossSectionsBeyondInputSegmentLimit() async throws {
+        let points = (0..<80).map { index -> String in
+            let angle = Double(index) * 2 * .pi / 80
+            let radius = index.isMultiple(of: 2) ? 40.0 : 25.0
+            return "\(50 + radius * cos(angle)) \(50 + radius * sin(angle))"
+        }
+        let path = "M" + points.joined(separator: "L") + "Z"
+        let geometry = try BotAvatarGeometry(json: """
+        {"version":1,"id":"gear","name":"Gear","body":{"path":"\(path)"},"eyes":{"x":50,"y":50,"spacing":12,"scale":1}}
+        """)
+        let engine = BotAvatarEngine()
+        _ = try await engine.validate(geometry)
+        let worker = JavaScriptAvatarWorker()
+        let asset = try await worker.prepare(geometry, depth: 6)
+        #expect(asset.paths.values.contains { $0.commands.count > 400 })
+        let excessivePoints = (0..<420).map { index -> String in
+            let angle = Double(index) * 2 * .pi / 420
+            return String(format: "%.2f %.2f", 50 + 40 * cos(angle), 50 + 40 * sin(angle))
+        }
+        let excessivePath = "M" + excessivePoints.joined(separator: "L") + "Z"
+        let excessive = try BotAvatarGeometry(json: """
+        {"version":1,"id":"too-many","name":"Too many","body":{"path":"\(excessivePath)"},"eyes":{"x":50,"y":50,"spacing":12,"scale":1}}
+        """)
+        do {
+            _ = try await worker.validate(excessive)
+            Issue.record("Trusted output parsing must preserve input validation limits")
+        } catch {
+            guard case .invalidDefinition(let messages) = error as? BotAvatarEngineError else {
+                Issue.record("Input must fail canonical validation")
+                return
+            }
+            #expect(messages.contains { $0.contains("more than 400 segments") })
+        }
+        let frame = try await engine.frame(geometry, options: .init(state: .working))
+        #expect(!frame.shapes.isEmpty)
+    }
+
+    @Test func liveAnimatorFallsBackWhenCustomStateAPIThrows() async throws {
+        let worker = JavaScriptAvatarWorker(transformSource: { source in
+            source + """
+            ;Object.defineProperty(Object.prototype, 'startAge', {
+              get() { if (this.id === 'botto-sleeping') throw new Error('Custom state API unavailable'); }
+            });
+            """
+        })
+        let geometry = try BotAvatarGeometry(json: String(decoding: fixture("cat"), as: UTF8.self))
+        let actual = try await worker.frame(geometry, options: .init(time: 1.2, instanceID: "sleeping", now: 1200, state: .sleeping))
+        let expected = try await worker.frame(geometry, options: .init(time: 1.2, instanceID: "idle", now: 1200, state: .idle))
+        #expect(actual == expected)
+    }
+
+    @Test func liveFrameHonorsAnExplicitStateAge() async throws {
+        let geometry = try BotAvatarGeometry(json: String(decoding: fixture("cat"), as: UTF8.self))
+        let engine = BotAvatarEngine()
+        let frame = try await engine.frame(geometry, options: .init(time: 1.2, instanceID: "completed-turn", now: 1200,
+                                                                     state: .done, mood: .happy, stateAge: 0.7))
+        #expect(frame.shapes.contains { if case .ribbon = $0 { true } else { false } })
+    }
+
     @Test func canonicalDefinitionsAcceptTheCompleteOfficialExamplesAndGallery() async throws {
         let engine = BotAvatarEngine()
         let examples = try JSONDecoder().decode([BotAvatarGeometry].self, from: fixture("official-examples"))
@@ -92,7 +164,7 @@ import Darwin
                 switch (received, expected) {
                 case let (.slice(key, path, matrix), .slice(expectedKey, expectedPath, expectedMatrix)):
                     #expect(key == expectedKey)
-                    #expect(asset.paths[path] == reference.paths[expectedPath])
+                    #expect((actual.paths?[path] ?? asset.paths[path]) == reference.paths[expectedPath])
                     assertMatrix(matrix, expectedMatrix)
                 case let (.eye(key, matrix, mark), .eye(expectedKey, expectedMatrix, expectedMark)):
                     #expect(key == expectedKey)

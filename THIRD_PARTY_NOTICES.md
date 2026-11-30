@@ -51,9 +51,7 @@ The full license is bundled in [LICENSES/Blobatar.txt](LICENSES/Blobatar.txt).
 Botto draws its own face and body rather than bundling Blobatar's renderer.
 
 All premade and custom drawn faces use [Open Bot Avatar](https://github.com/DominikScholz/open-bot-avatar)
-v1, copyright (c) 2026 Dominik Scholz, revision
-`3a5119877844165eebafe57d3100da475f67d0a8`. Botto vendors its DOM-free validator,
-path/contour/volume code, motion, animator and renderer frame generation.
+version 0.5.2 from the `open-bot-avatar` npm package, copyright (c) 2026 Dominik Scholz. Botto vendors the package unchanged: its DOM-free engine for frame generation, and its DOM entry with the fluffy and glass materials for textured faces.
 JavaScriptCore executes the local bundle; a native Canvas
 paints the canonical frames with Botto's palette and status adaptations.
 The complete MIT notice is bundled in [LICENSES/OpenBotAvatar.txt](LICENSES/OpenBotAvatar.txt)

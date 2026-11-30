@@ -79,6 +79,11 @@ nonisolated public struct BotAvatarVectorPath: Codable, Equatable, Sendable {
 
 nonisolated public struct BotAvatarFrameOptions: Codable, Equatable, Sendable {
     public enum Motion: String, Codable, Sendable { case idle, thinking, happy }
+    public enum State: String, Codable, Sendable { case idle, thinking, working, waiting, blocked, done, asking, sleeping, replying }
+    public enum Mood: String, Codable, Sendable { case neutral, happy }
+    public var state: State?
+    public var mood: Mood?
+    public var stateAge: Double?
     public struct View: Codable, Equatable, Sendable {
         public var yaw: Double
         public var pitch: Double
@@ -100,7 +105,9 @@ nonisolated public struct BotAvatarFrameOptions: Codable, Equatable, Sendable {
     public var now: Double?
 
     public init(time: Double = 0, motion: Motion = .idle, reducedMotion: Bool = false, depth: Double = 6,
-                view: View? = nil, gaze: Gaze? = nil, instanceID: String? = nil, now: Double? = nil) {
+                view: View? = nil, gaze: Gaze? = nil, instanceID: String? = nil, now: Double? = nil,
+                state: State? = nil, mood: Mood? = nil, stateAge: Double? = nil) {
+        self.state = state; self.mood = mood; self.stateAge = stateAge
         self.time = time; self.motion = motion; self.reducedMotion = reducedMotion; self.depth = depth
         self.view = view; self.gaze = gaze; self.instanceID = instanceID; self.now = now
     }
@@ -108,13 +115,15 @@ nonisolated public struct BotAvatarFrameOptions: Codable, Equatable, Sendable {
 
 nonisolated public struct BotAvatarRenderFrame: Codable, Equatable, Sendable {
     public enum EyeMark: Equatable, Sendable, Codable {
+        case path(BotAvatarVectorPath)
         case pill(x: Double, y: Double, width: Double, height: Double, radius: Double)
         case arc(x0: Double, y0: Double, cx: Double, cy: Double, x1: Double, y1: Double, strokeWidth: Double)
-        private enum Keys: String, CodingKey { case shape, x, y, width, height, radius, x0, y0, cx, cy, x1, y1, strokeWidth }
+        private enum Keys: String, CodingKey { case path, shape, x, y, width, height, radius, x0, y0, cx, cy, x1, y1, strokeWidth }
         public init(from decoder: any Decoder) throws {
             let v = try decoder.container(keyedBy: Keys.self)
             func n(_ key: Keys) throws -> Double { try v.decode(Double.self, forKey: key) }
             switch try v.decode(String.self, forKey: .shape) {
+            case "path": self = .path(try v.decode(BotAvatarVectorPath.self, forKey: .path))
             case "pill": self = .pill(x: try n(.x), y: try n(.y), width: try n(.width), height: try n(.height), radius: try n(.radius))
             case "arc": self = .arc(x0: try n(.x0), y0: try n(.y0), cx: try n(.cx), cy: try n(.cy), x1: try n(.x1), y1: try n(.y1), strokeWidth: try n(.strokeWidth))
             default: throw DecodingError.dataCorruptedError(forKey: .shape, in: v, debugDescription: "Unknown avatar eye")
@@ -123,6 +132,7 @@ nonisolated public struct BotAvatarRenderFrame: Codable, Equatable, Sendable {
         public func encode(to encoder: any Encoder) throws {
             var v = encoder.container(keyedBy: Keys.self)
             switch self {
+            case .path(let path): try v.encode("path", forKey: .shape); try v.encode(path, forKey: .path)
             case .pill(let x, let y, let width, let height, let radius):
                 try v.encode("pill", forKey: .shape); try v.encode(x, forKey: .x); try v.encode(y, forKey: .y)
                 try v.encode(width, forKey: .width); try v.encode(height, forKey: .height); try v.encode(radius, forKey: .radius)
@@ -132,7 +142,21 @@ nonisolated public struct BotAvatarRenderFrame: Codable, Equatable, Sendable {
             }
         }
     }
+    public struct Ribbon: Codable, Equatable, Sendable {
+        public struct Gradient: Codable, Equatable, Sendable {
+            public let x1: Double
+            public let y1: Double
+            public let x2: Double
+            public let y2: Double
+            public let stops: [String]
+        }
+        public let path: BotAvatarVectorPath
+        public let fill: String
+        public let front: Bool
+        public let gradient: Gradient
+    }
     public enum Shape: Equatable, Sendable, Codable {
+        case ribbon(key: String, matrix: BotAvatarAffine, ribbon: Ribbon)
         case slice(key: String, path: String, matrix: BotAvatarAffine)
         case eye(key: String, matrix: BotAvatarAffine, mark: EyeMark)
         private enum Keys: String, CodingKey { case kind, key, path, matrix, mark }
@@ -140,6 +164,7 @@ nonisolated public struct BotAvatarRenderFrame: Codable, Equatable, Sendable {
             let v = try decoder.container(keyedBy: Keys.self)
             let key = try v.decode(String.self, forKey: .key), matrix = try v.decode(BotAvatarAffine.self, forKey: .matrix)
             switch try v.decode(String.self, forKey: .kind) {
+            case "ribbon": self = .ribbon(key: key, matrix: matrix, ribbon: try Ribbon(from: decoder))
             case "slice": self = .slice(key: key, path: try v.decode(String.self, forKey: .path), matrix: matrix)
             case "eye": self = .eye(key: key, matrix: matrix, mark: try v.decode(EyeMark.self, forKey: .mark))
             default: throw DecodingError.dataCorruptedError(forKey: .kind, in: v, debugDescription: "Unknown avatar shape")
@@ -148,6 +173,9 @@ nonisolated public struct BotAvatarRenderFrame: Codable, Equatable, Sendable {
         public func encode(to encoder: any Encoder) throws {
             var v = encoder.container(keyedBy: Keys.self)
             switch self {
+            case .ribbon(let key, let matrix, let ribbon):
+                try v.encode("ribbon", forKey: .kind); try v.encode(key, forKey: .key); try v.encode(matrix, forKey: .matrix)
+                try ribbon.encode(to: encoder)
             case .slice(let key, let path, let matrix):
                 try v.encode("slice", forKey: .kind); try v.encode(key, forKey: .key); try v.encode(path, forKey: .path); try v.encode(matrix, forKey: .matrix)
             case .eye(let key, let matrix, let mark):
@@ -160,6 +188,7 @@ nonisolated public struct BotAvatarRenderFrame: Codable, Equatable, Sendable {
     public let ink: String
     public let root: BotAvatarAffine
     public let shapes: [Shape]
+    public var paths: [String: BotAvatarVectorPath]? = nil
 }
 
 nonisolated public struct BotAvatarDrawingAsset: Codable, Equatable, Sendable {
