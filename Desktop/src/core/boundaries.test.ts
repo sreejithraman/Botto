@@ -20,6 +20,10 @@ describe("the T3 client's boundaries", () => {
     expect(imports("shelf.ts")).toEqual(["../contract/model.ts"]);
   });
 
+  test("request rules read only the contract, so the window can use them", () => {
+    expect(imports("requests.ts")).toEqual(["../contract/model.ts"]);
+  });
+
   test("look rules share only the contract and avatar catalog across processes", () => {
     expect(imports("look.ts")).toEqual(["../contract/model.ts", "./avatarCatalog.json"]);
   });

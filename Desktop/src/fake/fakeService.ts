@@ -131,6 +131,8 @@ export interface FakeControls {
   receiveReply(spaceId: string, text: string): void;
   /** The bot asks for an approval or an answer in a Space, and waits. */
   ask(spaceId: string, request: PendingRequest): void;
+  /** The bot asks a waiting request again in new words, under the same ID, as the engine can. */
+  changeRequest(spaceId: string, request: PendingRequest): void;
   /**
    * The Main Space is gone and T3 has reserved its replacement's ID, as when
    * someone deletes an unsaved replacement (ADR 0014). A bare open
@@ -322,6 +324,15 @@ export class FakeBottoService implements BottoService, FakeControls {
     const conversation = this.conversation(spaceId);
     this.setConversation({ ...conversation, pendingRequests: [...conversation.pendingRequests, request] });
     this.updateSpace(spaceId, { status: "waiting", isUnread: spaceId !== this.selectedSpaceId, updatedAt: this.now().toISOString() });
+  }
+
+  changeRequest(spaceId: string, request: PendingRequest): void {
+    const conversation = this.conversation(spaceId);
+    if (!conversation.pendingRequests.some((candidate) => candidate.id === request.id)) throw notFound("That request isn't waiting.");
+    this.setConversation({
+      ...conversation,
+      pendingRequests: conversation.pendingRequests.map((candidate) => (candidate.id === request.id ? request : candidate)),
+    });
   }
 
   reserveMainSpace(): void {

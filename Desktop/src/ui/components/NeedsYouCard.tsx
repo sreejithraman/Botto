@@ -1,12 +1,18 @@
 /**
  * An approval or question the bot is waiting on, answered right on the card,
  * on Home and in the Space. Peach, so it is the warmest thing on the screen.
+ *
+ * A choice that allows future actions, such as "Always allow", asks first, as
+ * BottoMac and the iPhone do. It sends only if the person confirms while the
+ * card still shows the same request and answers through the same access.
  */
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
-import type { PendingRequest, RequestResponse } from "../../contract/model.ts";
+import type { PendingRequest, RequestChoice, RequestResponse } from "../../contract/model.ts";
+import { allowsFutureActions, hasSameWireRevision } from "../../core/requests.ts";
 import { Button, IconButton } from "./Button.tsx";
 import { cx } from "./cx.ts";
+import { Dialog } from "./Sheet.tsx";
 
 export interface NeedsYouCardProps {
   readonly request: PendingRequest;
@@ -30,20 +36,50 @@ export interface NeedsYouCardProps {
    * stay in view but can't be sent; a written answer can still be typed.
    */
   readonly paused?: string;
+  /**
+   * The live access an answer goes through, such as the Space and its
+   * selection (ADR 0003). A confirmed "always" choice isn't sent once it
+   * changes.
+   */
+  readonly access?: string;
   /** Opens the Space it was asked in, for requests the card can't answer. */
   readonly onOpen?: () => void;
   readonly headingLevel?: 2 | 3;
   readonly className?: string;
 }
 
+/** An "always" choice the person pressed, and what the card showed when they did. */
+interface Confirming {
+  readonly choice: RequestChoice;
+  readonly request: PendingRequest;
+  readonly access: string | undefined;
+  /** The choice's button, which gets focus back. */
+  readonly opener: HTMLElement | null;
+}
+
 export function NeedsYouCard(props: NeedsYouCardProps): ReactNode {
-  const { request, where, when, onRespond, withdrawn, paused, onOpen, headingLevel = 3, className } = props;
+  const { request, where, when, onRespond, withdrawn, paused, access, onOpen, headingLevel = 3, className } = props;
   const titleId = useId();
   const [pending, setPending] = useState<string>();
   // After an answer goes through, the card stays closed until the request leaves.
   const [answered, setAnswered] = useState(false);
   const [failure, setFailure] = useState<string>();
   const [answer, setAnswer] = useState("");
+  const [confirming, setConfirming] = useState<Confirming>();
+  // Why a confirmation no longer holds: the request isn't the one the person read,
+  // or the answer would go through other access than when they pressed it.
+  const lapsed: "request" | "access" | undefined = !confirming
+    ? undefined
+    : !hasSameWireRevision(confirming.request, request) || withdrawn !== undefined
+      ? "request"
+      : confirming.access !== access || paused !== undefined
+        ? "access"
+        : undefined;
+  const dismiss = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    // The confirm button leaves with the warning; keep focus in the dialog.
+    if (lapsed) dismiss.current?.focus();
+  }, [lapsed]);
   // The answer buttons turn off once it's sent, so keyboard focus moves to the confirmation.
   const sent = useRef<HTMLParagraphElement>(null);
   const card = useRef<HTMLElement>(null);
@@ -63,9 +99,9 @@ export function NeedsYouCard(props: NeedsYouCardProps): ReactNode {
   const Heading = headingLevel === 2 ? "h2" : "h3";
 
   /** True when the answer went through. */
-  const respond = async (key: string, response: RequestResponse): Promise<boolean> => {
+  const respond = async (key: string, response: RequestResponse, from?: HTMLElement | null): Promise<boolean> => {
     if (pending || answered || paused) return false;
-    const active = document.activeElement;
+    const active = from === undefined ? document.activeElement : from;
     pressed.current = active instanceof HTMLElement && card.current?.contains(active) ? active : null;
     setPending(key);
     setFailure(undefined);
@@ -85,6 +121,18 @@ export function NeedsYouCard(props: NeedsYouCardProps): ReactNode {
     } finally {
       setPending(undefined);
     }
+  };
+
+  const choose = (choice: RequestChoice, button: HTMLElement) => {
+    if (pending || answered || paused) return;
+    if (allowsFutureActions(choice)) setConfirming({ choice, request, access, opener: button });
+    else void respond(choice.id, { kind: "choice", choiceId: choice.id });
+  };
+
+  const confirm = () => {
+    if (!confirming || lapsed) return;
+    setConfirming(undefined);
+    void respond(confirming.choice.id, { kind: "choice", choiceId: confirming.choice.id }, confirming.opener);
   };
 
   return (
@@ -126,7 +174,7 @@ export function NeedsYouCard(props: NeedsYouCardProps): ReactNode {
               trailingIcon="arrowUpRight"
               busy={pending === choice.id}
               disabled={pending !== undefined || answered || Boolean(paused)}
-              onClick={() => void respond(choice.id, { kind: "choice", choiceId: choice.id })}
+              onClick={(event) => choose(choice, event.currentTarget)}
             >
               {choice.label}
             </Button>
@@ -171,6 +219,37 @@ export function NeedsYouCard(props: NeedsYouCardProps): ReactNode {
           {failure}
         </p>
       )}
+      <Dialog
+        open={confirming !== undefined}
+        onClose={() => setConfirming(undefined)}
+        title={lapsed === "request" ? "This request changed" : lapsed === "access" ? "The connection changed" : "Allow future actions?"}
+        actions={
+          <>
+            {/* Cancel comes first, so it has focus when the dialog opens. */}
+            <Button ref={dismiss} variant="soft" onClick={() => setConfirming(undefined)}>
+              {lapsed ? "Close" : "Cancel"}
+            </Button>
+            {!lapsed && confirming && (
+              <Button variant="primary" onClick={confirm}>
+                {confirming.choice.label}
+              </Button>
+            )}
+          </>
+        }
+      >
+        {lapsed ? (
+          <p role="alert">
+            {lapsed === "request"
+              ? "Nothing was sent. Read the request again before you answer it."
+              : "Nothing was sent. Choose again once this Space is connected."}
+          </p>
+        ) : (
+          <p>
+            This choice can let your bot run matching actions again without asking you. Only continue if you trust the scope described in
+            this request.
+          </p>
+        )}
+      </Dialog>
     </article>
   );
 }

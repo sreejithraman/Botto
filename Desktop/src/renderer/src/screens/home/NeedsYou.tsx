@@ -62,6 +62,7 @@ export function NeedsYou(props: { readonly items: readonly NeedsYouItem[]; reado
                   <div key={itemKey(item)} data-request={item.request.id} data-full="">
                     <NeedsYouCard
                       request={item.request}
+                      access={`${item.space.id}/${item.selection}`}
                       where={spaceTitle(item.space)}
                       when={shortTime(
                         item.space.pendingRequests.find((summary) => summary.id === item.request.id)?.createdAt ?? item.space.updatedAt,
