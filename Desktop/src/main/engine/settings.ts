@@ -1,6 +1,8 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { pairingOrigin } from "./pairing.ts";
+
 /** The engine's saved settings. BottoMac kept the same values in `t3ExecutableOverride` and `t3CustomTunnelOrigin`. */
 export interface EngineSettings {
   readonly executableOverride: string;
@@ -16,20 +18,19 @@ interface Saved {
 }
 
 /** Settings kept in `engine.json` in the app's settings folder. */
-export function engineSettingsFile(userData: string, previousOverride?: () => string): EngineSettings {
+export function engineSettingsFile(userData: string, previousSettings?: () => Saved): EngineSettings {
   const file = join(userData, "engine.json");
-  let saved: Saved = { executableOverride: "", pairingTunnel: "" };
+  let read: Partial<Record<keyof Saved, unknown>> | null | undefined;
   try {
-    const read = JSON.parse(readFileSync(file, "utf8")) as Partial<Record<keyof Saved, unknown>> | null;
-    saved = {
-      executableOverride: typeof read?.executableOverride === "string" ? read.executableOverride : "",
-      pairingTunnel: typeof read?.pairingTunnel === "string" ? read.pairingTunnel : "",
-    };
+    const value: unknown = JSON.parse(readFileSync(file, "utf8"));
+    read = value && typeof value === "object" && !Array.isArray(value) ? value : null;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      saved = { ...saved, executableOverride: previousOverride?.() ?? "" };
-    }
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") read = null;
   }
+  let saved: Saved = {
+    executableOverride: typeof read?.executableOverride === "string" ? read.executableOverride : "",
+    pairingTunnel: typeof read?.pairingTunnel === "string" ? read.pairingTunnel : "",
+  };
   const write = (next: Saved) => {
     mkdirSync(dirname(file), { recursive: true });
     const temporary = `${file}.${process.pid}.tmp`;
@@ -37,6 +38,14 @@ export function engineSettingsFile(userData: string, previousOverride?: () => st
     renameSync(temporary, file);
     saved = next;
   };
+  // A saved empty tunnel is an explicit clear. Older Desktop files have no tunnel field.
+  if (previousSettings && read !== null && read?.pairingTunnel === undefined) {
+    const previous = previousSettings();
+    if (read === undefined) saved = { ...saved, executableOverride: previous.executableOverride };
+    if (previous.pairingTunnel) {
+      write({ ...saved, pairingTunnel: pairingOrigin(previous.pairingTunnel.trim()) ?? "" });
+    }
+  }
   return {
     get executableOverride() {
       return saved.executableOverride;

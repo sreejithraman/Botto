@@ -49,7 +49,7 @@ async function start(): Promise<void> {
         platform: platform.engine,
         // Packaged, T3Engine/ sits in the app's Resources; from the repo, `npm run engine:stage` puts it in resources/.
         resources: app.isPackaged ? process.resourcesPath : join(app.getAppPath(), "resources"),
-        settings: engineSettingsFile(app.getPath("userData"), userData ? undefined : platform.previousEngineOverride),
+        settings: engineSettingsFile(app.getPath("userData"), userData ? undefined : platform.previousEngineSettings),
       });
     }
     host = createService(settings, engine);

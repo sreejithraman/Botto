@@ -16,16 +16,41 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 it("keeps BottoMac's engine override until Desktop saves an override or clears it", () => {
   const oldPath = file("custom/t3");
-  const settings = engineSettingsFile(root, () => oldPath);
+  const settings = engineSettingsFile(root, () => ({ executableOverride: oldPath, pairingTunnel: "" }));
   expect(settings.executableOverride).toBe(oldPath);
   const tunnel = "https://pair.example.test";
   settings.setPairingTunnel(tunnel);
-  const reopened = engineSettingsFile(root, () => oldPath);
+  const reopened = engineSettingsFile(root, () => ({ executableOverride: oldPath, pairingTunnel: "" }));
   expect(reopened.executableOverride).toBe(oldPath);
   reopened.setExecutableOverride("");
-  const cleared = engineSettingsFile(root, () => oldPath);
+  const cleared = engineSettingsFile(root, () => ({ executableOverride: oldPath, pairingTunnel: "" }));
   expect(cleared.executableOverride).toBe("");
   expect(cleared.pairingTunnel).toBe(tunnel);
+});
+
+it("imports a valid native pairing tunnel once, preserving Desktop's existing override", () => {
+  writeFileSync(join(root, "engine.json"), JSON.stringify({ executableOverride: "/desktop/t3" }));
+  const previous = () => ({ executableOverride: "/native/t3", pairingTunnel: "https://Pair.Example.test/" });
+  const settings = engineSettingsFile(root, previous);
+  expect(settings.pairingTunnel).toBe("https://pair.example.test");
+  expect(settings.executableOverride).toBe("/desktop/t3");
+  expect(engineSettingsFile(root).pairingTunnel).toBe("https://pair.example.test");
+  settings.setPairingTunnel("");
+  expect(engineSettingsFile(root, previous).pairingTunnel).toBe("");
+});
+
+it("rejects an invalid native pairing tunnel without losing the executable override", () => {
+  const previous = () => ({ executableOverride: "/native/t3", pairingTunnel: "http://pair.example.test" });
+  const settings = engineSettingsFile(root, previous);
+  expect(settings.pairingTunnel).toBe("");
+  expect(settings.executableOverride).toBe("/native/t3");
+  expect(engineSettingsFile(root, () => ({ ...previous(), pairingTunnel: "https://later.example.test" })).pairingTunnel).toBe("");
+});
+
+it("keeps a tunnel already saved by Desktop without reading native preferences", () => {
+  engineSettingsFile(root).setPairingTunnel("https://desktop.example.test");
+  const settings = engineSettingsFile(root, () => { throw new Error("unexpected native preference read"); });
+  expect(settings.pairingTunnel).toBe("https://desktop.example.test");
 });
 
 function file(path: string, mode = 0o755): string {
