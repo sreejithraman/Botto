@@ -1,18 +1,55 @@
+import { EventEmitter } from "node:events";
+import type { UpdateCheckResult } from "electron-updater";
 import { expect, it, vi } from "vitest";
 
-import { checkForUpdates } from "./check.ts";
+import type { UpdateChannel } from "../../contract/service.ts";
+import { desktopUpdates } from "./check.ts";
 
-it("selects stable or beta metadata and never offers an older build", async () => {
-  const updater = {
-    channel: "" as string | null,
-    allowPrerelease: false,
-    allowDowngrade: true,
-    checkForUpdates: vi.fn(async () => null),
-  };
+function fixture() {
+  let channel: UpdateChannel = "stable";
+  const updater = Object.assign(new EventEmitter(), {
+    channel: "" as string | null, allowPrerelease: false, allowDowngrade: true, autoDownload: true,
+    autoInstallOnAppQuit: true,
+    checkForUpdates: vi.fn<() => Promise<UpdateCheckResult | null>>(async () => null),
+    downloadUpdate: vi.fn(async () => [] as string[]),
+  });
+  const prefs = { read: () => channel, write: (next: UpdateChannel) => { channel = next; }, automaticChecks: () => true };
+  return { updater, updates: desktopUpdates(updater, prefs) };
+}
 
-  await checkForUpdates(updater, "beta");
+it("checks the selected feed immediately and skips an obsolete beta lookup", async () => {
+  const { updater, updates } = fixture();
+  const checking = Promise.withResolvers<UpdateCheckResult | null>();
+  updater.checkForUpdates.mockReturnValueOnce(checking.promise);
+  updates.write("beta");
+  await vi.waitFor(() => expect(updater.checkForUpdates).toHaveBeenCalledTimes(1));
   expect(updater).toMatchObject({ channel: "beta", allowPrerelease: true, allowDowngrade: false });
-  await checkForUpdates(updater, "stable");
+  updates.write("stable");
+  checking.resolve({ isUpdateAvailable: true } as UpdateCheckResult);
+  await vi.waitFor(() => expect(updater.checkForUpdates).toHaveBeenCalledTimes(2));
   expect(updater).toMatchObject({ channel: "latest", allowPrerelease: false, allowDowngrade: false });
-  expect(updater.checkForUpdates).toHaveBeenCalledTimes(2);
+  expect(updater.downloadUpdate).not.toHaveBeenCalled();
+});
+
+it("cancels a pending download on opt-out and prevents a late native handoff", async () => {
+  const { updater, updates } = fixture();
+  const download = Promise.withResolvers<string[]>();
+  const cancel = vi.fn();
+  updater.checkForUpdates.mockResolvedValueOnce({ isUpdateAvailable: true, cancellationToken: { cancel } } as unknown as UpdateCheckResult);
+  updater.downloadUpdate.mockReturnValueOnce(download.promise);
+  updates.write("beta");
+  await vi.waitFor(() => expect(updater.downloadUpdate).toHaveBeenCalledTimes(1));
+  updates.write("stable");
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(updater.autoInstallOnAppQuit).toBe(false);
+  download.resolve([]);
+  await vi.waitFor(() => expect(updater.checkForUpdates).toHaveBeenCalledTimes(2));
+});
+
+it("retains the channel when macOS already has a beta staged to install", () => {
+  const { updater, updates } = fixture();
+  updates.write("beta");
+  updater.emit("update-downloaded", { version: "1.0.0-beta.2" });
+  expect(() => updates.write("stable")).toThrow(/Restart/);
+  expect(updates.read()).toBe("beta");
 });

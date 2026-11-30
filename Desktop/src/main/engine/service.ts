@@ -35,7 +35,14 @@ export function engineOperations(supervisor: EngineSupervisor): Pick<BottoServic
     restartEngine: () => supervisor.restart(),
     setEngineExecutable: async (path) => {
       if (typeof path !== "string") throw new BottoServiceError({ code: "invalid", message: "That isn't a path." });
-      supervisor.setExecutableOverride(path);
+      try {
+        supervisor.setExecutableOverride(path);
+      } catch (error) {
+        if (error instanceof EngineError && error.code === "invalidExecutable") {
+          throw new BottoServiceError({ code: "invalid", message: error.message });
+        }
+        throw error;
+      }
     },
     refreshEngineRoutes: () => supervisor.refreshRoutes(),
     engineLog: async () => supervisor.log,

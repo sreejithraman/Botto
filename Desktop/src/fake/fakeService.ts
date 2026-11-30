@@ -152,6 +152,7 @@ export class FakeBottoService implements BottoService, FakeControls {
   private readonly now: () => Date;
   private nextID = 1;
 
+  private channel: UpdateChannel = "stable";
   private engine: Engine = { state: "running", executableOverride: "", routes: {} };
   private engineLines: string[] = [];
   private connection: Connection = { state: "disconnected" };
@@ -324,8 +325,6 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.sync();
   }
 
-  private channel: UpdateChannel = "stable";
-
   async getUpdateChannel(): Promise<UpdateChannel> {
     this.take("getUpdateChannel");
     return this.channel;
@@ -359,7 +358,11 @@ export class FakeBottoService implements BottoService, FakeControls {
   async setEngineExecutable(path: string): Promise<void> {
     this.take("setEngineExecutable");
     if (typeof path !== "string") throw invalid("That isn't a path.");
-    this.engine = { ...this.engine, executableOverride: path.trim() };
+    const override = path.trim();
+    if (override && !["/opt/t3", "/opt/homebrew/bin/t3"].includes(override)) {
+      throw invalid("The t3 path in Botto Settings must point to an executable file.");
+    }
+    this.engine = { ...this.engine, executableOverride: override };
     this.sync();
   }
 
@@ -894,6 +897,7 @@ export class FakeBottoService implements BottoService, FakeControls {
   // Internals
 
   private load(source: FakeSeedName | FakeSeed): void {
+    this.channel = "stable";
     this.cancelReplies();
     this.queuedAttachments.clear();
     this.failures.clear();

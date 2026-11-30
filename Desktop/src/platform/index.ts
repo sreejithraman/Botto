@@ -35,7 +35,7 @@ export interface DesktopPlatform {
   notificationRelay?(): string;
   /** Marks a file Botto wrote as downloaded, so the system and the apps that open it treat it as untrusted. */
   markDownloaded(path: string): Promise<void>;
-  updatePreferences?(version: string): UpdatePreferences;
+  updatePreferences?(version: string, isolatedUserData?: string): UpdatePreferences;
   readonly engine: EnginePlatform;
 }
 

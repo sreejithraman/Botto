@@ -31,12 +31,18 @@ describe("service transport", () => {
   });
 
   it("reads and switches the update channel across the bridge", async () => {
-    const client = createServiceClient(loopback(new FakeBottoService()));
+    const service = new FakeBottoService();
+    const client = createServiceClient(loopback(service));
     expect(await client.getUpdateChannel()).toBe("stable");
     await client.setUpdateChannel("beta");
     expect(await client.getUpdateChannel()).toBe("beta");
     await expect(client.setUpdateChannel("preview" as "beta")).rejects.toMatchObject({ code: "invalid" });
     expect(await client.getUpdateChannel()).toBe("beta");
+    service.reset();
+    expect(await client.getUpdateChannel()).toBe("stable");
+    await client.setEngineExecutable("/opt/t3");
+    await expect(client.setEngineExecutable("missing")).rejects.toMatchObject({ code: "invalid" });
+    expect((await client.snapshot()).engine.executableOverride).toBe("/opt/t3");
   });
 
   it("carries bytes both ways", async () => {

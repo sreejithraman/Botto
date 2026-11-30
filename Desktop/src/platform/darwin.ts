@@ -1,6 +1,6 @@
 import { shell, systemPreferences } from "electron";
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -46,11 +46,24 @@ export const darwinPlatform: DesktopPlatform = {
     const failure = await shell.openPath("/System/Applications/Utilities/Terminal.app");
     if (failure) throw new Error(failure);
   },
-  updatePreferences(version) {
+  updatePreferences(version, isolatedUserData) {
     // Register fallbacks in memory. Existing Sparkle preferences in BottoMac's bundle domain win.
     const betaKey = "BottoIncludeBetaUpdates";
     const autoKey = "SUEnableAutomaticChecks";
-    systemPreferences.registerDefaults({ [betaKey]: version.includes("-beta."), [autoKey]: true });
+    const beta = version.includes("-beta.");
+    if (isolatedUserData) {
+      const path = join(isolatedUserData, betaKey);
+      return {
+        read: () => (existsSync(path) ? readFileSync(path, "utf8") === "true" : beta) ? "beta" : "stable",
+        write: (channel) => {
+          const temp = path + ".tmp";
+          writeFileSync(temp, String(channel === "beta"));
+          renameSync(temp, path);
+        },
+        automaticChecks: () => true,
+      };
+    }
+    systemPreferences.registerDefaults({ [betaKey]: beta, [autoKey]: true });
     return {
       read: () => systemPreferences.getUserDefault(betaKey, "boolean") ? "beta" : "stable",
       write: (channel) => systemPreferences.setUserDefault(betaKey, "boolean", channel === "beta"),

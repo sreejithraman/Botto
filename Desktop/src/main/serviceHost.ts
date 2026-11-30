@@ -1,4 +1,4 @@
-import { app, safeStorage } from "electron";
+import { app, autoUpdater as nativeUpdater, safeStorage } from "electron";
 import updater from "electron-updater";
 import { validateAvatar } from "open-bot-avatar";
 import { existsSync } from "node:fs";
@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import type { BottoService } from "../contract/service.ts";
-import { EngineBottoService } from "../core/engineService.ts";
+import { EngineBottoService, type EngineServiceOptions } from "../core/engineService.ts";
 import { FakeBottoService } from "../fake/fakeService.ts";
 import { isFakeSeedName } from "../fake/seed.ts";
 import { currentPlatform } from "../platform/index.ts";
@@ -14,7 +14,7 @@ import { type Cipher, encryptedFileCredentials } from "./credentials.ts";
 import { supervisedAccess, supervisedEngine } from "./engine/service.ts";
 import type { EngineSupervisor } from "./engine/supervisor.ts";
 import { PhoneNotifications } from "./push/notifications.ts";
-import { checkForUpdates } from "./updates/check.ts";
+import { desktopUpdates } from "./updates/check.ts";
 
 /**
  * Which `BottoService` the app runs on. This is the one fixture flag the
@@ -85,22 +85,24 @@ export function createService(settings: ServiceSettings, engine?: EngineSupervis
         port: 3775,
         routes: () => engine.engine.routes,
       }) : undefined;
-      const updates = platform.updatePreferences?.(app.getVersion());
+      const updates = platform.updatePreferences?.(app.getVersion(), process.env["BOTTO_DESKTOP_USER_DATA"]);
+      let channels: EngineServiceOptions["updates"] = updates;
       if (updates && app.isPackaged && process.env["BOTTO_DISABLE_UPDATES"] !== "1" &&
           existsSync(join(process.resourcesPath, "app-update.yml"))) {
-        const check = () => {
-          if (updates.automaticChecks()) {
-            void checkForUpdates(updater.autoUpdater, updates.read()).catch((reason: unknown) => {
-              console.warn("Checking for Botto updates failed:", reason);
-            });
-          }
-        };
-        check();
-        setInterval(check, 6 * 60 * 60 * 1000).unref();
+        const releaseUpdater = updater.autoUpdater;
+        releaseUpdater.autoRunAppAfterInstall = false;
+        nativeUpdater.once("update-downloaded", () => {
+          // Complete the updater's local proxy lifecycle on Quit, without reopening Botto.
+          app.once("will-quit", () => releaseUpdater.quitAndInstall());
+        });
+        const automatic = desktopUpdates(releaseUpdater, updates);
+        automatic.check();
+        setInterval(automatic.check, 6 * 60 * 60 * 1000).unref();
+        channels = automatic;
       }
       // It connects when the supervisor reports the engine running.
       const service = new EngineBottoService({
-        ...(updates ? { updates } : {}),
+        ...(channels ? { updates: channels } : {}),
         access: supervisedAccess(engine),
         validateAvatar: (definition) => {
           const result = validateAvatar(definition);

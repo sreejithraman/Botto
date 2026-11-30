@@ -25,6 +25,7 @@
     "check:live": "vitest run --config vitest.live.config.ts",
     "sync:t3-contracts": "node scripts/sync-t3-contracts.mjs",
     "package:smoke": "scripts/smoke-package.sh",
+    "test:update": "electron-vite build && python3 ../scripts/check-botto-desktop-update.py",
     "package:engine-check": "python3 ../scripts/check-botto-desktop-sigterm.py dist/mac-arm64/Botto.app"
   },
   "devDependencies": {
