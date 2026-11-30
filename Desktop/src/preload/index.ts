@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 
 import { type BottoDesktopBridge, ipcChannels, type LeaveReason } from "../contract/bridge.ts";
 import type { BottoEvent } from "../contract/service.ts";
+import { onMenuCommand } from "./menuCommands.ts";
 
 let leaveHandler: ((reason: LeaveReason) => Promise<boolean>) | undefined;
 ipcRenderer.on(ipcChannels.leaveRequest, (_event: IpcRendererEvent, id: unknown, reason: unknown) => {
@@ -26,6 +27,7 @@ const bridge: BottoDesktopBridge = {
   openPreview: (request) => ipcRenderer.invoke(ipcChannels.openPreview, request),
   openExternal: (url) => ipcRenderer.invoke(ipcChannels.openExternal, url),
   saveFile: (file) => ipcRenderer.invoke(ipcChannels.saveFile, file),
+  chooseExecutable: () => ipcRenderer.invoke(ipcChannels.chooseExecutable),
   openTerminal: () => ipcRenderer.invoke(ipcChannels.openTerminal),
   onLeaveRequest: (handler) => {
     leaveHandler = handler;
@@ -33,6 +35,7 @@ const bridge: BottoDesktopBridge = {
       if (leaveHandler === handler) leaveHandler = undefined;
     };
   },
+  onMenuCommand: (listener) => onMenuCommand(ipcRenderer, listener),
 };
 
 contextBridge.exposeInMainWorld("botto", bridge);

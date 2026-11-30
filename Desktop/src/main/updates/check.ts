@@ -1,6 +1,6 @@
 import type { AppUpdater, UpdateCheckResult } from "electron-updater";
 
-import { BottoServiceError, type UpdateChannel } from "../../contract/service.ts";
+import { BottoServiceError, type UpdateChannel, type UpdateCheck } from "../../contract/service.ts";
 import type { UpdatePreferences } from "../../platform/index.ts";
 
 type Updater = Pick<AppUpdater, "channel" | "allowPrerelease" | "allowDowngrade" | "autoDownload" |
@@ -16,29 +16,46 @@ export function desktopUpdates(
   let work = Promise.resolve();
   let download: UpdateCheckResult["cancellationToken"];
   let betaHandoff: "pending" | "staged" | undefined;
+  /** The version downloaded to install on Quit, until macOS refuses it. */
+  let downloaded: string | undefined;
+  let staged = false;
   updater.autoDownload = false;
   updater.on("update-downloaded", ({ version }) => {
+    downloaded = version;
     // On Mac this event immediately precedes handing the ZIP to Squirrel, which cannot unstage it.
     if (updater.autoInstallOnAppQuit && version.includes("-")) betaHandoff = "pending";
   });
 
   native.on("error", () => {
     if (betaHandoff === "pending") betaHandoff = undefined;
+    if (!staged) downloaded = undefined;
   });
   native.on("update-downloaded", () => {
+    staged = true;
     if (betaHandoff === "pending") betaHandoff = "staged";
   });
 
-  function check(): void {
+  /**
+   * One turn on the feed: what it found, as soon as it knows, then the download.
+   * An automatic turn skips when checks are off; a person's check never does.
+   * Undefined when an automatic turn skipped or a channel switch made it obsolete.
+   */
+  function lookup(byPerson: boolean): Promise<UpdateCheck | undefined> {
     const channel = preferences.read();
+    const found = Promise.withResolvers<UpdateCheck | undefined>();
     work = work.then(async () => {
-      if (channel !== preferences.read() || !preferences.automaticChecks() || betaHandoff) return;
+      if (byPerson && downloaded) return found.resolve({ state: "ready", version: downloaded });
+      if (channel !== preferences.read()) return found.resolve(byPerson ? lookup(true) : undefined);
+      if ((!byPerson && !preferences.automaticChecks()) || betaHandoff) return found.resolve(undefined);
       updater.channel = channel === "beta" ? "beta" : "latest";
       updater.allowPrerelease = channel === "beta";
       // The channel setter enables downgrades even for a beta-to-stable switch.
       updater.allowDowngrade = false;
       const result = await updater.checkForUpdates();
-      if (!result?.isUpdateAvailable || preferences.read() !== channel) return;
+      if (preferences.read() !== channel) return found.resolve(byPerson ? lookup(true) : undefined);
+      if (!result?.isUpdateAvailable) return found.resolve({ state: "upToDate" });
+      // Typed as always present, but a feed's metadata comes from outside.
+      found.resolve({ state: "downloading", version: (result.updateInfo as typeof result.updateInfo | undefined)?.version ?? "" });
       download = result.cancellationToken;
       updater.autoInstallOnAppQuit = true;
       try {
@@ -46,7 +63,18 @@ export function desktopUpdates(
       } finally {
         download = undefined;
       }
-    }).catch((error: unknown) => console.warn("Checking for Botto updates failed:", error));
+    }).catch((error: unknown) => {
+      console.warn("Checking for Botto updates failed:", error);
+      found.reject(new BottoServiceError({
+        code: "failed",
+        message: "Botto couldn’t check for updates. Check your internet connection, then try again.",
+      }));
+    });
+    return found.promise;
+  }
+
+  function check(): void {
+    lookup(false).catch(() => {});
   }
 
   return {
@@ -64,5 +92,7 @@ export function desktopUpdates(
       check();
     },
     check,
+    /** A check the person asked for, from Settings. */
+    checkNow: () => lookup(true).then((result) => result ?? { state: "upToDate" as const }),
   };
 }

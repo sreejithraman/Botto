@@ -14,11 +14,13 @@ export const darwinPlatform: DesktopPlatform = {
   quitsWithLastWindow: false,
   // The window buttons sit inside Botto's toolbar (src/ui/shell/shell.css), centred in its 52 px.
   windowOptions: { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 20, y: 20 } },
-  applicationMenu: (appName) => [
+  applicationMenu: (appName, command) => [
     {
       label: appName,
       submenu: [
         { role: "about" },
+        { type: "separator" },
+        { id: "settings", label: "Settings…", accelerator: "Command+,", click: () => command("settings") },
         { type: "separator" },
         { role: "services" },
         { type: "separator" },

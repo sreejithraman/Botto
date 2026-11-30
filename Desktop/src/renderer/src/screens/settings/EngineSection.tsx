@@ -1,0 +1,232 @@
+/** The engine: whether it runs, which t3 it runs, choosing another, restarting, and its log. */
+import { type ReactNode, useEffect, useState } from "react";
+
+import type { Engine } from "../../../../contract/model.ts";
+import { unwrap } from "../../../../contract/transport.ts";
+import { Button, Dot, Sheet } from "../../../../ui/components/index.ts";
+import { useShell } from "../../../../ui/shell/index.ts";
+import { type EngineInUse, engineInUse, restartChangesEngine } from "./engine.ts";
+import { messageOf, SettingRow, SettingsGroup } from "./SettingsScreen.tsx";
+
+const stateWords: Record<Engine["state"], string> = {
+  running: "Running",
+  starting: "Starting…",
+  stopped: "Stopped",
+  failed: "Couldn’t start",
+};
+
+export function EngineSection(): ReactNode {
+  const { service, snapshot } = useShell();
+  const engine = snapshot.engine;
+  const log = useEngineLog();
+  const inUse = engineInUse(log);
+  const [starting, setStarting] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const [problem, setProblem] = useState<{ readonly where: "status" | "custom"; readonly message: string }>();
+  const [showingLog, setShowingLog] = useState(false);
+
+  const down = engine.state === "stopped" || engine.state === "failed";
+  const changes = restartChangesEngine(engine, inUse);
+
+  const startOrRestart = () => {
+    setStarting(true);
+    setProblem(undefined);
+    void (down ? service.startEngine() : service.restartEngine())
+      .catch((error: unknown) => setProblem({ where: "status", message: messageOf(error) }))
+      .finally(() => setStarting(false));
+  };
+
+  const choose = (path: string) => {
+    setChoosing(true);
+    setProblem(undefined);
+    void service
+      .setEngineExecutable(path)
+      .catch((error: unknown) => setProblem({ where: "custom", message: messageOf(error) }))
+      .finally(() => setChoosing(false));
+  };
+
+  const pick = () => {
+    setProblem(undefined);
+    void window.botto.chooseExecutable().then(
+      (result) => {
+        const path = unwrap(result);
+        if (path !== null) choose(path);
+      },
+      (error: unknown) => setProblem({ where: "custom", message: messageOf(error) }),
+    );
+  };
+
+  return (
+    <SettingsGroup id="settings-engine" title="Engine">
+      <SettingRow
+        label="Status"
+        actions={
+          <Button
+            size="small"
+            variant={changes || engine.state === "failed" ? "primary" : "soft"}
+            busy={starting || engine.state === "starting"}
+            onClick={startOrRestart}
+          >
+            {down ? "Start" : "Restart"}
+          </Button>
+        }
+        footer={problem?.where === "status" && <Problem message={problem.message} />}
+      >
+        <span className="settings__status">
+          <Dot tone={engine.state === "running" ? "running" : "quiet"} />
+          <b>{stateWords[engine.state]}</b>
+        </span>
+        {engine.state === "failed" && engine.reason && <p className="settings__detail">{engine.reason}</p>}
+      </SettingRow>
+      <SettingRow label="Engine in use">
+        <InUse inUse={inUse} engine={engine} />
+      </SettingRow>
+      <SettingRow
+        label="Custom t3"
+        actions={
+          <>
+            {engine.executableOverride && (
+              <Button size="small" variant="ghost" disabled={choosing} onClick={() => choose("")}>
+                Reset
+              </Button>
+            )}
+            <Button size="small" variant="soft" busy={choosing} onClick={pick}>
+              Choose…
+            </Button>
+          </>
+        }
+        footer={
+          problem?.where === "custom" ? (
+            <Problem message={problem.message} />
+          ) : (
+            changes && <p className="settings__note">Restart the engine to use it.</p>
+          )
+        }
+      >
+        {engine.executableOverride ? (
+          <code className="settings__path">{engine.executableOverride}</code>
+        ) : (
+          <p className="settings__detail">None. Botto runs the engine it comes with, or t3 from your PATH.</p>
+        )}
+      </SettingRow>
+      <SettingRow
+        label="Engine log"
+        actions={
+          <Button size="small" variant="soft" aria-haspopup="dialog" onClick={() => setShowingLog(true)}>
+            Show Log
+          </Button>
+        }
+      >
+        <p className="settings__detail">What the engine printed lately, for when something goes wrong.</p>
+      </SettingRow>
+      <LogSheet open={showingLog} onClose={() => setShowingLog(false)} lines={log} />
+    </SettingsGroup>
+  );
+}
+
+function InUse(props: { readonly inUse: EngineInUse | undefined; readonly engine: Engine }): ReactNode {
+  const { inUse, engine } = props;
+  if (!inUse) {
+    return (
+      <p className="settings__detail">
+        {engine.state === "failed" ? "None. Botto couldn’t find one to run." : "Botto names it once the engine starts."}
+      </p>
+    );
+  }
+  switch (inUse.kind) {
+    case "bundled":
+      return (
+        <span>
+          <b>The one Botto comes with</b>
+          {inUse.version && <span className="settings__detail"> · T3 Code {inUse.version}</span>}
+        </span>
+      );
+    case "override":
+      return (
+        <>
+          <b>Your custom t3</b>
+          <code className="settings__path">{inUse.path}</code>
+        </>
+      );
+    case "path":
+      return (
+        <>
+          <b>t3 from your PATH</b>
+          <code className="settings__path">{inUse.path}</code>
+        </>
+      );
+  }
+}
+
+function Problem(props: { readonly message: string }): ReactNode {
+  return (
+    <p className="settings__problem" role="alert">
+      {props.message}
+    </p>
+  );
+}
+
+/** The server log, kept current while Settings shows. */
+function useEngineLog(): readonly string[] {
+  const { service } = useShell();
+  const [lines, setLines] = useState<readonly string[]>([]);
+  useEffect(() => {
+    let live = false;
+    const stop = service.subscribe((event) => {
+      if (event.type !== "engineLog") return;
+      live = true;
+      setLines(event.lines);
+    });
+    service.engineLog().then(
+      (read) => {
+        if (!live) setLines(read);
+      },
+      () => {},
+    );
+    return stop;
+  }, [service]);
+  return lines;
+}
+
+function LogSheet(props: { readonly open: boolean; readonly onClose: () => void; readonly lines: readonly string[] }): ReactNode {
+  const { open, onClose, lines } = props;
+  // Said inside the sheet: a toast would sit behind the modal, out of reach of VoiceOver.
+  const [copied, setCopied] = useState<string>();
+  useEffect(() => {
+    if (!open) setCopied(undefined);
+  }, [open]);
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      width="wide"
+      title="Engine log"
+      subtitle="Recent output from the engine. Pairing codes are left out."
+      actions={
+        <>
+          <span className="settings__copied" role="status">
+            {copied}
+          </span>
+          <Button
+            disabled={lines.length === 0}
+            onClick={() => {
+              void navigator.clipboard.writeText(lines.join("\n")).then(
+                () => setCopied("Log copied"),
+                () => setCopied("Couldn’t copy the log"),
+              );
+            }}
+          >
+            Copy Log
+          </Button>
+          <Button variant="primary" onClick={onClose}>
+            Done
+          </Button>
+        </>
+      }
+    >
+      <pre className="b-log settings__log" aria-label="Engine log" tabIndex={0}>
+        {lines.length > 0 ? lines.join("\n") : "Nothing yet. The engine hasn’t printed anything since it started."}
+      </pre>
+    </Sheet>
+  );
+}

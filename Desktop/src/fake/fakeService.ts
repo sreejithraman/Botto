@@ -37,6 +37,8 @@ import {
   type BottoServiceMethod,
   bottoServiceMethods,
   type UpdateChannel,
+  type UpdateCheck,
+  type UpdateStatus,
   validateUpdateChannel,
 } from "../contract/service.ts";
 import { validateAvatar } from "open-bot-avatar";
@@ -48,11 +50,15 @@ const imageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"
 const imageBytes = 10 * 1024 * 1024;
 const fileBytes = 25 * 1024 * 1024;
 const fakeRoutes: EngineRoutes = { lan: "http://192.168.1.20:3774", tailscale: "http://100.101.102.103:3774" };
-const fakeEngineLog = ["T3 engine: bundled (fake)", "T3 Code server is ready."];
+const fakeBundledEngine = "T3 engine: bundled v0.0.27 (5f1e2d3c4b5a, Node.js 24.11.1)";
+const fakeEngineLog = [fakeBundledEngine, "T3 Code server is ready."];
+const fakeVersion = "0.4.0";
 /** Calls that only read, left out of the mutation log. */
 const reads: ReadonlySet<BottoServiceMethod> = new Set<BottoServiceMethod>([
   "snapshot",
   "getUpdateChannel",
+  "updateStatus",
+  "pairingTunnel",
   "engineLog",
   "hasPairedPhone",
   "refreshEngineRoutes",
@@ -149,6 +155,13 @@ export interface FakeControls {
   pairedPhone(): void;
   /** Personality or memory changes elsewhere, as another device or the bot itself would change it. */
   changeBrain(change: { readonly soulMarkdown?: string; readonly memoryMarkdown?: string }): void;
+  /**
+   * The running build and what the next `checkForUpdates` finds. `canCheck`
+   * false is a build that can't update itself.
+   */
+  setUpdates(updates: { readonly version?: string; readonly canCheck?: boolean; readonly found?: UpdateCheck }): void;
+  /** What `notificationBridgeStatus` reports instead of its own reading; undefined goes back to it. */
+  setNotificationBridge(status: NotificationBridgeStatus | undefined): void;
 }
 
 /** The engine's words for a Main Space it can't replace (ADR 0014). */
@@ -169,6 +182,12 @@ export class FakeBottoService implements BottoService, FakeControls {
   private nextID = 1;
 
   private channel: UpdateChannel = "stable";
+  private updates: { version: string; canCheck: boolean; found: UpdateCheck } = {
+    version: fakeVersion,
+    canCheck: true,
+    found: { state: "upToDate" },
+  };
+  private notificationBridge: NotificationBridgeStatus | undefined;
   private engine: Engine = { state: "running", executableOverride: "", routes: {} };
   private portHeldBy: EnginePortHolder | undefined;
   private engineLines: string[] = [];
@@ -193,7 +212,7 @@ export class FakeBottoService implements BottoService, FakeControls {
   private providers: ProviderStatus[] = [];
   private models: ModelOption[] = [];
   private pairingRoutes: EngineRoutes = fakeRoutes;
-  private pairingTunnel = "";
+  private savedTunnel = "";
   private pairingLifetimeMs = pairingMs;
   private pairingLinks: PairingLink[] = [];
   /** Whether a phone has paired, by a link or by `pairedPhone`. */
@@ -371,6 +390,14 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.sync();
   }
 
+  setUpdates(updates: { readonly version?: string; readonly canCheck?: boolean; readonly found?: UpdateCheck }): void {
+    this.updates = { ...this.updates, ...clone(updates) };
+  }
+
+  setNotificationBridge(status: NotificationBridgeStatus | undefined): void {
+    this.notificationBridge = clone(status);
+  }
+
   appendEngineLog(line: string): void {
     this.engineLines = [...this.engineLines, line].slice(-100);
     this.sync();
@@ -387,14 +414,31 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.channel = channel;
   }
 
+  async updateStatus(): Promise<UpdateStatus> {
+    this.take("updateStatus");
+    return { version: this.updates.version, canCheck: this.updates.canCheck };
+  }
+
+  async checkForUpdates(): Promise<UpdateCheck> {
+    this.take("checkForUpdates");
+    if (!this.updates.canCheck) {
+      throw new BottoServiceError({ code: "unavailable", message: "This copy of Botto can’t update itself. Updates come with the released app." });
+    }
+    const found = clone(this.updates.found);
+    // What downloads now is ready the next time anyone looks.
+    if (found.state === "downloading") this.updates = { ...this.updates, found: { state: "ready", version: found.version } };
+    return found;
+  }
+
   // Engine
 
   async startEngine(options?: { readonly stopLeftover?: boolean }): Promise<void> {
     this.take("startEngine");
     if (this.engine.state === "running" || this.engine.state === "starting") return;
+    this.startLog();
     if (options?.stopLeftover === true && this.portHeldBy?.kind === "leftoverEngine") {
       this.portHeldBy = undefined;
-      this.engineLines = ["Stopped the engine an earlier Botto run left on port 3774.", ...fakeEngineLog];
+      this.engineLines = ["Stopped the engine an earlier Botto run left on port 3774.", ...this.engineLines];
     }
     if (this.portHeldBy) return this.failForHeldPort();
     this.setEngine("running");
@@ -409,6 +453,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.take("restartEngine");
     this.interruptTurns();
     if (this.portHeldBy) return this.failForHeldPort();
+    this.startLog();
     this.setEngine("running");
     this.resumeQueuedTurns();
   }
@@ -438,6 +483,7 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   async notificationBridgeStatus(): Promise<NotificationBridgeStatus> {
     this.take("notificationBridgeStatus");
+    if (this.notificationBridge) return clone(this.notificationBridge);
     if (this.connection.state !== "connected") return { state: "waitingForConnection" };
     const routes = (["lan", "tailscale"] as const).filter((route) => this.engine.routes[route]);
     return { state: "ready", routes };
@@ -475,9 +521,9 @@ export class FakeBottoService implements BottoService, FakeControls {
     }
     this.engine = { ...this.engine, routes: clone(this.pairingRoutes) };
     this.sync();
-    const routes = phonePairingRoutes(this.pairingRoutes, this.pairingTunnel);
+    const routes = phonePairingRoutes(this.pairingRoutes, this.savedTunnel);
     const origins = routes.flatMap((route) => (route.origin !== undefined ? [route.origin] : []));
-    if (origins.length === 0) return { routes, tunnel: this.pairingTunnel };
+    if (origins.length === 0) return { routes, tunnel: this.savedTunnel };
     const token = Array.from({ length: 12 }, () => pairingAlphabet[Math.floor(Math.random() * pairingAlphabet.length)]).join("");
     const url = phonePairingLink(`http://192.168.1.20:3774/pair#token=${token}`, origins);
     const code = url && pairingLinkCode(url);
@@ -489,7 +535,7 @@ export class FakeBottoService implements BottoService, FakeControls {
       expiresAt: new Date(this.now().getTime() + this.pairingLifetimeMs).toISOString(),
     };
     this.pairingLinks.push(link);
-    return clone({ routes, tunnel: this.pairingTunnel, link });
+    return clone({ routes, tunnel: this.savedTunnel, link });
   }
 
   async setPairingTunnel(origin: string): Promise<void> {
@@ -500,7 +546,12 @@ export class FakeBottoService implements BottoService, FakeControls {
     if (normalized === undefined) {
       throw invalid("Enter the tunnel’s HTTPS address, such as https://botto.example.com, with nothing after it.");
     }
-    this.pairingTunnel = normalized;
+    this.savedTunnel = normalized;
+  }
+
+  async pairingTunnel(): Promise<string> {
+    this.take("pairingTunnel");
+    return this.savedTunnel;
   }
 
   // Connection
@@ -963,6 +1014,8 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   private load(source: FakeSeedName | FakeSeed): void {
     this.channel = "stable";
+    this.updates = { version: fakeVersion, canCheck: true, found: { state: "upToDate" } };
+    this.notificationBridge = undefined;
     this.cancelReplies();
     this.queuedAttachments.clear();
     this.failures.clear();
@@ -975,7 +1028,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.portHeldBy = undefined;
     this.engineLines = [...fakeEngineLog];
     this.pairingRoutes = fakeRoutes;
-    this.pairingTunnel = "";
+    this.savedTunnel = "";
     this.pairingLifetimeMs = pairingMs;
     this.pairingLinks = [];
     this.phonePaired = false;
@@ -1015,6 +1068,12 @@ export class FakeBottoService implements BottoService, FakeControls {
     if (this.connection.state !== "connected") {
       throw new BottoServiceError({ code: "disconnected", message: "Botto isn't connected." });
     }
+  }
+
+  /** A new engine run's log names the engine it runs, as the supervisor's does. */
+  private startLog(): void {
+    const override = this.engine.executableOverride;
+    this.engineLines = [override ? `T3 engine: Settings override at ${override}` : fakeBundledEngine, "T3 Code server is ready."];
   }
 
   private take(method: BottoServiceMethod): void {

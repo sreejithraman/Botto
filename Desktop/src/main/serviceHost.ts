@@ -118,6 +118,7 @@ export function createService(settings: ServiceSettings, engine?: EngineSupervis
       // It connects when the supervisor reports the engine running.
       const service = new EngineBottoService({
         ...(channels ? { updates: channels } : {}),
+        version: app.getVersion(),
         access: supervisedAccess(engine),
         validateAvatar: (definition) => {
           const result = validateAvatar(definition);

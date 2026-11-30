@@ -15,7 +15,7 @@ function fixture() {
   });
   const prefs = { read: () => channel, write: (next: UpdateChannel) => { channel = next; }, automaticChecks: () => true };
   const native = new EventEmitter();
-  return { updater, native, updates: desktopUpdates(updater, prefs, native) };
+  return { updater, native, prefs, updates: desktopUpdates(updater, prefs, native) };
 }
 
 it("checks the selected feed immediately and skips an obsolete beta lookup", async () => {
@@ -68,4 +68,54 @@ it("allows another check and a stable opt-out after macOS rejects a beta ZIP", a
   updates.write("stable");
   expect(updates.read()).toBe("stable");
   await vi.waitFor(() => expect(updater.checkForUpdates).toHaveBeenCalledTimes(3));
+});
+
+it("checks for a person even with automatic checks off, and says what it found", async () => {
+  const { updater, prefs, updates } = fixture();
+  prefs.automaticChecks = () => false;
+  updates.check();
+  await Promise.resolve();
+  expect(updater.checkForUpdates).not.toHaveBeenCalled();
+
+  await expect(updates.checkNow()).resolves.toEqual({ state: "upToDate" });
+  expect(updater).toMatchObject({ channel: "latest", allowPrerelease: false, allowDowngrade: false });
+
+  const download = Promise.withResolvers<string[]>();
+  updater.downloadUpdate.mockReturnValueOnce(download.promise);
+  updater.checkForUpdates.mockResolvedValueOnce({
+    isUpdateAvailable: true,
+    updateInfo: { version: "1.1.0" },
+    cancellationToken: { cancel: vi.fn() },
+  } as unknown as UpdateCheckResult);
+  await expect(updates.checkNow()).resolves.toEqual({ state: "downloading", version: "1.1.0" });
+  expect(updater.autoInstallOnAppQuit).toBe(true);
+  updater.emit("update-downloaded", { version: "1.1.0" });
+  download.resolve([]);
+  await expect(updates.checkNow()).resolves.toEqual({ state: "ready", version: "1.1.0" });
+  expect(updater.checkForUpdates).toHaveBeenCalledTimes(2);
+});
+
+it("checks the new channel when the person switches during their check", async () => {
+  const { updater, updates } = fixture();
+  const checking = Promise.withResolvers<UpdateCheckResult | null>();
+  updater.checkForUpdates.mockReturnValueOnce(checking.promise);
+  const answer = updates.checkNow();
+  await vi.waitFor(() => expect(updater.checkForUpdates).toHaveBeenCalledTimes(1));
+  updates.write("beta");
+  checking.resolve({ isUpdateAvailable: true, updateInfo: { version: "1.1.0" } } as UpdateCheckResult);
+  await expect(answer).resolves.toEqual({ state: "upToDate" });
+  expect(updater).toMatchObject({ channel: "beta", allowPrerelease: true });
+  expect(updater.downloadUpdate).not.toHaveBeenCalled();
+});
+
+it("forgets a download macOS refused, and reports a failed check in plain words", async () => {
+  const { updater, native, updates } = fixture();
+  updater.emit("update-downloaded", { version: "1.1.0" });
+  native.emit("error", new Error("Native staging failed"));
+  await expect(updates.checkNow()).resolves.toEqual({ state: "upToDate" });
+
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  updater.checkForUpdates.mockRejectedValueOnce(new Error("net::ERR_INTERNET_DISCONNECTED"));
+  await expect(updates.checkNow()).rejects.toMatchObject({ code: "failed", message: expect.stringMatching(/couldn’t check for updates/u) });
+  warn.mockRestore();
 });

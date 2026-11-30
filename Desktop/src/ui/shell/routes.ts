@@ -32,6 +32,12 @@ export interface ScreenRoute {
    * room (the switcher's current Space), `page` is any other full page.
    */
   readonly kind: "home" | "space" | "page";
+  /**
+   * Shows even while a window-wide state covers every other place, such as an
+   * engine that couldn't start or no bot yet, because the route needs neither.
+   * Settings is one: it holds the fix for an engine that won't start.
+   */
+  readonly standsAlone?: boolean;
   /** The window's title and the toolbar's, from the route's parameters. */
   readonly title: (params: RouteParams, snapshot: ServiceSnapshot) => string;
   readonly render: (params: RouteParams) => ReactNode;

@@ -46,6 +46,8 @@ import {
   BottoServiceError,
   type BottoServiceErrorCode,
   type UpdateChannel,
+  type UpdateCheck,
+  type UpdateStatus,
   validateUpdateChannel,
 } from "../contract/service.ts";
 import { type ValidateDefinition, mergeLook, migrateLook, mirrorV1, prepareLook, readLook, rollLook } from "./look.ts";
@@ -116,7 +118,8 @@ export type EngineMethod =
   | "refreshEngineRoutes"
   | "engineLog"
   | "pairPhone"
-  | "setPairingTunnel";
+  | "setPairingTunnel"
+  | "pairingTunnel";
 type Notifications = Pick<BottoService, "notificationBridgeStatus" | "createNotificationPairingCode"> & {
   /** Reports the active Space shells when they change, or undefined on disconnect. */
   onSpaceActivity(session: SpaceActivitySession | undefined): void;
@@ -146,7 +149,11 @@ export interface EngineServiceOptions {
   readonly updates?: {
     read(): UpdateChannel;
     write(channel: UpdateChannel): void;
+    /** A check the person asked for. Absent in a build that can't update itself. */
+    checkNow?(): Promise<UpdateCheck>;
   };
+  /** The running build's version. */
+  readonly version?: string;
   readonly credentials: CredentialStore;
   /** The bot workspace a fresh pairing creates or adopts. */
   readonly workspaceRoot?: string;
@@ -333,6 +340,16 @@ export class EngineBottoService implements BottoService {
     this.options.updates.write(channel);
   }
 
+  async updateStatus(): Promise<UpdateStatus> {
+    return { version: this.options.version ?? "", canCheck: this.options.updates?.checkNow !== undefined };
+  }
+
+  async checkForUpdates(): Promise<UpdateCheck> {
+    const checkNow = this.options.updates?.checkNow;
+    if (!checkNow) throw failure("unavailable", "This copy of Botto can’t update itself. Updates come with the released app.");
+    return checkNow();
+  }
+
   // Engine
 
   async startEngine(options?: { readonly stopLeftover?: boolean }): Promise<void> {
@@ -388,6 +405,9 @@ export class EngineBottoService implements BottoService {
   }
   async setPairingTunnel(origin: string): Promise<void> {
     return this.host().setPairingTunnel(origin);
+  }
+  async pairingTunnel(): Promise<string> {
+    return this.host().pairingTunnel();
   }
 
   /** Read from T3's access stream, which opens with its snapshot of client sessions; bounded like any first read. */

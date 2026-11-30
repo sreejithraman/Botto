@@ -1,0 +1,190 @@
+/* Settings: one calm column of groups on paper, each a raised card of rows (W6 A · Home). */
+
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  width: min(720px, 100%);
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-6) var(--space-16);
+}
+
+.settings__header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.settings__title {
+  margin: 0;
+  font: var(--type-large-title);
+  letter-spacing: var(--type-large-title-tracking);
+}
+.settings__lede {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font: var(--type-callout);
+}
+
+.settings__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.settings__group-title {
+  margin: 0;
+  padding-left: var(--space-1);
+  font: var(--type-title3);
+  letter-spacing: var(--type-title3-tracking);
+}
+.settings__card {
+  border-radius: var(--radius-card);
+  background: var(--color-raised);
+  box-shadow: var(--elevation-1);
+}
+
+/* A row: what it is, its value, its actions; anything it reports goes underneath. */
+.settings__row {
+  display: grid;
+  grid-template-columns: 136px minmax(0, 1fr) auto;
+  grid-template-areas:
+    "label value actions"
+    ".     footer footer";
+  align-items: center;
+  column-gap: var(--space-4);
+  padding: 14px var(--space-5);
+  font: var(--type-callout);
+}
+.settings__row + .settings__row {
+  border-top: 1px solid var(--color-line-subtle);
+}
+.settings__label {
+  grid-area: label;
+  align-self: start;
+  padding-top: 2px;
+  color: var(--color-ink-secondary);
+  font-weight: 600;
+}
+.settings__value {
+  grid-area: value;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+.settings__actions {
+  grid-area: actions;
+  display: flex;
+  gap: var(--space-2);
+}
+.settings__footer {
+  grid-area: footer;
+}
+.settings__footer > p:not(:empty) {
+  margin-top: var(--space-2);
+}
+
+.settings__status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.settings__detail,
+.settings__note,
+.settings__problem {
+  margin: 0;
+  font: var(--type-subheadline);
+}
+.settings__detail,
+.settings__note {
+  color: var(--color-ink-secondary);
+}
+.settings__problem {
+  color: var(--color-error);
+  font-weight: 600;
+}
+.settings__path {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--color-ink-secondary);
+  font: var(--type-code);
+}
+
+/* The tunnel: a full-width field over its actions. */
+.settings__row--form {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: none;
+  row-gap: var(--space-3);
+}
+.settings__form-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.settings__grow {
+  flex: 1;
+}
+
+.settings__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings__log {
+  max-height: min(60vh, 520px);
+  margin: 0;
+}
+.settings__copied {
+  margin-right: auto;
+  align-self: center;
+  color: var(--color-ink-secondary);
+  font: var(--type-subheadline);
+}
+
+.settings__licenses {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.settings__notices {
+  margin-bottom: var(--space-4);
+}
+.settings__license {
+  border-radius: var(--radius-medium);
+  background: var(--color-surface);
+}
+.settings__license summary {
+  padding: 10px 14px;
+  cursor: pointer;
+  font: var(--type-callout);
+  font-weight: 650;
+}
+.settings__license summary:focus-visible {
+  outline: 2px solid var(--color-action);
+  outline-offset: 2px;
+  border-radius: var(--radius-medium);
+}
+.settings__license pre {
+  margin: 0;
+  padding: 0 14px 14px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--color-ink-secondary);
+  font: var(--type-code);
+  line-height: 1.6;
+}
+
+@media (max-width: 640px) {
+  .settings__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "label actions"
+      "value value"
+      "footer footer";
+    row-gap: var(--space-1);
+  }
+}

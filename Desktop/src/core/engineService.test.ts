@@ -236,6 +236,7 @@ class ScriptedHost implements EngineHost {
     return this.pairing;
   };
   setPairingTunnel = async () => void this.calls.push("setPairingTunnel");
+  pairingTunnel = async () => "https://botto.example.com";
 }
 
 class MemoryCredentials implements CredentialStore {
@@ -279,6 +280,20 @@ describe("the engine service", () => {
     await service.setUpdateChannel("stable");
     await expect(service.setUpdateChannel("preview" as UpdateChannel)).rejects.toMatchObject({ code: "invalid" });
     expect(channel).toBe("stable");
+  });
+
+  test("reports the build's version, and checks for updates only where the build can update itself", async () => {
+    const base = { access: { origin, pair: async () => "" }, credentials: new MemoryCredentials(), version: "0.4.0" };
+    const fromSource = new EngineBottoService({ ...base, updates: { read: () => "stable", write: () => {} } });
+    expect(await fromSource.updateStatus()).toEqual({ version: "0.4.0", canCheck: false });
+    await expect(fromSource.checkForUpdates()).rejects.toMatchObject({ code: "unavailable" });
+
+    const released = new EngineBottoService({
+      ...base,
+      updates: { read: () => "stable", write: () => {}, checkNow: async () => ({ state: "downloading", version: "0.5.0" }) },
+    });
+    expect(await released.updateStatus()).toEqual({ version: "0.4.0", canCheck: true });
+    expect(await released.checkForUpdates()).toEqual({ state: "downloading", version: "0.5.0" });
   });
 
   test("forwards activity from an unopened Space on the current connection", async () => {

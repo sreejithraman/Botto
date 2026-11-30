@@ -51,6 +51,12 @@ export interface BottoDesktopBridge {
    * opens one in another app itself, as BottoMac opens a file only once it is saved.
    */
   saveFile(file: DownloadedFile): Promise<ServiceResult<{ readonly saved: boolean }>>;
+  /**
+   * Asks the person to choose the t3 executable in the system's file chooser.
+   * The path, or null when they cancel. Nothing is saved until the renderer
+   * passes it to `setEngineExecutable`.
+   */
+  chooseExecutable(): Promise<ServiceResult<string | null>>;
   /** Opens the system terminal, for provider sign-in commands. */
   openTerminal(): Promise<ServiceResult<void>>;
   /**
@@ -59,6 +65,19 @@ export interface BottoDesktopBridge {
    * One handler at a time; a window without one never holds a quit.
    */
   onLeaveRequest(handler: (reason: LeaveReason) => Promise<boolean>): () => void;
+  /**
+   * The app menu's commands for the window, such as Pair a Phone. Only the
+   * commands in `menuCommands` arrive. Returns a function that stops delivery.
+   */
+  onMenuCommand(listener: (command: MenuCommand) => void): () => void;
+}
+
+/** What the app menu can ask the window to do. The preload passes on nothing else. */
+export const menuCommands = ["pair-phone", "settings"] as const;
+export type MenuCommand = (typeof menuCommands)[number];
+
+export function isMenuCommand(value: unknown): value is MenuCommand {
+  return typeof value === "string" && (menuCommands as readonly string[]).includes(value);
 }
 
 /** IPC channel names shared by main and preload. */
@@ -68,8 +87,11 @@ export const ipcChannels = {
   openPreview: "botto:open-preview",
   openExternal: "botto:open-external",
   saveFile: "botto:save-file",
+  chooseExecutable: "botto:choose-executable",
   openTerminal: "botto:open-terminal",
   leaveReady: "botto:leave-ready",
   leaveRequest: "botto:leave-request",
   leaveAnswer: "botto:leave-answer",
+  /** Main to renderer only: a `MenuCommand`. */
+  menuCommand: "botto:menu-command",
 } as const;

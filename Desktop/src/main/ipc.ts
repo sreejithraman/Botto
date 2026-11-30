@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, type OpenDialogOptions, shell } from "electron";
 import { writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
@@ -57,6 +57,17 @@ export function exposeBridge(host: BridgeHost): () => void {
     return { saved: true };
   });
   handle(ipcChannels.openTerminal, () => host.platform.openTerminal());
+  handle(ipcChannels.chooseExecutable, async (event) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    // t3 often lives in a hidden folder or inside an app bundle.
+    const options: OpenDialogOptions = {
+      title: "Choose the t3 executable",
+      buttonLabel: "Choose",
+      properties: ["openFile", "showHiddenFiles", "treatPackageAsDirectory"],
+    };
+    const choice = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+    return choice.canceled ? null : (choice.filePaths[0] ?? null);
+  });
 
   const unsubscribe = host.service.subscribe((event) => {
     for (const window of BrowserWindow.getAllWindows()) {

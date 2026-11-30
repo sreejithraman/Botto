@@ -229,7 +229,8 @@ function ShellFrame(props: AppShellProps): ReactNode {
     main.current?.focus({ preventScroll: true });
   }, [path]);
 
-  const blocking = windowState(props, look, botName);
+  const standsAlone = route?.standsAlone === true;
+  const blocking = windowState(props, look, botName, standsAlone);
   const isBlocked = Boolean(blocking);
   const showsSetup = isBlocked && blocking === props.setup;
   // A window-wide problem closes any sheet or dialog in the screen it covers, so the
@@ -253,7 +254,8 @@ function ShellFrame(props: AppShellProps): ReactNode {
   // (a draft, an open form) is still there when the problem clears.
   const hasContent = Boolean(bot) || snapshot.spaces.length > 0;
   // First run comes before any screen: nothing behind it may act for a bot that isn't set up.
-  const routed = state.loaded && !state.error && hasContent && !props.setup;
+  // A route that stands alone shows whenever no window-wide state covers it.
+  const routed = state.loaded && !state.error && (standsAlone ? !blocking : hasContent && !props.setup);
   const atHome = route?.kind === "home";
   const current = spaces.current;
   const room = route?.kind === "space";
@@ -366,7 +368,7 @@ function Reconnect(props: {
 }
 
 /** A state that takes the whole window, or undefined when the routed screen shows. */
-function windowState(props: AppShellProps, look: BotLook, botName: string): ReactNode {
+function windowState(props: AppShellProps, look: BotLook, botName: string, standsAlone: boolean): ReactNode {
   const { state, service, setup, reload } = props;
   const { snapshot } = state;
   if (state.error) {
@@ -390,10 +392,13 @@ function windowState(props: AppShellProps, look: BotLook, botName: string): Reac
   if (!state.loaded) return <LoadingState label="Opening Botto…" fill />;
   const hasContent = Boolean(snapshot.bot) || snapshot.spaces.length > 0;
   const engine = snapshot.engine.state;
-  if (engine === "failed" || (engine === "stopped" && !hasContent)) {
-    return <EngineRetry service={service} look={look} botName={botName} snapshot={snapshot} />;
-  }
+  const engineDown = engine === "failed" || (engine === "stopped" && !hasContent);
+  // Standing alone, a route shows over an engine that won't run: it holds that fix.
+  if (standsAlone && engineDown) return undefined;
+  if (engineDown) return <EngineRetry service={service} look={look} botName={botName} snapshot={snapshot} />;
+  // First run still owns the window while it runs.
   if (setup) return setup;
+  if (standsAlone) return undefined;
   if (!hasContent && snapshot.connection.state !== "connected") {
     return <LoadingState label={engine === "starting" ? `Starting ${botName}…` : `Connecting to ${botName}…`} fill />;
   }

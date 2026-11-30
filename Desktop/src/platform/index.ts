@@ -1,6 +1,6 @@
 import type { BrowserWindowConstructorOptions, MenuItemConstructorOptions } from "electron";
 
-import type { DesktopOS } from "../contract/bridge.ts";
+import type { DesktopOS, MenuCommand } from "../contract/bridge.ts";
 import { darwinPlatform } from "./darwin.ts";
 import { otherPlatform } from "./other.ts";
 
@@ -23,7 +23,8 @@ export interface DesktopPlatform {
   readonly quitsWithLastWindow: boolean;
   /** Extra options for the main window, such as title bar style. */
   readonly windowOptions: BrowserWindowConstructorOptions;
-  applicationMenu(appName: string): MenuItemConstructorOptions[];
+  /** The menu bar. `command` sends one of the app menu's commands to the window. */
+  applicationMenu(appName: string, command: (command: MenuCommand) => void): MenuItemConstructorOptions[];
   /** Opens the system terminal app. */
   openTerminal(): Promise<void>;
   /**
