@@ -20,7 +20,7 @@ if (userData) app.setPath("userData", userData);
 
 app.setName("Botto");
 registerAppScheme();
-// Previews can't leak through DNS prefetching (preview.ts). Chromium reads this only before ready.
+// Chromium resolves no hostname but localhost, so previews can't leak through DNS; add any host Chromium's own networking needs (e.g. an update feed) to resolvableHosts in preview.ts.
 app.commandLine.appendSwitch("host-resolver-rules", hostResolverRules());
 
 // electron-vite sets this only while `npm run dev` serves the renderer.
