@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Conversation, Message, ModelOption } from "../../../../contract/model.ts";
-import { currentModel, hasArrived, repeatedRequestIds, restoredDraft, unconfirmedSend } from "./sending.ts";
+import { currentModel, hasArrived, repeatedIds, restoredDraft, unconfirmedSend } from "./sending.ts";
 
 const message = (id: string, text: string, role: Message["role"] = "user"): Message => ({ id, role, text, attachments: [] });
 const conversation = (messages: Message[], queued: Conversation["queuedMessages"] = []): Conversation => ({
@@ -61,7 +61,7 @@ describe("an unconfirmed send", () => {
 
 it("finds request IDs that show more than once", () => {
   const request = (id: string) => ({ id, kind: "approval" as const, title: id, detail: "", choices: [] });
-  expect([...repeatedRequestIds([request("a"), request("b"), request("a")])]).toEqual(["a"]);
+  expect([...repeatedIds([request("a"), request("b"), request("a")])]).toEqual(["a"]);
 });
 
 describe("a Space's model", () => {

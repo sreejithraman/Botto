@@ -563,18 +563,23 @@
 .file-card--feature .file-card__lines i {
   height: 3px;
 }
-.file-card--feature .file-card__open:hover:not(:disabled) .file-card__thumb {
+/* A row card, feature or compact: the whole row lifts and takes the focus ring, not its thumb. */
+.file-card--feature .file-card__open:hover:not(:disabled) .file-card__thumb,
+.file-card--compact .file-card__open:hover:not(:disabled) .file-card__thumb {
   transform: none;
   box-shadow: none;
 }
-.file-card--feature .file-card__open:hover:not(:disabled) {
+.file-card--feature .file-card__open:hover:not(:disabled),
+.file-card--compact .file-card__open:hover:not(:disabled) {
   background: color-mix(in oklab, var(--color-surface) 50%, var(--color-raised));
 }
-.file-card--feature .file-card__open:focus-visible {
+.file-card--feature .file-card__open:focus-visible,
+.file-card--compact .file-card__open:focus-visible {
   outline: 2.5px solid var(--color-action);
   outline-offset: 2px;
 }
-.file-card--feature .file-card__open:focus-visible .file-card__thumb {
+.file-card--feature .file-card__open:focus-visible .file-card__thumb,
+.file-card--compact .file-card__open:focus-visible .file-card__thumb {
   outline: none;
 }
 .file-card--feature .file-card__name {
@@ -583,7 +588,8 @@
 .file-card--feature .file-card__detail {
   font: var(--type-subheadline);
 }
-.file-card--feature .file-card__menu {
+.file-card--feature .file-card__menu,
+.file-card--compact .file-card__menu {
   top: 50%;
   right: 10px;
   bottom: auto;
@@ -612,13 +618,6 @@
   background: var(--color-raised);
   box-shadow: var(--elevation-1);
 }
-.file-card--compact .file-card__open:hover:not(:disabled) {
-  background: color-mix(in oklab, var(--color-surface) 50%, var(--color-raised));
-}
-.file-card--compact .file-card__open:focus-visible {
-  outline: 2.5px solid var(--color-action);
-  outline-offset: 2px;
-}
 .file-card--compact .file-card__thumb {
   flex: none;
   width: 32px;
@@ -630,21 +629,11 @@
   box-shadow: none;
   background: color-mix(in oklab, var(--kind-hue) 10%, var(--color-surface));
 }
-.file-card--compact .file-card__open:hover:not(:disabled) .file-card__thumb {
-  transform: none;
-  box-shadow: none;
-}
-.file-card--compact .file-card__open:focus-visible .file-card__thumb {
-  outline: none;
-}
 .file-card--compact .file-card__text {
   padding-right: 0;
 }
 .file-card--compact .file-card__menu {
-  top: 50%;
   right: 6px;
-  bottom: auto;
-  transform: translateY(-50%);
 }
 .file-cards--compact .file-cards__failure {
   text-align: end;

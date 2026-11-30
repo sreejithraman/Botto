@@ -1,4 +1,4 @@
-import { _electron as electron, type ElectronApplication, type Page, test as base } from "@playwright/test";
+import { _electron as electron, type ElectronApplication, expect, type Locator, type Page, test as base, type TestInfo } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -139,3 +139,60 @@ export function withFake<T>(app: ElectronApplication, action: (fake: FakeBottoSe
     [action.toString(), arg] as const,
   );
 }
+
+/** Screenshots of `target` (or the window) in light and dark, by the window's theme. */
+export async function shootThemes(page: Page, testInfo: TestInfo, name: string, target?: Locator): Promise<void> {
+  for (const theme of ["light", "dark"] as const) {
+    await page.evaluate((value) => (document.documentElement.dataset["theme"] = value), theme);
+    await page.waitForTimeout(150);
+    const path = testInfo.outputPath(`${name}-${theme}.png`);
+    if (target) await target.screenshot({ path, animations: "disabled" });
+    else await page.screenshot({ path, animations: "disabled" });
+  }
+  await page.evaluate(() => delete document.documentElement.dataset["theme"]);
+}
+
+/** Presses Tab until `target` has focus, as a keyboard user would. */
+export async function tabTo(page: Page, target: Locator, limit = 120): Promise<void> {
+  for (let i = 0; i < limit; i++) {
+    if (await target.evaluate((element) => element === document.activeElement).catch(() => false)) return;
+    await page.keyboard.press("Tab");
+  }
+  await expect(target).toBeFocused();
+}
+
+/** The preview window an action opens, once its viewer has drawn. */
+export async function previewFrom(app: ElectronApplication, action: () => Promise<void>): Promise<Page> {
+  const opened = app.waitForEvent("window");
+  await action();
+  const preview = await opened;
+  await preview.waitForLoadState("domcontentloaded");
+  await expect(preview.locator(".viewer__head h1")).toBeVisible();
+  return preview;
+}
+
+export type ShellCall = readonly [action: "show" | "open" | "share", detail: string];
+
+/**
+ * Finder, the default app and the share menu, which no test can watch, stubbed
+ * in the main process to record what each was given.
+ */
+export async function stubShell(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ shell, ShareMenu, BrowserWindow }) => {
+    const calls: [string, string][] = [];
+    (globalThis as { shellCalls?: [string, string][] }).shellCalls = calls;
+    shell.showItemInFolder = (path: string) => void calls.push(["show", path]);
+    shell.openPath = async (path: string) => {
+      calls.push(["open", path]);
+      return "";
+    };
+    ShareMenu.prototype.popup = function (options) {
+      const window = options?.window;
+      calls.push(["share", `${window === BrowserWindow.getAllWindows()[0] ? "main window" : "elsewhere"} at ${options?.x},${options?.y}`]);
+    };
+  });
+}
+
+/** What the stubbed shell was given since the last read. */
+export const shellCalls = (app: ElectronApplication): Promise<ShellCall[]> =>
+  app.evaluate(() => ((globalThis as { shellCalls?: ShellCall[] }).shellCalls ?? []).splice(0));

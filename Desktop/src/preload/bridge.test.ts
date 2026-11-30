@@ -28,7 +28,7 @@ describe("the preload bridge", () => {
     expect(electron.invoke.mock.calls).toEqual([[ipcChannels.chooseExecutable]]);
   });
 
-  test("sends Show in Finder and Open with Default App only an output's name in the bot's folder, never a path", async () => {
+  test("sends Show in Finder only an output's name in the bot's folder, or the folder, never a path", async () => {
     await import("./index.ts");
     const bridge = electron.exposed.get("botto") as BottoDesktopBridge;
     const raw = (value: unknown) => value as Parameters<BottoDesktopBridge["showInFolder"]>[0];
@@ -36,12 +36,12 @@ describe("the preload bridge", () => {
 
     // Extra fields are dropped: the main process gets a fresh object with the two it reads.
     await bridge.showInFolder(raw({ kind: "output", relativePath: "outputs/plan.md", path: "/etc/passwd" }));
-    await bridge.showInFolder({ kind: "botFolder" });
-    await bridge.openWithDefaultApp(raw({ kind: "output", relativePath: "outputs/trip/day 1.md", root: "/" }));
+    await bridge.showInFolder(raw({ kind: "botFolder", path: "/" }));
+    await bridge.showInFolder(raw({ kind: "output", relativePath: "outputs/trip/day 1.md", root: "/" }));
     expect(electron.invoke.mock.calls).toEqual([
       [ipcChannels.showInFolder, { kind: "output", relativePath: "outputs/plan.md" }],
       [ipcChannels.showInFolder, { kind: "botFolder" }],
-      [ipcChannels.openWithDefaultApp, { kind: "output", relativePath: "outputs/trip/day 1.md" }],
+      [ipcChannels.showInFolder, { kind: "output", relativePath: "outputs/trip/day 1.md" }],
     ]);
 
     electron.invoke.mockClear();
@@ -56,11 +56,16 @@ describe("the preload bridge", () => {
       null,
     ]) {
       expect(await bridge.showInFolder(raw(value))).toEqual(refused);
-      expect(await bridge.openWithDefaultApp(raw(value))).toEqual(refused);
     }
-    // The bot's folder is shown, never opened.
-    expect(await bridge.openWithDefaultApp({ kind: "botFolder" })).toEqual(refused);
     expect(electron.invoke).not.toHaveBeenCalled();
+  });
+
+  test("sends Open with Default App the file's bytes, never a path", async () => {
+    await import("./index.ts");
+    const bridge = electron.exposed.get("botto") as BottoDesktopBridge;
+    const file = { name: "plan.md", mimeType: "text/markdown", data: new Uint8Array([35]) };
+    await bridge.openWithDefaultApp(file);
+    expect(electron.invoke.mock.calls).toEqual([[ipcChannels.openWithDefaultApp, file]]);
   });
 
   test("sends Share the file and only a position made of two numbers", async () => {

@@ -12,10 +12,10 @@ import type { BottoService } from "../../../contract/service.ts";
 import { cx, LinkButton, type MenuEntry, MenuButton, useToast } from "../../../ui/components/index.ts";
 import {
   canShare,
-  openLocalFile,
   previewFile,
   saveFile,
   shareFile,
+  openWithDefaultApp as openCopy,
   showInFolderLabel,
   showLocalFile,
 } from "../previews/host.ts";
@@ -31,7 +31,7 @@ export interface ReplyFile {
 type Busy = "opening" | "saving" | "sharing" | "showing";
 
 /** Where a set of files comes from: their bytes, and for the bot's own outputs, the file on this computer. */
-export interface FileSource {
+interface FileSource {
   readonly download: (file: Attachment) => Promise<DownloadedFile>;
   /** The file on this computer, for Show in Finder and Open with Default App. Only the bot's outputs have one. */
   readonly local?: (file: Attachment) => LocalFile;
@@ -93,7 +93,7 @@ export function useOutputActions(service: BottoService): FileActions {
 }
 
 /** The actions for files from one source. A new source retires what the last one had under way. */
-export function useFileSource(source: FileSource): FileActions {
+function useFileSource(source: FileSource): FileActions {
   const toast = useToast();
   const [busy, setBusy] = useState<ReadonlyMap<string, Busy>>(new Map());
   const [failure, setFailure] = useState<FileActions["failure"]>();
@@ -195,9 +195,13 @@ export function useFileSource(source: FileSource): FileActions {
     (attachment: Attachment) => {
       if (!local) return;
       const retry = () => openWithDefaultApp(attachment);
-      run(attachment.path, attachment.name, "opening", () => openLocalFile(local(attachment)), retry);
+      // A private copy of what Botto downloads opens, never the file in the folder (src/main/share.ts).
+      run(attachment.path, attachment.name, "opening", async (live) => {
+        const file = await download(attachment);
+        if (live()) await openCopy(file);
+      }, retry);
     },
-    [local, run],
+    [download, local, run],
   );
 
   return {
@@ -228,11 +232,12 @@ export interface FileCardProps {
   readonly compact?: boolean;
 }
 
-const busyWords: Readonly<Record<Busy, { readonly label: string; readonly detail: string }>> = {
-  opening: { label: "Opening", detail: "Opening…" },
-  saving: { label: "Saving", detail: "Saving…" },
-  sharing: { label: "Sharing", detail: "Getting it ready to share…" },
-  showing: { label: "Finding", detail: "Finding it…" },
+/** What a card says while busy, and what didn't happen when it fails. */
+const busyWords: Readonly<Record<Busy, { readonly label: string; readonly detail: string; readonly verb: string }>> = {
+  opening: { label: "Opening", detail: "Opening…", verb: "open" },
+  saving: { label: "Saving", detail: "Saving…", verb: "save" },
+  sharing: { label: "Sharing", detail: "Getting it ready to share…", verb: "share" },
+  showing: { label: "Finding", detail: "Finding it…", verb: showInFolderLabel.replace(/^Show/u, "show") },
 };
 
 /** One file: click to preview it, or the menu for everything else. */
@@ -316,26 +321,24 @@ export function FileCards(props: {
           </li>
         ))}
       </ul>
-      <FileFailure actions={actions} paths={files.map((file) => file.attachment.path)} />
+      <FileFailure actions={actions} paths={files.map((file) => file.attachment.path)} {...(disabled ? { disabled } : {})} />
     </div>
   );
 }
 
-const failureVerbs: Readonly<Record<Busy, string>> = {
-  opening: "open",
-  saving: "save",
-  sharing: "share",
-  showing: showInFolderLabel.replace(/^Show/u, "show"),
-};
-
-/** Says why a file didn't open, with the one fix: try again. */
-export function FileFailure(props: { readonly actions: FileActions; readonly paths: readonly string[] }): ReactNode {
+/** Says why a file didn't open, with the one fix: try again, unless the file's actions are withdrawn. */
+export function FileFailure(props: { readonly actions: FileActions; readonly paths: readonly string[]; readonly disabled?: boolean }): ReactNode {
   const { failure } = props.actions;
   if (!failure || !props.paths.includes(failure.path)) return null;
   return (
     <p className="file-cards__failure" role="alert">
-      {failure.name} didn’t {failureVerbs[failure.action]}. {failure.message}{" "}
-      <LinkButton onClick={failure.retry}>Try again</LinkButton>
+      {failure.name} didn’t {busyWords[failure.action].verb}. {failure.message}
+      {!props.disabled && (
+        <>
+          {" "}
+          <LinkButton onClick={failure.retry}>Try again</LinkButton>
+        </>
+      )}
     </p>
   );
 }

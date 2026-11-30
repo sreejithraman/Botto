@@ -32,7 +32,7 @@ import { useWindowProviders } from "../providers/useProviders.tsx";
 import { failureWords, pointsToProviderHelp } from "./failure.ts";
 import { RoutineRuns } from "./RoutineRuns.tsx";
 import { SpaceComposer, useComposer } from "./SpaceComposer.tsx";
-import { repeatedRequestIds } from "./sending.ts";
+import { repeatedIds } from "./sending.ts";
 import "./space.css";
 
 /** How long a Space that left the list keeps showing before the screen says it's gone. */
@@ -181,10 +181,8 @@ function Room(props: {
 
   // A message's files download only while this Space is open, as a reply's do.
   const files = useFileActions(service, isLive ? space.id : undefined);
-  const messageIds = new Map<string, number>();
-  for (const message of conversation.messages) messageIds.set(message.id, (messageIds.get(message.id) ?? 0) + 1);
-
-  const repeated = repeatedRequestIds(conversation.pendingRequests);
+  const repeatedMessages = repeatedIds(conversation.messages);
+  const repeated = repeatedIds(conversation.pendingRequests);
   const live = activity(space.id);
   const last = conversation.messages.at(-1);
   const providerHelp = useProviderHelp();
@@ -253,7 +251,7 @@ function Room(props: {
                   message={message}
                   files={files}
                   // ADR 0015: a message whose ID repeats shows, but its files can't open.
-                  filesDisabled={!isLive || (messageIds.get(message.id) ?? 0) > 1}
+                  filesDisabled={!isLive || repeatedMessages.has(message.id)}
                   // Botto's face starts each run of its messages.
                   face={conversation.messages[index - 1]?.role !== message.role || message.role === "user" ? <BotFace look={look} size={28} /> : undefined}
                   isStreaming={replying && message === last}

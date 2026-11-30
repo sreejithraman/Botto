@@ -35,10 +35,7 @@ const bridge: BottoDesktopBridge = {
     const local = localFileIn(file);
     return local ? ipcRenderer.invoke(ipcChannels.showInFolder, local) : Promise.resolve(notLocal);
   },
-  openWithDefaultApp: (file) => {
-    const local = localFileIn(file);
-    return local?.kind === "output" ? ipcRenderer.invoke(ipcChannels.openWithDefaultApp, local) : Promise.resolve(notLocal);
-  },
+  openWithDefaultApp: (file) => ipcRenderer.invoke(ipcChannels.openWithDefaultApp, file),
   chooseExecutable: () => ipcRenderer.invoke(ipcChannels.chooseExecutable),
   openTerminal: () => ipcRenderer.invoke(ipcChannels.openTerminal),
   onLeaveRequest: (handler) => {

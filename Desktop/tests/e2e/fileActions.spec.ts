@@ -1,39 +1,29 @@
 // File actions on the fake, by keyboard alone (W35): a file sent in a message
 // opens in its isolated preview and saves; the bot's outputs on its page,
 // with See all, preview, Open with Default App, Show in Finder and Share; and
-// the bot's folder in Finder. Finder and the default app can't be watched, so
-// `shell` is stubbed and the exact path checked; nothing a page types reaches it.
+// the bot's folder in Finder. Finder, the default app and the share menu can't
+// be watched, so they're stubbed and what each was given is checked: the
+// output's own path for Finder, a private copy for the others. Nothing a page
+// makes up reaches them.
 import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
-import { expect, test, withFake } from "./fixtures.ts";
+import { expect, previewFrom, shellCalls, shootThemes as shoot, stubShell, tabTo, test, withFake } from "./fixtures.ts";
 
 test.use({ fakeSeed: "bot" });
 
-type ShellCall = readonly [action: "show" | "open" | "share", detail: string];
-
-/** Screenshots of `target` (or the window) in light and dark. */
-async function shoot(page: Page, testInfo: TestInfo, name: string, target?: Locator): Promise<void> {
-  for (const theme of ["light", "dark"] as const) {
-    await page.evaluate((value) => (document.documentElement.dataset["theme"] = value), theme);
-    await page.waitForTimeout(150);
-    const path = testInfo.outputPath(`${name}-${theme}.png`);
-    if (target) await target.screenshot({ path, animations: "disabled" });
-    else await page.screenshot({ path, animations: "disabled" });
-  }
-  await page.evaluate(() => delete document.documentElement.dataset["theme"]);
-}
-
-/** Presses Tab until `target` has focus, as a keyboard user would. */
-async function tabTo(page: Page, target: Locator, limit = 120): Promise<void> {
-  for (let i = 0; i < limit; i++) {
-    if (await target.evaluate((element) => element === document.activeElement).catch(() => false)) return;
-    await page.keyboard.press("Tab");
-  }
-  await expect(target).toBeFocused();
-}
+/** Folders a test made outside its own output; removed after it, pass or fail. */
+const madeFolders: string[] = [];
+test.afterEach(() => {
+  for (const folder of madeFolders.splice(0)) rmSync(folder, { recursive: true, force: true });
+});
+const tempFolder = (prefix: string) => {
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  madeFolders.push(folder);
+  return folder;
+};
 
 /** Opens a card's menu by keyboard and returns it. */
 async function openMenu(page: Page, name: string): Promise<Locator> {
@@ -52,16 +42,6 @@ async function choose(page: Page, menu: Locator, label: string): Promise<void> {
   await page.keyboard.press("Enter");
 }
 
-/** The preview a keypress opens, once its viewer has drawn. */
-async function previewFrom(app: ElectronApplication, press: () => Promise<void>): Promise<Page> {
-  const opened = app.waitForEvent("window");
-  await press();
-  const preview = await opened;
-  await preview.waitForLoadState("domcontentloaded");
-  await expect(preview.locator(".viewer__head h1")).toBeVisible();
-  return preview;
-}
-
 async function shootPreview(preview: Page, testInfo: TestInfo, name: string): Promise<void> {
   for (const colorScheme of ["light", "dark"] as const) {
     await preview.emulateMedia({ colorScheme });
@@ -69,26 +49,6 @@ async function shootPreview(preview: Page, testInfo: TestInfo, name: string): Pr
     await preview.screenshot({ path: testInfo.outputPath(`${name}-${colorScheme}.png`), animations: "disabled" });
   }
 }
-
-/** Finder, the default app and the share menu, stubbed in the main process to record what they were given. */
-async function stubShell(app: ElectronApplication): Promise<void> {
-  await app.evaluate(({ shell, ShareMenu, BrowserWindow }) => {
-    const calls: [string, string][] = [];
-    (globalThis as { shellCalls?: [string, string][] }).shellCalls = calls;
-    shell.showItemInFolder = (path: string) => void calls.push(["show", path]);
-    shell.openPath = async (path: string) => {
-      calls.push(["open", path]);
-      return "";
-    };
-    ShareMenu.prototype.popup = function (options) {
-      const window = options?.window;
-      calls.push(["share", `${window === BrowserWindow.getAllWindows()[0] ? "main window" : "elsewhere"} at ${options?.x},${options?.y}`]);
-    };
-  });
-}
-
-const shellCalls = (app: ElectronApplication) =>
-  app.evaluate(() => ((globalThis as { shellCalls?: ShellCall[] }).shellCalls ?? []).splice(0));
 
 const outputs = [
   { name: "lisbon-plan.md", relativePath: "outputs/lisbon-plan.md", mimeType: "text/markdown", text: "# Lisbon\n\n- Day 1: Baixa\n- Day 2: Alfama\n" },
@@ -101,15 +61,15 @@ const outputs = [
 
 /** A real bot folder with the outputs on disk, given to the fake. Returns its real path. */
 async function realFolder(app: ElectronApplication, testInfo: TestInfo): Promise<string> {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "botto-w35-")));
-  testInfo.attach("bot folder", { body: root });
+  const root = tempFolder("botto-w35-");
+  await testInfo.attach("bot folder", { body: root });
   for (const output of outputs) {
     mkdirSync(join(root, output.relativePath, ".."), { recursive: true });
     writeFileSync(join(root, output.relativePath), output.text);
   }
   writeFileSync(join(root, "SOUL.md"), "Gentle.");
   await withFake(app, (fake, arg: { root: string; outputs: typeof outputs }) => {
-    fake.setWorkspaceRoot(arg.root);
+    fake.changeBrain({ workspaceRoot: arg.root });
     fake.setOutputs(arg.outputs);
   }, { root, outputs });
   return root;
@@ -205,67 +165,85 @@ test("the bot's page lists what it made, with See all, and each file previews", 
   await expect(seeAll).toBeFocused();
 });
 
-test("a file the bot made shows in Finder, opens in its default app, and shares, from its own path only", async ({ app, page }, testInfo) => {
+/** Waits for the stubbed shell to be given something, and returns all it was given. */
+async function nextCalls(app: ElectronApplication) {
+  let calls: Awaited<ReturnType<typeof shellCalls>> = [];
+  await expect.poll(async () => (calls = [...calls, ...(await shellCalls(app))]).length).toBeGreaterThan(0);
+  return calls;
+}
+
+test("a file the bot made shows in Finder, opens a private copy in its default app, and shares one, from its own path only", async ({ app, page }, testInfo) => {
   const root = await realFolder(app, testInfo);
   await stubShell(app);
   const made = await openBotPage(page);
+  const temp = realpathSync(await app.evaluate(({ app: electronApp }) => electronApp.getPath("temp")));
 
   const menu = await openMenu(page, "lisbon-plan.md");
   await expect(menu.getByRole("menuitem")).toHaveText(["Preview", "Open with Default App", "Show in Finder", "Share…", "Save…"]);
   await shoot(page, testInfo, "file-actions-menu");
 
   await choose(page, menu, "Show in Finder");
-  await expect.poll(() => shellCalls(app)).toEqual([["show", join(root, "outputs", "lisbon-plan.md")]]);
+  expect(await nextCalls(app)).toEqual([["show", join(root, "outputs", "lisbon-plan.md")]]);
 
+  // Open with Default App gets a private copy of what Botto read: unexecutable, in a folder of its own.
   await choose(page, await openMenu(page, "lisbon-plan.md"), "Open with Default App");
-  await expect.poll(() => shellCalls(app)).toEqual([["open", join(root, "outputs", "lisbon-plan.md")]]);
+  const [[openAction, opened = ""] = []] = await nextCalls(app);
+  expect(openAction).toBe("open");
+  expect(realpathSync(dirname(dirname(opened)))).toBe(temp);
+  expect(basename(dirname(opened))).toMatch(/^botto-file-/u);
+  expect(basename(opened)).toBe("lisbon-plan.md");
+  expect(readFileSync(opened, "utf8")).toBe(outputs[0].text);
 
-  // Share offers a private copy, under the card's menu button.
-  const temp = await app.evaluate(({ app: electronApp }) => electronApp.getPath("temp"));
-  const before = new Set(readdirSync(temp).filter((name) => name.startsWith("botto-share-")));
+  // Share offers another private copy, under the card's menu button.
+  const before = new Set(readdirSync(temp));
   await choose(page, await openMenu(page, "lisbon-plan.md"), "Share…");
-  await expect.poll(async () => (await shellCalls(app)).map(([action, detail]) => `${action} ${detail.replace(/\d+,\d+$/u, "x,y")}`)).toEqual(["share main window at x,y"]);
-  const copies = readdirSync(temp).filter((name) => name.startsWith("botto-share-") && !before.has(name));
-  expect(copies).toHaveLength(1);
-  const copy = join(temp, copies[0] ?? "", "lisbon-plan.md");
-  expect(readFileSync(copy, "utf8")).toBe(outputs[0].text);
+  expect((await nextCalls(app)).map(([action, detail]) => `${action} ${detail.replace(/-?\d+,-?\d+$/u, "x,y")}`)).toEqual(["share main window at x,y"]);
+  const [shareFolder] = readdirSync(temp).filter((name) => name.startsWith("botto-file-") && !before.has(name));
+  const shared = join(temp, shareFolder ?? "", "lisbon-plan.md");
+  expect(readFileSync(shared, "utf8")).toBe(outputs[0].text);
 
   // The bot's folder, from its own row.
   const folder = made.getByRole("button", { name: "Show in Finder: Pip’s folder" });
   await tabTo(page, folder);
   await page.keyboard.press("Enter");
-  await expect.poll(() => shellCalls(app)).toEqual([["show", root]]);
+  expect(await nextCalls(app)).toEqual([["show", root]]);
 
-  // A listed file whose link leads out of the folder is refused, and nothing reaches Finder.
-  const outside = realpathSync(mkdtempSync(join(tmpdir(), "botto-w35-outside-")));
+  // A listed file whose link leads out of the folder isn't shown, and a program isn't opened.
+  const outside = tempFolder("botto-w35-outside-");
   writeFileSync(join(outside, "secret.txt"), "secret");
   symlinkSync(join(outside, "secret.txt"), join(root, "outputs", "notes.txt"));
+  writeFileSync(join(root, "outputs", "setup.command"), "echo hi\n");
   await withFake(app, (fake, arg: { outputs: typeof outputs }) =>
-    fake.setOutputs([{ name: "notes.txt", relativePath: "outputs/notes.txt", mimeType: "text/plain", text: "secret" }, ...arg.outputs]), { outputs });
+    fake.setOutputs([
+      { name: "notes.txt", relativePath: "outputs/notes.txt", mimeType: "text/plain", text: "secret" },
+      { name: "setup.command", relativePath: "outputs/setup.command", mimeType: "text/plain", text: "echo hi\n" },
+      ...arg.outputs,
+    ]), { outputs });
   await page.evaluate(() => (window.location.hash = "/"));
   await openBotPage(page);
   await choose(page, await openMenu(page, "notes.txt"), "Show in Finder");
   await expect(made.getByRole("alert")).toHaveText("notes.txt didn’t show in Finder. That file isn’t in Botto’s folder. Try again");
+  await choose(page, await openMenu(page, "setup.command"), "Open with Default App");
+  await expect(made.getByRole("alert")).toHaveText("setup.command didn’t open. Botto doesn’t open programs or shortcuts, such as setup.command. Try again");
   expect(await shellCalls(app)).toEqual([]);
 
-  // Nor does a path the page itself makes up: the bridge sends the main process only an output's name.
+  // Nor does a path the page itself makes up: the bridge passes on only an output's name, or a file's bytes.
   const refused = await page.evaluate(async (secret) => [
     await window.botto.showInFolder(secret as never),
-    await window.botto.openWithDefaultApp({ kind: "output", relativePath: "outputs/../SOUL.md" }),
-    await window.botto.openWithDefaultApp({ kind: "botFolder" }),
+    await window.botto.showInFolder({ kind: "output", relativePath: "outputs/../SOUL.md" }),
     await window.botto.showInFolder({ kind: "output", relativePath: "outputs/unlisted.md" }),
+    await window.botto.openWithDefaultApp(secret as never),
   ], join(outside, "secret.txt"));
   expect(refused.map((result) => (result.ok ? "ok" : `${result.error.code}: ${result.error.message}`))).toEqual([
     "invalid: That file isn’t in Botto’s folder.",
     "invalid: That file isn’t in Botto’s folder.",
-    "invalid: That file isn’t in Botto’s folder.",
     "notFound: That file isn’t in Botto’s folder anymore.",
+    "invalid: That isn't a file.",
   ]);
   expect(await shellCalls(app)).toEqual([]);
 
-  // Quitting takes the shared copies with it.
+  // Quitting takes the copies with it.
   await app.close();
-  expect(existsSync(copy)).toBe(false);
-  rmSync(outside, { recursive: true, force: true });
-  rmSync(root, { recursive: true, force: true });
+  expect(existsSync(opened)).toBe(false);
+  expect(existsSync(shared)).toBe(false);
 });

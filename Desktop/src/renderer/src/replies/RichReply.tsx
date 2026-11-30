@@ -117,7 +117,7 @@ function Block(props: { readonly block: ReplyBlock; readonly files: Files; reado
         <div className="rich-reply__feature">
           <FileCard file={file} actions={actions} feature disabled={disabled || !block.isComplete} />
           {!block.isComplete && <p className="rich-reply__note">It opens once this work finishes.</p>}
-          <FileFailure actions={actions} paths={[file.attachment.path]} />
+          <FileFailure actions={actions} paths={[file.attachment.path]} disabled={disabled} />
         </div>
       );
     }
@@ -175,7 +175,7 @@ function FencePreview(props: {
         </span>
       </div>
       {showSource && <CodeBlock className="fence-preview__source" code={source} language={format} label={languageLabel(format)} />}
-      <FileFailure actions={actions} paths={[id]} />
+      <FileFailure actions={actions} paths={[id]} disabled={disabled} />
     </section>
   );
 }

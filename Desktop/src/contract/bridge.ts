@@ -63,9 +63,9 @@ export interface BottoDesktopBridge {
   openExternal(url: string): Promise<ServiceResult<void>>;
   /**
    * Asks where to save a file and saves it, marked as downloaded. False when the
-   * person cancels. A bot file leaves the app only this way, by Share, or, for
-   * an output already in the bot's folder, by Open with Default App: Botto opens
-   * a file in another app only when the person asks for exactly that.
+   * person cancels. A bot file leaves the app only this way, by Share, or by
+   * Open with Default App: Botto opens a file in another app only when the
+   * person asks for exactly that, and then a private copy.
    */
   saveFile(file: DownloadedFile): Promise<ServiceResult<{ readonly saved: boolean }>>;
   /**
@@ -76,10 +76,11 @@ export interface BottoDesktopBridge {
   /** Shows the file, or the bot's folder, selected in Finder. Nothing opens or runs. */
   showInFolder(file: LocalFile): Promise<ServiceResult<void>>;
   /**
-   * Opens one of the bot's outputs in its default app, when the person asks
-   * for exactly that. Only regular files inside the bot's folder open.
+   * Opens a private copy of the file in its default app, when the person asks
+   * for exactly that: unexecutable, marked as downloaded, and never a program
+   * or shortcut. The copy, not the bot's own file, so what opens is what Botto read.
    */
-  openWithDefaultApp(file: LocalFile): Promise<ServiceResult<void>>;
+  openWithDefaultApp(file: DownloadedFile): Promise<ServiceResult<void>>;
   /**
    * Asks the person to choose the t3 executable in the system's file chooser.
    * The path, or null when they cancel. Nothing is saved until the renderer

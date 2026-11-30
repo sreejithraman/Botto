@@ -1,5 +1,5 @@
 /**
- * What the bot has made: its newest files as cards, See all for the rest, and
+ * What the bot has made: its first files as cards, See all for the rest, and
  * its folder on this computer (BottoMac's inspector "Made by Botto" and "Files
  * on your Mac"). Each file previews, and shows or opens where it is.
  */
@@ -32,7 +32,7 @@ export function MadeByBotto(props: {
   const [failure, setFailure] = useState<string>();
   const [seeingAll, setSeeingAll] = useState(false);
 
-  // Only the latest read shows.
+  // Only the latest read shows; one that finishes after the page closes shows nowhere.
   const reads = useRef(0);
   const load = useCallback(async () => {
     const read = ++reads.current;
@@ -41,13 +41,14 @@ export function MadeByBotto(props: {
       const listed = await service.listOutputs();
       if (read === reads.current) setOutputs(listed);
     } catch (error) {
-      if (read === reads.current) setFailure(`${botName}’s files didn’t load: ${message(error)}`);
+      if (read === reads.current) setFailure(message(error));
     }
-  }, [service, botName]);
+  }, [service]);
 
   const botId = bot?.id;
   useEffect(() => {
     if (connected && botId) void load();
+    return () => void (reads.current += 1);
   }, [connected, botId, load]);
 
   const files = outputs ?? [];
@@ -63,26 +64,25 @@ export function MadeByBotto(props: {
           </LinkButton>
         )}
       </div>
-      {failure ? (
+      {/* What was read last stays in view; a failed refresh says so beneath it. */}
+      {files.length > 0 ? (
+        <FileCards className="bot-files__strip" files={cards(files.slice(0, shown))} actions={actions} label={`Made by ${botName}`} />
+      ) : outputs === undefined ? (
+        !failure && <p className="bot-section__quiet">{connected ? "Looking…" : `${botName}’s files show here once ${botName} is connected.`}</p>
+      ) : (
+        <p className="bot-section__quiet">Things {botName} makes for you show up here.</p>
+      )}
+      {failure && (
         <div className="bot-section__error" role="alert">
-          <p>{failure}</p>
+          <p>
+            {botName}’s files didn’t load: {failure}
+          </p>
           <Button variant="soft" size="small" disabled={!connected} onClick={() => void load()}>
             Try again
           </Button>
         </div>
-      ) : outputs === undefined ? (
-        <p className="bot-section__quiet">{connected ? "Looking…" : `${botName}’s files show here once ${botName} is connected.`}</p>
-      ) : files.length === 0 ? (
-        <p className="bot-section__quiet">Things {botName} makes for you show up here.</p>
-      ) : (
-        <FileCards
-          className="bot-files__strip"
-          files={cards(files.slice(0, shown))}
-          actions={actions}
-          label={`Made by ${botName}`}
-        />
       )}
-      {folder && <BotFolder folder={folder} />}
+      {folder && <BotFolder folder={folder} connected={connected} />}
       <Sheet
         open={seeingAll}
         onClose={() => setSeeingAll(false)}
@@ -90,17 +90,28 @@ export function MadeByBotto(props: {
         subtitle={files.length === 1 ? "1 file" : `${files.length} files`}
         width="wide"
       >
-        <FileCards className="bot-files__all" files={cards(files)} actions={actions} label={`Every file made by ${botName}`} />
+        {seeingAll && <EveryFile files={files} />}
       </Sheet>
     </section>
   );
 }
 
+/** Every file, in the See all sheet. Its own actions, so a failure here says so here, once. */
+function EveryFile(props: { readonly files: readonly OutputFile[] }): ReactNode {
+  const { service, botName } = useShell();
+  const actions = useOutputActions(service);
+  return <FileCards className="bot-files__all" files={cards(props.files)} actions={actions} label={`Every file made by ${botName}`} />;
+}
+
 /** Where the bot keeps its files, and a way to see them in the file browser. */
-function BotFolder(props: { readonly folder: string }): ReactNode {
+function BotFolder(props: { readonly folder: string; readonly connected: boolean }): ReactNode {
   const { botName } = useShell();
   const [showing, setShowing] = useState(false);
   const [failure, setFailure] = useState<string>();
+  // Feedback from before a reconnect goes once it's back (App/Views/AGENTS.md).
+  useEffect(() => {
+    if (props.connected) setFailure(undefined);
+  }, [props.connected]);
   const show = () => {
     setShowing(true);
     setFailure(undefined);
@@ -119,7 +130,7 @@ function BotFolder(props: { readonly folder: string }): ReactNode {
       </Button>
       {failure && (
         <p className="bot-section__error bot-folder__error" role="alert">
-          {botName}’s folder didn’t open. {failure}
+          {botName}’s folder didn’t {showInFolderLabel.replace(/^Show/u, "show")}. {failure}
         </p>
       )}
     </div>

@@ -335,12 +335,12 @@
   }
 }
 
-/* Made by the bot: its newest files in one row, and its folder */
+/* Made by the bot: its first files, and its folder */
 .bot-files .file-cards {
   margin-top: var(--space-3);
 }
 .bot-files__strip .file-cards__list {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
 }
 .bot-folder {
   display: flex;

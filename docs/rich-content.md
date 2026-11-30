@@ -115,7 +115,8 @@ and every file card open in a separate preview window. That window has its own
 in-memory session, no bridge to the app, and no network. Mermaid shows as code.
 File actions stay on the card in the main window: Preview, Save…, and Share…
 for any file, plus Show in Finder and Open with Default App for the bot's
-outputs. The bot's page lists what the bot made, with See all, and shows its
+outputs. Share and Open hand the other app a private, unexecutable copy, and
+Open refuses programs and shortcuts. The bot's page lists what the bot made, with See all, and shows its
 folder in Finder.
 
 ## File previews

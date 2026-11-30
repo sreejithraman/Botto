@@ -43,8 +43,6 @@ function BotScreen(): ReactNode {
   const stored = useSyncExternalStore(botProse.subscribe, botProse.current);
   const [failure, setFailure] = useState<string>();
   const [attempt, setAttempt] = useState(0);
-  // The bot's folder on this computer, as the last read of the brain found it.
-  const [folder, setFolder] = useState<string>();
   const botId = bot?.id;
   // Another bot's drafts never show here; this bot's come with its own read.
   const drafts = stored?.botId === botId ? stored : undefined;
@@ -61,7 +59,6 @@ function BotScreen(): ReactNode {
     service.loadBrain().then(
       (loaded) => {
         if (!current) return;
-        setFolder(loaded.workspaceRoot || undefined);
         botProse.take(service, botId, loaded, revisions);
       },
       (error: unknown) => current && setFailure(message(error)),
@@ -100,7 +97,7 @@ function BotScreen(): ReactNode {
         />
         <Skills skills={drafts.skills} />
         <Routines connected={connected} />
-        <MadeByBotto connected={connected} folder={folder} />
+        <MadeByBotto connected={connected} folder={drafts.workspaceRoot || undefined} />
         <DefaultModel connected={connected} />
       </>
     );

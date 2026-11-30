@@ -1,7 +1,7 @@
 /**
  * The host actions for files, over the preload bridge: preview a file in the
  * main process's isolated preview window (ADR 0004), save or share it, and
- * show or open the bot's outputs on this computer. Failures throw a
+ * open a copy in its default app, and show the bot's outputs on this computer. Failures throw a
  * `BottoServiceError`, as service calls do.
  */
 import type { LocalFile, MenuAnchor } from "../../../contract/bridge.ts";
@@ -36,8 +36,8 @@ export async function showLocalFile(file: LocalFile): Promise<void> {
   unwrap(await window.botto.showInFolder(file));
 }
 
-/** Opens one of the bot's outputs in its default app. Only ever on the person's explicit ask. */
-export async function openLocalFile(file: LocalFile): Promise<void> {
+/** Opens a private copy of the file in its default app. Only ever on the person's explicit ask. */
+export async function openWithDefaultApp(file: DownloadedFile): Promise<void> {
   unwrap(await window.botto.openWithDefaultApp(file));
 }
 
