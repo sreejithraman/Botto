@@ -22,7 +22,8 @@ export type FakeSeedName =
 export interface FakeSeed {
   readonly bot?: Bot;
   readonly spaces: readonly Space[];
-  readonly conversations: readonly Conversation[];
+  /** Each opening of a Space gives its conversation a new `selection`. */
+  readonly conversations: readonly Omit<Conversation, "selection">[];
   readonly brain: BotBrain;
   readonly skills: Readonly<Record<string, string>>;
   readonly outputs: readonly (OutputFile & { readonly text: string })[];

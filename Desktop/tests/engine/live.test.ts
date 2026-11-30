@@ -146,7 +146,8 @@ describe.runIf(live)("Botto's engine service against a disposable pinned T3", { 
       service.uploadAttachment({ spaceId: space.id, name: "big.bin", mimeType: "application/octet-stream", data: new Uint8Array(26 * 1024 * 1024) }),
     ).rejects.toMatchObject({ code: "invalid" });
 
-    await service.send({ spaceId: space.id, text: "Plan the Kyoto trip", attachments: [attachment] });
+    const selection = (await service.snapshot()).conversation?.selection ?? "";
+    await service.send({ spaceId: space.id, selection, text: "Plan the Kyoto trip", attachments: [attachment] });
     const sent = await eventually(async () => {
       const conversation = (await service.snapshot()).conversation;
       const message = conversation?.messages.find((candidate) => candidate.role === "user");
@@ -160,7 +161,7 @@ describe.runIf(live)("Botto's engine service against a disposable pinned T3", { 
     });
     // The run can't start without an installed provider; stopping a stopped Space does nothing.
     await eventually(async () => expect((await service.snapshot()).conversation?.isWorking).toBe(false), 20_000);
-    await service.stop(space.id);
+    await service.stop(space.id, selection);
 
     const received = sent?.attachments[0];
     if (!received) throw new Error("The sent message lost its attachment.");
@@ -186,9 +187,10 @@ describe.runIf(live)("Botto's engine service against a disposable pinned T3", { 
   test("refuses conversation actions once another Space is selected (ADR 0003)", async () => {
     const snapshot = await service.snapshot();
     const previous = snapshot.selectedSpaceId ?? "";
+    const selection = snapshot.conversation?.selection ?? "";
     const main = snapshot.spaces.find((space) => space.isMain);
     await service.selectSpace(main?.id ?? null);
-    await expect(service.send({ spaceId: previous, text: "late", attachments: [] })).rejects.toMatchObject({ code: "invalid" });
+    await expect(service.send({ spaceId: previous, selection, text: "late", attachments: [] })).rejects.toMatchObject({ code: "invalid" });
     await service.selectSpace(null);
     expect((await service.snapshot()).selectedSpaceId).toBeUndefined();
     log("a send for a Space that is no longer open was refused");

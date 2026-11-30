@@ -5,6 +5,7 @@ import type {
   BotFace,
   Connection,
   Conversation,
+  PendingRequest,
   DownloadedFile,
   Engine,
   EngineRoutes,
@@ -33,6 +34,7 @@ import {
   BottoServiceError,
   type BottoServiceErrorInfo,
   type BottoServiceMethod,
+  bottoServiceMethods,
 } from "../contract/service.ts";
 import { type FakeSeedName, fakeSeeds } from "./seed.ts";
 
@@ -41,6 +43,31 @@ const imageBytes = 10 * 1024 * 1024;
 const fileBytes = 25 * 1024 * 1024;
 const fakeRoutes: EngineRoutes = { lan: "http://192.168.1.20:3774", tailscale: "http://100.101.102.103:3774" };
 const fakeEngineLog = ["T3 engine: bundled (fake)", "T3 Code server is ready."];
+/** Calls that only read, left out of the mutation log. */
+const reads: ReadonlySet<BottoServiceMethod> = new Set<BottoServiceMethod>([
+  "snapshot",
+  "engineLog",
+  "refreshEngineRoutes",
+  "downloadAttachment",
+  "loadBrain",
+  "readSkill",
+  "listOutputs",
+  "downloadOutput",
+  "listRoutines",
+  "listWorkflowRoutines",
+  "listWorkflowRoutineActivity",
+  "checkProviders",
+  "listModels",
+]);
+
+/** A conversation as the fake keeps it; each opening adds its `selection`. */
+type StoredConversation = Omit<Conversation, "selection">;
+
+/** One call that may change something, as the fake received it. */
+export interface FakeMutation {
+  readonly method: BottoServiceMethod;
+  readonly args: readonly unknown[];
+}
 
 export interface FakeOptions {
   readonly seed?: FakeSeedName;
@@ -80,6 +107,14 @@ export interface FakeControls {
    * (`selectSpace(null)`) then fails with the recovery steps, as the engine's does.
    */
   reserveMainSpace(): void;
+  /**
+   * The next call to `method` runs, but its acknowledgment is lost: it rejects
+   * with `uncertain` (ADR 0005). With `disconnect`, the connection drops with it,
+   * so the window can't see the change until it reconnects.
+   */
+  loseNextAck(method: BottoServiceMethod, options?: { readonly disconnect?: boolean }): void;
+  /** Every call that may change something, oldest first, failed ones included. */
+  mutationLog(): readonly FakeMutation[];
 }
 
 /** The engine's words for a Main Space it can't replace (ADR 0014). */
@@ -90,6 +125,10 @@ export const reservedMainMessage =
 export class FakeBottoService implements BottoService, FakeControls {
   private readonly listeners = new Set<(event: BottoEvent) => void>();
   private readonly failures = new Map<BottoServiceMethod, BottoServiceErrorInfo[]>();
+  private readonly lostAcks = new Map<BottoServiceMethod, { readonly disconnect: boolean }[]>();
+  private mutations: FakeMutation[] = [];
+  /** While set, changes reach no window; the next delivery catches them up. */
+  private muted = false;
   private readonly replyDelayMs: number;
   private readonly startsConnected: boolean;
   private readonly now: () => Date;
@@ -100,9 +139,11 @@ export class FakeBottoService implements BottoService, FakeControls {
   private connection: Connection = { state: "disconnected" };
   private bot: Bot | undefined;
   private spaces: Space[] = [];
-  private conversations = new Map<string, Conversation>();
+  private conversations = new Map<string, StoredConversation>();
   private selectedSpaceId: string | undefined;
   private mainReserved = false;
+  /** The open Space's current opening; a new one on every select and reconnect. */
+  private selection = "";
   private brain!: BotBrain;
   private skills = new Map<string, string>();
   private files = new Map<string, DownloadedFile>();
@@ -128,6 +169,35 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.now = options.now ?? (() => new Date());
     this.load(options.seed ?? "default");
     this.sync();
+    this.recordCalls();
+  }
+
+  /** Wraps every operation to log mutations and lose acknowledgments on request. */
+  private recordCalls(): void {
+    for (const method of bottoServiceMethods) {
+      const run = (this[method] as (...args: unknown[]) => Promise<unknown>).bind(this);
+      Object.defineProperty(this, method, {
+        writable: true,
+        configurable: true,
+        value: async (...args: unknown[]) => {
+          if (!reads.has(method)) this.mutations.push({ method, args: clone(args) });
+          const lost = this.lostAcks.get(method)?.shift();
+          // A connection lost with the reply: the windows hear nothing of the change until they reconnect.
+          this.muted = lost?.disconnect ?? false;
+          let running: Promise<unknown>;
+          try {
+            // The fake's work happens before its first await, so muting ends as soon as it is called.
+            running = run(...args);
+          } finally {
+            this.muted = false;
+          }
+          const result = await running;
+          if (!lost) return result;
+          if (lost.disconnect) this.setConnection({ state: "disconnected", reason: "The connection dropped." });
+          throw new BottoServiceError({ code: "uncertain", message: "Botto may have done this already. Check before trying again." });
+        },
+      });
+    }
   }
 
   // Test controls
@@ -138,6 +208,16 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.failures.set(method, queued);
   }
 
+  loseNextAck(method: BottoServiceMethod, options?: { readonly disconnect?: boolean }): void {
+    const queued = this.lostAcks.get(method) ?? [];
+    queued.push({ disconnect: options?.disconnect ?? false });
+    this.lostAcks.set(method, queued);
+  }
+
+  mutationLog(): readonly FakeMutation[] {
+    return clone(this.mutations);
+  }
+
   reset(seed: FakeSeedName = "default"): void {
     this.load(seed);
     // A new world: windows may hold any earlier state, so tell them everything.
@@ -146,8 +226,14 @@ export class FakeBottoService implements BottoService, FakeControls {
   }
 
   setConnection(connection: Connection): void {
+    this.reopenIfReconnecting(connection);
     this.connection = connection;
     this.sync();
+  }
+
+  /** Like the engine, a connection that comes back opens the selected Space again. */
+  private reopenIfReconnecting(next: Connection): void {
+    if (next.state === "connected" && this.connection.state !== "connected") this.selection = this.makeID("selection");
   }
 
   receiveReply(spaceId: string, text: string): void {
@@ -176,7 +262,9 @@ export class FakeBottoService implements BottoService, FakeControls {
     const resumes = state === "running" && this.engine.state !== "running";
     const { reason: _previous, ...engine } = this.engine;
     this.engine = state === "failed" && reason !== undefined ? { ...engine, state, reason } : { ...engine, state };
-    this.connection = { state: state === "running" ? "connected" : "disconnected" };
+    const connection: Connection = { state: state === "running" ? "connected" : "disconnected" };
+    this.reopenIfReconnecting(connection);
+    this.connection = connection;
     this.sync();
     if (resumes) this.resumeQueuedTurns();
   }
@@ -249,13 +337,14 @@ export class FakeBottoService implements BottoService, FakeControls {
   // Connection
 
   async snapshot(): Promise<ServiceSnapshot> {
-    const conversation = this.selectedSpaceId ? this.conversations.get(this.selectedSpaceId) : undefined;
+    // Like the engine, a window that loads without a connection gets no open Space.
+    const conversation = this.connection.state === "connected" ? this.openConversation() : undefined;
     return clone({
       engine: this.engine,
       connection: this.connection,
       spaces: this.spaces,
       ...(this.bot ? { bot: this.bot } : {}),
-      ...(this.selectedSpaceId ? { selectedSpaceId: this.selectedSpaceId } : {}),
+      ...(this.selectedSpaceId && conversation ? { selectedSpaceId: this.selectedSpaceId } : {}),
       ...(conversation ? { conversation } : {}),
     });
   }
@@ -278,13 +367,14 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   async selectSpace(spaceId: string | null): Promise<Conversation | null> {
     this.begin("selectSpace");
-    const conversation = spaceId === null ? null : this.conversation(spaceId);
+    if (spaceId !== null) this.conversation(spaceId);
     this.selectedSpaceId = spaceId ?? undefined;
+    this.selection = this.makeID("selection");
     this.sync();
     // Opening a Space is a visit, so it reads as seen, as the engine's does.
     if (spaceId !== null && this.space(spaceId).isUnread) this.updateSpace(spaceId, { isUnread: false });
     if (spaceId === null && this.mainReserved) throw new BottoServiceError({ code: "failed", message: reservedMainMessage });
-    return clone(conversation);
+    return clone(this.openConversation() ?? null);
   }
 
   async createSpace(options?: { readonly title?: string }): Promise<Space> {
@@ -352,11 +442,13 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   async send(input: {
     readonly spaceId: string;
+    readonly selection: string;
     readonly text: string;
     readonly attachments: readonly Attachment[];
     readonly model?: ModelOption;
   }): Promise<void> {
     this.begin("send");
+    this.requireSelection(input.spaceId, input.selection);
     const text = input.text.trim();
     if (!text && input.attachments.length === 0) throw invalid("Write a message or attach a file.");
     if (this.space(input.spaceId).isArchived) throw invalid("Unarchive this Space to send.");
@@ -374,8 +466,9 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.startTurn(input.spaceId, text, input.attachments);
   }
 
-  async stop(spaceId: string): Promise<void> {
+  async stop(spaceId: string, selection: string): Promise<void> {
     this.begin("stop");
+    this.requireSelection(spaceId, selection);
     const conversation = this.conversation(spaceId);
     if (!conversation.isWorking) return;
     clearTimeout(this.replies.get(spaceId));
@@ -408,13 +501,18 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   async respondToRequest(input: {
     readonly spaceId: string;
+    readonly selection: string;
     readonly requestId: string;
     readonly response: RequestResponse;
   }): Promise<void> {
     this.begin("respondToRequest");
+    this.requireSelection(input.spaceId, input.selection);
     const conversation = this.conversation(input.spaceId);
-    const request = conversation.pendingRequests.find((candidate) => candidate.id === input.requestId);
+    const matches = conversation.pendingRequests.filter((candidate) => candidate.id === input.requestId);
+    const request = matches[0];
     if (!request) throw notFound("That request was already answered.");
+    // ADR 0015: a repeated ID can't say which request it answers.
+    if (matches.length > 1) throw invalid("This request shows up twice, so Botto can't tell which one to answer.");
     if (input.response.kind === "choice") {
       const { choiceId } = input.response;
       if (!request.choices.some((choice) => choice.id === choiceId)) throw invalid("That choice isn't offered.");
@@ -686,6 +784,9 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.cancelReplies();
     this.queuedAttachments.clear();
     this.failures.clear();
+    this.lostAcks.clear();
+    this.mutations = [];
+    this.selection = "";
     const seed = clone(fakeSeeds[seedName]);
     this.connection = { state: this.startsConnected ? "connected" : "disconnected" };
     this.engine = { state: "running", executableOverride: "", routes: {} };
@@ -840,7 +941,18 @@ export class FakeBottoService implements BottoService, FakeControls {
     return found;
   }
 
-  private conversation(spaceId: string): Conversation {
+  /** ADR 0003: a conversation action needs the opening it was taken on. */
+  private requireSelection(spaceId: string, selection: string): void {
+    if (spaceId !== this.selectedSpaceId || selection !== this.selection) throw invalid("Open this Space again to continue.");
+  }
+
+  /** The open Space's conversation, as this opening shows it. */
+  private openConversation(): Conversation | undefined {
+    const conversation = this.selectedSpaceId === undefined ? undefined : this.conversations.get(this.selectedSpaceId);
+    return conversation && { ...conversation, selection: this.selection };
+  }
+
+  private conversation(spaceId: string): StoredConversation {
     this.space(spaceId);
     const found = this.conversations.get(spaceId);
     if (!found) throw notFound("That Space is gone.");
@@ -870,7 +982,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.sync();
   }
 
-  private setConversation(conversation: Conversation): void {
+  private setConversation(conversation: StoredConversation): void {
     this.conversations.set(conversation.spaceId, conversation);
     // The Space list carries what each Space is waiting on.
     const pendingRequests = summaries(conversation);
@@ -892,7 +1004,14 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.deliver({ type: "engine", engine: this.engine });
     this.deliver({ type: "engineLog", lines: this.engineLines });
     this.deliver({ type: "connection", connection: this.connection });
-    if (this.connection.state !== "connected") return;
+    if (this.connection.state !== "connected") {
+      // Like the engine, a window without a connection has no open Space; reconnecting opens it again.
+      if (this.deliver({ type: "selection", spaceId: null })) {
+        this.delivered.delete("conversation");
+        this.delivered.delete("workflowRoutineActivity");
+      }
+      return;
+    }
     const spaceId = this.selectedSpaceId ?? null;
     this.deliver({ type: "bot", bot: this.bot ?? null });
     this.deliver({ type: "spaces", spaces: this.spaces });
@@ -901,7 +1020,7 @@ export class FakeBottoService implements BottoService, FakeControls {
       this.delivered.delete("conversation");
       this.delivered.delete("workflowRoutineActivity");
     }
-    const conversation = spaceId === null ? undefined : this.conversations.get(spaceId);
+    const conversation = this.openConversation();
     if (conversation) this.deliver({ type: "conversation", conversation });
     if (spaceId !== null) {
       this.deliver({ type: "workflowRoutineActivity", spaceId, activity: this.workflowActivity.get(spaceId) ?? [] });
@@ -909,6 +1028,7 @@ export class FakeBottoService implements BottoService, FakeControls {
   }
 
   private deliver(event: BottoEvent): boolean {
+    if (this.muted) return false;
     const key = JSON.stringify(event);
     if (this.delivered.get(event.type) === key) return false;
     this.delivered.set(event.type, key);

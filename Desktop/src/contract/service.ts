@@ -85,13 +85,15 @@ export interface BottoService {
   /** Sends a message with already uploaded attachments. */
   send(input: {
     readonly spaceId: string;
+    /** The conversation's `selection` the message was written in. */
+    readonly selection: string;
     readonly text: string;
     readonly attachments: readonly Attachment[];
     /** The model for this turn; the Space's or bot's model otherwise. */
     readonly model?: ModelOption;
   }): Promise<void>;
-  /** Stops the running turn. */
-  stop(spaceId: string): Promise<void>;
+  /** Stops the running turn, if the Space is still open as `selection`. */
+  stop(spaceId: string, selection: string): Promise<void>;
   /** Uploads a file for a later send. Images up to 10 MiB, other files up to the attachment limit. */
   uploadAttachment(input: {
     readonly spaceId: string;
@@ -104,8 +106,11 @@ export interface BottoService {
    * that Space is the open one, so a file a reply names never resolves in another Space.
    */
   downloadAttachment(attachment: Attachment, options?: { readonly spaceId?: string }): Promise<DownloadedFile>;
+  /** Answers a request. One whose ID shows more than once is refused with `invalid` (ADR 0015). */
   respondToRequest(input: {
     readonly spaceId: string;
+    /** The conversation's `selection` the request was answered in. */
+    readonly selection: string;
     readonly requestId: string;
     readonly response: RequestResponse;
   }): Promise<void>;

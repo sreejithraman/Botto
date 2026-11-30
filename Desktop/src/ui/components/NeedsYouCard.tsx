@@ -20,6 +20,11 @@ export interface NeedsYouCardProps {
    * never retried on its own.
    */
   readonly onRespond: (response: RequestResponse) => Promise<void>;
+  /**
+   * Why this request can't be answered here, such as an ID that shows more than
+   * once (ADR 0015). The card shows the request with its answers withdrawn.
+   */
+  readonly withdrawn?: string;
   /** Opens the Space it was asked in, for requests the card can't answer. */
   readonly onOpen?: () => void;
   readonly headingLevel?: 2 | 3;
@@ -27,7 +32,7 @@ export interface NeedsYouCardProps {
 }
 
 export function NeedsYouCard(props: NeedsYouCardProps): ReactNode {
-  const { request, where, when, onRespond, onOpen, headingLevel = 3, className } = props;
+  const { request, where, when, onRespond, withdrawn, onOpen, headingLevel = 3, className } = props;
   const titleId = useId();
   const [pending, setPending] = useState<string>();
   // After an answer goes through, the card stays closed until the request leaves.
@@ -66,7 +71,9 @@ export function NeedsYouCard(props: NeedsYouCardProps): ReactNode {
     } catch (error) {
       setFailure(
         (error as { code?: string }).code === "uncertain"
-          ? "Your answer may not have arrived. Open the Space to check before answering again."
+          ? where
+            ? "Your answer may not have arrived. Open the Space to check before answering again."
+            : "Your answer may not have arrived. Check the conversation before answering again."
           : "That answer didn’t go through. Try again.",
       );
       return false;
@@ -93,7 +100,9 @@ export function NeedsYouCard(props: NeedsYouCardProps): ReactNode {
         ) : (
           <p className="b-needs__detail">{request.detail}</p>
         ))}
-      {request.kind === "unsupported" ? (
+      {withdrawn ? (
+        <p className="b-needs__detail b-needs__withdrawn">{withdrawn}</p>
+      ) : request.kind === "unsupported" ? (
         onOpen ? (
           <div className="b-needs__answers">
             <Button variant="answer" trailingIcon="arrowUpRight" onClick={onOpen}>

@@ -1,0 +1,322 @@
+// A Space's conversation on the fake: sending and its failures, stopping,
+// approvals and questions answered in place, files dropped on the composer,
+// and the Space's model. Every outcome screen is shot in light and dark.
+//
+// ADR 0005: a send whose acknowledgment is lost is never sent again on its
+// own; the fake's mutation log is the proof.
+import type { ElectronApplication, Page, TestInfo } from "@playwright/test";
+
+import { expect, test, withFake } from "./fixtures.ts";
+
+async function shootBoth(page: Page, testInfo: TestInfo, name: string): Promise<void> {
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.screenshot({ path: testInfo.outputPath(`${name}-${colorScheme}.png`), animations: "disabled" });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+}
+
+async function open(page: Page, title: string) {
+  await page.getByRole("main", { name: "Home" }).getByRole("button", { name: new RegExp(`^${title}`, "u") }).first().click();
+  const room = page.getByRole("main", { name: title });
+  await expect(room.getByRole("textbox", { name: "Message Pip" })).toBeVisible();
+  return room;
+}
+
+const sends = (app: ElectronApplication) =>
+  withFake(app, (fake) => fake.mutationLog().filter((call) => call.method === "send").map((call) => call.args[0]));
+
+test("a lost acknowledgment asks the person to check, and nothing sends it again", async ({ app, page }, testInfo) => {
+  const room = await open(page, "Lisbon trip");
+  const field = room.getByRole("textbox", { name: "Message Pip" });
+  // The engine may not have the message: the fake drops it and says so with `uncertain`.
+  await withFake(app, (fake) => fake.failNext("send", { code: "uncertain", message: "Botto may have done this already." }));
+  await field.fill("Book the 8:12 train to Sintra.");
+  await field.press("Enter");
+
+  const messages = room.getByRole("list", { name: "Messages" });
+  await expect(messages.getByRole("listitem").last()).toContainText("Book the 8:12 train to Sintra.");
+  await expect(messages.getByRole("listitem").last()).toContainText("We couldn’t confirm this sent");
+  await expect(room.getByText("Pip may not have received this. Check before sending again.")).toBeVisible();
+  await expect(field).toHaveValue("");
+  await shootBoth(page, testInfo, "lost-ack");
+
+  // Time passes and the connection stays up: still exactly one send.
+  await page.waitForTimeout(500);
+  expect(await sends(app)).toEqual([expect.objectContaining({ spaceId: "thread-lisbon", text: "Book the 8:12 train to Sintra." })]);
+
+  // Checking reads the Space: it never arrived, so the words come back for the person to send.
+  await room.getByRole("button", { name: "Check" }).click();
+  await expect(field).toHaveValue("Book the 8:12 train to Sintra.");
+  await expect(field).toBeFocused();
+  await expect(room.getByText("Pip didn’t get that message. It’s back here for you to send.")).toBeVisible();
+  await expect(room.getByText("We couldn’t confirm this sent")).toBeHidden();
+  await shootBoth(page, testInfo, "lost-ack-checked");
+  expect(await sends(app)).toHaveLength(1);
+});
+
+test("a lost acknowledgment on a dropped connection settles when the message shows up", async ({ app, page }) => {
+  const room = await open(page, "Lisbon trip");
+  const field = room.getByRole("textbox", { name: "Message Pip" });
+  // This time the engine got it, but the reply and the connection were lost together.
+  await withFake(app, (fake) => fake.loseNextAck("send", { disconnect: true }));
+  await field.fill("Hold two seats.");
+  await field.press("Enter");
+  await expect(room.getByText("We couldn’t confirm this sent")).toBeVisible();
+  await expect(page.getByText("Lost connection to Pip. Your draft is safe.")).toBeVisible();
+
+  // Checking needs the connection, and says so.
+  await room.getByRole("button", { name: "Check" }).click();
+  await expect(room.getByRole("alert")).toHaveText("Pip can check once it’s connected again.");
+
+  await page.getByRole("button", { name: "Reconnect" }).click();
+  const messages = room.getByRole("list", { name: "Messages" });
+  await expect(messages.getByText("Hold two seats.", { exact: true })).toHaveCount(1);
+  await expect(room.getByText("We couldn’t confirm this sent")).toBeHidden();
+  await expect(messages.getByRole("listitem").last()).toHaveText("You said: Hold two seats.");
+  expect(await sends(app)).toHaveLength(1);
+});
+
+test("a failed send keeps the draft, and sending again is the person's choice", async ({ app, page }, testInfo) => {
+  const room = await open(page, "Tax documents");
+  const field = room.getByRole("textbox", { name: "Message Pip" });
+  await withFake(app, (fake) => fake.failNext("send", { code: "failed", message: "The engine refused the message." }));
+  await field.fill("Any refunds this year?");
+  await field.press("Enter");
+  await expect(room.getByText("That didn’t send. The engine refused the message. Your message is still here.")).toBeVisible();
+  await expect(field).toHaveValue("Any refunds this year?");
+  await expect(room.getByRole("list", { name: "Messages" }).getByText("Any refunds this year?")).toHaveCount(0);
+  await shootBoth(page, testInfo, "failed-send");
+  expect(await sends(app)).toHaveLength(1);
+
+  // The draft survives leaving the Space and coming back.
+  await page.keyboard.press("Meta+Shift+H");
+  await open(page, "Tax documents");
+  await expect(field).toHaveValue("Any refunds this year?");
+
+  await room.getByRole("button", { name: "Send" }).click();
+  await expect(field).toHaveValue("");
+  await expect(room.getByRole("listitem").last()).toHaveText("You said: Any refunds this year?");
+  expect(await sends(app)).toHaveLength(2);
+});
+
+test("an offline send is kept and says why, without queueing it", async ({ app, page }) => {
+  const room = await open(page, "Tax documents");
+  const field = room.getByRole("textbox", { name: "Message Pip" });
+  await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
+  await field.fill("Are we done?");
+  await field.press("Enter");
+  await expect(room.getByText("Not connected to Pip. Your message is kept.")).toBeVisible();
+  await withFake(app, (fake) => fake.setConnection({ state: "connected" }));
+  await expect(room.getByText("Not connected to Pip. Your message is kept.")).toBeHidden();
+  await expect(field).toHaveValue("Are we done?");
+  expect(await sends(app)).toHaveLength(0);
+});
+
+test.describe("while Pip works", () => {
+  test.use({ fakeReplyMs: 60_000 });
+
+  test("shows the work and stops it", async ({ app, page }, testInfo) => {
+    const room = await open(page, "Pip");
+    const field = room.getByRole("textbox", { name: "Message Pip" });
+    await field.fill("Plan my week.");
+    await field.press("Enter");
+    await expect(room.getByRole("status").filter({ hasText: "Pip is thinking" })).toBeVisible();
+    await expect(room.getByRole("button", { name: "Send" })).toBeHidden();
+    await shootBoth(page, testInfo, "working");
+    await room.getByRole("button", { name: "Stop" }).click();
+    await expect(room.getByRole("button", { name: "Send" })).toBeVisible();
+    await expect(room.getByRole("status").filter({ hasText: "Pip is thinking" })).toBeHidden();
+    const stops = await withFake(app, (fake) => fake.mutationLog().filter((call) => call.method === "stop"));
+    expect(stops).toHaveLength(1);
+  });
+});
+
+test("answers an approval in place", async ({ app, page }, testInfo) => {
+  const room = await open(page, "Garden plan");
+  const card = room.getByRole("article", { name: "Order seed trays" });
+  await expect(card.getByRole("button", { name: "Allow" })).toBeVisible();
+  await shootBoth(page, testInfo, "approval");
+  await card.getByRole("button", { name: "Allow" }).click();
+  await expect(card).toBeHidden();
+  const answers = await withFake(app, (fake) => fake.mutationLog().filter((call) => call.method === "respondToRequest"));
+  expect(answers).toEqual([
+    { method: "respondToRequest", args: [expect.objectContaining({ requestId: "request-trays", response: { kind: "choice", choiceId: "accept" } })] },
+  ]);
+});
+
+test("answers a question in place, and withdraws one whose ID shows twice", async ({ app, page }, testInfo) => {
+  const room = await open(page, "Lisbon trip");
+  await withFake(app, (fake) =>
+    fake.ask("thread-lisbon", {
+      id: "ask-day",
+      kind: "question",
+      title: "Which day should we start?",
+      detail: "Trains to Sintra are quieter midweek.",
+      choices: [
+        { id: "tue", label: "Tuesday" },
+        { id: "sat", label: "Saturday" },
+      ],
+    }),
+  );
+  const card = room.getByRole("article", { name: "Which day should we start?" });
+  const answer = card.getByRole("textbox", { name: "Your answer to: Which day should we start?" });
+  await answer.fill("Wednesday, early");
+  await shootBoth(page, testInfo, "question");
+  await card.getByRole("button", { name: "Send answer" }).click();
+  await expect(card).toBeHidden();
+  const answers = await withFake(app, (fake) => fake.mutationLog().filter((call) => call.method === "respondToRequest"));
+  expect(answers).toEqual([
+    { method: "respondToRequest", args: [expect.objectContaining({ requestId: "ask-day", response: { kind: "text", text: "Wednesday, early" } })] },
+  ]);
+
+  // ADR 0015: the same ID twice can't say which one an answer is for.
+  const twice = { id: "twice", kind: "approval", title: "Delete old drafts", detail: "rm drafts/*.md", choices: [{ id: "accept", label: "Allow" }] } as const;
+  await withFake(app, (fake, request) => {
+    fake.ask("thread-lisbon", request);
+    fake.ask("thread-lisbon", request);
+  }, twice);
+  const cards = room.getByRole("article", { name: "Delete old drafts" });
+  await expect(cards).toHaveCount(2);
+  for (const withdrawn of await cards.all()) {
+    await expect(withdrawn).toContainText("This request shows up more than once, so Pip can’t tell which one an answer is for.");
+    await expect(withdrawn.getByRole("button")).toHaveCount(0);
+  }
+});
+
+test("attaches files dropped on the conversation and sends them", async ({ app, page }, testInfo) => {
+  const room = await open(page, "Tax documents");
+  const transfer = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(["Receipt 1\n"], "receipts.csv", { type: "text/csv" }));
+    data.items.add(new File([new Uint8Array([137, 80, 78, 71])], "scan.png", { type: "image/png" }));
+    return data;
+  });
+  const composer = room.locator(".room__composer");
+  await composer.dispatchEvent("dragenter", { dataTransfer: transfer });
+  await composer.dispatchEvent("dragover", { dataTransfer: transfer });
+  await expect(composer).toHaveClass(/is-dropping/u);
+  await shootBoth(page, testInfo, "drop-hover");
+  await composer.dispatchEvent("drop", { dataTransfer: transfer });
+
+  const files = room.getByRole("list", { name: "Files to send" });
+  // Each is uploaded as it lands; the chip says so until it's ready.
+  await expect(files.getByRole("listitem")).toHaveText(["receipts.csv", "scan.png"]);
+  await expect(files.getByRole("button", { name: "Remove scan.png" })).toBeVisible();
+  await shootBoth(page, testInfo, "drop-attached");
+
+  // Files alone can be sent.
+  await room.getByRole("button", { name: "Send" }).click();
+  await expect(files).toBeHidden();
+  const sent = room.getByRole("list", { name: "Messages" }).getByRole("list", { name: "Attached files" }).last();
+  await expect(sent.getByRole("listitem")).toHaveText(["receipts.csv", "scan.png"]);
+  const [send] = (await sends(app)) as { attachments: { name: string; mimeType: string }[] }[];
+  expect(send?.attachments.map(({ name, mimeType }) => [name, mimeType])).toEqual([
+    ["receipts.csv", "text/csv"],
+    ["scan.png", "image/png"],
+  ]);
+});
+
+test("a file that can't attach says why and blocks the send until removed", async ({ app, page }) => {
+  const room = await open(page, "Tax documents");
+  await withFake(app, (fake) => fake.failNext("uploadAttachment", { code: "invalid", message: "huge.mov is too large to attach." }));
+  await room.locator('input[type="file"]').setInputFiles({ name: "huge.mov", mimeType: "video/quicktime", buffer: Buffer.from("x") });
+  const files = room.getByRole("list", { name: "Files to send" });
+  await expect(files).toContainText("Not attached. huge.mov is too large to attach.");
+  await room.getByRole("textbox", { name: "Message Pip" }).fill("Here it is");
+  await room.getByRole("button", { name: "Send" }).click();
+  await expect(room.getByText("Remove the files that didn’t attach, or attach them again, then send.")).toBeVisible();
+  expect(await sends(app)).toHaveLength(0);
+  await files.getByRole("button", { name: "Remove huge.mov" }).click();
+  await expect(files).toBeHidden();
+});
+
+test("switches the Space's model", async ({ app, page }, testInfo) => {
+  const room = await open(page, "Lisbon trip");
+  const model = room.getByRole("button", { name: "Model: Claude Opus" });
+  await model.click();
+  const menu = page.getByRole("menu", { name: "Model for this Space" });
+  await expect(menu.getByRole("menuitemradio")).toHaveText(["Claude Opus", "GPT Codex"]);
+  await expect(menu.getByRole("menuitemradio", { name: "Claude Opus" })).toHaveAttribute("aria-checked", "true");
+  await shootBoth(page, testInfo, "model-menu");
+  await menu.getByRole("menuitemradio", { name: "GPT Codex" }).click();
+  await expect(room.getByRole("button", { name: "Model: GPT Codex" })).toBeVisible();
+  const space = await withFake(app, async (fake) => (await fake.snapshot()).spaces.find((candidate) => candidate.id === "thread-lisbon"));
+  expect(space?.model).toEqual({ providerInstanceId: "codex", model: "gpt-codex" });
+  await shootBoth(page, testInfo, "model-switched");
+});
+
+test("a dropped connection keeps the conversation, the draft and the files in view", async ({ app, page }, testInfo) => {
+  const room = await open(page, "Tax documents");
+  const field = room.getByRole("textbox", { name: "Message Pip" });
+  await room.locator('input[type="file"]').setInputFiles({ name: "receipts.csv", mimeType: "text/csv", buffer: Buffer.from("1\n") });
+  const files = room.getByRole("list", { name: "Files to send" });
+  await expect(files.getByRole("button", { name: "Remove receipts.csv" })).toBeVisible();
+  await field.fill("Here are the receipts");
+
+  // Like the engine, the fake tells the window no Space is open while the connection is down.
+  await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
+  await expect(page.getByText("Lost connection to Pip. Your draft is safe.")).toBeVisible();
+  await expect(room.getByRole("list", { name: "Messages" })).toContainText("All twelve receipts are filed.");
+  await expect(field).toHaveValue("Here are the receipts");
+  await expect(files).toContainText("receipts.csv");
+  await shootBoth(page, testInfo, "offline-room");
+
+  // Reconnecting opens the Space again, and the host keeps no upload from the earlier opening.
+  await withFake(app, (fake) => fake.setConnection({ state: "connected" }));
+  await expect(files).toContainText("Attach it again: the Space opened again since.");
+  await room.getByRole("button", { name: "Send" }).click();
+  await expect(room.getByRole("alert")).toHaveText("Remove the files that didn’t attach, or attach them again, then send.");
+  expect(await sends(app)).toHaveLength(0);
+  await files.getByRole("button", { name: "Remove receipts.csv" }).click();
+  await room.getByRole("button", { name: "Send" }).click();
+  await expect(field).toHaveValue("");
+  expect(await sends(app)).toHaveLength(1);
+});
+
+test("while a send is unconfirmed, nothing else sends until the person checks or sends it again", async ({ app, page }) => {
+  const room = await open(page, "Lisbon trip");
+  const field = room.getByRole("textbox", { name: "Message Pip" });
+  await withFake(app, (fake) => fake.loseNextAck("send", { disconnect: true }));
+  await field.fill("Hold two seats.");
+  await field.press("Enter");
+  await expect(room.getByText("We couldn’t confirm this sent")).toBeVisible();
+
+  // A second message waits, so the first is never lost behind it.
+  await field.fill("And a window seat.");
+  await field.press("Enter");
+  await expect(room.getByText("First check the message Pip may not have received, or send it again.")).toBeVisible();
+  await expect(field).toHaveValue("And a window seat.");
+
+  // Send again needs the connection; offline the message stays unconfirmed.
+  await room.getByRole("button", { name: "Send again" }).click();
+  await expect(room.getByText("We couldn’t confirm this sent")).toBeVisible();
+  expect(await sends(app)).toHaveLength(1);
+
+  // Back online the host shows it arrived, so it settles, and the second message can go.
+  await page.getByRole("button", { name: "Reconnect" }).click();
+  await expect(room.getByText("We couldn’t confirm this sent")).toBeHidden();
+  await field.press("Enter");
+  await expect(field).toHaveValue("");
+  expect((await sends(app)).map((send) => (send as { text: string }).text)).toEqual(["Hold two seats.", "And a window seat."]);
+});
+
+test("a Space that stops following along stays readable, holds sends and opens again", async ({ app, page }) => {
+  const room = await open(page, "Lisbon trip");
+  const field = room.getByRole("textbox", { name: "Message Pip" });
+  // The host closes the open Space by itself while the connection stays up.
+  await withFake(app, (fake) => fake.selectSpace(null));
+  await expect(room.getByRole("list", { name: "Messages" })).toContainText("Plan three days in Lisbon.");
+  await field.fill("Still there?");
+  await field.press("Enter");
+  await expect(room.getByText("This Space is opening again. Your message is kept.")).toBeVisible();
+  expect(await sends(app)).toHaveLength(0);
+
+  await room.getByRole("button", { name: "Open again" }).click();
+  await expect(room.getByRole("button", { name: "Open again" })).toBeHidden();
+  await expect(field).toBeFocused();
+  await expect(room.getByText("This Space is opening again. Your message is kept.")).toBeHidden();
+  await field.press("Enter");
+  await expect(field).toHaveValue("");
+  expect(await sends(app)).toHaveLength(1);
+});

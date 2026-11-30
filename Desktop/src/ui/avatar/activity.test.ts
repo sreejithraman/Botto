@@ -19,6 +19,7 @@ const space = (status: Space["status"]): Space => ({
 });
 const conversation = (patch: Partial<Conversation>): Conversation => ({
   spaceId: "s",
+  selection: "s-1",
   messages: [],
   hasEarlierMessages: false,
   pendingRequests: [],

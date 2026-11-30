@@ -183,6 +183,12 @@ export interface ConversationActivity {
 /** `OpenedConversation`: the open Space's history and live state. */
 export interface Conversation {
   readonly spaceId: string;
+  /**
+   * This opening of the Space. It changes whenever the Space opens again, by
+   * switching back to it or by reconnecting. Send, stop and answers carry the
+   * one they were taken on, and the host refuses an older one with `invalid`.
+   */
+  readonly selection: string;
   readonly messages: readonly Message[];
   readonly hasEarlierMessages: boolean;
   readonly pendingRequests: readonly PendingRequest[];

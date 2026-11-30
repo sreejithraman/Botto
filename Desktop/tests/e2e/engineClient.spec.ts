@@ -65,8 +65,8 @@ test("opens a Space and follows live changes from the engine", async ({ page, en
     await phone.renameSpace(space.id, "Porto trip");
     await expect(page.getByRole("heading", { level: 1, name: "Porto trip" })).toBeVisible();
 
-    await phone.selectSpace(space.id);
-    await phone.send({ spaceId: space.id, text: "Plan three days in Porto.", attachments: [] });
+    const opened = await phone.selectSpace(space.id);
+    await phone.send({ spaceId: space.id, selection: opened?.selection ?? "", text: "Plan three days in Porto.", attachments: [] });
     await expect(page.getByRole("main", { name: "Porto trip" }).getByRole("listitem").first()).toHaveText(
       "Plan three days in Porto.",
     );

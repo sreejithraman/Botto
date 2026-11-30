@@ -420,7 +420,8 @@ export class ThreadProjection {
     return best?.text;
   }
 
-  conversation(): Conversation {
+  /** The conversation without its `selection`, which belongs to the opening that shows it. */
+  conversation(): Omit<Conversation, "selection"> {
     const messagesByID = messageTextLookup(this.messages);
     const queuedMessages = this.queuedRuns().flatMap((run): QueuedMessage[] => {
       const id = nonempty(run["id"]);
