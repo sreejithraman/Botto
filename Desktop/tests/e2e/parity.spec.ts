@@ -373,7 +373,6 @@ test.describe("desktop.conversation", () => {
   });
 
   test("desktop.conversation.a4: files attach by picker and drop, travel with the message, and open from it", async ({ page, engine }, testInfo) => {
-    test.fail(true, "W16-F3: a sent file shows as its name only; it can't be opened from the message.");
     await connected(page);
     const phone = await otherClient(engine!);
     try {
@@ -404,8 +403,8 @@ test.describe("desktop.conversation", () => {
         .poll(async () => (await phone.selectSpace(main.id))?.messages.some((message) => message.attachments.some((file) => file.name === "picked.txt")))
         .toBe(true);
       await shoot(page, testInfo, "attachments");
-      const opener = room.getByRole("list", { name: "Messages" }).getByRole("button", { name: /^(Preview|Open|Save) picked\.txt/u });
-      await expect(opener.first()).toBeVisible({ timeout: 5_000 });
+      const opener = room.getByRole("list", { name: "Messages" }).getByRole("button", { name: "Preview picked.txt" });
+      await expect(opener).toBeVisible({ timeout: 5_000 });
     } finally {
       await phone.disconnect();
     }
@@ -542,10 +541,11 @@ test.describe("desktop.bot", () => {
   });
 
   test("desktop.bot.a8: the page lists what the bot made and shows its folder", async ({ page }, testInfo) => {
-    test.fail(true, "W16-F5: the bot's page has no \"Made by Botto\" list and no way to show the bot's folder in Finder.");
     await openBotPage(page);
     await shoot(page, testInfo, "bot-page");
-    await expect(page.getByText("Made by Botto")).toBeVisible({ timeout: 5_000 });
+    const made = page.getByRole("region", { name: "Made by Botto", exact: true });
+    await expect(made).toBeVisible({ timeout: 5_000 });
+    await expect(made.getByRole("button", { name: "Show in Finder: Botto’s folder" })).toBeVisible();
   });
 });
 

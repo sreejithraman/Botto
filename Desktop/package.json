@@ -20,7 +20,7 @@
     "test:e2e": "electron-vite build && playwright test",
     "engine:stage": "../scripts/bundle-t3-engine.sh --embed resources",
     "test:e2e:parity": "electron-vite build && BOTTO_E2E_ENGINE=1 playwright test tests/e2e/parity.spec.ts --workers=1",
-    "test:e2e:engine": "electron-vite build && BOTTO_E2E_ENGINE=1 playwright test tests/e2e/engineClient.spec.ts tests/e2e/pairingEngine.spec.ts tests/e2e/firstRunEngine.spec.ts tests/e2e/failureHelpEngine.spec.ts",
+    "test:e2e:engine": "electron-vite build && BOTTO_E2E_ENGINE=1 playwright test tests/e2e/engineClient.spec.ts tests/e2e/pairingEngine.spec.ts tests/e2e/firstRunEngine.spec.ts tests/e2e/failureHelpEngine.spec.ts tests/e2e/fileActionsEngine.spec.ts",
     "package": "electron-vite build && electron-builder --dir --publish never",
     "check": "npm run typecheck && npm test && npm run test:e2e",
     "check:live": "vitest run --config vitest.live.config.ts",

@@ -14,6 +14,7 @@ import { guardLeaving } from "./leaveGuard.ts";
 import { createPreviewHost, hostResolverRules } from "./preview.ts";
 import { hardenWebContents } from "./security.ts";
 import { createService, serviceSettings } from "./serviceHost.ts";
+import { fileCopies } from "./share.ts";
 import { createMainWindow } from "./window.ts";
 
 // Tests and side-by-side runs keep their own settings and single-instance lock.
@@ -83,7 +84,10 @@ async function start(): Promise<void> {
     os: platform.os,
     windowOptions: platform.windowOptions,
   });
-  exposeBridge({ service: host.service, preview, platform, isAppURL });
+  const copies = fileCopies({ temp: app.getPath("temp"), platform });
+  // Quit and SIGTERM both end in app.exit, which skips will-quit but not the process's exit.
+  process.on("exit", () => copies.clear());
+  exposeBridge({ service: host.service, preview, platform, copies, isAppURL });
   // Unsaved prose holds Quit and window close until it saves or the person decides.
   guardLeaving({ app, ipcMain, windows: () => BrowserWindow.getAllWindows(), isAppURL });
   // While the engine stops on the way out, no new window opens.

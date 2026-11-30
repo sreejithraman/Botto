@@ -234,7 +234,8 @@ test("attaches files dropped on the conversation and sends them", async ({ app, 
   await room.getByRole("button", { name: "Send" }).click();
   await expect(files).toBeHidden();
   const sent = room.getByRole("list", { name: "Messages" }).getByRole("list", { name: "Attached files" }).last();
-  await expect(sent.getByRole("listitem")).toHaveText(["receipts.csv", "scan.png"]);
+  // Each sent file is a card that previews it (W35).
+  await expect(sent.getByRole("button", { name: /^Preview / })).toHaveText([/^receipts\.csv/u, /^scan\.png/u]);
   const [send] = (await sends(app)) as { attachments: { name: string; mimeType: string }[] }[];
   expect(send?.attachments.map(({ name, mimeType }) => [name, mimeType])).toEqual([
     ["receipts.csv", "text/csv"],

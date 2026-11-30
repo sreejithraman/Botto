@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 
-import { type BottoDesktopBridge, ipcChannels, type LeaveReason } from "../contract/bridge.ts";
+import { type BottoDesktopBridge, ipcChannels, type LeaveReason, localFileIn, menuAnchorIn } from "../contract/bridge.ts";
 import type { BottoEvent } from "../contract/service.ts";
 import { onMenuCommand } from "./menuCommands.ts";
 
@@ -12,6 +12,8 @@ ipcRenderer.on(ipcChannels.leaveRequest, (_event: IpcRendererEvent, id: unknown,
 });
 // This page can answer from now on; until it says so, the main process doesn't wait on it.
 ipcRenderer.send(ipcChannels.leaveReady);
+
+const notLocal = { ok: false, error: { code: "invalid", message: "That file isn’t in Botto’s folder." } } as const;
 
 // The renderer is sandboxed with no Node. This object is all it can reach.
 const bridge: BottoDesktopBridge = {
@@ -27,6 +29,16 @@ const bridge: BottoDesktopBridge = {
   openPreview: (request) => ipcRenderer.invoke(ipcChannels.openPreview, request),
   openExternal: (url) => ipcRenderer.invoke(ipcChannels.openExternal, url),
   saveFile: (file) => ipcRenderer.invoke(ipcChannels.saveFile, file),
+  shareFile: (file, at) => ipcRenderer.invoke(ipcChannels.shareFile, file, menuAnchorIn(at)),
+  // Only an output's name inside the bot's folder, or the folder itself, ever reaches the main process.
+  showInFolder: (file) => {
+    const local = localFileIn(file);
+    return local ? ipcRenderer.invoke(ipcChannels.showInFolder, local) : Promise.resolve(notLocal);
+  },
+  openWithDefaultApp: (file) => {
+    const local = localFileIn(file);
+    return local?.kind === "output" ? ipcRenderer.invoke(ipcChannels.openWithDefaultApp, local) : Promise.resolve(notLocal);
+  },
   chooseExecutable: () => ipcRenderer.invoke(ipcChannels.chooseExecutable),
   openTerminal: () => ipcRenderer.invoke(ipcChannels.openTerminal),
   onLeaveRequest: (handler) => {

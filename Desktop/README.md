@@ -186,6 +186,33 @@ Markdown and tables read as text. Anything else is refused: save it instead.
 Escape closes a preview. `tests/e2e/replies.spec.ts` proves that an HTML
 preview's network requests and host calls are refused.
 
+### File actions
+
+A file in a message, a reply or the bot's page shows as a card
+(`FileCards.tsx`). Its menu previews, saves and, on macOS, shares any file. The
+bot's outputs also show in Finder and open in their default app, and the bot's
+page shows the bot's folder in Finder. The preview window keeps no host actions
+(ADR 0004), so these live on the card.
+
+Share works on a private copy of the bytes Botto downloaded: a folder only
+this user can read, unexecutable, marked as downloaded, and gone when Botto
+exits (`src/main/share.ts`).
+
+Show in Finder and Open with Default App never take a path from the renderer.
+They name an output by its `relativePath`, or (Show in Finder only) the bot's
+folder or the engine's data folder (Settings), and the preload passes on
+nothing else (`localFileIn`). The main process asks the service for the bot's
+folder, its outputs or the engine's data folder again, and uses
+only a listed regular file that is still inside the folder once links are
+followed (`src/main/localFiles.ts`). Open then opens the file itself, so the
+person's changes stay, and only when it is a document, picture or media file
+(`opensWithDefaultApp`, an allowed list checked again on the real path). A
+script, web page, program or shortcut gets no Open item and is refused if asked
+anyway. Nothing opens in another app unless the person picks Open with Default
+App.
+`tests/e2e/fileActions.spec.ts` stubs `shell` and the share menu and checks
+what each was given.
+
 ## Bot avatars
 
 `src/ui/avatar` draws bots with [Open Bot Avatar](https://github.com/DominikScholz/open-bot-avatar)

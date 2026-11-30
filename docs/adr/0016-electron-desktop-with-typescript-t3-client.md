@@ -38,9 +38,15 @@ Content Security Policy: only the app's own scripts and styles, and no network.
 It loads from a privileged `botto-app:` scheme, never `file:`, and can't open
 windows, navigate away, attach webviews or use device permissions. The preload
 script exposes one typed bridge: calls to `BottoService`, its live events, and a
-few host actions (open a preview, open a link, save a file, open the
+few host actions (open a preview, open a link, save or share a file, show one
+of the bot's outputs in Finder or open it in its default app, open the
 terminal). Every call is refused unless it comes from the app's own top-level
-page. Code that only one operating system needs lives in `Desktop/src/platform`.
+page. A host action never takes a path from the renderer: Show in Finder and
+Open name an output (Show in Finder also the bot's folder or the engine's data
+folder), and the main process finds its path from the service: an output only
+inside the bot's folder, the data folder only as the engine names it. Open opens only a document, picture or media file from
+an allowed list, never a program, script or shortcut. Share hands other apps a
+private, unexecutable copy. Code that only one operating system needs lives in `Desktop/src/platform`.
 
 ## Isolated previews
 

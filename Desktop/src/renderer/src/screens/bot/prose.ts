@@ -24,6 +24,8 @@ export interface ProseDrafts {
   readonly memory: ProseAutosaver;
   /** The skills the same read found, kept with the drafts so the page shows them while offline. */
   readonly skills: readonly string[];
+  /** The bot's folder on this computer, from the same read. */
+  readonly workspaceRoot: string;
 }
 
 export class BotProse {
@@ -125,6 +127,7 @@ export class BotProse {
       soul,
       memory: new ProseAutosaver(brain.memoryMarkdown, (value, expected) => owned(() => service.saveMemory(value, { expected }))),
       skills: brain.skills,
+      workspaceRoot: brain.workspaceRoot,
     };
     for (const listener of this.listeners) listener();
     return this.drafts;

@@ -88,7 +88,7 @@ lands, and **untested**. A fake pass covers the screen, not the engine path.
 | `desktop.conversation.a1` history and live | passed (engine) | |
 | `desktop.conversation.a2` send, stop, failed run | failed (W16-F18) | Send passes on the engine, and a failed run says why in the conversation, with Show me how and Show details (W34). Stopping a live run passes on the fake only, because no run starts without a provider, and Stop has no ⌘. shortcut. |
 | `desktop.conversation.a3` drafts per Space | passed (engine) | Like BottoMac, drafts don't survive a relaunch. |
-| `desktop.conversation.a4` attachments | failed (W16-F3, routed to W35) | Picker, drop, remove and send pass on the engine. A sent file can't be opened. |
+| `desktop.conversation.a4` attachments | passed (engine) | Picker, drop, remove and send, and the sent file previews from the message (W35, `fileActionsEngine.spec`). |
 | `desktop.conversation.a5` model per Space | blocked (needs provider); passed (fake) | The engine lists no models. |
 | `desktop.conversation.a6` streaming, work, Markdown | blocked (needs provider); passed (fake) | `conversation.spec`, `replies.spec` |
 | `desktop.conversation.a7` queued messages | blocked (needs provider); untested (fake) | They render, but no test covers them (W16-F16, routed to W38). |
@@ -102,9 +102,9 @@ lands, and **untested**. A fake pass covers the screen, not the engine path.
 
 | Assertion | Verdict | Evidence |
 | --- | --- | --- |
-| `desktop.files.a1` previews | blocked (needs provider); passed (fake) | Reply files need a model turn, and sent files can't be opened (W16-F3, routed to W35). |
+| `desktop.files.a1` previews | blocked (needs provider); passed (fake) | Reply files need a model turn. A sent file previews on the engine (W35). |
 | `desktop.files.a2` isolated HTML | passed (fake) | `replies.spec`. The packaged preview window isn't driven (W16-F15, routed to W38). |
-| `desktop.files.a3` Show in Finder, Share, Open | failed (W16-F9, routed to W35) | Preview and Save… only |
+| `desktop.files.a3` Show in Finder, Share, Open | passed (engine, shell stubbed); passed (fake) | `fileActionsEngine.spec`: Show in Finder and Open with Default App get the output's real path. `fileActions.spec`: Share gets a private copy, and Open is offered only for documents, pictures and media (W35). |
 | `desktop.files.a4` failed file, Try Again | passed (fake) | `replies.spec` |
 | `desktop.bot.a1` page findable, ⌘I | pending (W26); ⌘I failed (W16-F7, routed to W26) | On `main`, nothing links to the page. |
 | `desktop.bot.a2` name and look | passed (engine) | They survive a relaunch. |
@@ -113,13 +113,13 @@ lands, and **untested**. A fake pass covers the screen, not the engine path.
 | `desktop.bot.a5` routines | passed (engine) | Created, paused and deleted, each read back from the engine |
 | `desktop.bot.a6` workflow routines | blocked (needs provider); passed (fake) | Proposals come from a model turn. |
 | `desktop.bot.a7` default model | blocked (needs provider); passed (fake) | Automatic saves on the engine. |
-| `desktop.bot.a8` Made by Botto, folder | failed (W16-F5, routed to W35) | |
+| `desktop.bot.a8` Made by Botto, folder | passed (engine) | The list, See all and the folder's Show in Finder (W35; `fileActions.spec` on the fake, `fileActionsEngine.spec`) |
 | `desktop.bot.a9` pairing and log links | passed (moved) | Phone is in the toolbar and the log is in Settings. |
 | `desktop.pairing.a1` codes per route | passed (engine) | A second client pairs with the code on screen. |
 | `desktop.pairing.a2` Pair a Phone command | pending (W26) | |
 | `desktop.notifications.a1` bridge | passed (Vitest) | The bridge tests, plus BottoCore's five observer tests ported to `activity.test.ts` |
 | `desktop.notifications.a2` Settings code | passed (engine) | A relay on a free port, and Copy Code per route |
-| `desktop.settings.a1` t3, port, data folder | passed (engine, fake) | The t3 in use, the engine's port and its data folder show on the engine. Selecting the folder passes on the fake (`settings.spec`). Show in Finder for it waits for W35's file bridge (W36-F1). |
+| `desktop.settings.a1` t3, port, data folder | passed (engine, fake) | The t3 in use, the engine's port and its data folder show on the engine. Selecting the folder passes on the fake (`settings.spec`). Show in Finder for it gets exactly the engine's folder, with Finder stubbed, on the fake (`settings.spec`, W36-F1). |
 | `desktop.settings.a2` updates | failed (W16-F7, routed to W26) | Stable, Beta and Check for Updates show in Settings on the engine. Switching channels and checking pass on the fake (`settings.spec`). The app menu has no Check for Updates item. |
 | `desktop.settings.a3` ⌘, | passed (engine) | |
 | `desktop.quit.a1` quit saves prose | passed (engine) | |
@@ -129,8 +129,8 @@ lands, and **untested**. A fake pass covers the screen, not the engine path.
 ### Desktop screens
 
 Each screen in light and dark, from the engine run at `15fd1fcb`; Archived Space
-and Settings are from W36's run. The pairing code, this Mac's addresses and its
-paths are masked.
+and Settings are from W36's run, and Sent file from W35's. The pairing code,
+this Mac's addresses and its paths are masked.
 
 | Screen | Light | Dark |
 | --- | --- | --- |
@@ -141,7 +141,7 @@ paths are masked.
 | Spaces, archived open | <img src="screenshots/desktop/spaces-light.png" width="300"> | <img src="screenshots/desktop/spaces-dark.png" width="300"> |
 | A Space | <img src="screenshots/desktop/space-light.png" width="300"> | <img src="screenshots/desktop/space-dark.png" width="300"> |
 | Failed run | <img src="screenshots/desktop/send-no-provider-light.png" width="300"> | <img src="screenshots/desktop/send-no-provider-dark.png" width="300"> |
-| Sent file (W16-F3, routed to W35) | <img src="screenshots/desktop/attachments-light.png" width="300"> | <img src="screenshots/desktop/attachments-dark.png" width="300"> |
+| Sent file | <img src="screenshots/desktop/attachments-light.png" width="300"> | <img src="screenshots/desktop/attachments-dark.png" width="300"> |
 | Archived Space | <img src="screenshots/desktop/space-archived-light.png" width="300"> | <img src="screenshots/desktop/space-archived-dark.png" width="300"> |
 | Bot's page | <img src="screenshots/desktop/bot-page-light.png" width="300"> | <img src="screenshots/desktop/bot-page-dark.png" width="300"> |
 | Prose conflict | <img src="screenshots/desktop/bot-conflict-light.png" width="300"> | <img src="screenshots/desktop/bot-conflict-dark.png" width="300"> |

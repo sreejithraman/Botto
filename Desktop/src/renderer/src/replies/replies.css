@@ -563,18 +563,23 @@
 .file-card--feature .file-card__lines i {
   height: 3px;
 }
-.file-card--feature .file-card__open:hover:not(:disabled) .file-card__thumb {
+/* A row card, feature or compact: the whole row lifts and takes the focus ring, not its thumb. */
+.file-card--feature .file-card__open:hover:not(:disabled) .file-card__thumb,
+.file-card--compact .file-card__open:hover:not(:disabled) .file-card__thumb {
   transform: none;
   box-shadow: none;
 }
-.file-card--feature .file-card__open:hover:not(:disabled) {
+.file-card--feature .file-card__open:hover:not(:disabled),
+.file-card--compact .file-card__open:hover:not(:disabled) {
   background: color-mix(in oklab, var(--color-surface) 50%, var(--color-raised));
 }
-.file-card--feature .file-card__open:focus-visible {
+.file-card--feature .file-card__open:focus-visible,
+.file-card--compact .file-card__open:focus-visible {
   outline: 2.5px solid var(--color-action);
   outline-offset: 2px;
 }
-.file-card--feature .file-card__open:focus-visible .file-card__thumb {
+.file-card--feature .file-card__open:focus-visible .file-card__thumb,
+.file-card--compact .file-card__open:focus-visible .file-card__thumb {
   outline: none;
 }
 .file-card--feature .file-card__name {
@@ -583,9 +588,53 @@
 .file-card--feature .file-card__detail {
   font: var(--type-subheadline);
 }
-.file-card--feature .file-card__menu {
+.file-card--feature .file-card__menu,
+.file-card--compact .file-card__menu {
   top: 50%;
   right: 10px;
   bottom: auto;
   transform: translateY(-50%);
+}
+
+/* A file a message carries: one line, sized to its name */
+.file-cards--compact {
+  margin-top: 0;
+}
+.file-cards--compact .file-cards__list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-1-5);
+}
+.file-card--compact {
+  max-width: 300px;
+}
+.file-card--compact .file-card__open {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 40px 8px 8px;
+  border-radius: var(--radius-large);
+  background: var(--color-raised);
+  box-shadow: var(--elevation-1);
+}
+.file-card--compact .file-card__thumb {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  box-shadow: none;
+  background: color-mix(in oklab, var(--kind-hue) 10%, var(--color-surface));
+}
+.file-card--compact .file-card__text {
+  padding-right: 0;
+}
+.file-card--compact .file-card__menu {
+  right: 6px;
+}
+.file-cards--compact .file-cards__failure {
+  text-align: end;
 }

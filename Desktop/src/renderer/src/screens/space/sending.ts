@@ -3,7 +3,7 @@
  * keeps while the person is elsewhere, and how a send whose acknowledgment was
  * lost is reconciled with what the host shows (ADR 0005). Nothing here sends.
  */
-import type { Attachment, Conversation, ModelOption, ModelRef, PendingRequest } from "../../../../contract/model.ts";
+import type { Attachment, Conversation, ModelOption, ModelRef } from "../../../../contract/model.ts";
 
 /** A send that may or may not have arrived. Only the person sends it again. */
 export interface Unconfirmed {
@@ -82,13 +82,13 @@ export function restoredDraft(send: Unconfirmed, current: string): string {
   return `${send.text}\n\n${current}`;
 }
 
-/** Request IDs that show more than once, whose answers are withdrawn (ADR 0015). */
-export function repeatedRequestIds(requests: readonly PendingRequest[]): ReadonlySet<string> {
+/** IDs that show more than once, such as a request's or a message's, whose actions are withdrawn (ADR 0015). */
+export function repeatedIds(items: readonly { readonly id: string }[]): ReadonlySet<string> {
   const seen = new Set<string>();
   const repeated = new Set<string>();
-  for (const request of requests) {
-    if (seen.has(request.id)) repeated.add(request.id);
-    seen.add(request.id);
+  for (const item of items) {
+    if (seen.has(item.id)) repeated.add(item.id);
+    seen.add(item.id);
   }
   return repeated;
 }

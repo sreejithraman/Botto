@@ -174,8 +174,11 @@ export interface FakeControls {
   phoneScans(): boolean;
   /** A phone paired before this window opened, with no event. */
   pairedPhone(): void;
-  /** Personality or memory changes elsewhere, as another device or the bot itself would change it. */
-  changeBrain(change: { readonly soulMarkdown?: string; readonly memoryMarkdown?: string }): void;
+  /**
+   * Personality or memory changes elsewhere, as another device or the bot itself
+   * would change it. `workspaceRoot` puts the bot's folder somewhere real.
+   */
+  changeBrain(change: { readonly soulMarkdown?: string; readonly memoryMarkdown?: string; readonly workspaceRoot?: string }): void;
   /**
    * The running build and what the next `checkForUpdates` finds. `canCheck`
    * false is a build that can't update itself.
@@ -183,6 +186,10 @@ export interface FakeControls {
   setUpdates(updates: { readonly version?: string; readonly canCheck?: boolean; readonly found?: UpdateCheck }): void;
   /** What `notificationBridgeStatus` reports instead of its own reading; undefined goes back to it. */
   setNotificationBridge(status: NotificationBridgeStatus | undefined): void;
+  /** Moves the engine's data folder, as another `BOTTO_HOME` would. */
+  setDataFolder(folder: string): void;
+  /** Replaces what the bot has made, each with its text. */
+  setOutputs(outputs: readonly (OutputFile & { readonly text: string })[]): void;
 }
 
 /** The fake's engine as it starts: running, on BottoMac's port and folder. */
@@ -319,8 +326,17 @@ export class FakeBottoService implements BottoService, FakeControls {
     return this.writes;
   }
 
-  changeBrain(change: { readonly soulMarkdown?: string; readonly memoryMarkdown?: string }): void {
+  changeBrain(change: { readonly soulMarkdown?: string; readonly memoryMarkdown?: string; readonly workspaceRoot?: string }): void {
     this.brain = { ...this.brain, ...change };
+  }
+
+  /** Replaces what the bot has made, each with its text. */
+  setOutputs(outputs: readonly (OutputFile & { readonly text: string })[]): void {
+    for (const output of this.outputs) this.files.delete(output.relativePath);
+    this.outputs = outputs.map(({ text: _text, ...output }) => output);
+    for (const output of outputs) {
+      this.files.set(output.relativePath, { name: output.name, mimeType: output.mimeType, data: new TextEncoder().encode(output.text) });
+    }
   }
 
   reset(seed: FakeSeedName | FakeSeed = "default"): void {
@@ -385,6 +401,11 @@ export class FakeBottoService implements BottoService, FakeControls {
       if (this.selectedSpaceId === main.id) this.selectedSpaceId = undefined;
     }
     this.mainReserved = true;
+    this.sync();
+  }
+
+  setDataFolder(folder: string): void {
+    this.engine = { ...this.engine, dataFolder: folder };
     this.sync();
   }
 
