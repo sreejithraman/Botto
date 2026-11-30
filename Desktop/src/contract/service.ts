@@ -46,8 +46,12 @@ export interface BottoService {
 
   // Engine
 
-  /** Starts the local engine. The `engine` event reports when it is running or why it failed. */
-  startEngine(): Promise<void>;
+  /**
+   * Starts the local engine. The `engine` event reports when it is running or why it failed.
+   * With `stopLeftover`, it first stops an engine an earlier Botto run left on the port
+   * (`Engine.portHolder` kind `leftoverEngine`), checked again just before, and nothing else.
+   */
+  startEngine(options?: { readonly stopLeftover?: boolean }): Promise<void>;
   /** Stops the engine and every process it started. An engine launched outside Botto keeps running. */
   stopEngine(): Promise<void>;
   restartEngine(): Promise<void>;

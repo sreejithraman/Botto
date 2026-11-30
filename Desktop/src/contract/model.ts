@@ -77,6 +77,12 @@ export interface Bot {
   readonly look?: BotLook;
   /** Counts look saves this session, so a face redraws even when a save repeats the same look. */
   readonly lookRevision?: number;
+  /**
+   * Nobody has named, drawn or talked to this bot yet (`T3FirstRun.needsBotSetup`),
+   * so first run shows for it. The host decides, since only it sees a v1 avatar
+   * that a read-only workspace hasn't migrated to a look.
+   */
+  readonly needsSetup?: true;
   /** The bot's default model, when one is set. */
   readonly defaultModel?: ModelRef;
   /** The Main Space's thread ID, when the bot has one. */
@@ -310,11 +316,25 @@ export type NotificationBridgeStatus =
   | { readonly state: "notConfigured" | "setupFailed" | "portUnavailable" | "waitingForConnection" }
   | { readonly state: "ready"; readonly routes: readonly NotificationRoute[] };
 
+/**
+ * What holds the engine's port when that is why the engine couldn't start.
+ * `leftoverEngine` is an engine an earlier Botto run left behind on this data
+ * folder after a crash, which `startEngine({ stopLeftover: true })` may stop.
+ * `otherApp` is anything else, which Botto never stops.
+ */
+export interface EnginePortHolder {
+  readonly kind: "leftoverEngine" | "otherApp";
+  /** The holding app's name, when the system says. */
+  readonly app?: string;
+}
+
 /** The local engine. Its server log is read with `engineLog` and follows as `engineLog` events. */
 export interface Engine {
   readonly state: EngineState;
   /** Why the engine stopped or couldn't start, in plain words. Set when `failed`. */
   readonly reason?: string;
+  /** Set when `failed` because something already listens on the engine's port. */
+  readonly portHolder?: EnginePortHolder;
   /** The t3 executable chosen in Settings. Empty finds the bundled engine, then `t3` on PATH. */
   readonly executableOverride: string;
   readonly routes: EngineRoutes;

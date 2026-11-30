@@ -150,7 +150,7 @@ The licence is in `LICENSES/Allo.txt` and ships inside each app.
 
 | Component | Use |
 | --- | --- |
-| `Button` | `primary` for the one main action, `soft` for others, `ghost` for quiet ones, `answer` on a Needs-you card. `busy` holds the button and refuses a second press. |
+| `Button` | `primary` for the one main action, `soft` for others, `ghost` for quiet ones, `answer` on a Needs-you card. `busy` holds the button and refuses a second press, keeping keyboard focus. |
 | `IconButton` | Icon-only actions; always has a `label`. `action` is the round send, `stop` stops a turn. |
 | `LinkButton` | A text action in a sentence. |
 | `TextField`, `TextArea`, `SearchField` | Labelled fields with a hint and an error that says how to fix it. |
@@ -193,9 +193,17 @@ The window is a toolbar over one routed place.
   start of its content.
 
 Window-wide states take precedence in this order: the snapshot can't load,
-it's loading, the engine failed (or is stopped with nothing to show), it's
-starting or connecting with nothing to show, there's no bot yet (first run),
-and otherwise the routed place. While the connection is down the place stays
+it's loading, the engine failed (or is stopped with nothing to show), first
+run, it's starting or connecting with nothing to show, and otherwise the
+routed place. First run (`screens/first-run`) shows while the bot is one
+nobody has named, drawn or talked to, and, in the window that set it up,
+until a provider works or the person picks Not now; no routed screen mounts
+behind it, the connection banner floats over it, and when it ends the window
+lands on Home, whatever address it opened at. When the engine can't
+start because something holds its port, the problem says what: an engine an
+earlier Botto run left behind after a crash, which its one fix stops before
+starting again, or another app, which Botto never stops and asks the person
+to quit. While the connection is down the place stays
 readable under a floating banner, whose fix reconnects, or starts the engine
 when it has stopped. A window-wide problem covers the place without
 unmounting it, so what a screen holds, such as a draft, survives; a sheet or

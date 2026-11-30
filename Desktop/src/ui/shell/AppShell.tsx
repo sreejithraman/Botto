@@ -3,7 +3,18 @@
  * and title, app-wide items), the window-wide states (loading, can't load,
  * engine down, no bot yet, connection lost), and the routed screen.
  */
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import type { DesktopOS } from "../../contract/bridge.ts";
 import type { Bot, ServiceSnapshot } from "../../contract/model.ts";
@@ -62,7 +73,11 @@ export interface AppShellProps {
   readonly switcher?: SwitcherComponent;
   /** App-wide toolbar items at its end, such as search and the phone. */
   readonly toolbarEnd?: ReactNode;
-  /** Shown when the engine is connected but there is no bot yet: first run. */
+  /**
+   * First run, when given: it takes the routed screen's place once the window
+   * has loaded and the engine hasn't failed, with the connection banner over it.
+   * When it ends, the window lands on Home.
+   */
   readonly setup?: ReactNode;
   readonly os: DesktopOS;
   /** Reloads the window, for a snapshot that couldn't load. */
@@ -80,7 +95,19 @@ export function AppShell(props: AppShellProps): ReactNode {
 function ShellFrame(props: AppShellProps): ReactNode {
   const { routes, service, state, history, switcher: Switcher = PlainSwitcher, toolbarEnd, os } = props;
   const { snapshot } = state;
-  const path = useSyncExternalStore(history.subscribe, history.path);
+  const address = useSyncExternalStore(history.subscribe, history.path);
+  // Leaving first run, however it ends, lands on Home: at once, so nothing acts for the
+  // address it began at, and then in the address too.
+  const [inFirstRun, setInFirstRun] = useState(Boolean(props.setup));
+  if (props.setup && !inFirstRun) setInFirstRun(true);
+  const leavingFirstRun = inFirstRun && !props.setup;
+  // Before paint, so the address is Home's before anyone can act on the window.
+  useLayoutEffect(() => {
+    if (!leavingFirstRun) return;
+    history.replace(pathOf(routes, home));
+    setInFirstRun(false);
+  }, [leavingFirstRun, history, routes]);
+  const path = leavingFirstRun ? pathOf(routes, home) : address;
   const matched = matchPath(routes, path);
   const go = useCallback((place: Place) => history.push(pathOf(routes, place)), [history, routes]);
 
@@ -121,13 +148,15 @@ function ShellFrame(props: AppShellProps): ReactNode {
     },
     [service],
   );
+  // First run comes first: nothing opens a Space for a bot that isn't set up.
+  const firstRun = Boolean(props.setup);
   useEffect(() => {
-    if (spaceId && connected && state.loaded) open(spaceId);
-  }, [spaceId, connected, state.loaded, openAttempt, open]);
+    if (spaceId && connected && state.loaded && !firstRun) open(spaceId);
+  }, [spaceId, connected, state.loaded, firstRun, openAttempt, open]);
   // Something else changed the selection while this Space shows: select it again.
   const selectedSpaceId = snapshot.selectedSpaceId;
   useEffect(() => {
-    if (!spaceId || !connected || !state.loaded || selectedSpaceId === undefined || selectedSpaceId === spaceId) return;
+    if (!spaceId || !connected || !state.loaded || firstRun || selectedSpaceId === undefined || selectedSpaceId === spaceId) return;
     if (openFailure?.spaceId !== spaceId) open(spaceId);
     // Only a change of selection should prompt this.
   }, [selectedSpaceId]);
@@ -171,16 +200,16 @@ function ShellFrame(props: AppShellProps): ReactNode {
 
   const title = route ? route.title(params, snapshot) : "Botto";
   useEffect(() => {
-    document.title = route?.kind === "home" || !route ? "Botto" : `${title} – Botto`;
-  }, [title, route]);
+    document.title = firstRun || route?.kind === "home" || !route ? "Botto" : `${title} – Botto`;
+  }, [title, route, firstRun]);
 
   // Keyboard: ⇧⌘H goes Home; ⌘[ and ⌘] go back and forward.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const command = os === "darwin" ? event.metaKey : event.ctrlKey;
       if (!command || event.altKey) return;
-      // A modal sheet or dialog keeps the place behind it still.
-      if (document.querySelector("dialog[open]:modal")) return;
+      // First run, and a modal sheet or dialog, keep the place behind them still.
+      if (firstRun || document.querySelector("dialog[open]:modal")) return;
       if (event.shiftKey && event.key.toLowerCase() === "h") go(home);
       else if (!event.shiftKey && event.key === "[") history.back();
       else if (!event.shiftKey && event.key === "]") history.forward();
@@ -189,7 +218,7 @@ function ShellFrame(props: AppShellProps): ReactNode {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [go, history, os]);
+  }, [go, history, os, firstRun]);
 
   // After moving to another place, start keyboard focus in its content.
   const main = useRef<HTMLElement>(null);
@@ -202,6 +231,7 @@ function ShellFrame(props: AppShellProps): ReactNode {
 
   const blocking = windowState(props, look, botName);
   const isBlocked = Boolean(blocking);
+  const showsSetup = isBlocked && blocking === props.setup;
   // A window-wide problem closes any sheet or dialog in the screen it covers, so the
   // problem's own buttons work; when it clears, focus returns to the screen.
   const routedMain = useRef<HTMLElement>(null);
@@ -209,18 +239,21 @@ function ShellFrame(props: AppShellProps): ReactNode {
   const shownOnce = useRef(false);
   useEffect(() => {
     if (isBlocked) {
-      coveredScreen.current = shownOnce.current;
+      // Leaving first run, too, starts the keyboard in the screen it opens on, even
+      // when another window-wide state came between.
+      coveredScreen.current ||= shownOnce.current || showsSetup;
       routedMain.current?.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach((dialog) => dialog.close());
       return;
     }
     if (coveredScreen.current) main.current?.focus({ preventScroll: true });
     coveredScreen.current = false;
     shownOnce.current = true;
-  }, [isBlocked]);
+  }, [isBlocked, showsSetup]);
   // The routed screen stays mounted under a window-wide problem, so what it holds
   // (a draft, an open form) is still there when the problem clears.
   const hasContent = Boolean(bot) || snapshot.spaces.length > 0;
-  const routed = state.loaded && !state.error && hasContent;
+  // First run comes before any screen: nothing behind it may act for a bot that isn't set up.
+  const routed = state.loaded && !state.error && hasContent && !props.setup;
   const atHome = route?.kind === "home";
   const current = spaces.current;
   const room = route?.kind === "space";
@@ -267,7 +300,7 @@ function ShellFrame(props: AppShellProps): ReactNode {
             <div className="b-toolbar__end">{toolbarEnd}</div>
           </header>
         )}
-        {!blocking && !connected && hasContent && (
+        {(!blocking || showsSetup) && !connected && hasContent && (
           <div className="b-shell__banner">
             <Reconnect service={service} look={look} botName={botName} snapshot={snapshot} engineDown={engineDown} />
           </div>
@@ -360,16 +393,15 @@ function windowState(props: AppShellProps, look: BotLook, botName: string): Reac
   if (engine === "failed" || (engine === "stopped" && !hasContent)) {
     return <EngineRetry service={service} look={look} botName={botName} snapshot={snapshot} />;
   }
+  if (setup) return setup;
   if (!hasContent && snapshot.connection.state !== "connected") {
     return <LoadingState label={engine === "starting" ? `Starting ${botName}…` : `Connecting to ${botName}…`} fill />;
   }
   if (!snapshot.bot && snapshot.connection.state === "connected") {
     return (
-      setup ?? (
-        <EmptyState look={look} title="No bot yet" headingLevel={2}>
-          <p>Setting up a bot arrives with first run.</p>
-        </EmptyState>
-      )
+      <EmptyState look={look} title="No bot yet" headingLevel={2}>
+        <p>Setting up a bot arrives with first run.</p>
+      </EmptyState>
     );
   }
   return undefined;
@@ -378,19 +410,34 @@ function windowState(props: AppShellProps, look: BotLook, botName: string): Reac
 function EngineRetry(props: { service: BottoService; look: BotLook; botName: string; snapshot: ServiceSnapshot }): ReactNode {
   const { service, look, botName, snapshot } = props;
   const [retrying, setRetrying] = useState(false);
-  const stopped = snapshot.engine.state === "stopped";
+  const { state, reason, portHolder } = snapshot.engine;
+  const stopped = state === "stopped";
+  // W2-F5: an engine an earlier run left behind after a crash holds the port. Botto may stop
+  // that one, and only that one; anything else holding the port is the person's to quit.
+  const leftover = !stopped && portHolder?.kind === "leftoverEngine";
+  const words = stopped
+    ? { title: `${botName} isn’t running`, reason: "Start it to pick up where you left off.", retry: "Start" }
+    : leftover
+      ? {
+          title: `${botName} is still running from before`,
+          reason: `${reason ?? "An engine from an earlier Botto run is still using its port."} Stop it and start again; nothing in ${botName} is lost.`,
+          retry: "Stop it and start again",
+        }
+      : portHolder
+        ? { title: undefined, reason: `${reason ?? "Another app is using Botto’s port."} Quit it, then try again.`, retry: undefined }
+        : { title: undefined, reason, retry: undefined };
   return (
     <EngineProblem
       look={look}
       botName={botName}
-      title={stopped ? `${botName} isn’t running` : undefined}
-      reason={stopped ? "Start it to pick up where you left off." : snapshot.engine.reason}
-      retryLabel={stopped ? "Start" : undefined}
-      retrying={retrying || snapshot.engine.state === "starting"}
+      title={words.title}
+      reason={words.reason}
+      retryLabel={words.retry}
+      retrying={retrying || state === "starting"}
       onRetry={() => {
         setRetrying(true);
         void service
-          .startEngine()
+          .startEngine(leftover ? { stopLeftover: true } : undefined)
           .catch(() => {})
           .finally(() => setRetrying(false));
       }}

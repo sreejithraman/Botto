@@ -7,6 +7,7 @@ import type {
   Conversation,
   DownloadedFile,
   Engine,
+  EnginePortHolder,
   EngineRoutes,
   Message,
   ModelOption,
@@ -111,6 +112,15 @@ export interface FakeControls {
   setEngine(state: Engine["state"], reason?: string): void;
   /** The engine prints a line to its server log. */
   appendEngineLog(line: string): void;
+  /**
+   * Something holds the engine's port, or nothing does (undefined). While it
+   * is held the engine fails to start, as the supervisor's does, and only
+   * `startEngine({ stopLeftover: true })` frees a leftover engine (W2-F5).
+   * Holding it now stops a running engine, as a crash and relaunch would leave it.
+   */
+  holdEnginePort(holder: EnginePortHolder | undefined): void;
+  /** What the next `checkProviders` finds, as when someone signs in or installs one. */
+  setProviders(providers: readonly ProviderStatus[]): void;
   /** The bot says something in a Space, as a reply or a routine would. */
   receiveReply(spaceId: string, text: string): void;
   /** The bot asks for an approval or an answer in a Space, and waits. */
@@ -158,6 +168,7 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   private channel: UpdateChannel = "stable";
   private engine: Engine = { state: "running", executableOverride: "", routes: {} };
+  private portHeldBy: EnginePortHolder | undefined;
   private engineLines: string[] = [];
   private connection: Connection = { state: "disconnected" };
   private bot: Bot | undefined;
@@ -300,7 +311,7 @@ export class FakeBottoService implements BottoService, FakeControls {
   setEngine(state: Engine["state"], reason?: string): void {
     if (state !== "running") this.interruptTurns();
     const resumes = state === "running" && this.engine.state !== "running";
-    const { reason: _previous, ...engine } = this.engine;
+    const { reason: _previous, portHolder: _holder, ...engine } = this.engine;
     this.engine = state === "failed" && reason !== undefined ? { ...engine, state, reason } : { ...engine, state };
     const connection: Connection = { state: state === "running" ? "connected" : "disconnected" };
     this.reopenIfReconnecting(connection);
@@ -331,6 +342,29 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.phonePaired = true;
   }
 
+  setProviders(providers: readonly ProviderStatus[]): void {
+    this.providers = clone([...providers]);
+  }
+
+  holdEnginePort(holder: EnginePortHolder | undefined): void {
+    this.portHeldBy = holder;
+    if (holder) this.failForHeldPort();
+  }
+
+  private failForHeldPort(): void {
+    const holder = this.portHeldBy;
+    if (!holder) return;
+    this.interruptTurns();
+    const reason =
+      holder.kind === "leftoverEngine"
+        ? "An engine from an earlier Botto run is still using port 3774. It was left running when Botto quit unexpectedly."
+        : `${holder.app ?? "Another app"} is using port 3774, which Botto’s engine needs.`;
+    this.engine = { ...this.engine, state: "failed", reason, portHolder: holder };
+    this.connection = { state: "disconnected" };
+    this.engineLines = [reason];
+    this.sync();
+  }
+
   appendEngineLog(line: string): void {
     this.engineLines = [...this.engineLines, line].slice(-100);
     this.sync();
@@ -349,9 +383,15 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   // Engine
 
-  async startEngine(): Promise<void> {
+  async startEngine(options?: { readonly stopLeftover?: boolean }): Promise<void> {
     this.take("startEngine");
-    if (this.engine.state !== "running" && this.engine.state !== "starting") this.setEngine("running");
+    if (this.engine.state === "running" || this.engine.state === "starting") return;
+    if (options?.stopLeftover === true && this.portHeldBy?.kind === "leftoverEngine") {
+      this.portHeldBy = undefined;
+      this.engineLines = ["Stopped the engine an earlier Botto run left on port 3774.", ...fakeEngineLog];
+    }
+    if (this.portHeldBy) return this.failForHeldPort();
+    this.setEngine("running");
   }
 
   async stopEngine(): Promise<void> {
@@ -362,6 +402,7 @@ export class FakeBottoService implements BottoService, FakeControls {
   async restartEngine(): Promise<void> {
     this.take("restartEngine");
     this.interruptTurns();
+    if (this.portHeldBy) return this.failForHeldPort();
     this.setEngine("running");
     this.resumeQueuedTurns();
   }
@@ -466,7 +507,7 @@ export class FakeBottoService implements BottoService, FakeControls {
       engine: this.engine,
       connection: this.connection,
       spaces: this.spaces,
-      ...(this.bot ? { bot: this.bot } : {}),
+      ...(this.bot ? { bot: this.shownBot(this.bot) } : {}),
       ...(this.selectedSpaceId && conversation ? { selectedSpaceId: this.selectedSpaceId } : {}),
       ...(conversation ? { conversation } : {}),
     });
@@ -926,6 +967,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     const seed = clone(typeof source === "string" ? fakeSeeds[source] : source);
     this.connection = { state: this.startsConnected ? "connected" : "disconnected" };
     this.engine = { state: "running", executableOverride: "", routes: {} };
+    this.portHeldBy = undefined;
     this.engineLines = [...fakeEngineLog];
     this.pairingRoutes = fakeRoutes;
     this.pairingTunnel = "";
@@ -1137,7 +1179,16 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   private botResult(): Bot {
     this.sync();
-    return clone(this.requireBot());
+    return clone(this.shownBot(this.requireBot()));
+  }
+
+  /** The bot as windows see it: the host's first-run rule, which reads bot.json, rides along. */
+  private shownBot(bot: Bot): Bot {
+    const { needsSetup: _rule, ...rest } = bot;
+    const avatar = this.stored.avatar;
+    const hasAvatar = avatar !== null && typeof avatar === "object" && !Array.isArray(avatar);
+    const fresh = bot.name === "Botto" && !bot.look && !hasAvatar && !this.spaces.some((space) => space.hasMessages);
+    return fresh ? { ...rest, needsSetup: true } : rest;
   }
 
   /**
@@ -1159,7 +1210,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     }
     this.ensureLook();
     const spaceId = this.selectedSpaceId ?? null;
-    this.deliver({ type: "bot", bot: this.bot ?? null });
+    this.deliver({ type: "bot", bot: this.bot ? this.shownBot(this.bot) : null });
     this.deliver({ type: "spaces", spaces: this.spaces });
     if (this.deliver({ type: "selection", spaceId })) {
       // A window drops the open conversation when the selection changes; send it again.

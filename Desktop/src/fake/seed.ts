@@ -15,7 +15,10 @@ import { richConversation, richSeedFiles, richSpace, type SeedFile } from "./ric
 export type FakeSeedName =
   /** A set-up bot with its Main Space and a few Spaces. */
   | "default"
-  /** A fresh install: connected, no bot set up yet, no Spaces. */
+  /**
+   * A fresh install, as the engine reports one: connected, a bot with the
+   * default name and no look that nobody has set up, and no Spaces yet.
+   */
   | "fresh"
   /** The default world plus a Space of rich replies and the files they name (richSeed.ts). */
   | "rich"
@@ -287,6 +290,7 @@ const defaultSeed: FakeSeed = {
 };
 
 const freshSeed: FakeSeed = {
+  bot: { id: "project-fresh", name: "Botto", description: "", status: "idle" },
   spaces: [],
   conversations: [],
   brain: { soulMarkdown: "", memoryMarkdown: "", skills: [], workspaceRoot: brain.workspaceRoot },

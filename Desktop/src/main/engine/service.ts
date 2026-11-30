@@ -30,7 +30,7 @@ function inTurn<T>(supervisor: EngineSupervisor, work: () => Promise<T>): Promis
 
 export function engineOperations(supervisor: EngineSupervisor): Pick<BottoService, EngineMethod> {
   return {
-    startEngine: () => supervisor.start(),
+    startEngine: (options) => supervisor.start(options),
     stopEngine: () => supervisor.stop(),
     restartEngine: () => supervisor.restart(),
     setEngineExecutable: async (path) => {

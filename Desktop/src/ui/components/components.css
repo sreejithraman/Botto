@@ -36,21 +36,21 @@
   background: var(--color-action);
   color: var(--color-on-action);
 }
-.b-button--primary:hover:not(:disabled) {
+.b-button--primary:hover:not(:disabled, .is-busy) {
   background: var(--color-action-pressed);
 }
 .b-button--soft {
   background: var(--color-surface);
   color: var(--color-ink);
 }
-.b-button--soft:hover:not(:disabled) {
+.b-button--soft:hover:not(:disabled, .is-busy) {
   background: var(--color-surface-strong);
 }
 .b-button--ghost {
   background: transparent;
   color: var(--color-ink-secondary);
 }
-.b-button--ghost:hover:not(:disabled) {
+.b-button--ghost:hover:not(:disabled, .is-busy) {
   background: var(--color-surface);
   color: var(--color-ink);
 }
@@ -67,7 +67,7 @@
   text-align: left;
   white-space: normal;
 }
-.b-button--answer:hover:not(:disabled) {
+.b-button--answer:hover:not(:disabled, .is-busy) {
   background: var(--color-raised);
 }
 .b-button:disabled:not(.is-busy) {

@@ -36,8 +36,8 @@ test("opens a Space and follows live changes from the service", async ({ app, pa
 test.describe("on a fresh install", () => {
   test.use({ fakeSeed: "fresh" });
 
-  test("shows no bot and no Spaces", async ({ page }) => {
-    await expect(page.getByRole("heading", { name: "No bot yet" })).toBeVisible();
+  test("shows first run and no Spaces", async ({ page }) => {
+    await expect(page.getByRole("heading", { name: "Meet your new bot" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Spaces" })).toHaveCount(0);
   });
 });

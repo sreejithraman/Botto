@@ -42,10 +42,11 @@ describe("FakeBottoService", () => {
     expect(snapshot.selectedSpaceId).toBeUndefined();
   });
 
-  it("starts a fresh install with no bot and no Spaces", async () => {
+  it("starts a fresh install with a bot nobody has set up, and no Spaces", async () => {
     const service = new FakeBottoService({ seed: "fresh", now });
     const snapshot = await service.snapshot();
-    expect(snapshot.bot).toBeUndefined();
+    expect(snapshot.bot).toMatchObject({ name: "Botto" });
+    expect(snapshot.bot?.look).toBeUndefined();
     expect(snapshot.spaces).toEqual([]);
     const providers = await service.checkProviders();
     expect(providers.every((provider) => provider.state !== "ready")).toBe(true);
@@ -576,6 +577,36 @@ describe("FakeBottoService engine", () => {
     expect((await rejection(service.startEngine())).message).toBe("Couldn’t find t3.");
     await service.restartEngine();
     expect((await service.snapshot()).engine).toEqual({ state: "running", executableOverride: "", routes: {} });
+  });
+
+  it("says which bot first run is for, as the engine does", async () => {
+    expect((await new FakeBottoService({ seed: "fresh", now }).snapshot()).bot?.needsSetup).toBe(true);
+    expect((await new FakeBottoService({ now }).snapshot()).bot?.needsSetup).toBeUndefined();
+    const setUp = new FakeBottoService({ seed: "fresh", now });
+    await setUp.setUpBot({ name: "Botto", look: rollLook() });
+    expect((await setUp.snapshot()).bot?.needsSetup).toBeUndefined();
+  });
+
+  it("fails to start while something holds the port, and stops only a leftover engine (W2-F5)", async () => {
+    const service = new FakeBottoService({ now });
+    service.holdEnginePort({ kind: "otherApp", app: "Docker" });
+    expect((await service.snapshot()).engine).toMatchObject({
+      state: "failed",
+      reason: "Docker is using port 3774, which Botto’s engine needs.",
+      portHolder: { kind: "otherApp", app: "Docker" },
+    });
+    // Botto never stops another app's process.
+    await service.startEngine({ stopLeftover: true });
+    expect((await service.snapshot()).engine.state).toBe("failed");
+
+    service.holdEnginePort({ kind: "leftoverEngine" });
+    await service.startEngine();
+    expect((await service.snapshot()).engine).toMatchObject({ state: "failed", portHolder: { kind: "leftoverEngine" } });
+    await service.startEngine({ stopLeftover: true });
+    const { engine, connection } = await service.snapshot();
+    expect(engine).toEqual({ state: "running", executableOverride: "", routes: {} });
+    expect(connection.state).toBe("connected");
+    expect((await service.engineLog())[0]).toBe("Stopped the engine an earlier Botto run left on port 3774.");
   });
 
   it("keeps the executable override, routes and log lines, and tells windows while disconnected", async () => {

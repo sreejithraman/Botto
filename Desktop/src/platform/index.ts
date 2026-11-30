@@ -51,6 +51,25 @@ export interface EnginePlatform {
   isLANInterface(name: string): boolean;
   /** The interface whose address wins the LAN route, when it has one. */
   readonly preferredLANInterface?: string;
+  /** The process listening on a TCP port, when the system can say. */
+  findPortListener?(port: number): Promise<PortListener | undefined>;
+  /** A running process by ID, as `findPortListener` describes one, or undefined once it has gone. */
+  describeProcess?(pid: number): Promise<PortListener | undefined>;
+}
+
+/** A process that listens on a port, as the system reports it. */
+export interface PortListener {
+  readonly pid: number;
+  readonly ppid: number;
+  /** Its process group. */
+  readonly pgid: number;
+  readonly uid: number;
+  /** When it started, as the system says; with the pid, it tells this process from a later one. */
+  readonly started: string;
+  /** The executable's path. */
+  readonly executable: string;
+  /** Its command line, arguments joined by spaces. */
+  readonly args: string;
 }
 
 export function currentPlatform(os: NodeJS.Platform = process.platform): DesktopPlatform {

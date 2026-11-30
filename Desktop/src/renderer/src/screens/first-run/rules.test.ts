@@ -1,0 +1,146 @@
+import { describe, expect, it } from "vitest";
+
+import type { Bot, ProviderStatus, Space } from "../../../../contract/model.ts";
+import { BottoServiceError } from "../../../../contract/service.ts";
+import {
+  firstRunStep,
+  needsBotSetup,
+  providerCards,
+  providerSummary,
+  providersNeedingSetup,
+  setupMessage,
+} from "./rules.ts";
+
+const fresh: Bot = { id: "project-fresh", name: "Botto", description: "", status: "idle", needsSetup: true };
+const named: Bot = { id: "project-fresh", name: "Pip", description: "", status: "idle" };
+const drawn: Bot = { ...named, name: "Botto", look: { v: 2, shape: "squircle", color: "#2bb6a8", texture: "flat", origin: "migrated" } };
+
+function space(fields: Partial<Space> = {}): Space {
+  return {
+    id: "thread-main",
+    title: "Botto",
+    isMain: true,
+    isPinned: false,
+    isArchived: false,
+    isUnread: false,
+    status: "idle",
+    preview: "",
+    hasMessages: false,
+    pendingRequests: [],
+    ...fields,
+  };
+}
+
+const provider = (driver: string, state: ProviderStatus["state"], id = driver): ProviderStatus => ({ id, driver, state });
+
+describe("needsBotSetup (T3FirstRun)", () => {
+  it("is a bot nobody has named, drawn or talked to", () => {
+    expect(needsBotSetup(fresh, [])).toBe(true);
+    expect(needsBotSetup(fresh, [space()])).toBe(true);
+  });
+
+  it("is never a bot someone named, drew or talked to", () => {
+    expect(needsBotSetup(named, [])).toBe(false);
+    // A v1 avatar reads as its migrated look: a bot someone set up.
+    expect(needsBotSetup(drawn, [])).toBe(false);
+    expect(needsBotSetup({ ...fresh, look: { v: 2, shape: "mug", origin: "random" } }, [])).toBe(false);
+    expect(needsBotSetup(fresh, [space({ hasMessages: true, isMain: false, id: "thread-trip" })])).toBe(false);
+  });
+
+  it("trusts the host about a v1 avatar a read-only workspace hasn't migrated", () => {
+    // The default name and no look, but the host saw an avatar in bot.json, so it doesn't ask.
+    expect(needsBotSetup({ ...fresh, needsSetup: undefined } as unknown as Bot, [])).toBe(false);
+  });
+
+  it("keeps the default name as a choice once a look is saved", () => {
+    expect(needsBotSetup({ ...fresh, look: { v: 2, shape: "mug", color: "#ff6a1a", origin: "chosen" } }, [])).toBe(false);
+  });
+});
+
+describe("providersNeedingSetup", () => {
+  it("asks for nothing while any provider is ready", () => {
+    expect(providersNeedingSetup([provider("claudeAgent", "ready"), provider("codex", "needsSignIn")])).toEqual([]);
+    expect(providersNeedingSetup([provider("opencode", "ready"), provider("codex", "notInstalled")])).toEqual([]);
+  });
+
+  it("walks through the providers Botto can explain", () => {
+    const providers = [provider("claudeAgent", "needsSignIn"), provider("codex", "notInstalled"), provider("cursor", "off")];
+    expect(providersNeedingSetup(providers).map((each) => each.driver)).toEqual(["claudeAgent", "codex"]);
+  });
+
+  it("takes a host that reports nothing as not asking for help", () => {
+    expect(providersNeedingSetup([])).toEqual([]);
+  });
+});
+
+describe("providerCards (MacProviderCopy)", () => {
+  it("shows one card per provider, its closest account first", () => {
+    const cards = providerCards([
+      provider("codex", "notInstalled", "codex"),
+      provider("claudeAgent", "off", "claude-work"),
+      provider("claudeAgent", "needsSignIn", "claude"),
+    ]);
+    expect(cards.map((card) => [card.guide.name, card.state])).toEqual([
+      ["Claude", "needsSignIn"],
+      ["Codex", "notInstalled"],
+    ]);
+    expect(cards[0]?.guide.signInCommand).toBe("claude auth login");
+    expect(cards[1]?.guide.installPage).toBe("https://developers.openai.com/codex/cli");
+  });
+
+  it("says why the bot can't think", () => {
+    expect(providerSummary([provider("claudeAgent", "needsSignIn")], "Pip")).toBe(
+      "Pip can’t think until you sign in to Claude or Codex.",
+    );
+    expect(providerSummary([provider("claudeAgent", "notInstalled")], "Pip")).toBe(
+      "Pip needs Claude or Codex on this Mac to think.",
+    );
+  });
+});
+
+describe("setupMessage", () => {
+  it("asks for a name, or says trying again is safe", () => {
+    expect(setupMessage(new BottoServiceError({ code: "invalid", message: "Your bot needs a name." }))).toBe("Enter a name.");
+    expect(setupMessage(new BottoServiceError({ code: "disconnected", message: "x" }))).toBe(
+      "That didn’t save. Check the connection, then try again.",
+    );
+  });
+});
+
+describe("firstRunStep", () => {
+  const base = { saving: false, saved: false, notNow: false, providers: undefined };
+
+  it("meets a new bot first, and keeps it up while setup saves", () => {
+    expect(firstRunStep({ ...base, bot: fresh, spaces: [] })).toBe("meet");
+    expect(firstRunStep({ ...base, bot: named, spaces: [], saving: true })).toBe("meet");
+  });
+
+  it("waits for a bot before deciding", () => {
+    expect(firstRunStep({ ...base, bot: undefined, spaces: [] })).toBeUndefined();
+  });
+
+  it("doesn't show the form again once setup saved, even before the bot's news arrives", () => {
+    expect(firstRunStep({ ...base, bot: fresh, spaces: [], saved: true })).toBeUndefined();
+  });
+
+  it("guides to a provider after setup until one works, or the person puts it off", () => {
+    const missing = [provider("claudeAgent", "needsSignIn")];
+    expect(firstRunStep({ ...base, bot: named, spaces: [space()], saved: true, providers: missing })).toBe("providers");
+    expect(firstRunStep({ ...base, bot: named, spaces: [], saved: true, providers: missing, notNow: true })).toBeUndefined();
+  });
+
+  it("never shows a bot set up before the guide, even without a provider", () => {
+    const missing = [provider("claudeAgent", "needsSignIn")];
+    expect(firstRunStep({ ...base, bot: named, spaces: [], providers: missing })).toBeUndefined();
+  });
+
+  it("goes Home once a provider works, or when nothing was reported", () => {
+    expect(firstRunStep({ ...base, bot: named, spaces: [], saved: true, providers: [provider("codex", "ready")] })).toBeUndefined();
+    expect(firstRunStep({ ...base, bot: named, spaces: [], saved: true, providers: [] })).toBeUndefined();
+  });
+
+  it("never shows a returning bot first run", () => {
+    expect(firstRunStep({ ...base, bot: named, spaces: [space({ hasMessages: true })] })).toBeUndefined();
+    expect(firstRunStep({ ...base, bot: drawn, spaces: [] })).toBeUndefined();
+  });
+});

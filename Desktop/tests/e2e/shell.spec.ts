@@ -183,8 +183,8 @@ test("sends an unknown place Home", async ({ page }) => {
 test.describe("on a fresh install", () => {
   test.use({ fakeSeed: "fresh" });
 
-  test("waits on first run with no bot", async ({ page }) => {
-    await expect(page.getByRole("heading", { name: "No bot yet" })).toBeVisible();
+  test("opens on first run, before any place", async ({ page }) => {
+    await expect(page.getByRole("heading", { name: "Meet your new bot" })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Places" })).toHaveCount(0);
   });
 });

@@ -335,8 +335,8 @@ export class EngineBottoService implements BottoService {
 
   // Engine
 
-  async startEngine(): Promise<void> {
-    return this.host().startEngine();
+  async startEngine(options?: { readonly stopLeftover?: boolean }): Promise<void> {
+    return this.host().startEngine(options);
   }
   async stopEngine(): Promise<void> {
     return this.host().stopEngine();
@@ -1792,6 +1792,7 @@ export class EngineBottoService implements BottoService {
       status,
       ...(look && { look }),
       lookRevision: session.lookRevision,
+      ...(this.needsBotSetup(session) ? { needsSetup: true as const } : {}),
       ...(model ? { defaultModel: model } : {}),
       ...(main ? { mainSpaceId: main } : {}),
     };
