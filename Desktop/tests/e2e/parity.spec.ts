@@ -1,0 +1,633 @@
+// W16: the BottoMac parity checklist (docs/agents/verification/features/desktop.md)
+// on a disposable real engine. Each test is titled with its assertion ID. A gap
+// the checklist records is `test.fail` with its follow-up ID, so the suite passes
+// while the gap is open and fails once it closes, as a prompt to update the
+// record. Something that lands with a pending PR is skipped and names it.
+//
+// Run with `npm run test:e2e:parity`. Set BOTTO_PARITY_SHOTS to a folder to keep
+// the screenshots. The engine has no provider, so nothing here runs a model turn.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { join } from "node:path";
+import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
+
+import { EngineBottoService } from "../../src/core/engineService.ts";
+import { routePairingURL } from "../../src/main/engine/pairing.ts";
+import { type EngineSandbox, MemoryCredentials } from "../engine/disposableEngine.ts";
+import { expect, launchBotto, test } from "./fixtures.ts";
+import { readQRCode } from "./qr.ts";
+
+test.skip(process.env["BOTTO_E2E_ENGINE"] !== "1", "Set BOTTO_E2E_ENGINE=1 (npm run test:e2e:parity) to run against a real engine.");
+test.use({ service: "engine" });
+test.describe.configure({ timeout: 120_000 });
+
+/** The whole window in light and dark, with `mask` covered (pairing codes and this Mac's addresses stay out of proof). */
+async function shoot(page: Page, testInfo: TestInfo, name: string, mask: Locator[] = []): Promise<void> {
+  const folder = process.env["BOTTO_PARITY_SHOTS"];
+  if (folder) mkdirSync(folder, { recursive: true });
+  for (const theme of ["light", "dark"] as const) {
+    await page.evaluate((value) => (document.documentElement.dataset["theme"] = value), theme);
+    await page.waitForTimeout(150);
+    const file = `${name}-${theme}.png`;
+    await page.screenshot({ path: folder ? join(folder, file) : testInfo.outputPath(file), animations: "disabled", mask });
+  }
+  await page.evaluate(() => delete document.documentElement.dataset["theme"]);
+}
+
+/** Home is showing with nothing between the window and the engine. */
+async function connected(page: Page): Promise<void> {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByRole("status").filter({ hasText: /connection|Reconnecting/u })).toHaveCount(0, { timeout: 30_000 });
+}
+
+/** Another Botto client on the same engine, as a phone would be. */
+async function otherClient(engine: EngineSandbox): Promise<EngineBottoService> {
+  const client = new EngineBottoService({
+    access: { origin: engine.origin, pair: async () => engine.pair() },
+    credentials: new MemoryCredentials(),
+    workspaceRoot: engine.workspaceRoot,
+  });
+  await client.connect();
+  return client;
+}
+
+const tiles = (page: Page) =>
+  page.getByRole("main", { name: "Home" }).getByRole("region", { name: "Spaces" }).getByRole("heading", { level: 3 });
+
+/** Chooses `item` from a Space card's menu on Home. */
+async function fromMenu(page: Page, title: string, item: string): Promise<void> {
+  await page.getByRole("button", { name: `Actions for ${title}` }).click();
+  await page.getByRole("menu", { name: `Actions for ${title}` }).getByRole("menuitem", { name: item, exact: true }).click();
+}
+
+/** A Space as the other client reads it from the engine. */
+async function read(phone: EngineBottoService, id: string) {
+  return (await phone.snapshot()).spaces.find((space) => space.id === id);
+}
+
+const botFile = (engine: EngineSandbox | undefined) => JSON.parse(readFileSync(join(engine!.workspaceRoot, "bot.json"), "utf8"));
+
+/** The bot's page, reached by its address: on main, nothing on Home links to it (pending W26). */
+async function openBotPage(page: Page, name = "Botto"): Promise<void> {
+  await connected(page);
+  await page.evaluate(() => (window.location.hash = "/bot"));
+  await expect(page.getByRole("main", { name: `${name}’s page` })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Personality" })).toBeVisible({ timeout: 30_000 });
+}
+
+/** Settings, opened from the app menu's Settings… item. */
+async function openSettings(app: ElectronApplication, page: Page): Promise<Locator> {
+  await connected(page);
+  const accelerator = await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("settings")?.accelerator);
+  expect(accelerator).toBe("Command+,");
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.getMenuItemById("settings")!.click());
+  const settings = page.getByRole("main", { name: "Settings" });
+  await expect(settings.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+  return settings;
+}
+
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() => (typeof address === "object" && address ? resolve(address.port) : reject(new Error("No port"))));
+    });
+  });
+}
+
+test.describe("desktop.engine", () => {
+  test("desktop.engine.a1: launching starts the engine and connects to the bot", async ({ page }, testInfo) => {
+    await connected(page);
+    await expect(tiles(page)).toHaveText(["Botto"]);
+    await shoot(page, testInfo, "home");
+  });
+
+  test("desktop.engine.a3: an engine that can't start says why, with one fix", async ({ engine }, testInfo) => {
+    const missing = { ...engine!, wrapper: join(engine!.baseDir, "missing-engine") };
+    const app = await launchBotto({ service: "engine", fakeSeed: "default", engine: missing, userData: testInfo.outputPath("user-data") });
+    try {
+      const page = await app.firstWindow();
+      const problem = page.getByRole("alert");
+      await expect(problem).toContainText("Botto couldn’t start", { timeout: 40_000 });
+      await expect(problem.getByRole("button", { name: "Try again" })).toBeVisible();
+      await shoot(page, testInfo, "engine-failed");
+    } finally {
+      await app.close();
+    }
+  });
+
+  test("desktop.engine.a5: a restarted engine reconnects, with the same Spaces", async ({ page, engine }) => {
+    await connected(page);
+    const phone = await otherClient(engine!);
+    try {
+      await phone.createSpace({ title: "Restart proof" });
+      await expect(tiles(page)).toContainText(["Restart proof"]);
+      // Settings' Stop and Start are W27's; this is the same call they make.
+      expect(await page.evaluate(() => window.botto.call("stopEngine", []))).toEqual({ ok: true });
+      const stopped = page.getByRole("status").filter({ hasText: "Botto isn’t running. Your draft is safe." });
+      await expect(stopped).toBeVisible({ timeout: 30_000 });
+      await stopped.getByRole("button", { name: "Start" }).click();
+      await connected(page);
+      await expect(tiles(page)).toContainText(["Restart proof"]);
+    } finally {
+      await phone.disconnect();
+    }
+  });
+
+  test("desktop.engine.a11: closing the window leaves Botto running, and it opens again", async ({ app, page }) => {
+    await connected(page);
+    await page.close();
+    await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(0);
+    await app.evaluate(({ app: electronApp }) => electronApp.emit("activate"));
+    await connected(await app.waitForEvent("window", { timeout: 30_000 }));
+  });
+});
+
+test.describe("desktop.first-run", () => {
+  test.describe("a fresh bot", () => {
+    test.use({ engineBotSetUp: false });
+
+    test("desktop.first-run.a1: setup saves the name and face, and names the Main Space", async ({ page, engine }, testInfo) => {
+      await expect(page.getByRole("heading", { name: "Meet your new bot" })).toBeVisible({ timeout: 40_000 });
+      await shoot(page, testInfo, "first-run");
+      await page.getByRole("textbox", { name: "Your bot’s name" }).fill("Juno");
+      await page.keyboard.press("Enter");
+      // No provider CLI is on the engine's PATH, so the guide follows (desktop.first-run.a2).
+      await expect(page.getByRole("heading", { name: "Juno needs a brain" })).toBeVisible({ timeout: 30_000 });
+      expect(botFile(engine)).toMatchObject({ displayName: "Juno", look: { v: 2 }, avatar: { custom: true } });
+      await shoot(page, testInfo, "provider-guide");
+      await page.getByRole("button", { name: "Not now" }).click();
+      await connected(page);
+      await expect(tiles(page)).toHaveText(["Juno"]);
+    });
+  });
+
+  test("desktop.first-run.a3: a set-up bot with no working provider gets help outside first run", async ({ page }) => {
+    test.fail(true, "W16-F2 (W8-F1): no provider help on Home or in a Space.");
+    await connected(page);
+    await page.getByRole("button", { name: "Botto", exact: true }).click();
+    await expect(page.getByRole("textbox", { name: "Message Botto" })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/needs a brain|provider/iu).first()).toBeVisible({ timeout: 5_000 });
+  });
+});
+
+test.describe("desktop.spaces", () => {
+  test("desktop.spaces.a1: Main first, then pinned, then the rest; archived Spaces aside", async ({ page, engine }, testInfo) => {
+    await connected(page);
+    const phone = await otherClient(engine!);
+    try {
+      await phone.createSpace({ title: "Tax documents" });
+      await phone.createSpace({ title: "Garden plan" });
+      const pinned = await phone.createSpace({ title: "Lisbon trip" });
+      await phone.setSpacePinned(pinned.id, true);
+      const archived = await phone.createSpace({ title: "Old errands" });
+      await phone.setSpaceArchived(archived.id, true);
+      await expect(tiles(page)).toHaveText(["Botto", "Lisbon trip", "Tax documents", "Garden plan"]);
+      await page.getByRole("button", { name: /Archived · 1/u }).click();
+      await expect(page.getByRole("button", { name: "Restore Old errands" })).toBeVisible();
+      await shoot(page, testInfo, "spaces");
+    } finally {
+      await phone.disconnect();
+    }
+  });
+
+  test("desktop.spaces.a2: typing a new name starts a Space", async () => {
+    test.skip(true, "Pending (W26): the find-or-start field is mounted by #124's sidebar.");
+  });
+
+  test("desktop.spaces.a4: any Space can be renamed, the Main Space included", async ({ page, engine }) => {
+    await connected(page);
+    const phone = await otherClient(engine!);
+    try {
+      const space = await phone.createSpace({ title: "Taxes" });
+      await expect(page.getByRole("button", { name: "Taxes", exact: true })).toBeVisible();
+      await fromMenu(page, "Taxes", "Rename…");
+      await page.getByRole("textbox", { name: "Rename Taxes" }).fill("Taxes 2026");
+      await page.keyboard.press("Enter");
+      await expect.poll(async () => (await read(phone, space.id))?.title).toBe("Taxes 2026");
+
+      await fromMenu(page, "Botto", "Rename…");
+      await page.getByRole("textbox", { name: "Rename Botto" }).fill("Main renamed");
+      await page.keyboard.press("Enter");
+      await expect.poll(async () => (await phone.snapshot()).spaces.find((each) => each.isMain)?.title).toBe("Main renamed");
+    } finally {
+      await phone.disconnect();
+    }
+  });
+
+  test("desktop.spaces.a5: Spaces other than Main pin and unpin", async ({ page, engine }) => {
+    await connected(page);
+    const phone = await otherClient(engine!);
+    try {
+      const space = await phone.createSpace({ title: "Pin proof" });
+      await expect(page.getByRole("button", { name: "Pin proof", exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Actions for Botto" }).click();
+      await expect(page.getByRole("menu", { name: "Actions for Botto" }).getByRole("menuitem")).toHaveText(["Open", "Rename…"]);
+      await page.keyboard.press("Escape");
+      await fromMenu(page, "Pin proof", "Pin");
+      await expect.poll(async () => (await read(phone, space.id))?.isPinned).toBe(true);
+      await fromMenu(page, "Pin proof", "Unpin");
+      await expect.poll(async () => (await read(phone, space.id))?.isPinned).toBe(false);
+    } finally {
+      await phone.disconnect();
+    }
+  });
+
+  test("desktop.spaces.a6: archive and restore; an open archived Space says so", async ({ page, engine }, testInfo) => {
+    test.fail(true, "W16-F4: an archived Space opens like any other, with no word that it's archived and no way back from there.");
+    await connected(page);
+    const phone = await otherClient(engine!);
+    try {
+      const space = await phone.createSpace({ title: "Archive proof" });
+      await expect(page.getByRole("button", { name: "Archive proof", exact: true })).toBeVisible();
+      await fromMenu(page, "Archive proof", "Archive");
+      await expect.poll(async () => (await read(phone, space.id))?.isArchived).toBe(true);
+
+      await page.getByRole("button", { name: /Archived · 1/u }).click();
+      await page.getByRole("button", { name: "Restore Archive proof" }).click();
+      await expect.poll(async () => (await read(phone, space.id))?.isArchived).toBe(false);
+
+      await fromMenu(page, "Archive proof", "Archive");
+      await page.getByRole("button", { name: /Archived · 1/u }).click();
+      await page.getByRole("list", { name: "Archived Spaces" }).getByRole("button", { name: "Archive proof", exact: true }).click();
+      const room = page.getByRole("main", { name: "Archive proof" });
+      await expect(room.getByRole("textbox", { name: "Message Botto" })).toBeVisible();
+      await shoot(page, testInfo, "space-archived");
+      await expect(room.getByText(/archived/iu).first()).toBeVisible({ timeout: 5_000 });
+    } finally {
+      await phone.disconnect();
+    }
+  });
+
+  test("desktop.spaces.a7: news from elsewhere shows unread, and reading clears it on the engine", async ({ page, engine }) => {
+    await connected(page);
+    const phone = await otherClient(engine!);
+    try {
+      const space = await phone.createSpace({ title: "Unread proof" });
+      await expect(page.getByRole("button", { name: "Unread proof", exact: true })).toBeVisible();
+      const opened = await phone.selectSpace(space.id);
+      await phone.send({ spaceId: space.id, selection: opened?.selection ?? "", text: "Sent from another client", attachments: [] });
+      await expect.poll(async () => (await read(phone, space.id))?.isUnread, { timeout: 15_000 }).toBe(true);
+      const card = page.getByRole("button", { name: "Unread proof, unread" }).first();
+      await expect(card).toBeVisible();
+      await card.click();
+      await expect.poll(async () => (await read(phone, space.id))?.isUnread).toBe(false);
+    } finally {
+      await phone.disconnect();
+    }
+  });
+
+  test("desktop.spaces.a9: search finds Spaces and the bot's files", async () => {
+    test.skip(true, "Pending (W26): the find field is mounted by #124's sidebar.");
+  });
+});
+
+test.describe("desktop.conversation", () => {
+  test("desktop.conversation.a1: a Space follows messages sent elsewhere", async ({ page, engine }, testInfo) => {
+    await connected(page);
+    const phone = await otherClient(engine!);
+    try {
+      const space = await phone.createSpace({ title: "Porto trip" });
+      await page.getByRole("button", { name: "Porto trip", exact: true }).click();
+      const opened = await phone.selectSpace(space.id);
+      await phone.send({ spaceId: space.id, selection: opened?.selection ?? "", text: "Plan three days in Porto.", attachments: [] });
+      await expect(page.getByRole("main", { name: "Porto trip" }).getByRole("listitem").first()).toHaveText("Plan three days in Porto.");
+      await shoot(page, testInfo, "space");
+    } finally {
+      await phone.disconnect();
+    }
+  });
+
+  test("desktop.conversation.a2: a sent message lands on the engine; a failed run says so", async ({ page, engine }, testInfo) => {
+    await connected(page);
+    const phone = await otherClient(engine!);
+    try {
+      await page.getByRole("button", { name: "Botto", exact: true }).click();
+      const field = page.getByRole("textbox", { name: "Message Botto" });
+      await field.fill("Hello from parity");
+      await field.press("Enter");
+      await expect(page.getByRole("list", { name: "Messages" })).toContainText("Hello from parity", { timeout: 30_000 });
+      await expect
+        .poll(async () => {
+          const main = (await phone.snapshot()).spaces.find((space) => space.isMain)!;
+          return (await phone.selectSpace(main.id))?.messages.some((message) => message.text === "Hello from parity");
+        })
+        .toBe(true);
+      // The run fails without a provider. W16-F6: the header says "hit a problem" and nothing says why or what to do.
+      await expect(page.getByText("hit a problem")).toBeVisible({ timeout: 30_000 });
+      await shoot(page, testInfo, "send-no-provider");
+    } finally {
+      await phone.disconnect();
+    }
+  });
+
+  test("desktop.conversation.a3: each Space keeps its own draft", async ({ page, engine }) => {
+    await connected(page);
+    const phone = await otherClient(engine!);
+    try {
+      await phone.createSpace({ title: "Draft one" });
+      await phone.createSpace({ title: "Draft two" });
+      await expect(page.getByRole("button", { name: "Draft two", exact: true })).toBeVisible();
+      const field = page.getByRole("textbox", { name: "Message Botto" });
+      const visit = async (title: string) => {
+        await page.keyboard.press("Meta+Shift+H");
+        await page.getByRole("button", { name: title, exact: true }).click();
+      };
+      await visit("Draft one");
+      await field.fill("First unsent draft");
+      await visit("Draft two");
+      await field.fill("Second unsent draft");
+      await visit("Draft one");
+      await expect(field).toHaveValue("First unsent draft");
+      await visit("Draft two");
+      await expect(field).toHaveValue("Second unsent draft");
+    } finally {
+      await phone.disconnect();
+    }
+  });
+
+  test("desktop.conversation.a4: files attach by picker and drop, travel with the message, and open from it", async ({ page, engine }, testInfo) => {
+    test.fail(true, "W16-F3: a sent file shows as its name only; it can't be opened from the message.");
+    await connected(page);
+    const phone = await otherClient(engine!);
+    try {
+      const main = (await phone.snapshot()).spaces.find((space) => space.isMain)!;
+      await page.getByRole("button", { name: "Botto", exact: true }).click();
+      const room = page.getByRole("main", { name: "Botto" });
+      await expect(room.getByRole("textbox", { name: "Message Botto" })).toBeVisible();
+
+      const dropped = await page.evaluateHandle(() => {
+        const data = new DataTransfer();
+        data.items.add(new File(["dropped text"], "drop.txt", { type: "text/plain" }));
+        return data;
+      });
+      await room.locator(".room__composer").dispatchEvent("drop", { dataTransfer: dropped });
+      const chooser = page.waitForEvent("filechooser");
+      await room.getByRole("button", { name: "Attach files" }).click();
+      await (await chooser).setFiles({ name: "picked.txt", mimeType: "text/plain", buffer: Buffer.from("picked text") });
+
+      const staged = room.getByRole("list", { name: "Files to send" });
+      await expect(staged.getByRole("listitem")).toHaveCount(2);
+      await staged.getByRole("button", { name: "Remove drop.txt" }).click();
+      await expect(staged.getByRole("listitem")).toHaveCount(1);
+      await expect(staged).not.toContainText("Attaching…", { timeout: 30_000 });
+      await room.getByRole("button", { name: "Send" }).click();
+
+      const sent = room.getByRole("list", { name: "Attached files" }).last();
+      await expect(sent).toContainText("picked.txt", { timeout: 30_000 });
+      await expect
+        .poll(async () => (await phone.selectSpace(main.id))?.messages.some((message) => message.attachments.some((file) => file.name === "picked.txt")))
+        .toBe(true);
+      await shoot(page, testInfo, "attachments");
+      await expect(sent.getByRole("button", { name: /picked\.txt/u })).toBeVisible({ timeout: 5_000 });
+    } finally {
+      await phone.disconnect();
+    }
+  });
+
+  test("desktop.conversation.a5: each Space's model is chosen and kept on the engine", async ({ page, engine }) => {
+    await connected(page);
+    const phone = await otherClient(engine!);
+    try {
+      const models = await phone.listModels();
+      test.skip(models.length < 2, "Blocked (needs provider): the disposable engine offers no models to switch between.");
+      const main = (await phone.snapshot()).spaces.find((space) => space.isMain)!;
+      await page.getByRole("button", { name: "Botto", exact: true }).click();
+      await page.getByRole("button", { name: /^Model:/u }).click();
+      const items = page.getByRole("menu", { name: "Model for this Space" }).getByRole("menuitemradio");
+      await expect(items).toHaveText(models.map((model) => model.label));
+      const chosen = models.find((model) => model.modelId !== main.model?.model) ?? models[1]!;
+      await items.filter({ hasText: chosen.label }).click();
+      await expect
+        .poll(async () => (await read(phone, main.id))?.model)
+        .toMatchObject({ providerInstanceId: chosen.providerInstanceId, model: chosen.modelId });
+    } finally {
+      await phone.disconnect();
+    }
+  });
+});
+
+test.describe("desktop.bot", () => {
+  test("desktop.bot.a1: the bot's page can be found from the window", async () => {
+    test.skip(true, "Pending (W26): the bot's menu in #124's sidebar opens the page; on main nothing links to it.");
+  });
+
+  test("desktop.bot.a2: the name and look change, and stay changed after a relaunch", async ({ page, app, engine }, testInfo) => {
+    await openBotPage(page);
+    const name = page.getByRole("textbox", { name: "Name" });
+    await name.fill("Juno");
+    await name.press("Enter");
+    await expect.poll(() => botFile(engine).displayName).toBe("Juno");
+    await page.getByRole("button", { name: "Change look" }).click();
+    await page.getByRole("dialog", { name: "Juno’s look" }).getByRole("radio", { name: "Cat" }).click();
+    await expect.poll(() => botFile(engine).look.shape).toBe("cat");
+    await page.keyboard.press("Escape");
+    await app.close();
+
+    const again = await launchBotto({ service: "engine", fakeSeed: "default", engine, userData: testInfo.outputPath("user-data") });
+    try {
+      const reopened = await again.firstWindow();
+      await openBotPage(reopened, "Juno");
+      await expect(reopened.getByRole("textbox", { name: "Name" })).toHaveValue("Juno");
+      expect(botFile(engine)).toMatchObject({ displayName: "Juno", look: { v: 2, shape: "cat" } });
+    } finally {
+      await again.close();
+    }
+  });
+
+  test("desktop.bot.a3: personality and memory save themselves; a change made elsewhere keeps both", async ({ page, engine }, testInfo) => {
+    await openBotPage(page);
+    const soulFile = join(engine!.workspaceRoot, "SOUL.md");
+    const soul = page.getByRole("textbox", { name: "Personality" });
+    const memory = page.getByRole("textbox", { name: "What Botto remembers" });
+    await soul.fill("A careful collaborator.");
+    await expect.poll(() => readFileSync(soulFile, "utf8")).toBe("A careful collaborator.");
+    await memory.fill("Remember metric units.");
+    await expect.poll(() => readFileSync(join(engine!.workspaceRoot, "MEMORY.md"), "utf8")).toBe("Remember metric units.");
+
+    writeFileSync(soulFile, "An external version.");
+    await soul.fill("My pending version.");
+    const other = page.getByRole("group", { name: "The other version of Personality" });
+    await expect(other).toContainText("An external version.", { timeout: 30_000 });
+    await expect(soul).toHaveValue("My pending version.");
+    await shoot(page, testInfo, "bot-conflict");
+    // Settle it, so nothing is left unsaved when the app closes.
+    await other.getByRole("button", { name: "Use the other version" }).click();
+  });
+
+  test("desktop.bot.a4: skills are listed, and each opens", async ({ page, engine }) => {
+    mkdirSync(join(engine!.workspaceRoot, "skills"), { recursive: true });
+    writeFileSync(join(engine!.workspaceRoot, "skills", "parity.md"), "# Parity skill\n\nUseful skill text.");
+    await openBotPage(page);
+    await page.getByRole("region", { name: "Skills" }).getByRole("button", { name: "Parity" }).click();
+    await expect(page.getByRole("dialog", { name: "Parity" })).toContainText("Useful skill text.");
+  });
+
+  test("desktop.bot.a5: routines are created, paused and deleted on the engine", async ({ page, engine }, testInfo) => {
+    await openBotPage(page);
+    const phone = await otherClient(engine!);
+    try {
+      const routines = page.getByRole("region", { name: "Routines" });
+      const saved = async () => (await phone.listRoutines()).find((routine) => routine.name === "Parity brief");
+      await routines.getByRole("button", { name: "Add a routine" }).click();
+      const form = routines.getByRole("form", { name: "New routine" });
+      await form.getByRole("textbox", { name: "Name" }).fill("Parity brief");
+      await form.getByRole("textbox", { name: "What should Botto do?" }).fill("Summarize my notes.");
+      await form.getByRole("radio", { name: "Weekdays" }).click();
+      await form.getByLabel("Time").fill("07:45");
+      await form.getByRole("button", { name: "Add", exact: true }).click();
+
+      const active = routines.getByRole("switch", { name: "Parity brief active" });
+      await expect(active).toBeChecked({ timeout: 30_000 });
+      await expect
+        .poll(saved)
+        .toMatchObject({ prompt: "Summarize my notes.", enabled: true, schedule: { hour: 7, minute: 45, days: [1, 2, 3, 4, 5] } });
+      await shoot(page, testInfo, "routines");
+
+      await active.click();
+      await expect.poll(async () => (await saved())?.enabled).toBe(false);
+      await routines.getByRole("button", { name: "Delete Parity brief" }).click();
+      await page.getByRole("alertdialog", { name: "Delete this routine?" }).getByRole("button", { name: "Delete", exact: true }).click();
+      await expect.poll(saved).toBeUndefined();
+    } finally {
+      await phone.disconnect();
+    }
+  });
+
+  test("desktop.bot.a7: a default model is chosen for new Spaces", async ({ page, engine }) => {
+    await openBotPage(page);
+    const phone = await otherClient(engine!);
+    try {
+      const models = await phone.listModels();
+      const button = page.getByRole("region", { name: "Default model" }).getByRole("button", { name: /^Default model:/u });
+      await button.click();
+      await page.getByRole("menuitemradio", { name: "Automatic" }).click();
+      await expect(button).toHaveAccessibleName("Default model: Automatic");
+      await expect.poll(() => botFile(engine).model).toBeUndefined();
+      test.skip(models.length === 0, "Blocked (needs provider): the disposable engine offers no model to choose.");
+      await button.click();
+      await page.getByRole("menu").getByRole("menuitemradio", { name: models[0]!.label }).click();
+      await expect.poll(() => botFile(engine).model).toBe(models[0]!.modelId);
+    } finally {
+      await phone.disconnect();
+    }
+  });
+
+  test("desktop.bot.a8: the page lists what the bot made and shows its folder", async ({ page }, testInfo) => {
+    test.fail(true, "W16-F5: the bot's page has no \"Made by Botto\" list and no way to show the bot's folder in Finder.");
+    await openBotPage(page);
+    await shoot(page, testInfo, "bot-page");
+    await expect(page.getByText("Made by Botto")).toBeVisible({ timeout: 5_000 });
+  });
+});
+
+test.describe("desktop.settings", () => {
+  test("desktop.settings.a1-a3: Settings opens with ⌘, and shows the t3 in use, its log and updates", async ({ app, page, engine }, testInfo) => {
+    const settings = await openSettings(app, page);
+    const engineGroup = settings.getByRole("region", { name: "Engine" });
+    // desktop.engine.a9: the fixture runs the engine through a custom t3, as Settings would choose it.
+    await expect(engineGroup).toContainText("Running");
+    await expect(engineGroup).toContainText(engine!.wrapper);
+    // desktop.engine.a8: the real engine's log, copied whole.
+    await engineGroup.getByRole("button", { name: "Show Log" }).click();
+    const sheet = page.getByRole("dialog", { name: "Engine log" });
+    await expect(sheet.getByLabel("Engine log", { exact: true })).not.toBeEmpty();
+    await sheet.getByRole("button", { name: "Copy Log" }).click();
+    await expect(sheet.getByRole("status")).toHaveText("Log copied");
+    expect((await app.evaluate(({ clipboard }) => clipboard.readText())).length).toBeGreaterThan(0);
+    await page.keyboard.press("Escape");
+
+    const updates = settings.getByRole("region", { name: "Updates" });
+    await expect(updates.getByRole("radio", { name: "Stable" })).toBeVisible();
+    await expect(updates.getByRole("radio", { name: "Beta" })).toBeVisible();
+    await expect(updates.getByRole("button", { name: "Check for Updates" })).toBeVisible();
+    await shoot(page, testInfo, "settings", [page.locator(".settings__path")]);
+    // BottoMac's Settings also shows the server port and data folder; Botto Desktop's doesn't (W16-F8).
+  });
+});
+
+test.describe("desktop.notifications", () => {
+  test("desktop.notifications.a2: with a relay set up, Settings copies a notification code for a route", async ({ engine }, testInfo) => {
+    const saved = { relay: process.env["BOTTO_DESKTOP_PUSH_RELAY_URL"], port: process.env["BOTTO_DESKTOP_PUSH_PORT"] };
+    process.env["BOTTO_DESKTOP_PUSH_RELAY_URL"] = "https://relay.invalid";
+    process.env["BOTTO_DESKTOP_PUSH_PORT"] = String(await freePort());
+    const app = await launchBotto({ service: "engine", fakeSeed: "default", engine, userData: testInfo.outputPath("user-data") });
+    try {
+      const page = await app.firstWindow();
+      const notifications = (await openSettings(app, page)).getByRole("region", { name: "Phone notifications" });
+      await expect(notifications.getByText("Ready", { exact: true })).toBeVisible({ timeout: 30_000 });
+      await app.evaluate(({ clipboard }) => clipboard.writeText(""));
+      await notifications.getByRole("button", { name: /^Copy .+ code$/u }).first().click();
+      await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).not.toBe("");
+      await notifications.scrollIntoViewIfNeeded();
+      await shoot(page, testInfo, "settings-notifications", [page.locator(".settings__path")]);
+    } finally {
+      await app.close();
+      for (const [key, value] of [["BOTTO_DESKTOP_PUSH_RELAY_URL", saved.relay], ["BOTTO_DESKTOP_PUSH_PORT", saved.port]] as const) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+});
+
+test("desktop.pairing.a1: a phone pairs with the code the window shows", async ({ page, engine, app }, testInfo) => {
+  await connected(page);
+  await page.getByRole("button", { name: "Phone", exact: true }).click();
+  const pairing = page.getByRole("main", { name: "Pair a phone" });
+  const code = pairing.getByRole("img", { name: "Phone pairing code" });
+  await expect(code.or(pairing.getByText("No way in yet"))).toBeVisible({ timeout: 30_000 });
+  await shoot(page, testInfo, "pairing", [code, pairing.locator(".pairing__address")]);
+  test.skip(await pairing.getByText("No way in yet").isVisible(), "This Mac has no route a phone could use.");
+
+  const first = await readQRCode(code);
+  await pairing.getByRole("button", { name: "Fresh link" }).click();
+  await expect.poll(() => readQRCode(code)).not.toBe(first);
+  await pairing.getByRole("button", { name: "Copy link" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Link copied" })).toBeVisible();
+  const link = (await readQRCode(code))!;
+  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe(link);
+
+  const phone = new EngineBottoService({
+    access: { origin: engine!.origin, pair: async () => routePairingURL(link, engine!.origin)! },
+    credentials: new MemoryCredentials(),
+    workspaceRoot: engine!.workspaceRoot,
+  });
+  try {
+    await phone.connect();
+    await expect(pairing.getByRole("heading", { name: /is on your phone now$/u })).toBeVisible({ timeout: 20_000 });
+  } finally {
+    await phone.disconnect();
+  }
+});
+
+test("desktop.quit.a1-a2: quitting saves waiting prose, and is refused when it can't", async ({ app, page, engine }, testInfo) => {
+  await openBotPage(page);
+  await page.getByRole("textbox", { name: "Personality" }).fill("Save on quit.");
+  const closed = app.waitForEvent("close");
+  void app.evaluate(({ app: electronApp }) => electronApp.quit()).catch(() => undefined);
+  await closed;
+  expect(readFileSync(join(engine!.workspaceRoot, "SOUL.md"), "utf8")).toBe("Save on quit.");
+
+  const again = await launchBotto({ service: "engine", fakeSeed: "default", engine, userData: testInfo.outputPath("user-data") });
+  try {
+    const reopened = await again.firstWindow();
+    await openBotPage(reopened);
+    expect(await reopened.evaluate(() => window.botto.call("stopEngine", []))).toEqual({ ok: true });
+    await expect(reopened.getByRole("status").filter({ hasText: "Botto isn’t running" })).toBeVisible({ timeout: 30_000 });
+    await reopened.getByRole("textbox", { name: "Personality" }).fill("Unsaved after the engine stopped.");
+    void again.evaluate(({ app: electronApp }) => electronApp.quit()).catch(() => undefined);
+    const question = reopened.getByRole("alertdialog", { name: "Botto couldn’t save your changes" });
+    await expect(question).toBeVisible({ timeout: 30_000 });
+    await expect(question.getByRole("button", { name: "Keep Botto open" })).toBeVisible();
+    await expect(question.getByRole("button", { name: "Quit without saving" })).toBeVisible();
+    await shoot(reopened, testInfo, "quit-refused");
+    const ended = again.waitForEvent("close");
+    await question.getByRole("button", { name: "Quit without saving" }).click().catch(() => undefined);
+    await ended;
+  } finally {
+    await again.close().catch(() => undefined);
+  }
+});

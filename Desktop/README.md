@@ -31,6 +31,7 @@ Run these in `Desktop/` with Node 22.12 or later.
 | `npm run check` | Typecheck, Vitest and Playwright, as CI runs them. |
 | `npm run check:live` | The T3 client against a disposable pinned engine (pair, Spaces, send, upload, download, reconnect). |
 | `npm run test:e2e:engine` | Build, then run the window's smoke on a disposable pinned engine. |
+| `npm run test:e2e:parity` | Build, then run the [BottoMac parity checklist](../docs/agents/verification/features/desktop.md) on a disposable pinned engine. |
 | `npm run sync:t3-contracts` | Copy T3's contracts from the engine pin into `vendor/`; `-- --check` compares instead. |
 
 CI runs the first group (through `package:smoke`) in the `desktop` job of
