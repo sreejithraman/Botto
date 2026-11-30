@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { PairingOutput, routePairingURL } from "./pairing.ts";
+import { pairingLinkCode, PairingOutput, phonePairingLink, phonePairingRoutes, routePairingURL } from "./pairing.ts";
 
 describe("PairingOutput", () => {
   it("takes the pairing URL and app link and leaves other lines", () => {
@@ -45,5 +45,31 @@ describe("routePairingURL", () => {
     }
     expect(routePairingURL("t3code://pair#token=abc", "http://127.0.0.1:3774")).toBeUndefined();
     expect(routePairingURL("http://me@192.168.1.5:3774/pair#token=abc", "http://127.0.0.1:3774")).toBeUndefined();
+  });
+});
+
+describe("phone pairing", () => {
+  const printed = "http://192.168.1.5:3774/pair#token=7KQ2MZ9WD4HT";
+
+  it("writes each further route percent-encoded after the credential", () => {
+    expect(phonePairingLink(printed, ["http://192.168.1.20:3774", "http://[fe80::1]:3774", "https://botto.example.com"])).toBe(
+      "http://192.168.1.20:3774/pair#token=7KQ2MZ9WD4HT&route=http%3A%2F%2F%5Bfe80%3A%3A1%5D%3A3774&route=https%3A%2F%2Fbotto.example.com",
+    );
+    expect(phonePairingLink(printed, [])).toBeUndefined();
+    expect(phonePairingLink("http://192.168.1.5:3774/pair", ["http://192.168.1.20:3774"])).toBeUndefined();
+  });
+
+  it("reads the code out of a link", () => {
+    expect(pairingLinkCode(`${printed}&route=x`)).toBe("7KQ2MZ9WD4HT");
+    expect(pairingLinkCode("http://192.168.1.5:3774/pair#token=")).toBeUndefined();
+    expect(pairingLinkCode("not a link")).toBeUndefined();
+  });
+
+  it("names a missing route apart from one a phone can't use", () => {
+    expect(phonePairingRoutes({ lan: "http://8.8.8.8:3774" }, "  https://Botto.Example.com/  ")).toEqual([
+      { kind: "lan", problem: "unusable" },
+      { kind: "tailscale", problem: "missing" },
+      { kind: "tunnel", origin: "https://botto.example.com" },
+    ]);
   });
 });

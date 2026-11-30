@@ -14,8 +14,10 @@ import type {
   NotificationBridgeStatus,
   NotificationRoute,
   OutputFile,
+  PairingLink,
   PendingRequest,
   PendingRequestSummary,
+  PhonePairing,
   ProviderStatus,
   RequestResponse,
   Routine,
@@ -35,6 +37,7 @@ import {
   type BottoServiceMethod,
   bottoServiceMethods,
 } from "../contract/service.ts";
+import { pairingLinkCode, pairingOrigin, phonePairingLink, phonePairingRoutes } from "../main/engine/pairing.ts";
 import { type FakeSeedName, fakeSeeds } from "./seed.ts";
 
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
@@ -67,6 +70,9 @@ export interface FakeMutation {
   readonly method: BottoServiceMethod;
   readonly args: readonly unknown[];
 }
+
+const pairingMs = 5 * 60_000;
+const pairingAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
 export interface FakeOptions {
   readonly seed?: FakeSeedName;
@@ -114,6 +120,12 @@ export interface FakeControls {
   loseNextAck(method: BottoServiceMethod, options?: { readonly disconnect?: boolean }): void;
   /** Every call that may change something, oldest first, failed ones included. */
   mutationLog(): readonly FakeMutation[];
+  /** The routes the next `pairPhone` finds, as route discovery would. */
+  setPairingRoutes(routes: EngineRoutes): void;
+  /** How long links from the next `pairPhone` work. */
+  setPairingLifetime(ms: number): void;
+  /** A phone uses the newest pairing link that still works. False when none does. */
+  phoneScans(): boolean;
 }
 
 /** The engine's words for a Main Space it can't replace (ADR 0014). */
@@ -152,6 +164,10 @@ export class FakeBottoService implements BottoService, FakeControls {
   private workflowActivity = new Map<string, WorkflowRoutineActivity[]>();
   private providers: ProviderStatus[] = [];
   private models: ModelOption[] = [];
+  private pairingRoutes: EngineRoutes = fakeRoutes;
+  private pairingTunnel = "";
+  private pairingLifetimeMs = pairingMs;
+  private pairingLinks: PairingLink[] = [];
   /** The running turn's pending reply, per Space. */
   private replies = new Map<string, ReturnType<typeof setTimeout>>();
   /** Attachments of queued messages, by queued message ID. */
@@ -268,6 +284,23 @@ export class FakeBottoService implements BottoService, FakeControls {
     if (resumes) this.resumeQueuedTurns();
   }
 
+  setPairingRoutes(routes: EngineRoutes): void {
+    this.pairingRoutes = clone(routes);
+  }
+
+  setPairingLifetime(ms: number): void {
+    this.pairingLifetimeMs = ms;
+  }
+
+  phoneScans(): boolean {
+    const now = this.now().getTime();
+    const link = this.pairingLinks.findLast((candidate) => Date.parse(candidate.expiresAt) > now);
+    if (!link) return false;
+    this.pairingLinks = this.pairingLinks.filter((candidate) => candidate !== link);
+    for (const listener of this.listeners) listener({ type: "phonePaired", linkId: link.id });
+    return true;
+  }
+
   appendEngineLog(line: string): void {
     this.engineLines = [...this.engineLines, line].slice(-100);
     this.sync();
@@ -331,6 +364,43 @@ export class FakeBottoService implements BottoService, FakeControls {
       secret: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
     };
     return "botto-push-v1." + btoa(JSON.stringify(code));
+  }
+
+  // Phone pairing
+
+  async pairPhone(): Promise<PhonePairing> {
+    this.take("pairPhone");
+    if (this.engine.state !== "running") {
+      throw new BottoServiceError({ code: "unavailable", message: "Start Botto’s engine to pair a phone." });
+    }
+    this.engine = { ...this.engine, routes: clone(this.pairingRoutes) };
+    this.sync();
+    const routes = phonePairingRoutes(this.pairingRoutes, this.pairingTunnel);
+    const origins = routes.flatMap((route) => (route.origin !== undefined ? [route.origin] : []));
+    if (origins.length === 0) return { routes, tunnel: this.pairingTunnel };
+    const token = Array.from({ length: 12 }, () => pairingAlphabet[Math.floor(Math.random() * pairingAlphabet.length)]).join("");
+    const url = phonePairingLink(`http://192.168.1.20:3774/pair#token=${token}`, origins);
+    const code = url && pairingLinkCode(url);
+    if (!url || !code) throw new BottoServiceError({ code: "failed", message: "T3 couldn’t generate a pairing link." });
+    const link: PairingLink = {
+      id: `pairing-${this.nextID++}`,
+      url,
+      code,
+      expiresAt: new Date(this.now().getTime() + this.pairingLifetimeMs).toISOString(),
+    };
+    this.pairingLinks.push(link);
+    return clone({ routes, tunnel: this.pairingTunnel, link });
+  }
+
+  async setPairingTunnel(origin: string): Promise<void> {
+    this.take("setPairingTunnel");
+    if (typeof origin !== "string") throw invalid("That isn't an address.");
+    const trimmed = origin.trim();
+    const normalized = trimmed === "" ? "" : pairingOrigin(trimmed);
+    if (normalized === undefined) {
+      throw invalid("Enter the tunnel’s HTTPS address, such as https://botto.example.com, with nothing after it.");
+    }
+    this.pairingTunnel = normalized;
   }
 
   // Connection
@@ -790,6 +860,10 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.connection = { state: this.startsConnected ? "connected" : "disconnected" };
     this.engine = { state: "running", executableOverride: "", routes: {} };
     this.engineLines = [...fakeEngineLog];
+    this.pairingRoutes = fakeRoutes;
+    this.pairingTunnel = "";
+    this.pairingLifetimeMs = pairingMs;
+    this.pairingLinks = [];
     this.bot = seed.bot;
     this.spaces = [...seed.spaces];
     this.conversations = new Map(seed.conversations.map((conversation) => [conversation.spaceId, conversation]));

@@ -1,0 +1,313 @@
+/* Pairing a phone: the code on peach beside how the phone finds the bot (W6 A · Home). */
+
+.pairing {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  padding: var(--space-8) var(--space-10) var(--space-12);
+}
+
+.pairing__card {
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr);
+  width: min(780px, 100%);
+  overflow: hidden;
+  border-radius: 28px;
+  background: var(--color-raised);
+  box-shadow: var(--elevation-2);
+  animation: pairing-arrive var(--motion-slow) var(--ease-arrive);
+}
+@keyframes pairing-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+}
+
+/* The code, on peach: it's waiting on the person. */
+.pairing__code {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 30px 22px;
+  background: var(--color-selection);
+}
+.pairing__qr-card {
+  display: grid;
+  place-items: center;
+  width: 212px;
+  height: 212px;
+  border-radius: 22px;
+  /* White in both appearances, so a phone reads the code. */
+  background: #ffffff;
+  color: #4a3f35;
+  box-shadow: var(--elevation-2);
+}
+.pairing-qr {
+  display: block;
+  border-radius: 4px;
+}
+.pairing__qr-card .b-loading {
+  color: #6b5d50;
+}
+.pairing__qr-expired,
+.pairing__qr-empty {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: var(--space-2);
+  width: 188px;
+  height: 188px;
+  padding: var(--space-4);
+  border-radius: 12px;
+  text-align: center;
+  font: var(--type-subheadline);
+  font-weight: 650;
+  color: #6b5d50;
+}
+.pairing__qr-expired {
+  background: repeating-linear-gradient(45deg, #f3ece4 0 8px, #fbf7f2 8px 16px);
+}
+.pairing__qr-empty {
+  background: #f8f3ee;
+}
+.pairing__qr-expired p,
+.pairing__qr-empty p {
+  margin: 0;
+}
+.pairing__countdown {
+  margin: 0;
+  font: var(--type-subheadline);
+  color: var(--color-on-selection);
+  text-align: center;
+}
+.pairing__countdown b {
+  font-variant-numeric: tabular-nums;
+}
+.pairing__code-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-1-5);
+}
+.pairing__on-peach {
+  background: var(--color-raised);
+  color: var(--color-on-selection);
+}
+.pairing__on-peach:hover:not(:disabled) {
+  background: var(--color-paper);
+}
+
+/* How the phone finds the bot. */
+.pairing__info {
+  padding: 30px 32px 26px;
+}
+.pairing__title {
+  margin: 0;
+  font: 850 27px/1.1 var(--font-display);
+  letter-spacing: -0.01em;
+}
+.pairing__title:focus {
+  outline: none;
+}
+.pairing__lede {
+  margin: var(--space-2) 0 0;
+  font: var(--type-callout);
+  color: var(--color-ink-secondary);
+}
+.pairing__heading {
+  margin: var(--space-5) 0 var(--space-1-5);
+  font: var(--type-footnote);
+  font-size: 12.5px;
+  color: var(--color-ink-tertiary);
+}
+.pairing__quiet {
+  margin: 0;
+  color: var(--color-ink-tertiary);
+}
+.pairing__routes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pairing__route {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 9px 0;
+}
+.pairing__route + .pairing__route {
+  border-top: 1px solid var(--color-line-subtle);
+}
+.pairing__mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--color-surface-strong);
+  color: var(--color-ink-tertiary);
+}
+.pairing__mark.is-ok {
+  background: var(--color-running);
+  color: var(--color-raised);
+}
+.pairing__route-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.pairing__route-text b {
+  font-size: 13.5px;
+  font-weight: 650;
+}
+.pairing__route-text span {
+  font: var(--type-subheadline);
+  font-size: 12.5px;
+  color: var(--color-ink-secondary);
+}
+.pairing__address {
+  font: var(--type-code);
+  font-size: 11.5px;
+  color: var(--color-ink-tertiary);
+  overflow-wrap: anywhere;
+}
+.pairing__hint {
+  margin: var(--space-3) 0 0;
+  padding: 10px 14px;
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+  font: var(--type-subheadline);
+  color: var(--color-ink-secondary);
+}
+.pairing__hint b {
+  color: var(--color-ink);
+  font-weight: 650;
+}
+
+.pairing__tunnel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+}
+.pairing__tunnel-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.pairing__grow {
+  flex: 1;
+}
+
+.pairing__type {
+  margin-top: var(--space-4);
+  font: var(--type-subheadline);
+  color: var(--color-ink-secondary);
+}
+.pairing__type summary {
+  width: fit-content;
+  border-radius: var(--radius-small);
+  color: var(--color-action);
+  font-weight: 650;
+  cursor: pointer;
+}
+.pairing__type p {
+  margin: var(--space-2) 0;
+}
+.pairing__type b {
+  color: var(--color-ink);
+  font-weight: 650;
+}
+.pairing__typed {
+  display: grid;
+  gap: var(--space-1-5);
+  margin: 0;
+}
+.pairing__typed div {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+.pairing__typed dt {
+  flex: none;
+  width: 104px;
+  color: var(--color-ink-tertiary);
+}
+.pairing__typed dd {
+  margin: 0;
+  min-width: 0;
+}
+.pairing__typed code {
+  font: var(--type-code);
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.pairing__code-text {
+  letter-spacing: 0.08em;
+}
+
+/* A phone paired. */
+.pairing__card--done {
+  grid-template-columns: 1fr;
+  justify-items: center;
+  gap: 10px;
+  padding: 48px 40px 40px;
+  text-align: center;
+}
+.pairing__card--done .pairing__title {
+  margin-top: var(--space-2);
+  font-size: 28px;
+  padding: 0;
+}
+.pairing__card--done .pairing__lede {
+  max-width: 420px;
+  margin: 0 0 var(--space-3);
+}
+.pairing__done-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+/* The toolbar item. */
+.pairing-phone {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  height: 30px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-ink-secondary);
+  font: 650 14px/1 var(--font-display);
+}
+.pairing-phone:hover,
+.pairing-phone.is-current {
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+
+@container shell (max-width: 720px) {
+  .pairing {
+    padding: var(--space-5) var(--space-4) var(--space-10);
+  }
+  .pairing__card {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pairing__card {
+    animation: none;
+  }
+}

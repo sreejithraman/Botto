@@ -3,7 +3,8 @@ export type EngineErrorCode =
   | "invalidExecutable"
   | "serverStopped"
   | "pairingInProgress"
-  | "pairingFailed";
+  | "pairingFailed"
+  | "invalidTunnel";
 
 const messages: Record<EngineErrorCode, string> = {
   executableNotFound:
@@ -12,6 +13,7 @@ const messages: Record<EngineErrorCode, string> = {
   serverStopped: "Start the local T3 server first.",
   pairingInProgress: "A pairing link is already being generated. Try again in a moment.",
   pairingFailed: "T3 couldn’t generate a pairing link. Try again or restart the local server.",
+  invalidTunnel: "Enter the tunnel’s HTTPS address, such as https://botto.example.com, with nothing after it.",
 };
 
 /** A failure the supervisor explains in plain words. */

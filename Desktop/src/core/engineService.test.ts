@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
-import type { Engine } from "../contract/model.ts";
+import { type Engine, phonePairingLabel, type PhonePairing } from "../contract/model.ts";
 import type { BottoEvent } from "../contract/service.ts";
 import { PhoneNotifications } from "../main/push/notifications.ts";
 import { type CredentialStore, EngineBottoService, type EngineHost } from "./engineService.ts";
@@ -225,6 +225,13 @@ class ScriptedHost implements EngineHost {
   setEngineExecutable = async () => void this.calls.push("setEngineExecutable");
   refreshEngineRoutes = async () => ({});
   engineLog = async () => [];
+  /** What `pairPhone` answers. */
+  pairing: PhonePairing = { routes: [], tunnel: "" };
+  pairPhone = async () => {
+    this.calls.push("pairPhone");
+    return this.pairing;
+  };
+  setPairingTunnel = async () => void this.calls.push("setPairingTunnel");
 }
 
 class MemoryCredentials implements CredentialStore {
@@ -1064,10 +1071,98 @@ describe("the engine service", () => {
     expect((await service.snapshot()).connection.state).toBe("disconnected");
   });
 
+  test("says when a phone used a link it minted, from T3's access stream", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip")];
+    const host = new ScriptedHost();
+    host.engine = { state: "running", executableOverride: "", routes: {} };
+    const service = new EngineBottoService({
+      access: { origin, pair: async () => `${origin}/pair#token=code` },
+      engine: host,
+      credentials: new MemoryCredentials(),
+      workspaceRoot: workspace,
+      http: engine.http(),
+      openSocket: engine.open,
+    });
+    const events: BottoEvent[] = [];
+    service.subscribe((event) => events.push(event));
+    await service.connect();
+    const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
+    host.pairing = {
+      routes: [{ kind: "lan", origin: "http://192.168.1.20:3774" }, { kind: "tailscale", problem: "missing" }, { kind: "tunnel", problem: "missing" }],
+      tunnel: "",
+      link: { id: "link-1", url: "http://192.168.1.20:3774/pair#token=ABCDEFGHJKLM", code: "ABCDEFGHJKLM", expiresAt },
+    };
+    await expect(service.pairPhone()).resolves.toEqual(host.pairing);
+    const { socket, id } = engine.request("subscribeAuthAccess");
+    const session = (sessionId: string, label: string) => ({
+      sessionId,
+      subject: "one-time-token",
+      client: { label, deviceType: "mobile" },
+      issuedAt: new Date().toISOString(),
+    });
+    socket.push({ _tag: "Chunk", requestId: id, values: [{ version: 1, revision: 1, type: "snapshot", payload: { pairingLinks: [], clientSessions: [session("desktop", "t3 pair")] } }] });
+    socket.push({ _tag: "Chunk", requestId: id, values: [{ version: 1, revision: 2, type: "clientUpserted", payload: session("desktop", "t3 pair") }] });
+    await new Promise((done) => setTimeout(done, 20));
+    expect(events.some((event) => event.type === "phonePaired")).toBe(false);
+    socket.push({ _tag: "Chunk", requestId: id, values: [{ version: 1, revision: 3, type: "clientUpserted", payload: session("phone", phonePairingLabel) }] });
+    await waitFor(async () => expect(events.filter((event) => event.type === "phonePaired")).toEqual([{ type: "phonePaired", linkId: "link-1" }]));
+    // A pairing that mints nothing keeps the one stream, then lets it go since no link is waiting;
+    // the next link follows it again.
+    host.pairing = { routes: [], tunnel: "" };
+    await service.pairPhone();
+    const subscriptions = () => engine.sockets.at(-1)!.requests.filter((request) => request["tag"] === "subscribeAuthAccess");
+    expect(subscriptions()).toHaveLength(1);
+    await new Promise((done) => setTimeout(done, 20));
+    host.pairing = { routes: [], tunnel: "", link: { id: "link-2", url: "", code: "", expiresAt } };
+    await service.pairPhone();
+    expect(subscriptions()).toHaveLength(2);
+    await service.disconnect();
+  });
+
+  test("keeps following the access stream while a later pairing is still being made", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip")];
+    const host = new ScriptedHost();
+    host.engine = { state: "running", executableOverride: "", routes: {} };
+    const service = new EngineBottoService({
+      access: { origin, pair: async () => `${origin}/pair#token=code` },
+      engine: host,
+      credentials: new MemoryCredentials(),
+      workspaceRoot: workspace,
+      http: engine.http(),
+      openSocket: engine.open,
+    });
+    const events: BottoEvent[] = [];
+    service.subscribe((event) => events.push(event));
+    await service.connect();
+    const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
+    let release!: () => void;
+    const answers: (() => Promise<PhonePairing>)[] = [
+      async () => ({ routes: [], tunnel: "" }),
+      () => new Promise((done) => (release = () => done({ routes: [], tunnel: "", link: { id: "link-b", url: "", code: "", expiresAt } }))),
+    ];
+    host.pairPhone = async () => answers.shift()!();
+    const first = service.pairPhone();
+    const second = service.pairPhone();
+    await first;
+    // The first pairing minted nothing; the stream stays for the second.
+    await new Promise((done) => setTimeout(done, 20));
+    const { socket, id } = engine.request("subscribeAuthAccess");
+    socket.push({ _tag: "Chunk", requestId: id, values: [{ version: 1, revision: 1, type: "snapshot", payload: { pairingLinks: [], clientSessions: [] } }] });
+    release();
+    await second;
+    const phone = { sessionId: "phone", subject: "one-time-token", client: { label: phonePairingLabel }, issuedAt: new Date(Date.now() + 10).toISOString() };
+    socket.push({ _tag: "Chunk", requestId: id, values: [{ version: 1, revision: 2, type: "clientUpserted", payload: phone }] });
+    await waitFor(async () => expect(events.filter((event) => event.type === "phonePaired")).toEqual([{ type: "phonePaired", linkId: "link-b" }]));
+    await service.disconnect();
+  });
+
   test("without an engine host, the engine is taken as running and can't be controlled", async () => {
     const { service } = await connected();
     expect((await service.snapshot()).engine.state).toBe("running");
     await expect(service.startEngine()).rejects.toMatchObject({ code: "unavailable" });
+    await expect(service.pairPhone()).rejects.toMatchObject({ code: "unavailable" });
   });
 
   test("look editing remains unavailable", async () => {

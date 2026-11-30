@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { EngineState } from "../../contract/model.ts";
+import { engineOperations, supervisedAccess } from "./service.ts";
 import { memoryEngineSettings } from "./settings.ts";
 import { type EngineEvent, EngineSupervisor, type EngineSupervisorOptions } from "./supervisor.ts";
 
@@ -338,6 +339,90 @@ exit 4
       const link = stopping.mintPairingLink();
       await stopping.stop();
       await expect(link).rejects.toMatchObject({ code: "serverStopped" });
+    });
+
+    it("mints a phone link over every route, labelled and timed for phones", async () => {
+      const { engine } = supervisor({
+        networkInterfaces: () => ({ en0: [ipv4("192.168.1.5")], utun3: [ipv4("100.101.1.2")] }),
+      });
+      const operations = engineOperations(engine);
+      await expect(operations.pairPhone()).rejects.toMatchObject({ code: "unavailable" });
+      await operations.setPairingTunnel(" https://Botto.Example.com/ ");
+      expect(engine.pairingTunnel).toBe("https://botto.example.com");
+      await expect(operations.setPairingTunnel("http://botto.example.com")).rejects.toMatchObject({ code: "invalid" });
+      expect(engine.pairingTunnel).toBe("https://botto.example.com");
+      await engine.start();
+      await until(() => engine.engine.state === "running");
+      const before = Date.now();
+      const pairing = await operations.pairPhone();
+      expect(readFileSync(join(root, "pair-args"), "utf8").trim()).toBe(
+        `pair --base-dir ${join(root, "data", "t3-server")} --label Botto phone --ttl 5m`,
+      );
+      expect(pairing.tunnel).toBe("https://botto.example.com");
+      expect(pairing.routes).toEqual([
+        { kind: "lan", origin: "http://192.168.1.5:4123" },
+        { kind: "tailscale", origin: "http://100.101.1.2:4123" },
+        { kind: "tunnel", origin: "https://botto.example.com" },
+      ]);
+      expect(pairing.link).toMatchObject({
+        url: "http://192.168.1.5:4123/pair#token=minted&route=http%3A%2F%2F100.101.1.2%3A4123&route=https%3A%2F%2Fbotto.example.com",
+        code: "minted",
+      });
+      const expires = Date.parse(pairing.link!.expiresAt);
+      expect(expires).toBeGreaterThanOrEqual(before + 5 * 60_000);
+      expect(expires).toBeLessThanOrEqual(Date.now() + 5 * 60_000);
+      await operations.setPairingTunnel("");
+      expect(engine.pairingTunnel).toBe("");
+    });
+
+    it("runs overlapping phone pairings one after another, the newest link last", async () => {
+      const { engine } = supervisor({ env: { FAKE_PAIR: "slow" } });
+      await engine.start();
+      await until(() => engine.engine.state === "running");
+      const operations = engineOperations(engine);
+      const first = operations.pairPhone();
+      const second = operations.pairPhone();
+      const [a, b] = await Promise.all([first, second]);
+      expect(a.link?.code).toBe("minted");
+      expect(b.link?.code).toBe("minted");
+      expect(Date.parse(b.link!.expiresAt)).toBeGreaterThan(Date.parse(a.link!.expiresAt));
+    });
+
+    it("makes the app's own pairing wait for a phone pairing instead of failing", async () => {
+      const { engine } = supervisor({ env: { FAKE_PAIR: "slow" } });
+      await engine.start();
+      await until(() => engine.engine.state === "running");
+      const phone = engineOperations(engine).pairPhone();
+      await until(() => existsSync(join(root, "pair-args")));
+      await expect(supervisedAccess(engine).pair()).resolves.toMatch(/token=minted/u);
+      await expect(phone).resolves.toMatchObject({ link: { code: "minted" } });
+    });
+
+    it("says the engine isn't running when it stops during a phone pairing", async () => {
+      const { engine } = supervisor({ env: { FAKE_PAIR: "slow" } });
+      await engine.start();
+      await until(() => engine.engine.state === "running");
+      const pairing = engineOperations(engine).pairPhone();
+      await until(() => existsSync(join(root, "pair-args")));
+      await engine.stop();
+      await expect(pairing).rejects.toMatchObject({ code: "unavailable", message: "Start Botto’s engine to pair a phone." });
+    });
+
+    it("mints nothing when no route reaches this computer", async () => {
+      const { engine } = supervisor({ networkInterfaces: () => ({}) });
+      await engine.start();
+      await until(() => engine.engine.state === "running");
+      rmSync(join(root, "pair-args"), { force: true });
+      const pairing = await engineOperations(engine).pairPhone();
+      expect(pairing).toEqual({
+        routes: [
+          { kind: "lan", problem: "missing" },
+          { kind: "tailscale", problem: "missing" },
+          { kind: "tunnel", problem: "missing" },
+        ],
+        tunnel: "",
+      });
+      expect(existsSync(join(root, "pair-args"))).toBe(false);
     });
 
     it("times out a pairing that hangs", async () => {

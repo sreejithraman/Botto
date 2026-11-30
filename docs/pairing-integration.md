@@ -8,6 +8,12 @@ ones in the code while a code is shown, and says why any other is unavailable. L
 typically use HTTP on a trusted network. Public routes use HTTPS and forward
 traffic to the same T3 host.
 
+Botto Desktop shows the same code from **Phone** in its toolbar, and writes the
+link the same way. Its links carry the `Botto phone` label, so the phone's
+connection appears under that name in T3 and Desktop can say when a phone has
+paired. A [shared fixture](../Tests/BottoCoreTests/Fixtures/Pairing/desktop-pairing.json)
+holds Desktop's links and pairing addresses, and both clients' tests read it.
+
 ## Review and exchange
 
 The iOS app accepts a T3 pairing link from its scanner, paste field, or

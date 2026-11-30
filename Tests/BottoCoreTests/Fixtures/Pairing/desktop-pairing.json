@@ -1,0 +1,309 @@
+{
+  "about": "Phone pairing as Botto Desktop writes it and the phone reads it. Desktop/src/main/engine/pairingFixtures.test.ts checks Desktop's pairing address rule and link against these; PairingRoutesTests.swift checks BottoCore's PairingAddress and T3PairingExchange.parse read the same. `printed` is a T3 pairing URL as `t3 pair` prints it; each link case gives the routes Desktop found, what it offers, and the link it writes.",
+  "addresses": [
+    {
+      "input": "https://Botto.Example.com",
+      "allowHTTP": false,
+      "origin": "https://botto.example.com"
+    },
+    {
+      "input": "https://botto.example.com/",
+      "allowHTTP": false,
+      "origin": "https://botto.example.com"
+    },
+    {
+      "input": "HTTPS://botto.example.com:8443",
+      "allowHTTP": false,
+      "origin": "https://botto.example.com:8443"
+    },
+    {
+      "input": "http://192.168.1.20:3774",
+      "allowHTTP": true,
+      "origin": "http://192.168.1.20:3774"
+    },
+    {
+      "input": "http://192.168.1.20:3774",
+      "allowHTTP": false,
+      "origin": null
+    },
+    {
+      "input": "http://100.64.1.2:3774",
+      "allowHTTP": true,
+      "origin": "http://100.64.1.2:3774"
+    },
+    {
+      "input": "http://100.128.0.1:3774",
+      "allowHTTP": true,
+      "origin": null
+    },
+    {
+      "input": "http://8.8.8.8:3774",
+      "allowHTTP": true,
+      "origin": null
+    },
+    {
+      "input": "http://botto.example.com",
+      "allowHTTP": true,
+      "origin": null
+    },
+    {
+      "input": "http://studio-mac.local:3774",
+      "allowHTTP": true,
+      "origin": "http://studio-mac.local:3774"
+    },
+    {
+      "input": "http://172.16.0.5",
+      "allowHTTP": true,
+      "origin": "http://172.16.0.5"
+    },
+    {
+      "input": "http://172.32.0.5",
+      "allowHTTP": true,
+      "origin": null
+    },
+    {
+      "input": "http://169.254.10.1:3774",
+      "allowHTTP": true,
+      "origin": "http://169.254.10.1:3774"
+    },
+    {
+      "input": "http://localhost:3774",
+      "allowHTTP": true,
+      "origin": "http://localhost:3774"
+    },
+    {
+      "input": "http://[fe80::1]:3774",
+      "allowHTTP": true,
+      "origin": "http://[fe80::1]:3774"
+    },
+    {
+      "input": "http://[::1]:3774",
+      "allowHTTP": true,
+      "origin": "http://[::1]:3774"
+    },
+    {
+      "input": "https://[2001:db8::1]",
+      "allowHTTP": false,
+      "origin": "https://[2001:db8::1]"
+    },
+    {
+      "input": "http://[2001:db8::1]",
+      "allowHTTP": true,
+      "origin": null
+    },
+    {
+      "input": "https://botto.example.com/path",
+      "allowHTTP": false,
+      "origin": null
+    },
+    {
+      "input": "https://botto.example.com?x=1",
+      "allowHTTP": false,
+      "origin": null
+    },
+    {
+      "input": "https://botto.example.com#frag",
+      "allowHTTP": false,
+      "origin": null
+    },
+    {
+      "input": "https://user@botto.example.com",
+      "allowHTTP": false,
+      "origin": null
+    },
+    {
+      "input": "https://botto.example.com:0",
+      "allowHTTP": false,
+      "origin": null
+    },
+    {
+      "input": "https://botto.example.com:",
+      "allowHTTP": false,
+      "origin": null
+    },
+    {
+      "input": "https://botto.example.com:65536",
+      "allowHTTP": false,
+      "origin": null
+    },
+    {
+      "input": "https://-bad.example.com",
+      "allowHTTP": false,
+      "origin": null
+    },
+    {
+      "input": "https://192.168.01.2",
+      "allowHTTP": false,
+      "origin": null
+    },
+    {
+      "input": "https://256.1.1.1",
+      "allowHTTP": false,
+      "origin": null
+    },
+    {
+      "input": "https://1.2.3",
+      "allowHTTP": false,
+      "origin": null
+    },
+    {
+      "input": "ftp://botto.example.com",
+      "allowHTTP": false,
+      "origin": null
+    },
+    {
+      "input": " https://botto.example.com",
+      "allowHTTP": false,
+      "origin": null
+    },
+    {
+      "input": "https://bött.example",
+      "allowHTTP": false,
+      "origin": null
+    },
+    {
+      "input": "https://botto.example.com/%2e%2e",
+      "allowHTTP": false,
+      "origin": null
+    },
+    {
+      "input": "https:/botto.example.com",
+      "allowHTTP": false,
+      "origin": null
+    },
+    {
+      "input": "",
+      "allowHTTP": false,
+      "origin": null
+    }
+  ],
+  "printed": "http://192.168.128.116:3774/pair#token=7KQ2MZ9WD4HT",
+  "links": [
+    {
+      "name": "every route",
+      "lan": "http://192.168.1.20:3774",
+      "tailscale": "http://100.101.102.103:3774",
+      "tunnel": "https://botto.example.com",
+      "routes": [
+        {
+          "kind": "lan",
+          "origin": "http://192.168.1.20:3774"
+        },
+        {
+          "kind": "tailscale",
+          "origin": "http://100.101.102.103:3774"
+        },
+        {
+          "kind": "tunnel",
+          "origin": "https://botto.example.com"
+        }
+      ],
+      "link": "http://192.168.1.20:3774/pair#token=7KQ2MZ9WD4HT&route=http%3A%2F%2F100.101.102.103%3A3774&route=https%3A%2F%2Fbotto.example.com",
+      "code": "7KQ2MZ9WD4HT"
+    },
+    {
+      "name": "local network only",
+      "lan": "http://192.168.1.20:3774",
+      "tunnel": "",
+      "routes": [
+        {
+          "kind": "lan",
+          "origin": "http://192.168.1.20:3774"
+        },
+        {
+          "kind": "tailscale",
+          "problem": "missing"
+        },
+        {
+          "kind": "tunnel",
+          "problem": "missing"
+        }
+      ],
+      "link": "http://192.168.1.20:3774/pair#token=7KQ2MZ9WD4HT",
+      "code": "7KQ2MZ9WD4HT"
+    },
+    {
+      "name": "Tailscale leads without a local network",
+      "tailscale": "http://100.101.102.103:3774",
+      "tunnel": "https://botto.example.com",
+      "routes": [
+        {
+          "kind": "lan",
+          "problem": "missing"
+        },
+        {
+          "kind": "tailscale",
+          "origin": "http://100.101.102.103:3774"
+        },
+        {
+          "kind": "tunnel",
+          "origin": "https://botto.example.com"
+        }
+      ],
+      "link": "http://100.101.102.103:3774/pair#token=7KQ2MZ9WD4HT&route=https%3A%2F%2Fbotto.example.com",
+      "code": "7KQ2MZ9WD4HT"
+    },
+    {
+      "name": "the tunnel alone",
+      "tunnel": "https://botto.example.com:8443",
+      "routes": [
+        {
+          "kind": "lan",
+          "problem": "missing"
+        },
+        {
+          "kind": "tailscale",
+          "problem": "missing"
+        },
+        {
+          "kind": "tunnel",
+          "origin": "https://botto.example.com:8443"
+        }
+      ],
+      "link": "https://botto.example.com:8443/pair#token=7KQ2MZ9WD4HT",
+      "code": "7KQ2MZ9WD4HT"
+    },
+    {
+      "name": "a LAN address that isn't local",
+      "lan": "http://8.8.8.8:3774",
+      "tailscale": "http://100.101.102.103:3774",
+      "tunnel": "http://botto.example.com",
+      "routes": [
+        {
+          "kind": "lan",
+          "problem": "unusable"
+        },
+        {
+          "kind": "tailscale",
+          "origin": "http://100.101.102.103:3774"
+        },
+        {
+          "kind": "tunnel",
+          "problem": "unusable"
+        }
+      ],
+      "link": "http://100.101.102.103:3774/pair#token=7KQ2MZ9WD4HT",
+      "code": "7KQ2MZ9WD4HT"
+    },
+    {
+      "name": "no route",
+      "tunnel": "",
+      "routes": [
+        {
+          "kind": "lan",
+          "problem": "missing"
+        },
+        {
+          "kind": "tailscale",
+          "problem": "missing"
+        },
+        {
+          "kind": "tunnel",
+          "problem": "missing"
+        }
+      ],
+      "link": null,
+      "code": null
+    }
+  ]
+}

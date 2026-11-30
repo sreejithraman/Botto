@@ -13,6 +13,7 @@ import type {
   NotificationBridgeStatus,
   NotificationRoute,
   OutputFile,
+  PhonePairing,
   ProviderStatus,
   RequestResponse,
   Routine,
@@ -58,6 +59,22 @@ export interface BottoService {
   notificationBridgeStatus(): Promise<NotificationBridgeStatus>;
   /** Generates a short-lived, device-specific code for the given network route. */
   createNotificationPairingCode(route: NotificationRoute): Promise<string>;
+
+  // Phone pairing
+
+  /**
+   * Looks for routes again and mints a fresh one-time pairing link carrying
+   * every route a phone can use. Without any route nothing is minted. When a
+   * phone uses the link, a `phonePaired` event names it. Rejects with
+   * `unavailable` while the engine isn't running.
+   */
+  pairPhone(): Promise<PhonePairing>;
+  /**
+   * Saves the HTTPS tunnel origin phones may also reach this computer by, such
+   * as `https://botto.example.com`; empty removes it. Links minted afterwards
+   * carry it. Rejects with `invalid` for anything but an HTTPS origin.
+   */
+  setPairingTunnel(origin: string): Promise<void>;
 
   // Connection
 
@@ -183,6 +200,8 @@ export type BottoEvent =
   | { readonly type: "engine"; readonly engine: Engine }
   /** The whole server log, as `engineLog` returns it. */
   | { readonly type: "engineLog"; readonly lines: readonly string[] }
+  /** A phone paired with the link `pairPhone` minted as `linkId`. It carries no state to keep. */
+  | { readonly type: "phonePaired"; readonly linkId: string }
   | { readonly type: "connection"; readonly connection: Connection }
   | { readonly type: "bot"; readonly bot: Bot | null }
   | { readonly type: "spaces"; readonly spaces: readonly Space[] }
@@ -260,6 +279,8 @@ export const bottoServiceMethods = Object.keys({
   engineLog: true,
   notificationBridgeStatus: true,
   createNotificationPairingCode: true,
+  pairPhone: true,
+  setPairingTunnel: true,
   snapshot: true,
   connect: true,
   disconnect: true,
