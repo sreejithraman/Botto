@@ -91,7 +91,7 @@ test("a reply's files show as cards that preview each kind", async ({ app, page 
   }
 });
 
-test("HTML runs in the isolated preview, from a file and from a fence", async ({ app, page }, testInfo) => {
+test("HTML runs in the isolated preview, from a file and from a fence", { tag: "@packaged-preview" }, async ({ app, page }, testInfo) => {
   const room = await openKitchen(page);
   const reply = message(room, 3);
   const board = await previewFrom(app, () => reply.getByRole("button", { name: "Preview mood-board.html" }).click());
@@ -162,7 +162,7 @@ const attempt = async (work) => { try { return (await work()) ?? "reached"; } ca
 })();
 </script>`;
 
-test("an HTML preview can't reach the network or the host", async ({ app, page }) => {
+test("an HTML preview can't reach the network or the host", { tag: "@packaged-preview" }, async ({ app, page }) => {
   const server = await listening();
   try {
     const preview = await previewFrom(app, async () => {

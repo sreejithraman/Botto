@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { waitForStartup } from "../../../tests/engine/waitForStartup.ts";
 import { describeProcessWithPs, findPortListenerWithLsof } from "../../platform/portListener.ts";
 import type { PortListener } from "../../platform/index.ts";
 import { appName, isLeftoverEngine, portHolder, portInUseReason, stopLeftover } from "./leftover.ts";
@@ -217,7 +218,7 @@ describe.runIf(process.platform === "darwin")("an engine left on the port (W2-F5
 
     await engine.start({ stopLeftover: true });
     expect(alive(leftover.pid)).toBe(false);
-    await expect.poll(() => engine.engine.state).toBe("running");
+    expect(await waitForStartup(engine)).toMatchObject({ state: "running" });
     expect(readFileSync(join(root, "serve-args"), "utf8")).toContain(`serve --port ${port}`);
     expect(engine.log).toContain(`Stopped the engine an earlier Botto run left on port ${port}.`);
   });
@@ -279,7 +280,7 @@ describe.runIf(process.platform === "darwin")("an engine left on the port (W2-F5
   it("starts as before when nothing holds the port", async () => {
     const engine = supervisor();
     await engine.start();
-    await expect.poll(() => engine.engine.state).toBe("running");
+    expect(await waitForStartup(engine)).toMatchObject({ state: "running" });
     expect(engine.engine.portHolder).toBeUndefined();
   });
 });

@@ -91,7 +91,9 @@ export async function launchBotto(options: {
     writeFileSync(join(userData, "engine.json"), JSON.stringify({ executableOverride: engine.wrapper }));
   }
   return electron.launch({
-    args: [appRoot],
+    ...(process.env["BOTTO_E2E_PACKAGED_APP"]
+      ? { executablePath: resolve(appRoot, process.env["BOTTO_E2E_PACKAGED_APP"]) }
+      : { args: [appRoot] }),
     cwd: appRoot,
     env: {
       ...env,

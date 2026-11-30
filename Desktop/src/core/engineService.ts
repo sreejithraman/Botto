@@ -1033,6 +1033,7 @@ export class EngineBottoService implements BottoService {
     const ticket = await this.wire(() => this.http.socketTicket(origin, pairing.accessToken));
     this.check(attempt);
     const rpc = new RpcClient(await this.wire(() => this.open(origin, ticket)));
+    const wanted = this.wantedSpaceId;
     try {
       this.check(attempt);
       const config = (await this.wire(() => rpc.call("server.getConfig", {}))) as unknown as JsonObject;
@@ -1064,11 +1065,16 @@ export class EngineBottoService implements BottoService {
       this.check(attempt);
       // The steps above swallow their errors, so a session that ended meanwhile stops here, keeping its Space wanted.
       this.requireAlive(session);
-      const wanted = this.wantedSpaceId;
+      if (wanted && !this.listed(session, wanted) && session.archiveSequence === undefined) {
+        // A failed archive read cannot tell us whether the Space was removed or moved to the archive.
+        await this.refreshArchive(session).catch(() => {});
+        this.check(attempt);
+        this.requireAlive(session);
+      }
       if (wanted && this.listed(session, wanted)) {
         // A Space that fails to open is retired (and forgotten) in `attach`; a lost session keeps it wanted.
         await this.attach(session, wanted, ++this.openAttempt).catch(() => {});
-      } else {
+      } else if (session.archiveSequence !== undefined) {
         this.wantedSpaceId = undefined;
       }
       this.check(attempt);
@@ -1099,6 +1105,8 @@ export class EngineBottoService implements BottoService {
       }
     } catch (error) {
       if (this.session?.rpc === rpc) this.stopConnection();
+      // A failed connection never takes ownership of the previous Space selection.
+      if (this.attempt === attempt) this.wantedSpaceId = wanted;
       rpc.close();
       throw error;
     }

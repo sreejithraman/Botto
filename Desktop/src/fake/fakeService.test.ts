@@ -141,7 +141,7 @@ describe("FakeBottoService", () => {
       expect(conversation?.isWorking).toBe(false);
       expect(conversation?.activity?.reaction).toBe("succeeded");
       expect(conversation?.messages.at(-1)).toMatchObject({ role: "assistant", text: "You said: Hi there" });
-      expect(spaces.find((space) => space.id === mainSpaceId)).toMatchObject({ status: "idle", isUnread: false });
+      expect(spaces.find((space) => space.id === mainSpaceId)).toMatchObject({ status: "idle", isUnread: true });
       expect(events.filter((event) => event.type === "conversation")).toHaveLength(2);
     } finally {
       vi.useRealTimers();

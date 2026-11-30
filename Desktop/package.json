@@ -26,6 +26,7 @@
     "check:live": "vitest run --config vitest.live.config.ts",
     "sync:t3-contracts": "node scripts/sync-t3-contracts.mjs",
     "package:smoke": "scripts/smoke-package.sh",
+    "package:preview-check": "npm run package -- --config.directories.output=dist/preview-test --config.electronFuses.enableNodeCliInspectArguments=true && BOTTO_E2E_SERVICE=fake BOTTO_E2E_PACKAGED_APP=dist/preview-test/mac-arm64/Botto.app/Contents/MacOS/Botto playwright test --grep @packaged-preview --output test-results/packaged-preview",
     "test:update": "electron-vite build && python3 ../scripts/check-botto-desktop-update.py",
     "package:engine-check": "python3 ../scripts/check-botto-desktop-sigterm.py dist/mac-arm64/Botto.app"
   },

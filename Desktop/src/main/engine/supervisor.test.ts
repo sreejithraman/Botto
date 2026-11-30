@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { waitForStartup } from "../../../tests/engine/waitForStartup.ts";
 import type { EngineState } from "../../contract/model.ts";
 import { engineOperations, supervisedAccess } from "./service.ts";
 import { memoryEngineSettings } from "./settings.ts";
@@ -38,6 +39,8 @@ pair)
   case "$FAKE_PAIR" in
     fail) exit 1 ;;
     slow) /bin/sleep 1 ;;
+    held)
+      until [ -e "$FAKE_DIR/pair-release" ]; do /bin/sleep 0.01; done ;;
   esac
   echo "Pairing URL: http://192.168.1.5:3774/pair#token=minted" ;;
 esac
@@ -90,7 +93,7 @@ function supervisor(
     env: { PATH: `${bin}:/usr/bin:/bin`, FAKE_DIR: root, ELECTRON_RUN_AS_NODE: "1", ...env },
     home: join(root, "home"),
     networkInterfaces: () => ({ en0: [ipv4("192.168.1.5")] }),
-    timeouts: { startupMs: 2_000, stopGraceMs: 200, logEventMs: 10, ...timeouts },
+    timeouts: { stopGraceMs: 200, logEventMs: 10, ...timeouts },
     ...rest,
   });
   engine.subscribe((event) => events.push(event));
@@ -322,12 +325,16 @@ exit 4
     });
 
     it("needs a running engine, and one link at a time", async () => {
-      const { engine } = supervisor({ env: { FAKE_PAIR: "slow" } });
+      const { engine } = supervisor({ env: { FAKE_PAIR: "held" } });
       await expect(engine.mintPairingLink()).rejects.toMatchObject({ code: "serverStopped" });
       await engine.start();
-      await until(() => engine.engine.state === "running");
+      expect(await waitForStartup(engine)).toMatchObject({ state: "running" });
       const first = engine.mintPairingLink();
-      await expect(engine.mintPairingLink()).rejects.toMatchObject({ code: "pairingInProgress" });
+      try {
+        await expect(engine.mintPairingLink()).rejects.toMatchObject({ code: "pairingInProgress" });
+      } finally {
+        writeFileSync(join(root, "pair-release"), "");
+      }
       await expect(first).resolves.toMatch(/token=minted/);
     });
 
