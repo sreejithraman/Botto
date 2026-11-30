@@ -14,7 +14,7 @@ import type { LeaveReason } from "../../../../contract/bridge.ts";
 import { BottoServiceError } from "../../../../contract/service.ts";
 import type { ProseSaveState } from "../../../../core/proseAutosaver.ts";
 import { Button, Dialog, LinkButton } from "../../../../ui/components/index.ts";
-import { botProse, type ProsePart, proseTitle } from "./prose.ts";
+import { botProse, type ProseDrafts, type ProsePart, proseTitle } from "./prose.ts";
 
 let asking: Promise<boolean> | undefined;
 
@@ -26,9 +26,11 @@ export function askBeforeLeaving(reason: LeaveReason, botName: () => string): Pr
 }
 
 async function decide(reason: LeaveReason, botName: () => string): Promise<boolean> {
-  if (botProse.unsaved().length === 0) return true;
-  await botProse.flush();
-  if (botProse.unsaved().length === 0) return true;
+  // The question is about these drafts, even if another bot's read replaces them meanwhile.
+  const drafts = botProse.current();
+  if (!drafts || botProse.unsaved(drafts).length === 0) return true;
+  await botProse.flush(drafts);
+  if (botProse.unsaved(drafts).length === 0) return true;
   return new Promise((resolve) => {
     const host = document.createElement("div");
     host.className = "bot-leave";
@@ -45,35 +47,39 @@ async function decide(reason: LeaveReason, botName: () => string): Promise<boole
       });
       // Kept open: the bot's page is where the text can be saved or copied. Another bot's
       // drafts stay where they are, since opening this bot's page would replace them.
-      if (!go && !botProse.orphaned()) window.location.hash = "/bot";
+      if (!go && !botProse.orphaned(drafts)) window.location.hash = "/bot";
       resolve(go);
     };
-    root.render(<LeaveQuestion reason={reason} botName={botName()} onDone={done} />);
+    root.render(<LeaveQuestion reason={reason} botName={botName()} drafts={drafts} onDone={done} />);
   });
 }
 
 const isConflict = (state: ProseSaveState) => state.kind === "failed" && BottoServiceError.is(state.error, "conflict");
 
-function useUnsaved(): readonly { readonly part: ProsePart; readonly text: string; readonly state: ProseSaveState }[] {
-  const drafts = botProse.current();
-  // Re-render on any draft change.
-  useSyncExternalStore(drafts?.soul.subscribe ?? noSubscribe, drafts?.soul.snapshot ?? noSnapshot);
-  useSyncExternalStore(drafts?.memory.subscribe ?? noSubscribe, drafts?.memory.snapshot ?? noSnapshot);
-  if (!drafts) return [];
-  return botProse.unsaved().map((part) => ({ part, text: drafts[part].text, state: drafts[part].state }));
+function useUnsaved(drafts: ProseDrafts): {
+  readonly unsaved: readonly { readonly part: ProsePart; readonly text: string; readonly state: ProseSaveState }[];
+  readonly orphaned: boolean;
+} {
+  // Re-render on any change to these drafts, and when the host's bot or the page's drafts change.
+  useSyncExternalStore(drafts.soul.subscribe, drafts.soul.snapshot);
+  useSyncExternalStore(drafts.memory.subscribe, drafts.memory.snapshot);
+  const orphaned = useSyncExternalStore(botProse.subscribe, () => botProse.orphaned(drafts));
+  const unsaved = botProse.unsaved(drafts).map((part) => ({ part, text: drafts[part].text, state: drafts[part].state }));
+  return { unsaved, orphaned };
 }
 
-const noSubscribe = () => () => {};
-const noSnapshot = () => undefined;
-
-function LeaveQuestion(props: { readonly reason: LeaveReason; readonly botName: string; readonly onDone: (go: boolean) => void }): ReactNode {
-  const { reason, botName, onDone } = props;
-  const unsaved = useUnsaved();
+function LeaveQuestion(props: {
+  readonly reason: LeaveReason;
+  readonly botName: string;
+  readonly drafts: ProseDrafts;
+  readonly onDone: (go: boolean) => void;
+}): ReactNode {
+  const { reason, botName, drafts, onDone } = props;
+  const { unsaved, orphaned } = useUnsaved(drafts);
   const [trying, setTrying] = useState(false);
   const [copied, setCopied] = useState<"copied" | "failed">();
   const names = unsaved.map(({ part }) => proseTitle(part, botName));
   const conflicted = unsaved.filter(({ state }) => isConflict(state));
-  const orphaned = botProse.orphaned();
   const reasons = [
     ...new Set(unsaved.flatMap(({ state }) => (state.kind === "failed" && !isConflict(state) && !orphaned ? [state.message] : []))),
   ];
@@ -84,9 +90,9 @@ function LeaveQuestion(props: { readonly reason: LeaveReason; readonly botName: 
 
   const retry = async () => {
     setTrying(true);
-    await botProse.flush();
+    await botProse.flush(drafts);
     setTrying(false);
-    if (botProse.unsaved().length === 0) onDone(true);
+    if (botProse.unsaved(drafts).length === 0) onDone(true);
   };
   const copy = async () => {
     const text = unsaved.map(({ part, text }) => `${proseTitle(part, botName)}\n\n${text}`).join("\n\n---\n\n");
@@ -123,7 +129,9 @@ function LeaveQuestion(props: { readonly reason: LeaveReason; readonly botName: 
         {joinNames(names)} {names.length === 1 ? "hasn’t" : "haven’t"} saved yet.{" "}
         {reasons.length > 0 && <>{reasons.join(" ")} </>}
         {orphaned
-          ? "It was written for a bot this Mac no longer has, so it can’t be saved here. Copy it before you go."
+          ? names.length === 1
+            ? "It was written for a bot that’s no longer connected, so it can’t be saved here. Copy it before you go."
+            : "They were written for a bot that’s no longer connected, so they can’t be saved here. Copy them before you go."
           : conflicted.length > 0
           ? `${joinNames(conflicted.map(({ part }) => proseTitle(part, botName)))} changed somewhere else too. Keep Botto open to choose which version to keep.`
           : "Keep Botto open to try again, or copy the text before you go."}
@@ -133,7 +141,11 @@ function LeaveQuestion(props: { readonly reason: LeaveReason; readonly botName: 
       </p>
       {copied && (
         <p role="status">
-          {copied === "copied" ? "Copied. Paste it somewhere safe before you go." : "Botto couldn’t copy the text. Keep Botto open and copy it from the page."}
+          {copied === "copied"
+            ? "Copied. Paste it somewhere safe before you go."
+            : orphaned
+            ? "Botto couldn’t copy the text. Try copying it again before you go."
+            : "Botto couldn’t copy the text. Keep Botto open and copy it from the page."}
         </p>
       )}
     </Dialog>

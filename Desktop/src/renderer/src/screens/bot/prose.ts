@@ -49,6 +49,25 @@ export class BotProse {
     return { soul: this.drafts?.soul.refreshRevision, memory: this.drafts?.memory.refreshRevision };
   }
 
+  /**
+   * Follows the host's bot from now on. The page calls this with the bot its
+   * snapshot shows, before reading the brain, so an event during that first read
+   * isn't missed; after that, the service's events keep it current even while
+   * the page is closed.
+   */
+  follow(service: BottoService, botId: string | undefined): void {
+    this.watching ??= service.subscribe((event) => {
+      if (event.type === "bot") this.setLiveBot(event.bot?.id);
+    });
+    this.setLiveBot(botId);
+  }
+
+  private setLiveBot(botId: string | undefined): void {
+    if (this.liveBotId === botId) return;
+    this.liveBotId = botId;
+    for (const listener of this.listeners) listener();
+  }
+
   /** Takes a freshly read brain: the same bot's drafts refresh where nothing was edited; another bot's start over. */
   take(service: BottoService, botId: string, brain: BotBrain, revisions: Readonly<Record<ProsePart, number | undefined>>): ProseDrafts {
     const scope = `${botId}\n${brain.workspaceRoot}`;
@@ -59,13 +78,6 @@ export class BotProse {
       this.drafts = { ...drafts, skills: brain.skills };
       for (const listener of this.listeners) listener();
       return this.drafts;
-    }
-    // Watched from the first read on; a later read can't overrule a newer event.
-    if (!this.watching) {
-      this.liveBotId = botId;
-      this.watching = service.subscribe((event) => {
-        if (event.type === "bot") this.liveBotId = event.bot?.id;
-      });
     }
     const owned = <T>(save: () => Promise<T>) => {
       if (this.drafts?.scope !== scope || this.liveBotId !== botId) {
@@ -86,20 +98,21 @@ export class BotProse {
     return this.drafts;
   }
 
-  /** Drafts written for a bot the host no longer has: they can be copied, but never saved. */
-  orphaned(): boolean {
-    return this.drafts !== undefined && this.liveBotId !== this.drafts.botId;
+  /**
+   * Drafts that can be copied but never saved: written for a bot the host no
+   * longer has, or replaced by another bot's read.
+   */
+  orphaned(drafts: ProseDrafts | undefined = this.drafts): boolean {
+    return drafts !== undefined && (drafts.scope !== this.drafts?.scope || this.liveBotId !== drafts.botId);
   }
 
   /** The parts with edits not yet saved. */
-  unsaved(): readonly ProsePart[] {
-    const drafts = this.drafts;
+  unsaved(drafts: ProseDrafts | undefined = this.drafts): readonly ProsePart[] {
     return drafts ? proseParts.filter((part) => drafts[part].hasUnsavedEdits) : [];
   }
 
   /** Saves every waiting edit now. */
-  async flush(): Promise<void> {
-    const drafts = this.drafts;
+  async flush(drafts: ProseDrafts | undefined = this.drafts): Promise<void> {
     if (drafts) await Promise.all([drafts.soul.flush(), drafts.memory.flush()]);
   }
 }

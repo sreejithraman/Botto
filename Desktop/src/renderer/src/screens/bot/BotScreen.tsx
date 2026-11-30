@@ -45,6 +45,7 @@ function BotScreen(): ReactNode {
   // Read the brain on opening and on every reconnect. Clean drafts take what the
   // host holds; one being edited keeps the person's text.
   useEffect(() => {
+    botProse.follow(service, botId);
     if (!connected || !botId) return;
     let current = true;
     const revisions = botProse.revisions();

@@ -310,8 +310,17 @@ test("a reload while the question is open keeps Botto open, and the next Quit as
   await expect(page.getByRole("alertdialog", { name: "Botto couldn’t save your changes" })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("main", { name: "Pip’s page" })).toBeVisible();
-  // The reloaded page holds no unsaved prose, so Quit goes straight through.
-  expect(await quit(app, 15_000)).toBe(true);
+  // The new page is the one asked: its own unsaved edit holds the next Quit.
+  await withFake(app, (fake) => fake.failNext("saveSoul", { code: "failed", message: "The disk is full." }));
+  await retype(page, personality(page), "Unsaved after the reload.");
+  expect(await quit(app, 15_000)).toBe(false);
+  const question = page.getByRole("alertdialog", { name: "Botto couldn’t save your changes" });
+  await expect(question).toContainText("The disk is full.");
+  await tabTo(page, question.getByRole("button", { name: "Quit without saving" }));
+  const closed = app.waitForEvent("close");
+  // The app may be gone before the key press returns.
+  await page.keyboard.press("Enter").catch(() => undefined);
+  await closed;
 });
 
 test("closing the window asks the same question", async ({ app, page }) => {

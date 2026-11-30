@@ -40,7 +40,10 @@ export function Routines(props: { readonly connected: boolean }): ReactNode {
   const [routines, setRoutines] = useState<readonly Routine[]>();
   const [workflows, setWorkflows] = useState<readonly WorkflowRoutine[]>([]);
   const [activity, setActivity] = useState<Readonly<Record<string, readonly WorkflowRoutineActivity[]>>>({});
-  const [failure, setFailure] = useState<string>();
+  // A read's failure and a change's are kept apart, so a read that works can't hide a change that didn't.
+  const [loadFailure, setLoadFailure] = useState<string>();
+  const [changeFailure, setChangeFailure] = useState<string>();
+  const failure = changeFailure ?? loadFailure;
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState<Deletion>();
   const [updating, setUpdating] = useState<ReadonlySet<string>>(new Set());
@@ -57,9 +60,9 @@ export function Routines(props: { readonly connected: boolean }): ReactNode {
       setRoutines(scheduled);
       setWorkflows(workflow);
       setActivity(Object.fromEntries(spaces.map((spaceId, index) => [spaceId, runs[index] ?? []])));
-      setFailure(undefined);
+      setLoadFailure(undefined);
     } catch (error) {
-      if (read === reads.current) setFailure(`Routines didn’t load: ${message(error)}`);
+      if (read === reads.current) setLoadFailure(`Routines didn’t load: ${message(error)}`);
     }
   }, [service]);
 
@@ -74,9 +77,9 @@ export function Routines(props: { readonly connected: boolean }): ReactNode {
     // A read already underway predates this change; the read after it shows the result.
     reads.current += 1;
     setUpdating((current) => new Set(current).add(id));
-    setFailure(undefined);
+    setChangeFailure(undefined);
     action()
-      .then(load, (error: unknown) => setFailure(message(error)))
+      .then(load, (error: unknown) => setChangeFailure(message(error)))
       .finally(() =>
         setUpdating((current) => {
           const next = new Set(current);
@@ -174,7 +177,11 @@ export function Routines(props: { readonly connected: boolean }): ReactNode {
       {failure && (
         <div className="bot-section__error" role="alert">
           <p>{failure}</p>
-          <Button variant="soft" size="small" disabled={!connected} onClick={() => (setFailure(undefined), void load())}>
+          <Button variant="soft" size="small" disabled={!connected} onClick={() => {
+              setChangeFailure(undefined);
+              setLoadFailure(undefined);
+              void load();
+            }}>
             Refresh routines
           </Button>
         </div>

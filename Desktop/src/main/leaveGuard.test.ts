@@ -129,6 +129,9 @@ describe("guardLeaving", () => {
     window.webContents.emit("did-fail-load", {}, -3, "ERR_ABORTED", "file:///x", true);
     await settle();
     expect(app.quits).toBe(0);
+    // Still the same question: another Quit waits on it rather than asking again.
+    app.quit();
+    expect(window.webContents.asked).toHaveLength(1);
     window.webContents.emit("did-navigate", {}, "botto-app://app/index.html");
     await settle();
     expect(app.quits).toBe(0);
