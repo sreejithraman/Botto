@@ -20,15 +20,15 @@ and background APNs delivery require their own evidence.
 The [parity checklist](agents/verification/features/desktop.md) says how to run
 these checks again. Each row compares Botto Desktop with BottoMac.
 
-- **Revision:** checked on 30 November 2026 at `fd745bca` (with W33), with the
-  W16 checks added.
+- **Revision:** checked on 30 November 2026 at `15fd1fcb` (with W33 and W34),
+  with the W16 checks added.
 - **Engine checks:** the pinned engine runs on a free loopback port with
   temporary data and no provider. That's an unsigned development build on an
   Apple Silicon Mac. No model turn runs.
-- **Fake checks:** `npm run check` at `fd745bca`. Vitest passes 775 tests, and
+- **Fake checks:** `npm run check`. Vitest passes 775 tests, and
   Playwright passes 125 cases and skips 37: 36 that need the engine and one
   opt-in DNS check.
-- **Engine suite:** `npm run test:e2e:parity` passes 26 cases. Seven of those
+- **Engine suite:** `npm run test:e2e:parity` passes 26 cases. Five of those
   pass by failing as expected: they are the gaps marked below, and each will
   fail its run once its gap is closed. Five are skipped. Earlier, on
   `389c2e99`, `npm run check:live` passed 10 cases and `npm run test:e2e:engine`
@@ -44,7 +44,7 @@ lands, and **untested**. A fake pass covers the screen, not the engine path.
 | --- | --- | --- |
 | `desktop.engine.a1` launch connects | passed (engine) | `parity.spec` a1, [Home](#desktop-screens) |
 | `desktop.engine.a2` waking and opening states | passed (fake) | `shell.spec` and `firstRun.spec` |
-| `desktop.engine.a3` start failure says why | passed (engine, fake) | On the engine, a missing t3 gives "Botto couldn’t start" with Try again. It names Settings as the fix but doesn't link to it (W16-F14, routed to W34). Starting again passes on the fake (`shell.spec`, `settings.spec`). |
+| `desktop.engine.a3` start failure says why | passed (engine, fake) | On the engine, a missing t3 gives "Botto couldn’t start", with Try again and Open Settings (W34). Starting again passes on the fake (`shell.spec`, `settings.spec`). |
 | `desktop.engine.a4` reconnect, pair again | passed (engine, fake) | Desktop pairs again on its own when the engine refuses (`check:live`). A failed reconnect says why (`shell.spec`). |
 | `desktop.engine.a5` restart reconnects | passed (engine) | Stop, then Start, brings back the same Spaces. |
 | `desktop.engine.a6` sleep and wake | pending (W16-D1) | Not in Desktop. Whether to bring it back is the user's call. |
@@ -60,7 +60,7 @@ lands, and **untested**. A fake pass covers the screen, not the engine path.
 | --- | --- | --- |
 | `desktop.first-run.a1` name and face | passed (engine) | `bot.json` gets look v2 and the Main Space gets the name. |
 | `desktop.first-run.a2` provider guide | passed (engine, fake) | The guide shows on the engine. Open Terminal and checking again pass on the fake. |
-| `desktop.first-run.a3` provider help later | failed (W16-F2, routed to W34) | Home and Spaces give no hint that the bot has no working provider. |
+| `desktop.first-run.a3` provider help later | passed (engine) | Home says "Botto needs Claude or Codex on this Mac to think.", with Show me how. An empty Space shows the whole guide (W34). |
 
 ### Spaces
 
@@ -83,7 +83,7 @@ lands, and **untested**. A fake pass covers the screen, not the engine path.
 | Assertion | Verdict | Evidence |
 | --- | --- | --- |
 | `desktop.conversation.a1` history and live | passed (engine) | |
-| `desktop.conversation.a2` send, stop, failed run | failed (W16-F6, routed to W34; W16-F18) | Send passes on the engine. Stopping a live run passes on the fake only, because no run starts without a provider, and there's no ⌘. shortcut (W16-F18). A failed run shows only "hit a problem". |
+| `desktop.conversation.a2` send, stop, failed run | failed (W16-F18) | Send passes on the engine, and a failed run says why in the conversation, with Show me how and Show details (W34). Stopping a live run passes on the fake only, because no run starts without a provider, and Stop has no ⌘. shortcut. |
 | `desktop.conversation.a3` drafts per Space | passed (engine) | Like BottoMac, drafts don't survive a relaunch. |
 | `desktop.conversation.a4` attachments | failed (W16-F3, routed to W35) | Picker, drop, remove and send pass on the engine. A sent file can't be opened. |
 | `desktop.conversation.a5` model per Space | blocked (needs provider); passed (fake) | The engine lists no models. |
@@ -125,18 +125,18 @@ lands, and **untested**. A fake pass covers the screen, not the engine path.
 
 ### Desktop screens
 
-Each screen in light and dark, from the engine run at `53a02ed2`. Nothing they
-show changed by `fd745bca`. The pairing code and this Mac's addresses are
-masked.
+Each screen in light and dark, from the engine run at `15fd1fcb`. The pairing
+code and this Mac's addresses are masked.
 
 | Screen | Light | Dark |
 | --- | --- | --- |
 | First run | <img src="screenshots/desktop/first-run-light.png" width="300"> | <img src="screenshots/desktop/first-run-dark.png" width="300"> |
 | Provider guide | <img src="screenshots/desktop/provider-guide-light.png" width="300"> | <img src="screenshots/desktop/provider-guide-dark.png" width="300"> |
 | Home | <img src="screenshots/desktop/home-light.png" width="300"> | <img src="screenshots/desktop/home-dark.png" width="300"> |
+| Provider help on Home | <img src="screenshots/desktop/home-provider-help-light.png" width="300"> | <img src="screenshots/desktop/home-provider-help-dark.png" width="300"> |
 | Spaces, archived open | <img src="screenshots/desktop/spaces-light.png" width="300"> | <img src="screenshots/desktop/spaces-dark.png" width="300"> |
 | A Space | <img src="screenshots/desktop/space-light.png" width="300"> | <img src="screenshots/desktop/space-dark.png" width="300"> |
-| Failed run (W16-F6, routed to W34) | <img src="screenshots/desktop/send-no-provider-light.png" width="300"> | <img src="screenshots/desktop/send-no-provider-dark.png" width="300"> |
+| Failed run | <img src="screenshots/desktop/send-no-provider-light.png" width="300"> | <img src="screenshots/desktop/send-no-provider-dark.png" width="300"> |
 | Sent file (W16-F3, routed to W35) | <img src="screenshots/desktop/attachments-light.png" width="300"> | <img src="screenshots/desktop/attachments-dark.png" width="300"> |
 | Archived Space (W16-F4, routed to W36) | <img src="screenshots/desktop/space-archived-light.png" width="300"> | <img src="screenshots/desktop/space-archived-dark.png" width="300"> |
 | Bot's page | <img src="screenshots/desktop/bot-page-light.png" width="300"> | <img src="screenshots/desktop/bot-page-dark.png" width="300"> |

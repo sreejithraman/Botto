@@ -114,6 +114,8 @@ test.describe("desktop.engine", () => {
       const problem = page.getByRole("alert");
       await expect(problem).toContainText("Botto couldn’t start", { timeout: 40_000 });
       await expect(problem.getByRole("button", { name: "Try again" })).toBeVisible();
+      // The fix is a t3 path, so the problem leads to Settings.
+      await expect(problem.getByRole("button", { name: "Open Settings" })).toBeVisible();
       await shoot(page, testInfo, "engine-failed");
     } finally {
       await app.close();
@@ -166,15 +168,20 @@ test.describe("desktop.first-run", () => {
     });
   });
 
-  test("desktop.first-run.a3: a set-up bot with no working provider gets help outside first run", async ({ page }) => {
-    test.fail(true, "W16-F2 (W8-F1): no provider help on Home or in a Space.");
-    // BottoMac's banner, and Desktop's own providerSummary(), name Claude or Codex and offer "Show me how".
-    const help = page.getByText(/Claude or Codex|needs a brain/u).or(page.getByRole("button", { name: "Show me how" }));
+  test("desktop.first-run.a3: a set-up bot with no working provider gets help outside first run", async ({ page }, testInfo) => {
+    // As BottoMac's provider banner: on Home and in every Space, with Show me how.
+    const help = (place: Locator) => place.getByText("Botto needs Claude or Codex on this Mac to think.");
     await connected(page);
-    await expect(help.first(), "provider help on Home").toBeVisible({ timeout: 10_000 });
+    const home = page.getByRole("main", { name: "Home" });
+    await expect(help(home), "provider help on Home").toBeVisible({ timeout: 30_000 });
+    await expect(home.getByRole("button", { name: "Show me how" })).toBeVisible();
+    await shoot(page, testInfo, "home-provider-help");
     await page.getByRole("button", { name: "Botto", exact: true }).click();
-    await expect(page.getByRole("main", { name: "Botto" })).toBeVisible({ timeout: 30_000 });
-    await expect(help.first(), "provider help in the Main Space").toBeVisible({ timeout: 10_000 });
+    const room = page.getByRole("main", { name: "Botto" });
+    await expect(room).toBeVisible({ timeout: 30_000 });
+    // An empty Space shows the whole guide in place of the line.
+    const guide = room.getByRole("heading", { name: "Botto needs a brain" });
+    await expect(help(room).or(guide), "provider help in the Main Space").toBeVisible();
   });
 });
 
@@ -312,7 +319,6 @@ test.describe("desktop.conversation", () => {
   });
 
   test("desktop.conversation.a2: a sent message lands on the engine; a failed run says so", async ({ page, engine }, testInfo) => {
-    test.fail(true, "W16-F6: a failed run shows only \"hit a problem\", with no reason or fix.");
     await connected(page);
     const phone = await otherClient(engine!);
     try {
@@ -327,13 +333,12 @@ test.describe("desktop.conversation", () => {
           return (await phone.selectSpace(main.id))?.messages.some((message) => message.text === "Hello from parity");
         })
         .toBe(true);
-      // The run fails without a provider.
-      await expect(page.getByText("hit a problem")).toBeVisible({ timeout: 30_000 });
+      // The run fails without a provider, and the conversation says why, with the next step.
+      const notice = page.getByRole("list", { name: "Messages" }).getByRole("status");
+      await expect(notice).toContainText("I need Claude or Codex on this Mac to answer.", { timeout: 30_000 });
+      await expect(notice.getByRole("button", { name: "Show me how" })).toBeVisible();
+      await expect(notice.getByRole("button", { name: "Show details" })).toBeVisible();
       await shoot(page, testInfo, "send-no-provider");
-      // Saying why, in the conversation where the run failed: more than the message that was sent.
-      // (Provider help elsewhere on the screen is desktop.first-run.a3's.)
-      const messages = page.getByRole("list", { name: "Messages" });
-      await expect(messages.getByRole("listitem").filter({ hasNotText: "Hello from parity" }).first()).toBeVisible({ timeout: 10_000 });
     } finally {
       await phone.disconnect();
     }
