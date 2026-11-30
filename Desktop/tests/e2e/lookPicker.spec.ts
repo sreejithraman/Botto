@@ -12,10 +12,13 @@ interface BotFile {
   readonly avatar?: Record<string, unknown>;
 }
 
-/** Presses Tab until `target` has focus, as a person would. */
+/** Tabs to an enabled control, waiting if the previous save is still running. */
 async function tabTo(page: Page, target: Locator, limit = 60): Promise<void> {
   for (let i = 0; i < limit; i++) {
-    if (await target.evaluate((element) => element === document.activeElement)) return;
+    if (await target.evaluate((element) => element === document.activeElement)) {
+      await expect(target).toBeEnabled();
+      return;
+    }
     await page.keyboard.press("Tab");
   }
   throw new Error("Tab never reached the control.");
