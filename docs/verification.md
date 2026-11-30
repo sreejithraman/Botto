@@ -124,8 +124,9 @@ lands, and **untested**. A fake pass covers the screen, not the engine path.
 
 ### Desktop screens
 
-Each screen in light and dark, from the engine run. The pairing code and this
-Mac's addresses are masked.
+Each screen in light and dark, from the engine run at `53a02ed2`. Nothing they
+show changed by `fd745bca`. The pairing code and this Mac's addresses are
+masked.
 
 | Screen | Light | Dark |
 | --- | --- | --- |
