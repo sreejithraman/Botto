@@ -108,8 +108,8 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
 /// stills of fluffy and glass faces (ADR 0018). It loads no network content and allows no
 /// navigation. Stills render one at a time, and only while a face still wants them. A still that
 /// fails or takes longer than two seconds, twice, is drawn flat and tried again on an appearance at
-/// least 30 seconds later. The view sits invisibly in the key window, because WebKit barely loads
-/// a page outside one.
+/// least 30 seconds later. A page startup timeout pauses all new renders for the same interval.
+/// The view sits invisibly in the key window, because WebKit barely loads a page outside one.
 @MainActor final class BotAvatarMaterialRenderer: NSObject, WKNavigationDelegate {
     static let shared = BotAvatarMaterialRenderer()
     static let world = WKContentWorld.world(name: "BottoAvatarMaterial")
@@ -124,6 +124,7 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
     /// Each waiting face, by still: a queued still nobody waits for any more is skipped.
     private var waiting: [String: Set<UUID>] = [:]
     private var failedAt: [String: ContinuousClock.Instant] = [:]
+    private var startupFailedAt: ContinuousClock.Instant?
     private var queue: Task<Void, Never>?
     private var web: WKWebView?
     private var ready: Task<WKWebView?, Never>?
@@ -243,6 +244,7 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
     }
 
     private func renderer() async -> WKWebView? {
+        if let failed = startupFailedAt, ContinuousClock.now - failed < Self.retryAfter { return nil }
         if let ready {
             let view = await ready.value
             return view === web ? view : nil
@@ -263,14 +265,17 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
             view.loadHTMLString(Self.page, baseURL: nil)
             // A cold WebKit process must finish loading the bundled page before the frame budget starts.
             while web === view && (!navigated || view.isLoading) && ContinuousClock.now < deadline {
-                try? await Task.sleep(for: .milliseconds(20))
+                do { try await Task.sleep(for: .milliseconds(20)) }
+                catch { return nil }
             }
             guard web === view else { return nil }
             let elapsed = started.duration(to: .now)
             guard navigated && !view.isLoading else {
+                startupFailedAt = .now
                 Self.logger.error("Avatar material page did not load in \(String(describing: elapsed), privacy: .public). Attached: \(view.window != nil).")
                 return nil
             }
+            startupFailedAt = nil
             if elapsed > .seconds(5) {
                 Self.logger.notice("Avatar material page took \(String(describing: elapsed), privacy: .public) to load.")
             }

@@ -1337,11 +1337,11 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.sync();
   }
 
-  private setConversation(conversation: StoredConversation, activity?: Pick<Space, "status">): void {
+  private setConversation(conversation: StoredConversation, spaceStatus?: Pick<Space, "status">): void {
     this.conversations.set(conversation.spaceId, conversation);
     // The Space list carries what each Space is waiting on.
     const pendingRequests = summaries(conversation);
-    this.spaces = this.spaces.map((space) => (space.id === conversation.spaceId ? { ...space, ...activity, pendingRequests } : space));
+    this.spaces = this.spaces.map((space) => (space.id === conversation.spaceId ? { ...space, ...spaceStatus, pendingRequests } : space));
     this.sync();
   }
 
