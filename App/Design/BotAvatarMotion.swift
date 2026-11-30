@@ -11,16 +11,16 @@ enum BotMotionActivity: String, CaseIterable, Identifiable {
     var isSleeping: Bool { self == .unavailable || self == .offline }
     var detail: String {
         switch self {
-        case .idle: "Quiet breathing, blinks and occasional eye movements."
-        case .thinking: "Look up, consider and refocus, with a little lightbulb."
-        case .working: "Thoughtful motion follows the reference avatar engine."
-        case .tools: "Open, watchful eyes and a little wrench at work."
-        case .failed: "Puff up in surprise, shake it off, then hold the error cue."
-        case .waiting: "Thoughtful motion and a question cue."
-        case .replying: "Lean into the chat with a light conversational rhythm."
-        case .finished: "One jump, a tucked somersault and a soft landing back to idle."
-        case .unavailable: "Eyes gently closed with a little zzz while activity is unavailable."
-        case .offline: "Eyes gently closed with a no-signal cue while Botto is offline."
+        case .idle: "Breathes, blinks and looks around, in the look's resting mood."
+        case .thinking: "The body gives way to three hopping dots."
+        case .working: "Bent over the work; ribbons sweep round now and then."
+        case .tools: "Working, plus a little wrench beside the face."
+        case .failed: "The body gives way to a \"!\" that holds, with the error cue."
+        case .waiting: "The body gives way to a \"?\" that tilts."
+        case .replying: "Working's bob without the ribbons, with happy eyes."
+        case .finished: "Celebrates once with ribbons, then rests."
+        case .unavailable: "Eyes shut and a slow breath, with a little zzz."
+        case .offline: "Eyes shut and a slow breath, with the no-signal cue."
         }
     }
 
@@ -41,38 +41,133 @@ struct BotAvatarMotion: View {
     let still: Bool
     var minimumCueTop: Double? = nil
     @State private var model = BotAvatarRenderModel()
+    @State private var materialStill: UIImage?
+    @State private var liveID = UUID()
+    @State private var live = false
+    @State private var liveReady = false
+    /// When a material face last looked at the time: a finished turn rests after its celebration.
+    @State private var materialClock = Date.now
+    @Environment(\.displayScale) private var displayScale
+
+    private var look: BotLook { profile.look ?? .fallback }
+    private var texture: BotAvatarTexture { BotAvatarTexture(profile.look) }
 
     var body: some View {
-        let geometry = (profile.look ?? .fallback).displayDefinition
+        let geometry = look.displayDefinition
         let reaction = BotCharacterFrame.resolve(elapsed: still ? .infinity : max(0, model.date.timeIntervalSince(presentation.enteredAt)),
                                                  activity: presentation.activity, still: still)
         Group {
-            if let (asset, frame) = model.drawing(for: geometry) {
+            if let (asset, frame) = model.drawing(for: geometry, depth: texture.depth) {
                 drawing(asset: asset, frame: frame, reaction: reaction)
             }
         }
         .frame(width: size, height: size)
         .onChange(of: presentation, initial: true) { _, updated in model.updatePresentation(updated) }
-        .task(id: BotAvatarPlayback(profile: profile, presentation: presentation, still: still)) {
-            await model.run(profile: profile, initialPresentation: presentation, still: still)
+        // A material face is drawn by the engine's web view; the native frame only places its cues.
+        .task(id: BotAvatarPlayback(profile: profile, presentation: presentation, still: still || texture.isMaterial)) {
+            await model.run(profile: profile, initialPresentation: presentation, still: still || texture.isMaterial)
         }
         .task(id: NativeClock(presentation: presentation, still: still)) {
             await model.runClock(presentation: presentation, still: still)
         }
-        .onDisappear { model.retire() }
+        .task(id: materialRequest) {
+            guard let request = materialRequest else { materialStill = nil; return }
+            let renderer = BotAvatarMaterialRenderer.shared
+            if let cached = renderer.cached(request) { materialStill = cached; return }
+            materialStill = nil
+            let image = await renderer.still(request)
+            // A face whose look changed meanwhile must not show the earlier look's still.
+            guard !Task.isCancelled, request == materialRequest else { return }
+            materialStill = image
+        }
+        .task(id: MaterialClock(presentation: presentation, isMaterial: texture.isMaterial, still: still)) {
+            materialClock = .now
+            guard texture.isMaterial, !still, presentation.activity == .finished else { return }
+            // A millisecond past the celebration, so rounding can't leave the face a hair short of rest.
+            let rest = presentation.enteredAt.addingTimeInterval(BotAvatarActivityStyle.finishedDuration + 0.001)
+            let remaining = rest.timeIntervalSinceNow
+            if remaining > 0 {
+                do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+            }
+            // Never short of the rest time, even if the wall clock moved during the sleep.
+            materialClock = max(.now, rest)
+        }
+        .task(id: wantsLive) {
+            // A task cancelled before it ran still runs: claiming after disappearing would keep the slot.
+            guard !Task.isCancelled else { return }
+            live = wantsLive && BotAvatarLiveMaterialSlots.shared.claim(liveID)
+            if !live { BotAvatarLiveMaterialSlots.shared.release(liveID); liveReady = false }
+        }
+        .onDisappear {
+            model.retire()
+            BotAvatarLiveMaterialSlots.shared.release(liveID)
+            live = false
+            liveReady = false
+        }
+    }
+
+    private var materialState: (state: BotAvatarFrameOptions.State, mood: BotAvatarFrameOptions.Mood) {
+        let elapsed = still ? .infinity : max(0, materialClock.timeIntervalSince(presentation.enteredAt))
+        let state = BotAvatarActivityStyle.state(for: presentation.activity, elapsed: elapsed)
+        return (state, BotAvatarActivityStyle.mood(for: state, profile: profile))
+    }
+
+    /// Lists, thumbnails and the picker show cached stills of fluffy and glass faces.
+    private var materialRequest: BotAvatarMaterialStill? {
+        guard texture.isMaterial, !(live && liveReady) else { return nil }
+        let pose = materialState
+        return BotAvatarMaterialStill(definition: look.displayDefinition, color: look.displayColor, texture: texture,
+                                      state: pose.state, mood: pose.mood, points: size, scale: displayScale)
+    }
+
+    /// Large moving faces play the material live, two at most, never in Low Power Mode.
+    private var wantsLive: Bool {
+        texture.isMaterial && !still && size >= 64 && !ProcessInfo.processInfo.isLowPowerModeEnabled
     }
 
     func drawing(asset: BotAvatarNativeAsset, frame: BotAvatarRenderFrame, reaction: BotCharacterFrame) -> some View {
-        BotAvatarCanvas(asset: asset, frame: frame, color: (profile.look ?? .fallback).displayColor,
-                        eyes: BotAvatarActivityStyle.eyes(profile: profile, activity: presentation.activity))
+        face(asset: asset, frame: frame)
             .overlay {
-                BotAvatarActivityCue(shape: (profile.look ?? .fallback).shape, size: size, activity: presentation.activity,
+                BotAvatarActivityCue(shape: look.shape, size: size, activity: presentation.activity,
                     frame: reaction, minimumCueTop: minimumCueTop,
                     placement: BotAvatarContourPlacement(asset: asset, frame: frame))
             }
-            .scaleEffect(x: reaction.scaleX * reaction.tuck, y: reaction.scaleY * reaction.tuck)
-            .rotationEffect(.degrees(reaction.roll + reaction.turn))
-            .offset(x: size * reaction.shiftX, y: size * reaction.lift)
+    }
+
+    @ViewBuilder private func face(asset: BotAvatarNativeAsset, frame: BotAvatarRenderFrame) -> some View {
+        let color = look.displayColor
+        if texture.isMaterial {
+            ZStack {
+                if !(live && liveReady) {
+                    if let materialStill {
+                        Image(uiImage: materialStill).resizable().interpolation(.high)
+                    } else {
+                        // Until the still arrives, or if the material can't be drawn, the face is flat.
+                        BotAvatarCanvas(asset: asset, frame: frame, color: color)
+                    }
+                }
+                if live {
+                    let pose = materialState
+                    BotAvatarLiveMaterial(definition: look.displayDefinition, color: color, texture: texture,
+                                          state: pose.state, mood: pose.mood, onReady: { if live { liveReady = true } }) {
+                        live = false
+                        liveReady = false
+                        BotAvatarLiveMaterialSlots.shared.release(liveID)
+                    }
+                    .opacity(liveReady ? 1 : 0)
+                }
+            }
+        } else {
+            let finish = BotAvatarFinish(texture: texture, color: color)
+            BotAvatarCanvas(asset: asset, frame: frame, color: finish.body, eyeColor: finish.eyes, outline: finish.outline)
+                .botAvatarFinish(texture, color: color, size: size)
+        }
+    }
+
+    private struct MaterialClock: Equatable {
+        let presentation: BotAvatarPresentation
+        let isMaterial: Bool
+        let still: Bool
     }
 
     private struct NativeClock: Equatable {
@@ -86,6 +181,8 @@ struct BotAvatarPlayback: Equatable {
     let geometry: BotAvatarGeometry
     let fallback: String
     let expression: String?
+    let color: String
+    let texture: BotAvatarTexture
     let staticPresentation: BotAvatarPresentation?
     let still: Bool
 
@@ -94,6 +191,8 @@ struct BotAvatarPlayback: Equatable {
         geometry = (profile.look ?? .fallback).displayDefinition
         fallback = (profile.look ?? .fallback).shape
         expression = profile.look?.mood
+        color = (profile.look ?? .fallback).displayColor
+        texture = BotAvatarTexture(profile.look)
         staticPresentation = still ? presentation : nil
         self.still = still
     }
@@ -135,8 +234,8 @@ struct BotAvatarActivityCue: View {
     private func tool(angle: Double) -> some View {
         let anchor = contourAnchor(.bottomRight)
         let growth = cueSize - size
-        let ordinaryY = size * anchor.y + cueSize * 0.015
-        let y = ordinaryY
+        // Working's eyes glance down toward the work, so the wrench sits a little lower than the contour.
+        let y = size * anchor.y + cueSize * 0.03
         return Image(systemName: "wrench.fill")
             .font(.system(size: cueSize * 0.28, weight: .semibold))
             .foregroundStyle(Color(white: 0.34))
@@ -162,31 +261,6 @@ struct BotAvatarActivityCue: View {
         case .failed:
             let anchor = cueAnchor(.topRight)
             BotActivityCueBubble(symbol: "exclamationmark", size: cueSize)
-                .offset(x: anchor.x, y: anchor.y)
-        case .thinking:
-            let anchor = cueAnchor(.topLeft)
-            Image(systemName: "lightbulb.fill")
-                .foregroundStyle(Color(red: 1, green: 0.86, blue: 0.22))
-                .overlay {
-                    Image(systemName: "lightbulb")
-                        .foregroundStyle(Color(red: 0.70, green: 0.53, blue: 0.10))
-                }
-                .font(.system(size: cueSize * 0.27, weight: .semibold))
-                .rotationEffect(.degrees(-8 + 12 * frame.idea))
-                .scaleEffect(0.92 + 0.12 * frame.idea)
-                .offset(x: anchor.x, y: anchor.y - size * 0.01 * frame.idea)
-        case .waiting:
-            let anchor = cueAnchor(.topRight)
-            BotActivityCueBubble(symbol: "questionmark", size: cueSize)
-                .rotationEffect(.degrees(frame.roll * 0.35))
-                .offset(x: anchor.x, y: anchor.y)
-        case .finished:
-            let anchor = cueAnchor(.bottomLeft)
-            Image(systemName: "sparkles")
-                .font(.system(size: cueSize * 0.28, weight: .semibold))
-                .foregroundStyle(Color.yellow)
-                .opacity(frame.celebration)
-                .scaleEffect(0.8 + 0.2 * frame.celebration)
                 .offset(x: anchor.x, y: anchor.y)
         case .unavailable:
             let anchor = cueAnchor(.topRight)
@@ -300,66 +374,19 @@ struct BotAvatarContourPlacement {
     }
 }
 
+/// The host-drawn cues' own motion: the wrench at work and the drifting zzz.
 struct BotCharacterFrame {
-    var roll = 0.0
-    var scaleX = 1.0
-    var scaleY = 1.0
-    var lift = 0.0
     var toolAngle = 0.0
-    var idea = 0.4
     var sleepPhase = 0.17
-    var celebration = 0.0
-    var turn = 0.0
-    var tuck = 1.0
-    var shiftX = 0.0
 
     static func resolve(elapsed: Double, activity: BotMotionActivity, still: Bool = false) -> Self {
         guard !still else { return Self() }
         var frame = Self()
         switch activity {
-        case .failed:
-            frame = sample(elapsed, [
-                (0, Self()),
-                (0.14, Self(scaleX: 1.11, scaleY: 1.09, lift: -0.012)),
-                (0.22, Self(roll: -5, scaleX: 1.075, scaleY: 1.065, lift: -0.01, shiftX: -0.035)),
-                (0.30, Self(roll: 4, scaleX: 1.06, scaleY: 1.06, shiftX: 0.035)),
-                (0.38, Self(roll: -3, scaleX: 1.045, scaleY: 1.045, shiftX: -0.027)),
-                (0.46, Self(roll: 2, scaleX: 1.03, scaleY: 1.03, shiftX: 0.02)),
-                (0.56, Self(roll: -1, shiftX: -0.012)),
-                (0.75, Self(scaleX: 1.015, scaleY: 0.985)), (1.1, Self())
-            ])
-        case .finished where elapsed < 1.85:
-                frame = sample(elapsed, [
-                    (0, Self()), (0.16, Self(roll: -6, scaleX: 1.075, scaleY: 0.925, lift: 0.025)),
-                    (0.34, Self(roll: -5, scaleX: 0.98, scaleY: 1.02, lift: -0.06, celebration: 0.3, tuck: 0.92)),
-                    (0.47, Self(lift: -0.115, celebration: 0.8, tuck: 0.76)),
-                    (1.02, Self(lift: -0.115, celebration: 1, turn: 360, tuck: 0.76)),
-                    (1.16, Self(lift: -0.045, celebration: 0.8, turn: 360, tuck: 0.92)),
-                    (1.32, Self(scaleX: 1.06, scaleY: 0.94, lift: 0.025, celebration: 0.6, turn: 360)),
-                    (1.5, Self(scaleX: 0.99, scaleY: 1.01, lift: -0.013, celebration: 0.3, turn: 360)),
-                    (1.85, Self(turn: 360))
-                ])
         case .tools: frame.toolAngle = 18 * sin(elapsed * 2 * .pi / 1.9)
-        case .thinking: frame.idea = 0.5 + 0.5 * sin(elapsed * 2 * .pi / 3.4)
         case .unavailable: frame.sleepPhase = elapsed.truncatingRemainder(dividingBy: 3.6) / 3.6
         default: break
         }
         return frame
-    }
-    private static func sample(_ time: Double, _ keys: [(Double, Self)]) -> Self {
-        guard let first = keys.first, let last = keys.last else { return Self() }
-        if time <= first.0 { return first.1 }
-        for index in 1..<keys.count {
-            let (end, b) = keys[index], (start, a) = keys[index - 1]
-            if time <= end {
-                let t = (time - start) / (end - start)
-                let p = t * t * (3 - 2 * t)
-                func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * p }
-                return Self(roll: mix(a.roll,b.roll), scaleX: mix(a.scaleX,b.scaleX), scaleY: mix(a.scaleY,b.scaleY),
-                            lift: mix(a.lift,b.lift), celebration: mix(a.celebration,b.celebration),
-                            turn: mix(a.turn,b.turn), tuck: mix(a.tuck,b.tuck), shiftX: mix(a.shiftX,b.shiftX))
-            }
-        }
-        return last.1
     }
 }

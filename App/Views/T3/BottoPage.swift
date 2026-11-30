@@ -1222,66 +1222,95 @@ struct T3AdvancedView: View {
 struct T3FaceEditor: View {
     let store: AppStore
     let destination: AppStore.AvatarDestination
-    @Environment(\.dismiss) private var dismiss
-    @State private var selection: BotLook?
+    /// The look on screen while it saves; nil shows the saved look.
+    @State private var shown: BotLook?
+    /// A pick made while another saves. Only the latest waits, and only while connected.
+    @State private var waiting: BotLook?
     @State private var saving = false
     @State private var error: String?
+    @State private var connectionRequested = false
 
+    private var saved: BotProfile {
+        store.primaryT3Bot.flatMap { $0.id == destination.profile.id ? $0 : nil } ?? destination.profile
+    }
+    private var look: BotLook { shown ?? saved.look ?? BotLook.fallback }
     private var preview: BotProfile {
-        var bot = destination.profile
-        if let selection { bot.look = selection }
+        var bot = saved
+        bot.look = look
         return bot
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                BotAvatar(profile: preview, size: 110)
+                // The face hides itself from VoiceOver; this element speaks for it.
+                ZStack { BotAvatar(profile: preview, size: 110) }
                     .frame(maxWidth: .infinity)
-                    .accessibilityLabel("Preview of \(preview.name)’s look")
+                    .frame(height: 120)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isImage)
+                    .accessibilityLabel("Preview of \(preview.name)’s look: \(BotLookPicker.summary(of: look))")
+                    .accessibilityIdentifier("botto-look-preview")
+                if connectionRequested, !store.isConnected { ConnectionStatusView(store: store) }
+                if let error { InlineNotice(message: error) { self.error = nil } }
+                BotLookPicker(profileID: preview.id, look: look, choose: choose)
                 if store.isDemo {
                     Button {
-                        var look = preview.look ?? BotLook.fallback
-                        look.shape = "custom"
-                        look.definition = DemoBotService.sampleCharacter
-                        look.origin = "chosen"
-                        selection = look
+                        var sample = look
+                        sample.shape = "custom"
+                        sample.definition = DemoBotService.sampleCharacter
+                        sample.origin = "chosen"
+                        choose(sample)
                     } label: {
-                        Text("Preview sample character").frame(minHeight: 44)
+                        Text("Try the sample character").frame(minHeight: 44)
                     }
-                    .disabled(saving)
                 }
-                BotAvatarPicker(profileID: preview.id, current: destination.profile.look ?? BotLook.fallback,
-                                selection: $selection)
-                if !store.isConnected { ConnectionStatusView(store: store) }
-                if let error { InlineNotice(message: error) }
             }
             .padding(24)
-            .frame(maxWidth: 540)
+            .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
         }
         .background(BottoTheme.paper)
         .navigationTitle("Change look").navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(saving)
         .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button(saving ? "Saving…" : "Use this look", action: save)
-                    .disabled(saving || selection == nil || !destination.isCurrent(in: store) || !store.isConnected)
-                    .accessibilityIdentifier("botto-look-save")
+            ToolbarItem(placement: .status) {
+                if saving { ProgressView().accessibilityLabel("Saving look") }
             }
         }
+        .onChange(of: store.isConnected) { _, connected in if connected { connectionRequested = false } }
     }
 
-    private func save() {
-        guard !saving, destination.isCurrent(in: store), let selection else { return }
-        saving = true
+    /// Every pick and Surprise me saves at once (W20-D2). A failed save puts the saved look back.
+    private func choose(_ next: BotLook) {
         error = nil
+        guard store.isConnected, destination.isCurrent(in: store) else {
+            connectionRequested = true
+            return
+        }
+        shown = next
+        if saving { waiting = next; return }
+        saving = true
         Task {
             defer { saving = false }
-            do {
-                try await store.saveAvatar(selection, to: destination)
-                dismiss()
-            } catch { self.error = error.localizedDescription }
+            var pending: BotLook? = next
+            while let look = pending {
+                pending = nil
+                do {
+                    // Each save compares against the look saved just before it.
+                    guard destination.isCurrent(in: store), let bot = store.primaryT3Bot, bot.id == destination.profile.id,
+                          let current = store.avatarDestination(for: bot) else { throw ConversationServiceError.disconnected }
+                    try await store.saveAvatar(look, to: current)
+                } catch {
+                    self.error = error.localizedDescription
+                    if !store.isConnected { connectionRequested = true }
+                    waiting = nil
+                    shown = nil
+                    return
+                }
+                pending = waiting
+                waiting = nil
+            }
+            shown = nil
         }
     }
 }

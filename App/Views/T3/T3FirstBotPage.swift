@@ -31,18 +31,20 @@ struct T3FirstBotPage: View {
                     .frame(height: 120, alignment: .bottom)
                     .accessibilityHidden(true)
                 Text("Meet your new bot")
-                    .font(.system(.largeTitle, design: .rounded, weight: .heavy))
+                    .bottoFont(.largeTitle)
                     .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, 14)
-                Text("Give it a name and a face. You can change both whenever you like.")
-                    .font(.body).foregroundStyle(.secondary)
+                Text("Give it a name and a look. You can change both whenever you like.")
+                    .bottoFont(.body).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 6)
                 nameField.padding(.top, 22)
-                shapes.padding(.top, 22)
-                colors.padding(.top, 14)
+                // A proposed roll, unsaved until setup finishes (W21-D2).
+                BotLookPicker(profileID: bot.id, look: face, choose: { naming = false; picked = $0 },
+                              identifier: "t3-first-bot")
+                    .padding(.top, 26)
                 if largeText { footer.padding(.top, 22) }
             }
             .frame(maxWidth: 480)
@@ -79,7 +81,7 @@ struct T3FirstBotPage: View {
     private var nameField: some View {
         VStack(spacing: 8) {
             TextField("Name", text: $name, prompt: Text(bot.name))
-                .font(.system(.title2, design: .rounded, weight: .bold))
+                .bottoFont(.title2)
                 .multilineTextAlignment(.center)
                 .textContentType(.nickname)
                 .textInputAutocapitalization(.words)
@@ -90,60 +92,9 @@ struct T3FirstBotPage: View {
                 .accessibilityLabel("Your bot’s name")
                 .accessibilityIdentifier("t3-first-bot-name")
             Text("Its main space gets this name too.")
-                .font(.footnote).foregroundStyle(.secondary)
+                .bottoFont(.footnote).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
-    }
-
-    private var shapes: some View {
-        LazyVGrid(columns: columns(4), spacing: 8) {
-            ForEach(BotLook.catalog, id: \.id) { shape in
-                let selected = face.shape == shape.id
-                Button {
-                    naming = false
-                    if !selected { BottoHaptics.shared.play(.avatarSelection) }
-                    picked = face.choosing(shape: shape)
-                } label: {
-                    BotAvatar(profile: preview(face.choosing(shape: shape)), size: 46, motion: .still)
-                        .padding(8)
-                        .background(selected ? BottoTheme.selection : .clear, in: RoundedRectangle(cornerRadius: 16))
-                        .contentShape(RoundedRectangle(cornerRadius: 16))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(shape.name) face")
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityIdentifier("t3-first-bot-shape-\(shape.id)")
-            }
-        }
-    }
-
-    private var colors: some View {
-        let current = face.displayColor
-        return LazyVGrid(columns: columns(6), spacing: 2) {
-            ForEach(BotLook.palette, id: \.id) { preset in
-                let selected = current == preset.hex
-                Button {
-                    naming = false
-                    if !selected { BottoHaptics.shared.play(.selection) }
-                    picked = face.choosing(color: preset.hex)
-                } label: {
-                    Circle().fill(Color.botBody(preset.hex))
-                        .frame(width: 28, height: 28)
-                        .overlay { if selected { Circle().stroke(BottoTheme.ink, lineWidth: 2).padding(-4) } }
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(preset.name)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityIdentifier("t3-first-bot-color-\(preset.id)")
-            }
-        }
-    }
-
-    /// Four shapes or six colors to a row, so neither leaves a stray one behind.
-    private func columns(_ count: Int) -> [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 4), count: count)
     }
 
     private var footer: some View {

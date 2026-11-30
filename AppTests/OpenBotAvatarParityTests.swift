@@ -7,29 +7,36 @@ import BottoCore
 
 @Suite(.serialized) @MainActor
 struct OpenBotAvatarParityTests {
-    @Test func nativeCanvasSkipsUnsupportedRibbons() async throws {
+    @Test func nativeCanvasDrawsRibbonsInTheBodysColours() async throws {
         let geometry = try #require(try fixtures().cases.first?.definition)
         let asset = try await BotAvatarEngine.shared.prepare(geometry)
-        let frame = try await BotAvatarEngine.shared.frame(geometry, options: .init(time: 1.2, state: .done, mood: .happy, stateAge: 0.7))
-        let data = try JSONEncoder().encode(frame)
+        func frame(_ color: String) async throws -> BotAvatarRenderFrame {
+            try await BotAvatarEngine.shared.frame(geometry, options: .init(time: 1.2, state: .done, mood: .happy,
+                                                                             stateAge: 0.7, color: color))
+        }
+        let blue = try await frame("#1f7cf2"), red = try await frame("#f2384b")
+        func stops(_ frame: BotAvatarRenderFrame) -> [[String]] {
+            frame.shapes.compactMap { if case .ribbon(_, _, let ribbon) = $0 { ribbon.gradient.stops } else { nil } }
+        }
+        #expect(!stops(blue).isEmpty)
+        #expect(stops(blue) != stops(red), "Ribbons follow the body colour the host passes")
+        let data = try JSONEncoder().encode(blue)
         var object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let shapes = try #require(object["shapes"] as? [[String: Any]])
-        let withoutRibbons = shapes.filter { $0["kind"] as? String != "ribbon" }
-        #expect(withoutRibbons.count < shapes.count)
-        object["shapes"] = withoutRibbons
+        object["shapes"] = shapes.filter { $0["kind"] as? String != "ribbon" }
         let filtered = try JSONDecoder().decode(BotAvatarRenderFrame.self, from: JSONSerialization.data(withJSONObject: object))
         func pixels(_ frame: BotAvatarRenderFrame) throws -> Raster {
             let renderer = ImageRenderer(content: BotAvatarCanvas(asset: BotAvatarNativeAsset(asset), frame: frame,
-                color: "#b0c8e0").frame(width: 256, height: 256).background(.white))
+                color: "#1f7cf2").frame(width: 256, height: 256).background(.white))
             renderer.scale = 1
             return try Raster(try #require(renderer.uiImage))
         }
-        #expect(try pixels(frame).bytes == pixels(filtered).bytes)
+        #expect(try pixels(blue).bytes != pixels(filtered).bytes)
     }
 
     @Test func nativeCanvasMatchesIndependentCanonicalSVGs() async throws {
         let fixtures = try fixtures()
-        #expect(fixtures.cases.count == 31)
+        #expect(fixtures.cases.count == 39)
         let reference = try SVGReferenceRasterizer(scene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         defer { reference.close() }
         for fixture in fixtures.cases {
@@ -43,11 +50,18 @@ struct OpenBotAvatarParityTests {
             let actual = try #require(renderer.uiImage)
             let nativePixels = try Raster(actual), referencePixels = try Raster(expected)
             let difference = nativePixels.difference(from: referencePixels)
-            if difference.misplacedPixels > 0 || difference.interiorColorErrors > 0 {
+            // Ribbon gradients fall between the three paint labels, so they are compared by colour instead.
+            let ribbons = fixture.svg.contains("<linearGradient")
+            let colorErrors = nativePixels.colorErrors(from: referencePixels)
+            if (!ribbons && difference.misplacedPixels > 0) || difference.interiorColorErrors > 0 || (ribbons && colorErrors > 0) {
                 if let data = actual.pngData() { Attachment.record(data, named: fixture.name + "-native.png") }
                 if let data = expected.pngData() { Attachment.record(data, named: fixture.name + "-reference.png") }
             }
-            #expect(difference.misplacedPixels == 0, "\(fixture.name): \(difference.misplacedPixels) pixels differ beyond the one-pixel edge allowance")
+            if ribbons {
+                #expect(colorErrors == 0, "\(fixture.name): \(colorErrors) pixels differ by more than 16 channel levels")
+            } else {
+                #expect(difference.misplacedPixels == 0, "\(fixture.name): \(difference.misplacedPixels) pixels differ beyond the one-pixel edge allowance")
+            }
             #expect(difference.interiorColorErrors == 0, "\(fixture.name): \(difference.interiorColorErrors) solid interior pixels differ by more than 8 channel levels")
         }
     }
@@ -137,6 +151,12 @@ struct OpenBotAvatarParityTests {
         // A symmetric neighborhood check allows a one-pixel edge shift, never a missing hole or eye.
         private func label(_ x: Int, _ y: Int) -> Int {
             labels[y * Self.size + x]
+        }
+        /// Pixels whose colour differs by more than `tolerance` in any channel.
+        func colorErrors(from other: Raster, tolerance: Int = 16) -> Int {
+            stride(from: 0, to: bytes.count, by: 4).filter { offset in
+                (0..<3).contains { abs(Int(bytes[offset + $0]) - Int(other.bytes[offset + $0])) > tolerance }
+            }.count
         }
         func difference(from other: Raster) -> (misplacedPixels: Int, interiorColorErrors: Int) {
             let size = Self.size

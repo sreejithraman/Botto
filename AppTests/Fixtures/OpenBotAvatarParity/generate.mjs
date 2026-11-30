@@ -17,5 +17,19 @@ for (const definition of [...official, cat]) {
   cases.push({ name: definition.id + '-turned-happy', definition,
     options: { time: 1.2, depth: 10, motion: 'happy', mood: 'happy', reducedMotion: true, view: { yaw: 1.1, pitch: 0.17 } } });
 }
+// 0.5.2 elements the native painter draws: state marks in place of the body (thinking's dots,
+// blocked's "!"), filled path eyes (waiting's slits), and ribbons whose colours follow the body.
+const states = [
+  ['thinking', { state: 'thinking' }],
+  ['blocked', { state: 'blocked' }],
+  ['waiting', { state: 'waiting' }],
+  ['done-ribbons', { state: 'done', mood: 'happy', stateAge: 1, reducedMotion: false }],
+];
+for (const definition of [presets.find(d => d.id === 'bot'), cat]) {
+  for (const [name, state] of states) {
+    cases.push({ name: `${definition === cat ? 'custom-cat' : definition.id}-${name}`, definition,
+      options: { time: 1.2, depth: 6, motion: 'idle', reducedMotion: true, color, ...state } });
+  }
+}
 for (const item of cases) item.svg = renderAvatarSvg(item.definition, { ...item.options, color, eyeColor, size: 256 });
 writeFileSync('AppTests/Fixtures/OpenBotAvatarParity/OpenBotAvatarParity.json', JSON.stringify({ source, color, eyeColor, cases }) + '\n');

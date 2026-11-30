@@ -16,7 +16,7 @@ until its assertions run on the recorded target and revision. The
 | Conversation | [Send, draft, and read](features/chat.md) | `chat.send`, `chat.drafts`, `chat.history`, `chat.reading-position` |
 | Requests | [Answer and stop work](features/requests.md) | `requests.approval`, `requests.question`, `requests.recovery`, `requests.stop` |
 | Bot | [Set up and inspect the companion](features/bots.md) | `bots.create`, `bots.interruption`, `bots.profile` |
-| Avatars | [Choose a face and observe motion](features/avatars.md) | `avatars.edit`, `avatars.identity`, `avatars.motion`, `avatars.containment` |
+| Avatars | [Choose a look and observe motion](features/avatars.md) | `avatars.edit`, `avatars.setup`, `avatars.identity`, `avatars.textures`, `avatars.greeting`, `avatars.motion`, `avatars.containment` |
 | Uploads | [Attach files and photos](features/uploads.md) | `uploads.file`, `uploads.photo`, `uploads.paste`, `uploads.sent`, `uploads.budget`, `uploads.retirement` |
 | Rich replies | [Read interactive replies and diagrams](features/rich.md) | `rich.read`, `rich.source-expand`, `rich.zoom`, `rich.boundaries`, `rich.scroll-lifetime`, `rich.cache` |
 | Artifacts | [Preview, save, and share files](features/artifacts.md) | `artifacts.preview`, `artifacts.save`, `artifacts.share`, `artifacts.recovery`, `artifacts.retirement` |

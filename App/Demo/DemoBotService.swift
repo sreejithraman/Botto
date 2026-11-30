@@ -7,7 +7,7 @@ import BottoCore
     var onEvent: ((BotServiceEvent) -> Void)?
     private var bot = BotProfile(id: "milo", name: "Milo",
         description: "Turns loose ends into a clear next step.",
-        look: BotLook(shape: "bot", definition: BotLook.signature.definition, color: "#f97316", origin: "chosen"))
+        look: BotLook(shape: "bot", definition: BotLook.signature.definition, color: "#ff6a1a", origin: "chosen"))
     private let mainID = "milo"
     private var soul = "I turn loose ends into a clear next step."
     private var memory = "This workspace contains sample projects."

@@ -156,7 +156,9 @@ struct BotAvatarLayoutTests {
                 let canvas = size * 2
                 let body = try render(BotAvatarBody(shape: shape).fill(.black)
                     .frame(width: size, height: size), size: canvas, scale: scale)
-                let reference = try render(BotAvatarMark(profile: profile, size: size), size: canvas, scale: scale)
+                // Using a tool is working plus the wrench, so only the wrench differs from working.
+                let reference = try render(BotAvatarMotion(profile: profile, size: size,
+                    presentation: .init(activity: .working, enteredAt: .distantPast), still: true), size: canvas, scale: scale)
                 let actual = try render(BotAvatarMotion(profile: profile, size: size,
                     presentation: .init(activity: .tools, enteredAt: .distantPast), still: true), size: canvas, scale: scale)
                 var overlap = 0
@@ -190,11 +192,10 @@ struct BotAvatarLayoutTests {
                     let options = BotAvatarActivityStyle.options(profile: profile, presentation: presentation,
                         at: .now, still: true)
                     let frame = try await BotAvatarEngine.shared.frame(entry.definition, options: options)
-                    let eyes = BotAvatarActivityStyle.eyes(profile: profile, activity: activity)
                     let reaction = BotCharacterFrame.resolve(elapsed: .infinity, activity: activity, still: true)
                     for size: CGFloat in [30, 96] {
                         let reference = try render(BotAvatarCanvas(asset: asset, frame: frame,
-                            color: look.displayColor, eyes: eyes), size: size)
+                            color: look.displayColor), size: size)
                         let motion = BotAvatarMotion(profile: profile, size: size, presentation: presentation, still: true)
                         let actual = try render(motion.drawing(asset: asset, frame: frame, reaction: reaction), size: size)
                         var covered = 0

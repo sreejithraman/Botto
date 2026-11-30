@@ -2,7 +2,7 @@
 
 The Debug/Internal playground uses the same pinned Open Bot Avatar engine and
 native Canvas painter as production. Its local activity controls live in
-`App/Demo/BotMotionPrototype.swift`. Preset families and generated characters
+`App/Demo/BotMotionPrototype.swift`. Catalog shapes and custom characters
 share one renderer; the earlier comparison styles are removed.
 
 ## Open it
@@ -24,20 +24,26 @@ storage and an injected DemoBotService; it never changes the connected workspace
 Tap an activity card or use the Activity menu. Replay restarts local samples.
 Thinking, Working, Using tool and Replying keep one work clock when switching
 phases. The size slider compares 30–96pt faces; the gallery also shows native
-56pt inbox rows, a 30pt header and all ten shape families.
+56pt inbox rows, a 30pt header and every catalog shape.
 
-| Activity | Performance |
-| --- | --- |
-| Idle | Canonical Idle mood with independent profile time offsets. |
-| Thinking | Canonical Thinking with a lightbulb cue. |
-| Working | Canonical Thinking. |
-| Using tool | Canonical Thinking with a contour-attached wrench. |
-| Error | One expansion and shake, then an exclamation cue. |
-| Needs you | Canonical Thinking with a question cue. |
-| Replying | Canonical Thinking. |
-| Finished | Brief Happy mood, one tucked somersault, then the saved mood. |
-| Unavailable | Closed canonical eyes with rising z marks. |
-| Offline | Closed canonical eyes with a static no-signal cue. |
+Each activity selects one of `open-bot-avatar` 0.5.2's states, as
+`BotAvatarActivityStyle` maps them ([ADR 0017](adr/0017-botto-looks.md)).
+
+| Activity | Engine state | Host cue |
+| --- | --- | --- |
+| Idle | `idle`, in the look's resting mood | — |
+| Thinking | `thinking`: the body gives way to three hopping dots | — |
+| Working | `working`: ribbons sweep round now and then | — |
+| Using tool | `working` | A contour-attached wrench |
+| Replying | `replying`: working's bob without ribbons, happy | — |
+| Needs you | `asking`: the body gives way to a tilting "?" | — |
+| Finished | `done` and happy for 3.87 s, then `idle` | — |
+| Error | `blocked`: the body gives way to a "!" | The error mark |
+| Unavailable | `sleeping`: eyes shut, slow breath | Rising z marks |
+| Offline | `sleeping` | The no-signal symbol |
+
+`asking`, `sleeping` and `replying` are Botto's own states on the engine's
+experimental custom-state API, each with a stable fallback.
 
 Preview Reduce Motion and inactive scenes stop frame loops while preserving
 static semantic cues. Picker previews stay still. Attachment
@@ -61,7 +67,7 @@ as successful execution. Reactions carry original time/identity across ordinary
 refreshes, and view recreation does not restart them. See [avatar ownership and
 live signal limits](avatars.md#refresh-and-motion).
 
-The completion reaction lasts 1.85 seconds and never repeats from an idle
+The completion reaction lasts 3.87 seconds and never repeats from an idle
 snapshot. Each visible instance requests at most one frame at a time, normally
 up to 30Hz. Offscreen, inactive and reduced-motion instances have no repeating
 frame loop. Cold preparation runs off-main with canonical resting previews;
@@ -70,13 +76,14 @@ require separate measurement.
 
 ## Verification
 
-`BotFaceMotionTests` cover narrow reaction timing, reduced-motion policy and
-stored-expression mood mapping. `BotAvatarLayoutTests` cover palette, fitted
+`BotFaceMotionTests` cover the activity-to-state mapping, reaction timing,
+reduced-motion policy and stored mood. `BotAvatarLayoutTests` cover palette, fitted
 bounds and cues. `CustomAvatarLayoutTests` prepare actual
-canonical assets and paint fixed frames for all ten families and official custom
+canonical assets and paint fixed frames for every catalog shape and official custom
 examples, including arcs, side views, Happy eyes and containment.
 `OpenBotAvatarEngineTests` compare the Swift bridge with independently generated
-Node reference frames. Test coverage is not a claim that these checks passed
+Node reference frames. `OpenBotAvatarParityTests` compare the native painter with
+the engine's own SVG, including state marks, filled eyes and ribbons. Test coverage is not a claim that these checks passed
 for the current snapshot.
 
 `BotAvatarPresentationTests` and BottoCore's `ConversationActivityTests` retain
