@@ -137,7 +137,14 @@ test.describe("on a fresh install", () => {
 
   test("lands Home, opening no Space on the way, when it began at a Space's address", async ({ app, page }) => {
     await ready(page);
-    await page.evaluate(() => window.location.replace("#/space/space-elsewhere"));
+    // An address with somewhere to go back and forward to.
+    await page.evaluate(() => {
+      window.location.hash = "#/space/space-elsewhere";
+      window.location.hash = "#/space/space-further";
+    });
+    await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("#/space/space-further");
+    await page.evaluate(() => window.history.back());
+    await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("#/space/space-elsewhere");
     await expect(meet(page)).toBeVisible();
     await nameField(page).focus();
     await expect(page).toHaveTitle("Botto");
