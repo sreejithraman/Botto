@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import BottoCore
@@ -7,6 +8,12 @@ struct BotLookTests {
         let url = Bundle.module.url(forResource: "look-v2-fixtures", withExtension: "json", subdirectory: "Fixtures")!
         return try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: url))
     }
+    @Test func catalogMatchesTheSharedFixtureDigest() throws {
+        let bytes = try Data(contentsOf: BotLook.catalogURL)
+        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        #expect(digest == (try fixtures()["catalogSha256"].text))
+    }
+
     @Test func sharedMigrationCases() async throws {
         for row in try fixtures()["migrate"].list! {
             let avatar = try row["avatar"].fields.map { _ in try JSONDecoder().decode(BotAppearance.self, from: JSONEncoder().encode(row["avatar"])) }

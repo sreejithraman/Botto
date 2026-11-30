@@ -18,7 +18,7 @@ nonisolated public struct BotLook: Codable, Equatable, Sendable {
             fields["definition"] = newValue.flatMap { try? JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode($0)) }
         }
     }
-    public var isSaved: Bool { v >= 2 && fields["shape"]?.text != nil }
+    public var isSaved: Bool { v >= 2 && !shape.isEmpty }
 
     public init(v: Int = 2, shape: String, definition: BotAvatarGeometry? = nil, color: String? = nil,
                 texture: String? = "flat", mood: String? = "neutral", origin: String? = nil) {
@@ -64,10 +64,8 @@ nonisolated public struct BotLook: Codable, Equatable, Sendable {
         struct RandomWeights: Decodable, Sendable { let textureWeights: [String: Int] }
         struct Legacy: Decodable, Sendable { let shapes: [String: String] }
     }
-    private static let data: Catalog = {
-        let url = Bundle.module.url(forResource: "BottoAvatarCatalog", withExtension: "json")!
-        return try! JSONDecoder().decode(Catalog.self, from: Data(contentsOf: url))
-    }()
+    static let catalogURL = Bundle.module.url(forResource: "BottoAvatarCatalog", withExtension: "json")!
+    private static let data = try! JSONDecoder().decode(Catalog.self, from: Data(contentsOf: catalogURL))
     public static var catalog: [CatalogEntry] { data.looks }
     public static var palette: [Swatch] { data.palette }
     private static let entriesByID = Dictionary(uniqueKeysWithValues: data.looks.map { ($0.id, $0) })

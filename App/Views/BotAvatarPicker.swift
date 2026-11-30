@@ -44,7 +44,7 @@ struct BotAvatarPicker: View {
                 Text("Color").font(.subheadline.weight(.semibold))
                 LazyVGrid(columns: columns, spacing: 12) {
                     ForEach(BotLook.palette, id: \.id) { color in
-                        let selected = look.color == color.hex
+                        let selected = look.displayColor == color.hex
                         Button {
                             selection = look.choosing(color: color.hex)
                             if !selected { BottoHaptics.shared.play(.selection) }

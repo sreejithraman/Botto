@@ -293,7 +293,7 @@ private struct MacLookEditor: View {
                 Text("Color").font(.body.weight(.semibold))
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 30), spacing: 10)], spacing: 10) {
                     ForEach(BotLook.palette, id: \.id) { preset in
-                        let selected = look.color == preset.hex
+                        let selected = look.displayColor == preset.hex
                         Button { choose(look.choosing(color: preset.hex)) } label: {
                             Circle()
                                 .fill(Color(hex: preset.hex))

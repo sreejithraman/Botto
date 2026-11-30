@@ -201,6 +201,45 @@ import Testing
         #expect(saved.appearance?.color == "#123456")
     }
 
+    @Test func readOnlyWorkspaceLeavesAnUnsavedLookOnTheSignatureFallback() async throws {
+        let host = T3ServiceHost(existing: true)
+        let before = try #require(await host.state.files["bot.json"])
+        await host.refuse("bot.json")
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        let bot = try #require(try await service.bots().first)
+        #expect(bot.look == nil)
+        #expect((bot.look ?? .fallback).displayDefinition == BotLook.signature.definition)
+        #expect(await host.state.files["bot.json"] == before)
+    }
+
+    @Test func aCustomLookAcceptsValidNoncanonicalInputAndRejectsAnEmptyShape() async throws {
+        let raw = BotLook.signature.definition.json.replacingOccurrences(of: "M", with: "M ")
+        let geometry = try BotAvatarGeometry(json: raw)
+        let host = T3ServiceHost(existing: true)
+        let original = BotLook(shape: "custom", definition: geometry, color: "#ABCDEF", texture: nil, origin: "chosen")
+        let manifest = T3BotManifest(displayName: "Existing Bot", look: original, mainThreadID: "existing-general")
+        try await host.write("bot.json", T3BotBootstrap.manifestJSON(manifest))
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        let bot = try #require(try await service.bots().first)
+
+        var empty = original
+        empty.shape = ""
+        #expect(!empty.isSaved)
+        await #expect(throws: ConversationServiceError.invalidAvatar) { try await service.setLook(empty, for: bot) }
+
+        let saved = try await service.setLook(original, for: bot)
+        let expected = try await BotAvatarEngine.shared.validate(geometry)
+        #expect(geometry != expected)
+        #expect(saved.look?.definition == expected)
+        #expect(saved.appearance?.rawShape == expected.recipe)
+        #expect(saved.look?.color == "#abcdef")
+        #expect(saved.look?.texture == "flat")
+    }
+
     enum ConnectionLoss: Sendable { case socket, shell, thread }
 
     @Test func refusesReplacementForASavedProject() async throws {

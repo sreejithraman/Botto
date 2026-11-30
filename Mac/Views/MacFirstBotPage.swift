@@ -106,7 +106,7 @@ struct MacFirstBotPage: View {
     }
 
     private var colors: some View {
-        let current = look.color
+        let current = look.displayColor
         return HStack(spacing: 11) {
             ForEach(BotLook.palette, id: \.id) { preset in
                 let selected = current == preset.hex
