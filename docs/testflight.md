@@ -10,7 +10,7 @@ push their PR and merge it after the fast checks pass. Fork PRs never receive
 Apple secrets or upload builds.
 It does not submit an App Store release or invite external testers.
 
-Each revision's checks run independently, so a delayed older run cannot cancel
+Checks for pushes to `main` run independently, so an older run cannot cancel
 a newer check. Publishing skips superseded sources and ships the latest tested
 main with notes covering all changes since the last confirmed beta. An upload
 already in progress finishes; the next delivery rechecks its source and baseline
