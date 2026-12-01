@@ -541,8 +541,21 @@ struct SpaceIconPicker: View {
     }
 
     private func colors(selected: SpaceTileColor?, current: SpaceIcon?) -> some View {
-        HStack(spacing: 8) {
-            ForEach(SpaceTileColor.allCases) { tile in
+        let tiles = SpaceTileColor.allCases[...]
+        return ViewThatFits(in: .horizontal) {
+            colorRow(tiles, selected: selected, current: current)
+            VStack(alignment: .leading, spacing: 0) {
+                colorRow(tiles.prefix(4), selected: selected, current: current)
+                colorRow(tiles.dropFirst(4), selected: selected, current: current)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Tile colour")
+    }
+
+    private func colorRow(_ tiles: ArraySlice<SpaceTileColor>, selected: SpaceTileColor?, current: SpaceIcon?) -> some View {
+        HStack(spacing: 0) {
+            ForEach(tiles) { tile in
                 let isSelected = tile == selected
                 Button {
                     // A saved icon takes the colour now, and shows it only once saved; a first letter keeps it
@@ -561,7 +574,7 @@ struct SpaceIconPicker: View {
                                 RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(tile.color, lineWidth: 2)
                             }
                         }
-                        .frame(minWidth: 36, minHeight: 44)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -571,8 +584,7 @@ struct SpaceIconPicker: View {
                 .accessibilityIdentifier("space-icon-color-\(tile.rawValue)")
             }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Tile colour")
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     /// The saved glyph is matched by its drawing, so a host that rewrites the SVG text still shows it picked.
