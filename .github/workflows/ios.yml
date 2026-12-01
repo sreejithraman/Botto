@@ -111,7 +111,7 @@ jobs:
   desktop:
     # A native-only diagnostic run skips the desktop app.
     if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && inputs.native_test == ''
-    runs-on: macos-latest
+    runs-on: xcode-27
     # Hosted fake Playwright alone can take 17 minutes before packaging and artifact upload.
     timeout-minutes: 30
     defaults:
@@ -172,7 +172,7 @@ jobs:
   desktop-engine:
     # Keep this out of verify until three main pushes pass on the hosted runner.
     if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && inputs.native_test == ''
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 20
     env:
       BOTTO_TEST_ENGINE_LOGS: ${{ github.workspace }}/.artifacts/desktop-engine-logs
