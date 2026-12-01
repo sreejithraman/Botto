@@ -179,7 +179,7 @@ struct T3Workspace: View {
 
     private func unpin(_ channel: T3ChannelSummary) {
         Task {
-            do { try await store.setT3ChannelPinned(threadID: channel.id, pinned: false) }
+            do { try await store.applyPinDrop(.unpin, to: channel.id) }
             catch { openingError = error.localizedDescription }
         }
     }

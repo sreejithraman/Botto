@@ -36,15 +36,29 @@ enum T3PinDrop: Equatable {
         return place(id, at: index + offset, among: pins)
     }
 
-    /// The gap a drop at `y` fills: past every other pin whose middle sits above it.
-    static func slot(at y: CGFloat, among frames: [CGRect]) -> Int {
-        frames.filter { $0.midY < y }.count
+    /// The gap a drop at `y` fills, given the other pins' frames in order. A lazy list measures only the rows it
+    /// shows, so an unmeasured pin (nil) sits beyond the shown ones: the gap is before the first shown pin whose
+    /// middle is below `y`, else just after the last shown one.
+    static func slot(at y: CGFloat, among frames: [CGRect?]) -> Int {
+        if let below = frames.firstIndex(where: { $0.map { y < $0.midY } ?? false }) { return below }
+        return frames.lastIndex { $0 != nil }.map { $0 + 1 } ?? frames.count
+    }
+
+    /// The pin order once this drop lands, Main aside.
+    func applied(to pins: [String], moving id: String) -> [String] {
+        var order = pins.filter { $0 != id }
+        switch self {
+        case .unpin: return order
+        case .pin(let before), .move(let before):
+            order.insert(id, at: before.flatMap { order.firstIndex(of: $0) } ?? order.endIndex)
+            return order
+        }
     }
 }
 
 /// The one Space a person is dragging, and where it would land. Botto has a single window, so one drag at a time.
 @MainActor @Observable final class T3SpaceDrag {
-    enum Source { case rail, sidebar }
+    enum Source { case rail, sidebar, home }
     enum Place: Equatable { case rail, pinned, spaces, outside }
     struct Target: Equatable {
         let place: Place
@@ -140,18 +154,57 @@ struct T3DropLine: View {
 
 extension AppStore {
     /// Writes a drop to the host: pins and moves go into T3's shared pin order, so other clients see them.
+    /// Writes take turns, each waiting until the order it wrote comes back, so the next one plans from it.
     func applyPinDrop(_ drop: T3PinDrop, to id: String) async throws {
-        switch drop {
-        case .pin(let before): try await pinT3Channel(threadID: id, before: before)
-        case .move(let before): try await moveT3PinnedChannel(threadID: id, before: before)
-        case .unpin: try await setT3ChannelPinned(threadID: id, pinned: false)
+        try await T3PinWrites.shared.run { [self] in
+            // Read the Space again as it lands: another client may have archived, pinned or unpinned it meanwhile.
+            var pins: [String] { T3ChatShelf.spaces(t3Channels).pinned.map(\.id) }
+            guard let space = t3Channels.first(where: { $0.id == id }), !space.isMain, !space.isArchived else { return }
+            // A neighbour unpinned meanwhile leaves the end of the order.
+            let before: (String?) -> String? = { $0.flatMap { pins.contains($0) ? $0 : nil } }
+            let write: T3PinDrop
+            switch drop {
+            case .pin(let next) where !space.isPinned: write = .pin(before: before(next))
+            case .move(let next) where space.isPinned: write = .move(before: before(next))
+            case .unpin where space.isPinned: write = .unpin
+            default: return
+            }
+            let expected = write.applied(to: pins, moving: id)
+            switch write {
+            case .pin(let next): try await pinT3Channel(threadID: id, before: next)
+            case .move(let next): try await moveT3PinnedChannel(threadID: id, before: next)
+            case .unpin: try await setT3ChannelPinned(threadID: id, pinned: false)
+            }
+            // The host answers before its order comes back; wait for it, briefly.
+            for _ in 0..<40 {
+                guard pins != expected else { break }
+                try await Task.sleep(for: .milliseconds(50))
+            }
         }
+    }
+}
+
+/// Pin writes, one at a time across the app.
+@MainActor final class T3PinWrites {
+    static let shared = T3PinWrites()
+    private var tail: Task<Void, Never>?
+
+    func run(_ write: @escaping @MainActor () async throws -> Void) async throws {
+        let previous = tail
+        let current = Task { @MainActor in
+            await previous?.value
+            try await write()
+        }
+        tail = Task { _ = await current.result }
+        try await current.value
     }
 }
 
 /// Where droppable rows sit, in the view that takes the drop. Kept outside state: only a drag reads them.
 @MainActor final class T3SpaceDropFrames {
     nonisolated static var space: NamedCoordinateSpace { .named("t3-space-drop") }
+    /// Where the Archived group starts; a drop there is no unpin.
+    static let archived = "#archived"
     var rows: [String: CGRect] = [:]
 
     func frame(_ id: String) -> CGRect? {

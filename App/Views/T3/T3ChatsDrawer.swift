@@ -266,6 +266,10 @@ struct T3ChatsDrawer: View {
                 .listRowSeparator(.hidden).listRowBackground(Color.clear)
                 .accessibilityValue(showsArchived ? "Shown" : "Hidden")
                 .accessibilityIdentifier("t3-archived-toggle")
+                .onGeometryChange(for: CGRect.self) { style == .sidebar ? $0.frame(in: T3SpaceDropFrames.space) : .null } action: {
+                    dropFrames.rows[T3SpaceDropFrames.archived] = $0
+                }
+                .onDisappear { dropFrames.rows[T3SpaceDropFrames.archived] = nil }
                 if showsArchived { ForEach(archived) { row($0) } }
             }
         }
@@ -366,6 +370,8 @@ struct T3ChatsDrawer: View {
         .onGeometryChange(for: CGRect.self) { style == .sidebar && tracked ? $0.frame(in: T3SpaceDropFrames.space) : .null } action: {
             dropFrames.rows[channel.id] = $0
         }
+        // A lazy list unloads rows it scrolls away; their last places would mislead a drop.
+        .onDisappear { dropFrames.rows[channel.id] = nil }
         .modifier(SidebarDrag(enabled: style == .sidebar && !isMain && !channel.isArchived && query.isEmpty,
                               channel: channel, drag: drag))
         .accessibilityActions {
@@ -480,7 +486,7 @@ struct T3ChatsDrawer: View {
     }
 
     private func togglePin(_ channel: T3ChannelSummary) {
-        change(channel) { try await store.setT3ChannelPinned(threadID: channel.id, pinned: !channel.isPinned) }
+        change(channel) { try await store.applyPinDrop(channel.isPinned ? .unpin : .pin(before: nil), to: channel.id) }
     }
 
     private func apply(_ drop: T3PinDrop, to id: String) {
@@ -499,8 +505,10 @@ struct T3ChatsDrawer: View {
         let others = shelf.pinned.map(\.id).filter { $0 != id }
         let pinned = ((shelf.main.map { [$0.id] } ?? []) + shelf.pinned.map(\.id)).compactMap { dropFrames.frame($0) }
         if let bottom = pinned.map(\.maxY).max(), point.y <= bottom + 12 {
-            return .init(place: .pinned, slot: T3PinDrop.slot(at: point.y, among: others.compactMap { dropFrames.frame($0) }))
+            return .init(place: .pinned, slot: T3PinDrop.slot(at: point.y, among: others.map { dropFrames.frame($0) }))
         }
+        // Spaces ends where Archived begins.
+        if let archived = dropFrames.frame(T3SpaceDropFrames.archived), point.y >= archived.minY - 4 { return nil }
         return dragged.isPinned ? .init(place: .spaces) : nil
     }
 
@@ -514,21 +522,26 @@ struct T3ChatsDrawer: View {
     @ViewBuilder private var dropMarks: some View {
         if let target = drag.target, let id = drag.id {
             let shelf = T3ChatShelf.spaces(store.t3Channels)
-            let others = shelf.pinned.map(\.id).filter { $0 != id }.compactMap { dropFrames.frame($0) }
+            let others = shelf.pinned.map(\.id).filter { $0 != id }.map { dropFrames.frame($0) }
             let lead = shelf.main.flatMap { dropFrames.frame($0.id) }
+            // The line sits above the pin after the gap, or under the shown row before it.
+            let after = others.indices.contains(target.slot) ? others[target.slot] : nil
+            let before = target.slot > 0 ? others[min(target.slot, others.count) - 1] : lead
+            let last = others.last { $0 != nil } ?? lead
             switch target.place {
             case .pinned:
-                if let y = target.slot < others.count ? others[target.slot].minY - 1 : (others.last ?? lead)?.maxY.advanced(by: 1) {
+                if let y = after.map({ $0.minY - 1 }) ?? before.map({ $0.maxY + 1 }) {
                     T3DropLine().padding(.horizontal, 20).offset(y: y - 1.5)
                 }
             case .spaces:
-                let top = ((others.last ?? lead)?.maxY ?? 0) + 8
+                let top = (last?.maxY ?? 0) + 8
                 GeometryReader { geometry in
+                    let bottom = dropFrames.frame(T3SpaceDropFrames.archived).map { $0.minY - 4 } ?? geometry.size.height - 8
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .fill(BottoTheme.selection.opacity(0.5))
                         .strokeBorder(BottoTheme.action.opacity(0.6), lineWidth: 1.5)
                         .padding(.horizontal, 8)
-                        .frame(height: max(0, geometry.size.height - top - 8))
+                        .frame(height: max(0, bottom - top))
                         .offset(y: top)
                 }
                 .allowsHitTesting(false).accessibilityHidden(true)

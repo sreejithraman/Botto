@@ -147,6 +147,8 @@ struct T3FreshPage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(BottoCardButtonStyle(cornerRadius: 18))
+        // On the iPad a card lifts off to be dropped on the rail, pinning its Space there.
+        .modifier(HomeCardDrag(channel: channel))
         .accessibilityElement(children: .combine)
         .accessibilityHint("Open this space.")
         .accessibilityIdentifier("t3-away-\(channel.id)")
@@ -309,6 +311,20 @@ extension T3ChatShelf.Greeting {
         case .morning: String(localized: "Morning.")
         case .afternoon: String(localized: "Afternoon.")
         case .evening: String(localized: "Evening.")
+        }
+    }
+}
+
+private struct HomeCardDrag: ViewModifier {
+    let channel: T3ChannelSummary
+
+    func body(content: Content) -> some View {
+        if UIDevice.current.userInterfaceIdiom == .pad, !channel.isMain, !channel.isArchived {
+            content.onDrag { T3SpaceDrag.shared.provider(for: channel.id, from: .home) } preview: {
+                T3SpaceDragPreview(channel: channel)
+            }
+        } else {
+            content
         }
     }
 }

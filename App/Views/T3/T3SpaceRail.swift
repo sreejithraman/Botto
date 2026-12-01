@@ -107,15 +107,16 @@ struct T3SpaceRailShell<Content: View, Sidebar: View>: View {
             ZStack(alignment: .topLeading) {
                 content()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // A pin dragged off the rail and let go over the content comes unpinned; the strip beside
+                    // the rail takes nothing, so a near miss stays pinned.
+                    .onDrop(of: [.bottoSpace], delegate: T3SpaceDropDelegate(
+                        drag: drag, isEnabled: !open && drag.source == .rail,
+                        target: { _ in .init(place: .outside) }, perform: { id, _ in onPinDrop(id, .unpin) }))
                     .padding(.leading, overlay ? Metrics.reserve
                              // Reduce Motion moves nothing: a pushed conversation takes its new width at once.
                              : reduceMotion ? (open ? Metrics.side + Metrics.inset * 2 : Metrics.reserve)
                              : lerp(Metrics.reserve, Metrics.side + Metrics.inset * 2, p))
                     .accessibilityHidden(open && overlay)
-                    // A pin dragged off the rail and let go over the content comes unpinned.
-                    .onDrop(of: [.bottoSpace], delegate: T3SpaceDropDelegate(
-                        drag: drag, isEnabled: !open && drag.source == .rail,
-                        target: { _ in .init(place: .outside) }, perform: { id, _ in onPinDrop(id, .unpin) }))
                 if overlay {
                     Color.black.opacity(0.14 * p)
                         .ignoresSafeArea()
@@ -319,7 +320,7 @@ struct T3SpaceRailShell<Content: View, Sidebar: View>: View {
         guard let id = drag.id, let dragged = store.t3Channels.first(where: { $0.id == id }),
               !dragged.isMain, !dragged.isArchived else { return nil }
         let others = T3ChatShelf.spaces(store.t3Channels).pinned.map(\.id).filter { $0 != id }
-        return .init(place: .rail, slot: T3PinDrop.slot(at: point.y, among: others.compactMap { railTiles.frame($0) }))
+        return .init(place: .rail, slot: T3PinDrop.slot(at: point.y, among: others.map { railTiles.frame($0) }))
     }
 
     private func railDrop(_ id: String, _ target: T3SpaceDrag.Target) {
@@ -329,10 +330,11 @@ struct T3SpaceRailShell<Content: View, Sidebar: View>: View {
 
     @ViewBuilder private func railDropLine(_ pins: [T3ChannelSummary]) -> some View {
         if let target = drag.target, target.place == .rail, let id = drag.id {
-            let others = pins.filter { !$0.isMain && $0.id != id }.compactMap { railTiles.frame($0.id) }
+            let others = pins.filter { !$0.isMain && $0.id != id }.map { railTiles.frame($0.id) }
             let lead = pins.first { $0.isMain }.flatMap { railTiles.frame($0.id) }
-            if let y = target.slot < others.count ? others[target.slot].minY - Metrics.gap / 2
-                : (others.last ?? lead).map({ $0.maxY + Metrics.gap / 2 }) {
+            let after = others.indices.contains(target.slot) ? others[target.slot] : nil
+            let before = target.slot > 0 ? others[min(target.slot, others.count) - 1] : lead
+            if let y = after.map({ $0.minY - Metrics.gap / 2 }) ?? before.map({ $0.maxY + Metrics.gap / 2 }) {
                 T3DropLine().frame(width: 36).offset(y: y - 1.5)
             }
         }

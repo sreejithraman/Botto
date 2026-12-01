@@ -46,10 +46,29 @@ import CoreGraphics
     }
 
     @Test func aDropFillsTheGapPastEveryRowWhoseMiddleItClears() {
-        let rows = [CGRect(x: 0, y: 0, width: 10, height: 40), CGRect(x: 0, y: 50, width: 10, height: 40)]
+        let rows: [CGRect?] = [CGRect(x: 0, y: 0, width: 10, height: 40), CGRect(x: 0, y: 50, width: 10, height: 40)]
         #expect(T3PinDrop.slot(at: 5, among: rows) == 0)
         #expect(T3PinDrop.slot(at: 25, among: rows) == 1)
         #expect(T3PinDrop.slot(at: 69, among: rows) == 1)
         #expect(T3PinDrop.slot(at: 71, among: rows) == 2)
+        #expect(T3PinDrop.slot(at: 71, among: []) == 0)
+    }
+
+    @Test func rowsALazyListHasNotShownKeepTheirPlaceInTheOrder() {
+        let shown = CGRect(x: 0, y: 100, width: 10, height: 40)
+        // Scrolled down: the first two pins are above the list's view.
+        #expect(T3PinDrop.slot(at: 90, among: [nil, nil, shown]) == 2)
+        #expect(T3PinDrop.slot(at: 130, among: [nil, nil, shown]) == 3)
+        // Scrolled up: the last pins are below it, so a drop under the shown one lands right after it.
+        #expect(T3PinDrop.slot(at: 130, among: [shown, nil, nil]) == 1)
+        #expect(T3PinDrop.slot(at: 90, among: [nil, shown, nil]) == 1)
+    }
+
+    @Test func aDropAppliedGivesTheOrderToWaitFor() {
+        #expect(T3PinDrop.pin(before: "b").applied(to: pins, moving: "x") == ["a", "x", "b", "c"])
+        #expect(T3PinDrop.pin(before: nil).applied(to: pins, moving: "x") == ["a", "b", "c", "x"])
+        #expect(T3PinDrop.move(before: "a").applied(to: pins, moving: "c") == ["c", "a", "b"])
+        #expect(T3PinDrop.move(before: nil).applied(to: pins, moving: "a") == ["b", "c", "a"])
+        #expect(T3PinDrop.unpin.applied(to: pins, moving: "b") == ["a", "c"])
     }
 }

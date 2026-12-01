@@ -85,8 +85,10 @@ final class SpaceTabsUITests: XCTestCase {
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 5), .completed, "Saturday plans now leads Pinned.")
         attach(app, "Panel: Saturday plans dragged to the top of Pinned")
-        // The tab bar follows the shared pin order.
+        // Close the panel over the dimmed space; the tab bar follows the shared pin order.
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).tap()
         let bar = app.tabBars.firstMatch
+        XCTAssertTrue(bar.buttons["Milo"].waitForExistence(timeout: 5))
         let reordered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             MainActor.assumeIsolated { bar.buttons.allElementsBoundByIndex.map(\.label) == ["Milo", "Saturday", "Project", "Weekend", "Writing"] }
         }, object: nil)
