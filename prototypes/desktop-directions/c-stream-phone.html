@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Botto · C Stream · iPhone</title></head>
+<body><div id="app"></div><script type="module">
+import { mount } from './shared/core.js';
+import { CSS } from './c-stream/css.js';
+import { PHONE_CSS } from './c-stream/phone-css.js';
+import { PhoneApp } from './c-stream/phone.js';
+mount(PhoneApp, CSS + PHONE_CSS);
+</script></body></html>

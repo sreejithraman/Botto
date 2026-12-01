@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Botto · Pip-drawn icons · Mac</title>
+<link rel="stylesheet" href="./shared/vendor/allo/allo.css">
+<script>window.BOTTO_SWITCHER = 'dock'; window.BOTTO_ICONS = 'drawn';</script></head>
+<body><div id="app"></div><script type="module">
+// PROTOTYPE ONLY. W6-D5 option (d) on the Mac: A·5's rail and sidebar with icons Pip draws for each Space.
+// Steps: ?step= or #step= d-rail, d-sidebar, d-dark, d-drawing, d-picker, d-board (the real-size board).
+import { mount, html } from './shared/core.js';
+import { App, start } from './a-home/app.js';
+import { CSS } from './a-home/style.js';
+import { SW_CSS } from './a-home/switcher-style.js';
+import { ONE_CSS } from './a-home/one-style.js';
+import { FOUR_CSS } from './a-home/four-style.js';
+import { FIVE_CSS } from './a-home/five-style.js';
+import { DRAWN_CSS } from './a-home/drawn-style.js';
+import { DrawnMac } from './a-home/drawn.js';
+mount(() => html`<${DrawnMac} App=${App} />`, CSS + SW_CSS + ONE_CSS + FOUR_CSS + FIVE_CSS + DRAWN_CSS);
+start();
+</script></body></html>

@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Botto · A Home · Safari-style switcher</title>
+<script>window.BOTTO_SWITCHER = 'safari';</script></head>
+<body><div id="app"></div><script type="module">
+// PROTOTYPE ONLY. A · Home with the Safari-style switcher (W6-D2). Steps: ?step= or #step= sw-home … sw-needs.
+import { mount } from './shared/core.js';
+import { App, start } from './a-home/app.js';
+import { CSS } from './a-home/style.js';
+import { SW_CSS } from './a-home/switcher-style.js';
+mount(App, CSS + SW_CSS);
+start();
+</script></body></html>

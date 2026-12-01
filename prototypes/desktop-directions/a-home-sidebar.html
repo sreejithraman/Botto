@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Botto · A Home · Sidebar</title>
+<link rel="stylesheet" href="./shared/vendor/allo/allo.css">
+<script>window.BOTTO_SWITCHER = 'sidebar';</script></head>
+<body><div id="app"></div><script type="module">
+// PROTOTYPE ONLY. A·3 on the Mac (W6-D3): a sidebar of Spaces with one search, Home in the main pane.
+// Steps: ?step= or #step= sw-home, sw-space, sw-swipe, sw-filter, sw-create, sw-needs, sw-pin.
+import { mount } from './shared/core.js';
+import { App, start } from './a-home/app.js';
+import { CSS } from './a-home/style.js';
+import { SW_CSS } from './a-home/switcher-style.js';
+import { ONE_CSS } from './a-home/one-style.js';
+mount(App, CSS + SW_CSS + ONE_CSS);
+start();
+</script></body></html>

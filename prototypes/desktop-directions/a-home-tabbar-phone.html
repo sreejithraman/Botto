@@ -1,0 +1,20 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Botto · A Home · iPhone · Tabs</title>
+<link rel="stylesheet" href="./shared/vendor/allo/allo.css">
+<script>window.BOTTO_SWITCHER = 'tabbar';
+/* The phone shell passes options in the hash; face.js reads ?still, so copy it before modules load. */
+if (/(^#|&)still=1/.test(location.hash) && !/still/.test(location.search)) history.replaceState(null, '', location.pathname + '?still=1' + location.hash);</script></head>
+<body><div id="app"></div><script type="module">
+// PROTOTYPE ONLY. A·5 on iPhone (W6-D6): a native-style Liquid Glass tab bar; tabs switch instantly, no sliding.
+// Screens: #screen= t-main, t-space, t-more, t-panel, t-needs.
+import { mount } from './shared/core.js';
+import { CSS } from './a-home/style.js';
+import { PHONE_CSS } from './a-home/phone-style.js';
+import { SW_CSS } from './a-home/switcher-style.js';
+import { ONE_CSS } from './a-home/one-style.js';
+import { FOUR_CSS } from './a-home/four-style.js';
+import { FIVE_CSS } from './a-home/five-style.js';
+import { PhoneApp, startPhone } from './a-home/phone.js';
+mount(PhoneApp, CSS + PHONE_CSS + SW_CSS + ONE_CSS + FOUR_CSS + FIVE_CSS);
+startPhone();
+</script></body></html>

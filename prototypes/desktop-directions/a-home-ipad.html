@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Botto · A Home · iPad</title>
+<link rel="stylesheet" href="./shared/vendor/allo/allo.css">
+<script>window.BOTTO_SWITCHER = 'ipad';</script></head>
+<body><div id="app"></div><script type="module">
+// PROTOTYPE ONLY. A·5 on iPad (W6-D6): the Mac's floating rail and its morph into the sidebar, at touch sizes.
+// Steps: i-space, i-morph (#morph=0..1), i-panel, i-drag, i-needs, i-narrow (Split View 1/3 falls back to bottom tabs).
+import { mount } from './shared/core.js';
+import { App, start } from './a-home/app.js';
+import { CSS } from './a-home/style.js';
+import { SW_CSS } from './a-home/switcher-style.js';
+import { ONE_CSS } from './a-home/one-style.js';
+import { FOUR_CSS } from './a-home/four-style.js';
+import { FIVE_CSS } from './a-home/five-style.js';
+import { PHONE_CSS } from './a-home/phone-style.js';
+// Compact width (Split View) borrows the iPhone layout; its page-wide font size stays out.
+mount(App, CSS + SW_CSS + ONE_CSS + FOUR_CSS + PHONE_CSS.replace('html,body{font-size:15px}', '') + FIVE_CSS);
+start();
+</script></body></html>

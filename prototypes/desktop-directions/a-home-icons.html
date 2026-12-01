@@ -1,0 +1,21 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Botto · Space icons</title>
+<link rel="stylesheet" href="./shared/vendor/allo/allo.css">
+<script>window.BOTTO_SWITCHER = 'icons';</script></head>
+<body><div id="app"></div><script type="module">
+// PROTOTYPE ONLY. W6-D4: three ways to give each Space an icon, at real sizes. Steps: ic-glyph, ic-face, ic-emoji, ic-compare.
+import { mount, PARAMS } from './shared/core.js';
+import { CSS } from './a-home/style.js';
+import { SW_CSS } from './a-home/switcher-style.js';
+import { ONE_CSS } from './a-home/one-style.js';
+import { FOUR_CSS } from './a-home/four-style.js';
+import { swInit } from './a-home/switcher.js';
+import { IconsBoard, fourSeed } from './a-home/four.js';
+const step = () => new URLSearchParams(location.hash.slice(1)).get('step') || PARAMS.get('step') || 'ic-glyph';
+swInit('mac');
+fourSeed(step());
+mount(IconsBoard, CSS + SW_CSS + ONE_CSS + FOUR_CSS);
+let last = step();
+addEventListener('hashchange', () => { if (step() !== last) { last = step(); fourSeed(last); } });
+addEventListener('message', (e) => { if (e.data?.type === 'botto-proto-go') setTimeout(() => fourSeed(e.data.step), 0); });
+</script></body></html>

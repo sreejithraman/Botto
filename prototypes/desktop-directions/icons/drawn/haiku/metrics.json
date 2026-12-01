@@ -1,0 +1,101 @@
+{
+ "baseline_cli_input_tokens": 55742,
+ "rows": [
+  {
+   "id": "kitchen",
+   "model": "haiku",
+   "api_ms": 9739,
+   "ttft_ms": 8459,
+   "wall_ms": 11607,
+   "input_tokens_est": 3031,
+   "output_tokens": 1716,
+   "bytes": 395,
+   "ok": true,
+   "error": null
+  },
+  {
+   "id": "taxes",
+   "model": "haiku",
+   "api_ms": 9097,
+   "ttft_ms": 7969,
+   "wall_ms": 11001,
+   "input_tokens_est": 3030,
+   "output_tokens": 1566,
+   "bytes": 334,
+   "ok": true,
+   "error": null
+  },
+  {
+   "id": "running",
+   "model": "haiku",
+   "api_ms": 12535,
+   "ttft_ms": 11484,
+   "wall_ms": 14698,
+   "input_tokens_est": 3019,
+   "output_tokens": 2295,
+   "bytes": 313,
+   "ok": true,
+   "error": null
+  },
+  {
+   "id": "garden",
+   "model": "haiku",
+   "api_ms": 8098,
+   "ttft_ms": 6730,
+   "wall_ms": 10145,
+   "input_tokens_est": 3019,
+   "output_tokens": 1450,
+   "bytes": 371,
+   "ok": true,
+   "error": null
+  },
+  {
+   "id": "japan",
+   "model": "haiku",
+   "api_ms": 17418,
+   "ttft_ms": 14741,
+   "wall_ms": 17920,
+   "input_tokens_est": 3056,
+   "output_tokens": 3589,
+   "bytes": 336,
+   "ok": true,
+   "error": null
+  },
+  {
+   "id": "bookclub",
+   "model": "haiku",
+   "api_ms": 7333,
+   "ttft_ms": 6285,
+   "wall_ms": 9237,
+   "input_tokens_est": 3026,
+   "output_tokens": 1180,
+   "bytes": 270,
+   "ok": true,
+   "error": null
+  },
+  {
+   "id": "car",
+   "model": "haiku",
+   "api_ms": 13601,
+   "ttft_ms": 12368,
+   "wall_ms": 15509,
+   "input_tokens_est": 3008,
+   "output_tokens": 2694,
+   "bytes": 387,
+   "ok": true,
+   "error": null
+  },
+  {
+   "id": "worknotes",
+   "model": "haiku",
+   "api_ms": 12252,
+   "ttft_ms": 11056,
+   "wall_ms": 14133,
+   "input_tokens_est": 3002,
+   "output_tokens": 2447,
+   "bytes": 385,
+   "ok": true,
+   "error": null
+  }
+ ]
+}

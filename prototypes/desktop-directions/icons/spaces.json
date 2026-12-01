@@ -1,0 +1,10 @@
+[
+ {"id":"kitchen","name":"Kitchen","first":"We're redoing the kitchen in March. Help me compare quotes for cabinets and figure out if we can keep the old sink."},
+ {"id":"taxes","name":"Taxes","first":"Collect everything I need for this year's tax return: W-2s, the 1099 from the brokerage, and charity receipts."},
+ {"id":"running","name":"Running","first":"I want to get from 5K to a half marathon by October. Build me a training plan, 4 runs a week."},
+ {"id":"garden","name":"Garden","first":"Plan the raised beds for spring: tomatoes, basil, and something that keeps the rabbits away."},
+ {"id":"japan","name":"Japan trip","first":"Two weeks in Japan in April: Tokyo, Kyoto, maybe Hiroshima. Track flights, the rail pass and where we stay."},
+ {"id":"bookclub","name":"Book club","first":"Our book club picks a novel each month. Keep the reading list, who's hosting, and my notes for the next meeting."},
+ {"id":"car","name":"Car","first":"The car is due for service at 60,000 miles and the registration renews in June. Keep track of both."},
+ {"id":"worknotes","name":"Work notes","first":"Running notes from my 1:1s and team meetings. Pull out action items each week."}
+]

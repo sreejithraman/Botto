@@ -1,0 +1,29 @@
+{
+ "baseline_cli_input_tokens": 55716,
+ "rows": [
+  {
+   "id": "kitchen-r3",
+   "model": "sonnet",
+   "api_ms": 8830,
+   "ttft_ms": 7137,
+   "wall_ms": 10610,
+   "input_tokens_est": 1824,
+   "output_tokens": 985,
+   "bytes": 363,
+   "ok": true,
+   "error": null
+  },
+  {
+   "id": "taxes-r3",
+   "model": "sonnet",
+   "api_ms": 3370,
+   "ttft_ms": 2574,
+   "wall_ms": 5357,
+   "input_tokens_est": 1822,
+   "output_tokens": 253,
+   "bytes": 385,
+   "ok": true,
+   "error": null
+  }
+ ]
+}

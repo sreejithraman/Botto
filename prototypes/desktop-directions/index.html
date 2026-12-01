@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Botto Desktop Directions</title>
+<style>
+:root{--bg:#e9e7e2;--bar:#1d1c1a;--bar-ink:#f3f1ec;--bar-muted:#a9a59d;--chip:#34322e;--chip-on:#f3f1ec;--chip-on-ink:#1d1c1a;--ring:#ff8a5c}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#121110}}
+:root[data-theme="dark"]{--bg:#121110}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:var(--bg);font:13px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;overflow:hidden}
+.bar{position:fixed;inset:0 0 auto 0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 14px;background:var(--bar);color:var(--bar-ink)}
+.tag{font-weight:700;letter-spacing:.02em;color:var(--ring);white-space:nowrap}
+.seg{display:flex;gap:4px;flex-wrap:wrap}
+.seg button,.ctl{appearance:none;border:0;border-radius:7px;padding:6px 10px;background:var(--chip);color:var(--bar-ink);font:inherit;cursor:pointer;white-space:nowrap}
+.seg button:disabled{opacity:.35;cursor:default}
+.seg button[aria-pressed="true"]{background:var(--chip-on);color:var(--chip-on-ink);font-weight:600}
+.seg button:focus-visible,.ctl:focus-visible,select:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
+select{appearance:none;border:0;border-radius:7px;padding:6px 26px 6px 10px;background:var(--chip) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23ccc' fill='none' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 9px center;color:var(--bar-ink);font:inherit;max-width:280px}
+.grow{flex:1}
+.muted{color:var(--bar-muted)}
+.stage{position:fixed;left:0;right:0;bottom:0;display:grid;place-items:center;overflow:hidden}
+.window{position:absolute;left:50%;top:50%;width:1180px;height:760px;transform-origin:center;border-radius:12px;overflow:hidden;box-shadow:0 0 0 .5px rgba(0,0,0,.3),0 24px 60px rgba(0,0,0,.28);background:#fff}
+.window iframe{width:100%;height:100%;border:0;display:block}
+.why{position:fixed;right:14px;bottom:14px;z-index:6;max-width:420px;background:var(--bar);color:var(--bar-ink);border-radius:10px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.3);font-size:12.5px;line-height:1.45}
+.why h2{margin:0 0 4px;font-size:13px}.why p{margin:0 0 6px;color:#d8d4cc}.why{max-height:calc(100vh - 90px);overflow:auto}
+.why[hidden]{display:none}
+.phones{position:absolute;left:50%;top:50%;display:flex;gap:28px;transform-origin:center}
+.phone{width:calc(var(--pw,393px) + 24px);height:calc(var(--ph,852px) + 24px);border-radius:64px;padding:12px;background:#0b0b0c;box-shadow:0 0 0 1.5px #3a3a3c,0 24px 60px rgba(0,0,0,.3);position:relative;flex:none}
+.phone iframe{width:var(--pw,393px);height:var(--ph,852px);border:0;border-radius:52px;display:block;background:#fff}
+.phone .cap{position:absolute;left:0;right:0;bottom:-34px;text-align:center;color:var(--cap,#55524c);font-weight:600;font-size:15px}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--cap:#bdb8ae}}:root[data-theme="dark"]{--cap:#bdb8ae}
+.phone.on{box-shadow:0 0 0 3px var(--ring),0 24px 60px rgba(0,0,0,.3)}
+@media (max-width:700px){.bar{gap:6px 8px;padding:6px 8px}.hide-sm{display:none}select{max-width:170px}}
+</style>
+</head>
+<body>
+<div class="bar" role="toolbar" aria-label="Prototype controls">
+  <span class="tag">PROTOTYPE</span>
+  <div class="seg" id="dirs" aria-label="Direction"></div>
+  <div class="seg" id="devices" aria-label="Device"></div>
+  <div class="seg">
+    <button class="ctl" id="prev" aria-label="Previous">‹</button>
+    <select id="step" aria-label="Step"></select>
+    <button class="ctl" id="next" aria-label="Next">›</button>
+  </div>
+  <div class="seg" id="themes" aria-label="Appearance"></div>
+  <span class="grow"></span>
+  <button class="ctl" id="zoom" aria-pressed="false">Actual size</button>
+  <button class="ctl" id="whyBtn" aria-expanded="false">Why this direction</button>
+  <a class="ctl hide-sm" id="alone" target="_blank" rel="noopener" style="text-decoration:none">Open alone ↗</a>
+</div>
+<div class="stage" id="stage">
+  <div class="window" id="win"><iframe id="frame" title="Prototype, Mac window"></iframe></div>
+  <div class="phones" id="phones" hidden></div>
+</div>
+<aside class="why" id="why" hidden><h2 id="whyTitle"></h2><p id="whyLook"></p><p id="whyText"></p><p id="whyMobile"></p><button class="ctl" id="whyClose" style="margin-top:8px">Close</button></aside>
+<script type="module">
+import { STEPS } from './shared/core-steps.js';
+import { DIRECTIONS as DIRS, SWITCHERS, COHESIVE, ROUND4 } from './shared/directions.js';
+const DIRECTIONS = [...ROUND4, COHESIVE, ...SWITCHERS, ...DIRS];
+// Bookmarkable as #<direction>-<step> (Mac) or #<direction>-phone-<screen> (iPhone), e.g. #desk-err-engine, #home-phone-space.
+const q = new URLSearchParams(location.search);
+// Direction ids may contain '-' (ipad-portrait), so match the longest id that prefixes the hash.
+const hash0 = location.hash.slice(1);
+const hDir = DIRECTIONS.map((d) => d.id).filter((id) => hash0 === id || hash0.startsWith(id + '-')).sort((x, y) => y.length - x.length)[0] ?? hash0.split('-')[0];
+const hRest = hash0.slice(hDir.length + 1).split('-').filter(Boolean);
+let device = (q.get('device') || (hRest[0] === 'phone' ? 'phone' : 'mac')) === 'phone' ? 'phone' : 'mac';
+let dir = DIRECTIONS.find((d) => d.id === (q.get('d') || hDir))?.id ?? DIRECTIONS[0].id;
+const hStep = (device === 'phone' ? hRest.slice(1) : hRest).join('-');
+let step = q.get('step') || hStep;
+let screen = q.get('screen') || (device === 'phone' ? hStep : '');
+let theme = ['light', 'dark'].includes(q.get('theme')) ? q.get('theme') : 'light';
+let actual = false;
+const $ = (id) => document.getElementById(id);
+const frame = $('frame');
+const D = () => DIRECTIONS.find((d) => d.id === dir);
+const screens = () => D().phone?.screens ?? [];
+// Per-direction overrides (the Space-switcher round): its own step list, window size and phone size.
+const steps = () => D().steps ?? STEPS;
+const size = () => D().size ?? [1180, 760];
+const psize = () => D().phone?.size ?? [393, 852];
+const single = () => innerWidth < 900 || screens().length > 3;
+if (!steps().some((s) => s.id === step)) step = steps()[0].id;
+
+$('dirs').innerHTML = DIRECTIONS.map((d) => `<button data-d="${d.id}">${d.letter} · ${d.name}</button>`).join('');
+$('devices').innerHTML = '<button data-v="mac">Mac</button><button data-v="phone">iPhone</button>';
+$('themes').innerHTML = ['light', 'dark'].map((t) => `<button data-t="${t}">${t === 'light' ? 'Light' : 'Dark'}</button>`).join('');
+
+const macSrc = () => `${D().file}#step=${step}&theme=${theme}`;
+const phoneSrc = (id) => `${D().phone?.file}#screen=${id}&theme=${theme}`;
+function options() {
+  $('step').innerHTML = device === 'mac'
+    ? steps().map((s, i) => `<option value="${s.id}">${i + 1}. ${s.label}</option>`).join('')
+    : screens().map((s, i) => `<option value="${s.id}">iPhone ${i + 1}. ${s.label}</option>`).join('');
+}
+function buildPhones() {
+  const [pw, ph] = psize();
+  document.documentElement.style.setProperty('--pw', pw + 'px'); document.documentElement.style.setProperty('--ph', ph + 'px');
+  $('phones').innerHTML = screens().filter((s) => !single() || s.id === screen).map((s) => `<div class="phone" data-s="${s.id}"><iframe title="Prototype, iPhone: ${s.label}" src="${phoneSrc(s.id)}"></iframe><div class="cap">${s.label}</div></div>`).join('');
+}
+function sync(reload) {
+  if (!D().phone) device = 'mac';
+  document.querySelector('[data-v="phone"]').disabled = !D().phone;
+  if (device === 'mac' && !steps().some((s) => s.id === step)) step = steps()[0].id;
+  const [ww, wh] = size(); $('win').style.width = ww + 'px'; $('win').style.height = wh + 'px';
+  if (device === 'phone' && !screens().some((s) => s.id === screen)) screen = screens()[0].id;
+  document.querySelectorAll('[data-d]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.d === dir));
+  document.querySelectorAll('[data-v]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === device));
+  document.querySelectorAll('[data-t]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.t === theme));
+  if (reload) options();
+  $('step').value = device === 'mac' ? step : screen;
+  document.documentElement.dataset.theme = theme;
+  $('whyTitle').textContent = `${D().letter} · ${D().name} — ${D().tagline}`;
+  $('whyText').textContent = D().rationale;
+  $('whyLook').textContent = 'Look: ' + D().look;
+  $('whyMobile').textContent = 'On iPhone/iPad: ' + D().mobile;
+  $('alone').href = device === 'mac' ? macSrc() : phoneSrc(screen);
+  $('win').hidden = device !== 'mac';
+  $('phones').hidden = device !== 'phone';
+  if (reload) { if (device === 'mac') frame.src = macSrc(); else buildPhones(); }
+  document.querySelectorAll('.phone').forEach((p) => p.classList.toggle('on', p.dataset.s === screen));
+  try { history.replaceState(null, '', device === 'mac' ? `#${dir}-${step}` : `#${dir}-phone-${screen}`); } catch {}
+  fit();
+}
+const frames = () => [...document.querySelectorAll('iframe')];
+const go = (s) => {
+  if (device === 'mac') { step = s; frame.contentWindow?.postMessage({ type: 'botto-proto-go', step }, '*'); }
+  else { const rebuild = single() && screen !== s; screen = s; if (rebuild) buildPhones(); }
+  sync(false);
+};
+$('dirs').onclick = (e) => { const b = e.target.closest('[data-d]'); if (b) { dir = b.dataset.d; sync(true); } };
+$('devices').onclick = (e) => { const b = e.target.closest('[data-v]'); if (b) { device = b.dataset.v; sync(true); } };
+$('themes').onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) { theme = b.dataset.t; frames().forEach((f) => f.contentWindow?.postMessage({ type: 'botto-proto-theme', theme }, '*')); sync(false); } };
+$('step').onchange = (e) => go(e.target.value);
+const move = (n) => {
+  const list = device === 'mac' ? steps() : screens();
+  const i = list.findIndex((s) => s.id === (device === 'mac' ? step : screen));
+  go(list[(i + n + list.length) % list.length].id);
+};
+$('prev').onclick = () => move(-1);
+$('next').onclick = () => move(1);
+const showWhy = (v) => { $('why').hidden = !v; $('whyBtn').setAttribute('aria-expanded', v); };
+$('whyBtn').onclick = () => showWhy($('why').hidden);
+$('whyClose').onclick = () => showWhy(false);
+addEventListener('keydown', (e) => { if (e.key === 'Escape') showWhy(false); });
+addEventListener('message', (e) => { if (device === 'mac' && e.source === frame.contentWindow && e.data?.type === 'botto-proto-step' && e.data.step !== step) { step = e.data.step; sync(false); } });
+
+function fit() {
+  const bar = document.querySelector('.bar').getBoundingClientRect().height;
+  const stage = $('stage');
+  stage.style.top = bar + 'px';
+  const w = innerWidth - 24, h = innerHeight - bar - 24;
+  const win = $('win'), phones = $('phones');
+  const narrow = innerWidth < 900;
+  document.querySelectorAll('.phone').forEach((p) => { p.style.display = device === 'phone' && narrow && p.dataset.s !== screen ? 'none' : ''; });
+  if (device === 'phone') {
+    const n = single() ? 1 : screens().length;
+    const pw = n * (psize()[0] + 24) + (n - 1) * 28, ph = psize()[1] + 24 + 44;
+    const s = actual ? 1 : Math.min(1, w / pw, h / ph);
+    stage.style.overflow = actual ? 'auto' : 'hidden';
+    stage.style.display = actual ? 'block' : 'grid';
+    phones.style.position = actual ? 'relative' : 'absolute';
+    phones.style.left = phones.style.top = actual ? '0' : '50%';
+    phones.style.margin = actual ? '12px' : '0';
+    phones.style.transform = actual ? 'none' : `translate(-50%,-50%) scale(${s})`;
+    return;
+  }
+  const s = actual ? 1 : Math.min(1, w / size()[0], h / size()[1]);
+  if (actual) { stage.style.overflow = 'auto'; stage.style.display = 'block'; win.style.position = 'relative'; win.style.left = win.style.top = '0'; win.style.margin = '12px'; win.style.transform = 'none'; }
+  else { stage.style.overflow = 'hidden'; stage.style.display = 'grid'; win.style.position = 'absolute'; win.style.left = win.style.top = '50%'; win.style.margin = '0'; win.style.transform = `translate(-50%,-50%) scale(${s})`; }
+}
+$('zoom').onclick = () => { actual = !actual; $('zoom').textContent = actual ? 'Fit to screen' : 'Actual size'; $('zoom').setAttribute('aria-pressed', actual); fit(); };
+addEventListener('resize', fit);
+addEventListener('hashchange', () => location.reload());
+sync(true);
+</script>
+</body>
+</html>

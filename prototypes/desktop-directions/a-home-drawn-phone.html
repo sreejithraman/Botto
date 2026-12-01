@@ -1,0 +1,21 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Botto · Pip-drawn icons · iPhone</title>
+<link rel="stylesheet" href="./shared/vendor/allo/allo.css">
+<script>window.BOTTO_SWITCHER = 'tabbar'; window.BOTTO_ICONS = 'drawn';
+/* The phone shell passes options in the hash; face.js reads ?still, so copy it before modules load. */
+if (/(^#|&)still=1/.test(location.hash) && !/still/.test(location.search)) history.replaceState(null, '', location.pathname + '?still=1' + location.hash);</script></head>
+<body><div id="app"></div><script type="module">
+// PROTOTYPE ONLY. W6-D5 option (d) on iPhone: the native Liquid Glass tab bar with Pip's drawings as template images.
+// Screens: #screen= d-tabs, d-tabs-dark, d-selected, d-drawing.
+import { mount } from './shared/core.js';
+import { CSS } from './a-home/style.js';
+import { PHONE_CSS } from './a-home/phone-style.js';
+import { SW_CSS } from './a-home/switcher-style.js';
+import { ONE_CSS } from './a-home/one-style.js';
+import { FOUR_CSS } from './a-home/four-style.js';
+import { FIVE_CSS } from './a-home/five-style.js';
+import { DRAWN_CSS } from './a-home/drawn-style.js';
+import { PhoneApp, startPhone } from './a-home/phone.js';
+mount(PhoneApp, CSS + PHONE_CSS + SW_CSS + ONE_CSS + FOUR_CSS + FIVE_CSS + DRAWN_CSS);
+startPhone();
+</script></body></html>

@@ -1,0 +1,101 @@
+{
+ "baseline_cli_input_tokens": 55717,
+ "rows": [
+  {
+   "id": "kitchen",
+   "model": "sonnet",
+   "api_ms": 2774,
+   "ttft_ms": 2172,
+   "wall_ms": 4890,
+   "input_tokens_est": 1821,
+   "output_tokens": 202,
+   "bytes": 325,
+   "ok": true,
+   "error": null
+  },
+  {
+   "id": "taxes",
+   "model": "sonnet",
+   "api_ms": 18574,
+   "ttft_ms": 17104,
+   "wall_ms": 20450,
+   "input_tokens_est": 1819,
+   "output_tokens": 1892,
+   "bytes": 241,
+   "ok": true,
+   "error": null
+  },
+  {
+   "id": "running",
+   "model": "sonnet",
+   "api_ms": 3927,
+   "ttft_ms": 2625,
+   "wall_ms": 5243,
+   "input_tokens_est": 1812,
+   "output_tokens": 254,
+   "bytes": 418,
+   "ok": true,
+   "error": null
+  },
+  {
+   "id": "garden",
+   "model": "sonnet",
+   "api_ms": 11797,
+   "ttft_ms": 9684,
+   "wall_ms": 13585,
+   "input_tokens_est": 1811,
+   "output_tokens": 1395,
+   "bytes": 427,
+   "ok": true,
+   "error": null
+  },
+  {
+   "id": "japan",
+   "model": "sonnet",
+   "api_ms": 4347,
+   "ttft_ms": 2366,
+   "wall_ms": 5050,
+   "input_tokens_est": 1832,
+   "output_tokens": 176,
+   "bytes": 267,
+   "ok": true,
+   "error": null
+  },
+  {
+   "id": "bookclub",
+   "model": "sonnet",
+   "api_ms": 3131,
+   "ttft_ms": 2417,
+   "wall_ms": 5341,
+   "input_tokens_est": 1813,
+   "output_tokens": 226,
+   "bytes": 347,
+   "ok": true,
+   "error": null
+  },
+  {
+   "id": "car",
+   "model": "sonnet",
+   "api_ms": 3709,
+   "ttft_ms": 3148,
+   "wall_ms": 6369,
+   "input_tokens_est": 1811,
+   "output_tokens": 334,
+   "bytes": null,
+   "ok": false,
+   "error": "attribute stroke on <circle> not allowed"
+  },
+  {
+   "id": "worknotes",
+   "model": "sonnet",
+   "api_ms": 3318,
+   "ttft_ms": 2645,
+   "wall_ms": 5462,
+   "input_tokens_est": 1806,
+   "output_tokens": 220,
+   "bytes": 348,
+   "ok": true,
+   "error": null
+  }
+ ]
+}

@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Botto · B Desk · iPhone</title></head>
+<body><div id="app"></div><script type="module">
+// PROTOTYPE ONLY. Direction B — "Desk" on iPhone: #screen=spaces|space|bot
+import { mount } from './shared/core.js';
+import { CSS } from './b-desk/css.js';
+import { PhoneApp, PHONE_CSS } from './b-desk/phone.js';
+mount(PhoneApp, CSS + PHONE_CSS);
+</script></body></html>
