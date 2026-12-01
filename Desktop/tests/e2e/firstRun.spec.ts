@@ -248,7 +248,9 @@ test.describe("on a fresh install", () => {
     await expect(page.getByRole("button", { name: "Say hello to Juno" })).toBeVisible();
     // Nothing reached the host: no setup, rename or look.
     expect(await writes(app)).toEqual([]);
+    const closed = app.waitForEvent("close");
     await app.close();
+    await closed;
 
     const again = await launchBotto({ service: "fake", fakeSeed: "fresh", engine: undefined, userData: testInfo.outputPath("user-data") });
     try {

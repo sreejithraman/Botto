@@ -67,23 +67,27 @@ export const test = base.extend<BottoFixtures>({
   }, { timeout: 60_000 }],
   app: async ({ service, fakeSeed, fakeReplyMs, engine }, use, testInfo) => {
     const app = await launchBotto({ service, fakeSeed, fakeReplyMs, engine, userData: testInfo.outputPath("user-data") });
+    let closed = false;
+    app.once("close", () => { closed = true; });
     try {
       await use(app);
     } finally {
-      if (process.env["CI"] && app.process().exitCode === null && app.process().signalCode === null) {
+      if (process.env["CI"]) {
         // Capture what Node can see before Playwright sends Quit and detaches its debugger.
-        const state = await Promise.race([
-          app.evaluate(({ BrowserWindow }) => ({
-            pid: process.pid,
-            resources: process.getActiveResourcesInfo(),
-            windows: BrowserWindow.getAllWindows().map(({ webContents }) => ({
-              id: webContents.id,
-              loading: webContents.isLoading(),
-              crashed: webContents.isCrashed(),
-            })),
-          })),
-          delay(1_000, { unavailable: "main process did not respond within one second" }, { ref: false }),
-        ]).catch((error: unknown) => ({ unavailable: String(error) }));
+        const state = closed
+          ? { skipped: "application already closed" }
+          : await Promise.race([
+            Promise.resolve().then(() => app.evaluate(({ BrowserWindow }) => ({
+              pid: process.pid,
+              resources: process.getActiveResourcesInfo(),
+              windows: BrowserWindow.getAllWindows().map(({ webContents }) => ({
+                id: webContents.id,
+                loading: webContents.isLoading(),
+                crashed: webContents.isCrashed(),
+              })),
+            }))),
+            delay(1_000, { skipped: "main process did not respond within one second" }, { ref: false }),
+          ]).catch((error: unknown) => ({ skipped: "snapshot unavailable", error: String(error) }));
         console.info("[electron close]", JSON.stringify({ test: testInfo.title, ...state }));
       }
       await app.close();
