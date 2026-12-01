@@ -69,13 +69,14 @@ describe("paintFace's fill", () => {
   });
 
   test("cuts a path eye and a stroked arc eye out of the body", () => {
+    // The arc is a straight line, so only its stroke can cut anything.
     const frame = nested(false);
     const solid = total(paintFace(frame, { points: 18, scale: 2, resting: false }).alpha);
     const withEye = (mark: Parameters<typeof paintFace>[0]["shapes"][number]) =>
       total(paintFace({ ...frame, shapes: [...frame.shapes, mark] }, { points: 18, scale: 2, resting: false }).alpha);
     const matrix = [...identity] as [number, number, number, number, number, number];
     expect(withEye({ kind: "eye", key: "eye-0", matrix, mark: { shape: "path", d: "M40 40L60 40L60 60L40 60Z" } })).toBeLessThan(solid);
-    expect(withEye({ kind: "eye", key: "eye-0", matrix, mark: { shape: "arc", d: "M40 50Q50 40 60 50", strokeWidth: 4 } })).toBeLessThan(solid);
+    expect(withEye({ kind: "eye", key: "eye-0", matrix, mark: { shape: "arc", d: "M40 50L60 50", strokeWidth: 4 } })).toBeLessThan(solid);
   });
 });
 
