@@ -902,18 +902,37 @@ async function holdCreateReplies(
 const chooseFromAppMenu = (app: ElectronApplication, id: string) =>
   app.evaluate(({ Menu }, id) => Menu.getApplicationMenu()?.getMenuItemById(id)?.click(), id);
 
-/** Holds the window's first snapshot after a reload until the returned function lets it through. */
+/**
+ * Holds the window's first snapshot after a reload. The returned function lets it through once the new
+ * page has asked for it and finished loading, which is when the app menu's waiting commands reach it.
+ */
 async function holdSnapshot(app: ElectronApplication): Promise<() => Promise<void>> {
   await withFake(app, (fake) => {
-    const gate = globalThis as unknown as { releaseSnapshot?: () => void; held?: Promise<void> };
+    const gate = globalThis as unknown as { releaseSnapshot?: () => void; held?: Promise<void>; snapshotAsked?: boolean };
     gate.held = new Promise((resolve) => (gate.releaseSnapshot = resolve));
+    gate.snapshotAsked = false;
     const snapshot = fake.snapshot.bind(fake);
     fake.snapshot = async () => {
+      gate.snapshotAsked = true;
       await gate.held;
       return snapshot();
     };
   });
-  return () => app.evaluate(() => (globalThis as unknown as { releaseSnapshot: () => void }).releaseSnapshot());
+  return async () => {
+    await expect.poll(() => app.evaluate(() => (globalThis as unknown as { snapshotAsked: boolean }).snapshotAsked)).toBe(true);
+    await expect
+      .poll(() =>
+        app.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows()
+            .find((candidate) => candidate.webContents.getURL().startsWith("botto-app:"))
+            ?.webContents.isLoading(),
+        ),
+      )
+      .toBe(false);
+    // The commands go out as loading finishes; a moment more and the page has them.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await app.evaluate(() => (globalThis as unknown as { releaseSnapshot: () => void }).releaseSnapshot());
+  };
 }
 /** Reloads the window, then chooses app-menu items at once, before the new page's script runs. */
 const reloadAndChoose = (app: ElectronApplication, ids: readonly string[]) =>
