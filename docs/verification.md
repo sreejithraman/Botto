@@ -26,16 +26,16 @@ these checks again. Each row compares Botto Desktop with BottoMac.
   temporary data and no provider. That's an unsigned development build on an
   Apple Silicon Mac. No model turn runs.
 - **Fake checks:** `npm run check`. Vitest passes 813 tests, and
-  Playwright passes 148 cases and skips 41: those that need the engine (a6 and
-  a7 among them) and one opt-in DNS check. Under heavy load, one of the timing checks in
+  Playwright passes W42_FAKE_PASS cases and skips W42_FAKE_SKIP: those that need the engine (a6
+  among them) and one opt-in DNS check. Under heavy load, one of the timing checks in
   `src/main/engine/leftover.test.ts` and `supervisor.test.ts` can time out.
   Each passed when run again.
 - **Engine suite:** `npm run test:e2e:parity` passes 26 cases. Three of those
   pass by failing as expected: they are the gaps marked below, and each will
   fail its run once its gap is closed. Five are skipped. W36 reran it at
   `0a811b8c`, when `desktop.spaces.a6` and `desktop.settings.a1` closed. Since
-  W16-D1, `desktop.engine.a6` and `a7` are skipped too, each naming that
-  decision: on `6ae28a24` with that change, the suite passes 26 cases and skips 7. Earlier, on
+  W16-D1, `desktop.engine.a6` is skipped too, naming that decision, and
+  `desktop.engine.a7` runs: on W42_REV the suite passes W42_PASS cases and skips W42_SKIP. Earlier, on
   `389c2e99`, `npm run check:live` passed 10 cases and `npm run test:e2e:engine`
   passed 5.
 
@@ -54,7 +54,7 @@ purpose, and **untested**. A fake pass covers the screen, not the engine path.
 | `desktop.engine.a4` reconnect, pair again | passed (engine, fake) | Desktop pairs again on its own when the engine refuses (`check:live`). A failed reconnect says why (`shell.spec`). |
 | `desktop.engine.a5` restart reconnects | passed (engine) | Stop, then Start, brings back the same Spaces. |
 | `desktop.engine.a6` sleep and wake | not carried over (W16-D1) | The engine runs while Botto runs and stops on Quit ([named divergences](design/README.md#named-divergences-from-bottomac)). `parity.spec` skips it with that reason. |
-| `desktop.engine.a7` menu bar item | not carried over (W16-D1) | Botto is in the Dock, and closing the window leaves it running. `parity.spec` skips it with that reason. |
+| `desktop.engine.a7` menu bar item | passed (engine, fake) | Without Sleep, Restart or the log (W16-D1, option C). On the engine, the menu reads "Botto is running", Open Botto, Pair a Phone… and Quit Botto; stopped, it offers Start, which brings the engine back. On the fake (`menuBar.spec`): Try Again, Open Botto after the window closed, Pair Another Phone… once paired, and Quit saving waiting prose first. The face, as macOS's template image, is in [Desktop screens](#desktop-screens). |
 | `desktop.engine.a8` server log | passed (engine) | Settings, Show Log, Copy Log |
 | `desktop.engine.a9` custom t3 | passed (engine) | Settings shows the custom t3 in use. Choose and Reset pass on the fake (`settings.spec`). |
 | `desktop.engine.a10` Quit and SIGTERM | passed (packaged) | `package:engine-check` covers SIGTERM, Quit, a child that resists, and the leader exiting. The build is ad-hoc signed, not notarized. |

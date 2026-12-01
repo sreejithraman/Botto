@@ -12,6 +12,7 @@ import { EngineSupervisor } from "./engine/supervisor.ts";
 import { exposeBridge } from "./ipc.ts";
 import { guardLeaving } from "./leaveGuard.ts";
 import { createPreviewHost, hostResolverRules } from "./preview.ts";
+import { showMenuBarItem } from "./menuBar/index.ts";
 import { hardenWebContents } from "./security.ts";
 import { createService, serviceSettings } from "./serviceHost.ts";
 import { fileCopies } from "./share.ts";
@@ -117,12 +118,29 @@ async function start(): Promise<void> {
     target.focus();
   };
   Menu.setApplicationMenu(Menu.buildFromTemplate(platform.applicationMenu(app.name, command)));
-  app.on("second-instance", () => {
+  // The main window, brought forward, or opened again if it was closed.
+  const showMain = () => {
     if (ending.exiting) return;
     if (window.isDestroyed()) window = createMainWindow(platform, entryURL);
     if (window.isMinimized()) window.restore();
     window.focus();
-  });
+  };
+  app.on("second-instance", showMain);
+  if (platform.os === "darwin") {
+    // The menu bar item reaches Botto without the Dock. Botto comes forward from it, even hidden.
+    const forward = () => app.focus({ steal: true });
+    void showMenuBarItem(host.service, {
+      open: () => {
+        showMain();
+        forward();
+      },
+      pairPhone: () => {
+        command("pair-phone");
+        forward();
+      },
+      quit: () => app.quit(),
+    }).catch((error: unknown) => console.error("The menu bar item didn't start:", error));
+  }
   app.on("activate", () => {
     if (ending.exiting) return;
     if (BrowserWindow.getAllWindows().length === 0) window = createMainWindow(platform, entryURL);

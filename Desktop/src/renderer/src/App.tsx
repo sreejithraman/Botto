@@ -5,6 +5,7 @@ import { RichReplyContent } from "./replies/index.ts";
 import { routes } from "./routes.tsx";
 import { PhoneButton } from "./screens/pairing/PhoneButton.tsx";
 import { useFirstRun } from "./screens/first-run/index.ts";
+import { pairPlace } from "./screens/pairing/PairingScreen.tsx";
 import { ProvidersProvider, useProviders } from "./screens/providers/useProviders.tsx";
 import { settingsPlace } from "./screens/settings/SettingsScreen.tsx";
 import { service, useServiceSnapshot } from "./service.ts";
@@ -22,6 +23,7 @@ const openSettings = () => history.push(pathOf(routes, settingsPlace));
 // The app menu's commands, heard from the first moment, so one that opened the window isn't missed.
 window.botto.onMenuCommand((command) => {
   if (command === "settings") openSettings();
+  else if (command === "pair-phone") history.push(pathOf(routes, pairPlace));
 });
 
 /** Botto's window: the design system's shell, first run, the registered screens, and the service. */

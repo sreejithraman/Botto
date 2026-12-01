@@ -58,8 +58,9 @@ BottoMac: `MacBottoApp.swift`, `LocalT3ServerManager.swift`, `MacRootView.swift`
 - `a6` The person can put Botto to sleep and wake it (BottoMac's Engine menu).
   Not carried over (W16-D1): the engine runs while Botto runs
   ([named divergences](../../../design/README.md#named-divergences-from-bottomac)).
-- `a7` A menu bar item shows whether Botto is awake and carries the engine items, Open Botto and Quit.
-  Not carried over (W16-D1), for the same reason.
+- `a7` A menu bar item shows whether Botto is running and carries Open Botto, Pair a Phone… and Quit
+  Botto. Without Sleep, Restart or the server log (W16-D1, option C); its face rests while the engine is down,
+  and the menu offers the window's own fix.
 - `a8` The server log can be read and copied.
 - `a9` A custom `t3` executable is honoured.
 - `a10` Quit and SIGTERM stop the engine's whole process group, and leave a separately started engine running (`scripts/check-botto-mac-sigterm.py`'s cases).

@@ -15,7 +15,7 @@ import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/t
 import { EngineBottoService } from "../../src/core/engineService.ts";
 import { routePairingURL } from "../../src/main/engine/pairing.ts";
 import { type EngineSandbox, MemoryCredentials } from "../engine/disposableEngine.ts";
-import { expect as baseExpect, launchBotto, test } from "./fixtures.ts";
+import { expect as baseExpect, chooseFromMenuBar, launchBotto, menuBarLabels, shootMenuBar, test } from "./fixtures.ts";
 import { readQRCode } from "./qr.ts";
 
 test.skip(process.env["BOTTO_E2E_ENGINE"] !== "1", "Set BOTTO_E2E_ENGINE=1 (npm run test:e2e:parity) to run against a real engine.");
@@ -146,8 +146,20 @@ test.describe("desktop.engine", () => {
     test.skip(true, "Not carried over (W16-D1): the engine runs while Botto runs and stops on Quit.");
   });
 
-  test("desktop.engine.a7: a menu bar item shows whether Botto is awake, with the engine items", async () => {
-    test.skip(true, "Not carried over (W16-D1): Botto has no menu bar item; it's in the Dock and keeps running when the window closes.");
+  test("desktop.engine.a7: a menu bar item shows whether Botto is running, with Open Botto, pairing and Quit", async ({ app, page }) => {
+    test.skip(process.platform !== "darwin", "The menu bar item is macOS's.");
+    // BottoMac's menu bar extra without Sleep (W16-D1, option C): Restart and the log stay in Settings.
+    await connected(page);
+    await expect.poll(() => menuBarLabels(app)).toEqual(["Botto is running", "—", "Open Botto", "Pair a Phone…", "—", "Quit Botto"]);
+    const folder = process.env["BOTTO_PARITY_SHOTS"];
+    if (folder) await shootMenuBar(app, folder, "menu-bar");
+    // Stopped, the face rests and the menu offers the window's own Start.
+    expect(await page.evaluate(() => window.botto.call("stopEngine", []))).toEqual({ ok: true });
+    await expect.poll(() => menuBarLabels(app), { timeout: 30_000 }).toEqual(["Botto isn’t running", "Start", "—", "Open Botto", "Pair a Phone…", "—", "Quit Botto"]);
+    if (folder) await shootMenuBar(app, folder, "menu-bar-stopped");
+    await chooseFromMenuBar(app, "start");
+    await connected(page);
+    await expect.poll(async () => (await menuBarLabels(app))?.[0], { timeout: 30_000 }).toBe("Botto is running");
   });
 
   test("desktop.engine.a11: closing the window leaves Botto running, and it opens again", async ({ app, page }) => {
