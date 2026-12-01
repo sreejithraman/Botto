@@ -14,6 +14,7 @@ import BottoCore
     private var manifest = T3BotManifest(displayName: "Milo", mainThreadID: "milo")
     private var pinned: Set<String> = []
     private var archived: Set<String> = []
+    private var icons: [String: SpaceIcon] = [:]
     private var visited: [String: Date] = [:]
     private var chats: [Data: Conversation] = [:]
     private var artifacts: [Data: [String: DownloadedArtifact]] = [:]
@@ -127,7 +128,7 @@ import BottoCore
                 isPinned: pinned.contains(id), isArchived: archived.contains(id),
                 isUnread: updatedAt.map { $0 > (visited[id] ?? .distantPast) } ?? false,
                 status: status(chat), preview: chat.messages.last?.text ?? "", updatedAt: updatedAt,
-                hasMessages: !chat.messages.isEmpty)
+                hasMessages: !chat.messages.isEmpty, icon: icons[id])
         }
     }
 
@@ -170,6 +171,14 @@ import BottoCore
     func setChannelPinned(threadID: String, pinned: Bool) async throws {
         _ = try spaceKey(threadID)
         if pinned { self.pinned.insert(threadID) } else { self.pinned.remove(threadID) }
+    }
+
+    func setChannelIcon(threadID: String, icon: SpaceIcon) async throws {
+        _ = try spaceKey(threadID)
+        guard threadID != mainID else { throw T3ServiceError.protectedMainSpace }
+        guard let icon = icon.sanitized(), icon.origin == .chosen else { throw T3ServiceError.invalidSpaceIcon }
+        icons[threadID] = icon
+        onEvent?(.spaceIconChanged(profile: try ExactID(bot.id), threadID: threadID, icon: icon))
     }
 
     func archiveChannel(threadID: String, archived: Bool) async throws {
@@ -584,6 +593,10 @@ import BottoCore
             chats[Data(key.utf8)] = Conversation(id: key, storedID: key, profileID: "milo", messages: [
                 ChatMessage(id: key + "-welcome", role: .assistant, text: text, timestamp: .now)
             ])
+        }
+        // One Space with a picked glyph; Research notes keeps its first letter.
+        if let sun = SpaceGlyphs.all.first(where: { $0.id == "sun" }) {
+            icons["demo-milo-weekend"] = SpaceIcon(svg: sun.svg, color: "#C98516", origin: .chosen)
         }
     }
 
