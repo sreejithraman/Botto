@@ -85,6 +85,15 @@ The bundled `pele-provenance.json` records package integrity, source pins,
 checksums, and the controlled render options. No diagram scripts, fonts, or
 assets download at runtime.
 
+The Space glyphs ("Change icon → Pick a glyph") are 80 icons from
+[Lucide](https://lucide.dev) **1.84.0** (`lucide-static`), copyright (c) 2026 Lucide
+Icons and Contributors, under the ISC License. Some of them derive from
+[Feather](https://github.com/feathericons/feather), copyright (c) 2013-present Cole
+Bemis, under the MIT License. The drawings are unchanged. Botto stores each one
+as SVG text in `Sources/BottoCore/Resources/SpaceGlyphs.json`, and the app draws it
+locally. The complete notices are in [LICENSES/Lucide.txt](LICENSES/Lucide.txt)
+and Settings → Open-source licenses.
+
 Botto's push relay retains its [MIT notice](Push/relay/LICENSE). Historical
 project names in copyright notices identify the original authorship.
 

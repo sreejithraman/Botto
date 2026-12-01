@@ -3,6 +3,40 @@ import Testing
 @testable import BottoCore
 
 @MainActor @Suite(.timeLimit(.minutes(1))) struct T3LiveSmokeTests {
+    @Test(.enabled("Requires a disposable Desktop Space and pairing URL") {
+        ProcessInfo.processInfo.environment["BOTTO_TEST_T3_PAIRING_URL"]?.isEmpty == false &&
+        ProcessInfo.processInfo.environment["BOTTO_TEST_T3_ICON_SPACE_ID"]?.isEmpty == false &&
+        ProcessInfo.processInfo.environment["BOTTO_TEST_T3_WORKSPACE_ROOT"]?.isEmpty == false
+    }) func spaceIconRoundTripWithDesktop() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        let input = try #require(environment["BOTTO_TEST_T3_PAIRING_URL"])
+        let threadID = try #require(environment["BOTTO_TEST_T3_ICON_SPACE_ID"])
+        let root = try #require(environment["BOTTO_TEST_T3_WORKSPACE_ROOT"])
+        let parsed = try T3PairingExchange.parse(input)
+        let exchange = T3PairingExchange()
+        var configuration = try await exchange.exchangePairingCredential(
+            origin: parsed.origin, credential: parsed.credential, clientLabel: "Botto native icon check"
+        ).configuration
+        configuration.t3?.workspaceRoot = root
+        let service = T3BotService()
+        defer { service.disconnect() }
+        let (events, continuation) = AsyncStream<BotServiceEvent>.makeStream()
+        defer { continuation.finish() }
+        service.onEvent = { continuation.yield($0) }
+        _ = try await service.connect(configuration: configuration)
+        for await event in events {
+            if case .spaceIconChanged(_, let id, let icon?) = event, id == threadID {
+                #expect(icon.color == "#386947")
+                #expect(icon.origin == .chosen)
+                #expect(icon.svg.contains("M4 4H20V20H4Z"))
+                break
+            }
+        }
+        let replacement = SpaceIcon(svg: #"<svg><circle cx="12" cy="12" r="7"/></svg>"#, color: "#85558F", origin: .chosen)
+        try await service.setChannelIcon(threadID: threadID, icon: replacement)
+        #expect(service.currentT3Channels.first { $0.id == threadID }?.icon == replacement.sanitized())
+    }
+
     @Test(.enabled("Requires BOTTO_TEST_T3_PAIRING_URL") {
         ProcessInfo.processInfo.environment["BOTTO_TEST_T3_PAIRING_URL"]?.isEmpty == false
     }) func pairsBootstrapsAndRunsChannelsAgainstLiveT3Server() async throws {

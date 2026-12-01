@@ -1,0 +1,198 @@
+{
+  "accepted": [
+    {
+      "name": "W6 valid sample 1",
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19Z\"/><circle cx=\"12\" cy=\"15\" r=\"1\" fill=\"currentColor\"/></svg>"
+    },
+    {
+      "name": "W6 valid sample 2",
+      "svg": "<svg viewBox=\"0 0 24 24\"><g><line x1=\"3\" y1=\"3\" x2=\"21\" y2=\"21\"/><polyline points=\"3,5 7,9 11,5\"/></g><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"2.5\"/></svg>"
+    },
+    {
+      "name": "bookclub",
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 6.5C10 5 7 4.5 4.5 4.5Q3 4.5 3 6v11q0 1.5 1.5 1.5c2.5 0 5.5.5 7.5 2 2-1.5 5-2 7.5-2q1.5 0 1.5-1.5V6q0-1.5-1.5-1.5c-2.5 0-5.5.5-7.5 2Z\"/><path fill=\"none\" d=\"M12 6.5v14\"/></svg>"
+    },
+    {
+      "name": "car",
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4.5 17.5C3.5 17.5 3 17 3 16v-2.5c0-1.2.7-2.2 1.8-2.5L7 6.5C7.4 5.6 8.1 5 9 5h6c.9 0 1.6.6 2 1.5l2.2 4.5c1.1.3 1.8 1.3 1.8 2.5V16c0 1-.5 1.5-1.5 1.5z\"/><path fill=\"none\" d=\"M6 17.5V20M18 17.5V20\"/><circle cx=\"7.5\" cy=\"14\" r=\"1.25\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"16.5\" cy=\"14\" r=\"1.25\" fill=\"currentColor\" stroke=\"none\"/></svg>"
+    },
+    {
+      "name": "garden",
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5.5 14h13a2.5 2.5 0 0 1 2.5 2.5v2a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 18.5v-2A2.5 2.5 0 0 1 5.5 14z\"/><path fill=\"none\" d=\"M12 14v-3C7 11 4.5 8.5 4.5 3.5c5 0 7.5 2.5 7.5 7.5\"/><path fill=\"none\" d=\"M12 11c0-5 2.5-7.5 7.5-7.5 0 5-2.5 7.5-7.5 7.5z\"/></svg>"
+    },
+    {
+      "name": "japan",
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 4.5Q12 7 21 4.5V7.5Q19.5 8 18 8.5L19.5 21H15.5L14.5 13H9.5L8.5 21H4.5L6 8.5Q4.5 8 3 7.5Z\"/></svg>"
+    },
+    {
+      "name": "kitchen",
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5.5 10h13v8a2.5 2.5 0 0 1-2.5 2.5H8A2.5 2.5 0 0 1 5.5 18z\"/><path fill=\"none\" d=\"M3 10h18M9.5 6.5v-1a1.5 1.5 0 0 1 1.5-1.5h2a1.5 1.5 0 0 1 1.5 1.5v1\"/></svg>"
+    },
+    {
+      "name": "running",
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 16V7.5C3 6.5 4 6 5 6.5L7 8c1 .5 2 .5 2.5-.5l.5-1c.5-1 1.5-1 2.5 0l3 4c1 1.500 2 2 3.500 2.500C20.500 13.500 21 14.500 21 16c0 1.500-1 2.500-2.500 2.500h-13C4 18.500 3 17.500 3 16Z\"/><path fill=\"none\" d=\"M11 11.500l2.500-2M14 14.500l2.500-2\"/></svg>"
+    },
+    {
+      "name": "taxes",
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 3L8.5 5.5L12 3L15.5 5.5L19 3V21L15.5 18.5L12 21L8.5 18.5L5 21Z\"/></svg>"
+    },
+    {
+      "name": "worknotes",
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5.5 3h8A2.5 2.5 0 0 1 16 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-8A2.5 2.5 0 0 1 3 18.5v-13A2.5 2.5 0 0 1 5.5 3z\"/><path fill=\"none\" d=\"M19 5.5a1.5 1.5 0 0 1 3 0v11L20.5 20 19 16.5z\"/></svg>"
+    }
+  ],
+  "rejected": [
+    {
+      "name": "script",
+      "svg": "<svg viewBox=\"0 0 24 24\"><script>alert(1)</script></svg>"
+    },
+    {
+      "name": "onload",
+      "svg": "<svg viewBox=\"0 0 24 24\" ><path d=\"M0 0\" onload=\"alert(1)\"/></svg>"
+    },
+    {
+      "name": "href",
+      "svg": "<svg viewBox=\"0 0 24 24\"><use href=\"#a\"/></svg>"
+    },
+    {
+      "name": "xlink",
+      "svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M0 0\" xlink:href=\"http://x\"/></svg>"
+    },
+    {
+      "name": "foreign",
+      "svg": "<svg viewBox=\"0 0 24 24\"><foreignObject><div/></foreignObject></svg>"
+    },
+    {
+      "name": "style",
+      "svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M0 0\" style=\"fill:url(http://x)\"/></svg>"
+    },
+    {
+      "name": "styleEl",
+      "svg": "<svg viewBox=\"0 0 24 24\"><style>*{}</style></svg>"
+    },
+    {
+      "name": "filter",
+      "svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M0 0\" filter=\"url(#f)\"/></svg>"
+    },
+    {
+      "name": "hexFill",
+      "svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M0 0\" fill=\"#f00\"/></svg>"
+    },
+    {
+      "name": "urlFill",
+      "svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M0 0\" fill=\"url(http://evil)\"/></svg>"
+    },
+    {
+      "name": "dLetters",
+      "svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M0 0 javascript:alert(1)\"/></svg>"
+    },
+    {
+      "name": "entity",
+      "svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M0&#32;0\"/></svg>"
+    },
+    {
+      "name": "comment",
+      "svg": "<svg viewBox=\"0 0 24 24\"><!-- x --><path d=\"M0 0\"/></svg>"
+    },
+    {
+      "name": "cdata",
+      "svg": "<svg viewBox=\"0 0 24 24\"><![CDATA[x]]></svg>"
+    },
+    {
+      "name": "viewBox",
+      "svg": "<svg viewBox=\"0 0 512 512\"><path d=\"M0 0\"/></svg>"
+    },
+    {
+      "name": "text",
+      "svg": "<svg viewBox=\"0 0 24 24\">hi<path d=\"M0 0\"/></svg>"
+    },
+    {
+      "name": "textEl",
+      "svg": "<svg viewBox=\"0 0 24 24\"><text>A</text></svg>"
+    },
+    {
+      "name": "unquoted",
+      "svg": "<svg viewBox=\"0 0 24 24\"><path d=M0/></svg>"
+    },
+    {
+      "name": "singleQuote",
+      "svg": "<svg viewBox=\"0 0 24 24\"><path d='M0 0'/></svg>"
+    },
+    {
+      "name": "nested",
+      "svg": "<svg viewBox=\"0 0 24 24\"><g><g><path d=\"M0 0\"/></g></g></svg>"
+    },
+    {
+      "name": "inShape",
+      "svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M0 0\"><circle cx=\"1\" cy=\"1\" r=\"1\"/></path></svg>"
+    },
+    {
+      "name": "huge",
+      "svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 M0 0 \"/></svg>"
+    },
+    {
+      "name": "many",
+      "svg": "<svg viewBox=\"0 0 24 24\"><circle cx=\"1\" cy=\"1\" r=\"1\"/><circle cx=\"1\" cy=\"1\" r=\"1\"/><circle cx=\"1\" cy=\"1\" r=\"1\"/><circle cx=\"1\" cy=\"1\" r=\"1\"/><circle cx=\"1\" cy=\"1\" r=\"1\"/><circle cx=\"1\" cy=\"1\" r=\"1\"/><circle cx=\"1\" cy=\"1\" r=\"1\"/><circle cx=\"1\" cy=\"1\" r=\"1\"/><circle cx=\"1\" cy=\"1\" r=\"1\"/><circle cx=\"1\" cy=\"1\" r=\"1\"/><circle cx=\"1\" cy=\"1\" r=\"1\"/><circle cx=\"1\" cy=\"1\" r=\"1\"/><circle cx=\"1\" cy=\"1\" r=\"1\"/></svg>"
+    },
+    {
+      "name": "after",
+      "svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M0 0\"/></svg><script/>"
+    },
+    {
+      "name": "empty",
+      "svg": "<svg viewBox=\"0 0 24 24\"></svg>"
+    },
+    {
+      "name": "strokeW",
+      "svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M0 0\" stroke-width=\"9\"/></svg>"
+    },
+    {
+      "name": "noGeom",
+      "svg": "<svg viewBox=\"0 0 24 24\"><circle cx=\"1\"/></svg>"
+    },
+    {
+      "name": "html",
+      "svg": "<img src=x onerror=alert(1)>"
+    },
+    {
+      "name": "animate",
+      "svg": "<svg viewBox=\"0 0 24 24\"><animate attributeName=\"d\"/></svg>"
+    },
+    {
+      "name": "root event handler",
+      "svg": "<svg onload=\"x\"><path d=\"M0 0\"/></svg>"
+    },
+    {
+      "name": "unapproved namespace",
+      "svg": "<svg xmlns=\"https://example.com\"><path d=\"M0 0\"/></svg>"
+    },
+    {
+      "name": "duplicate root attribute",
+      "svg": "<svg fill=\"none\" fill=\"none\"><path d=\"M0 0\"/></svg>"
+    },
+    {
+      "name": "closing tag with an attribute",
+      "svg": "<svg><path d=\"M0 0\"></path fill=\"none\"></svg>"
+    },
+    {
+      "name": "group without a shape",
+      "svg": "<svg><g/></svg>"
+    },
+    {
+      "name": "unbounded radius",
+      "svg": "<svg><circle cx=\"12\" cy=\"12\" r=\"1000000\"/></svg>"
+    },
+    {
+      "name": "unbounded path coordinate",
+      "svg": "<svg><path d=\"M0 0L100000000 1\"/></svg>"
+    },
+    {
+      "name": "polyline with an unpaired coordinate",
+      "svg": "<svg><polyline points=\"1 23 4\"/></svg>"
+    },
+    {
+      "name": "polyline with a single point",
+      "svg": "<svg><polyline points=\"1,2\"/></svg>"
+    }
+  ]
+}
