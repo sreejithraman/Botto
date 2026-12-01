@@ -8,9 +8,10 @@ import { describe, expect, test } from "vitest";
 import { type Engine, phonePairingLabel, type PhonePairing } from "../contract/model.ts";
 import type { BottoEvent, UpdateChannel } from "../contract/service.ts";
 import { PhoneNotifications } from "../main/push/notifications.ts";
-import { type CredentialStore, EngineBottoService, type EngineHost } from "./engineService.ts";
+import { type CredentialStore, EngineBottoService, type EngineHost, type EngineServiceOptions } from "./engineService.ts";
 import { chooseLook, mirrorV1, rollLook } from "./look.ts";
 import { stableID } from "./identity.ts";
+import { OneOffModelCallError } from "../contract/oneOffModelCall.ts";
 import { Http, type JsonObject, type Socket, WireError } from "./wire.ts";
 
 const origin = "http://127.0.0.1:4100";
@@ -172,6 +173,8 @@ class ScriptedEngine {
           return;
         }
         return success({ snapshotSequence: 1, threads: this.archivedShells });
+      case "orchestration.getThreadProjection":
+        return success({ messages: [], ...this.projections.get(String(payload["threadId"])) });
       case "orchestration.getThreadLinkMetadata":
         this.metadataRequests.push(payload["threadIds"] as string[]);
         return success(
@@ -329,7 +332,7 @@ async function connected(
   engine = new ScriptedEngine(),
   reconnectDelaysMs: number[] = [],
   credentials: CredentialStore = new MemoryCredentials(),
-  options: { readonly pinConfirmTimeoutMs?: number } = {},
+  options: Pick<EngineServiceOptions, "oneOffModelCalls" | "pinConfirmTimeoutMs"> = {},
 ) {
   if (engine.shells.length === 0) engine.shells = [engine.shell("main", "Pip"), engine.shell("lisbon", "Lisbon trip"), engine.shell("garden", "Garden plan")];
   const events: BottoEvent[] = [];
@@ -348,6 +351,33 @@ async function connected(
 }
 
 describe("the engine service", () => {
+  test("keeps side chats, workflow steps and provider subagents out of Space lists", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("ordinary-fork", "Garden notes", { lineage: { relationshipToParent: "fork" } }),
+      engine.shell("side-chat", "Side chat", { lineage: { sideChat: true, relationshipToParent: "fork" } }),
+      engine.shell("subagent", "Subagent", { lineage: { relationshipToParent: "subagent" } }),
+      engine.shell("provider-child", "Provider child", { creationSource: "provider", lineage: { relationshipToParent: "subagent" } }),
+    ];
+    engine.archivedShells = [engine.shell("archived-child", "Archived side chat", {
+      archivedAt: "2026-11-25T12:00:00Z", lineage: { sideChat: true },
+    })];
+    const { service } = await connected(engine);
+    try {
+      const listed = async () => (await service.snapshot()).spaces.map((space) => space.id).sort();
+      expect(await listed()).toEqual(["main", "ordinary-fork", "subagent"]);
+      await expect(service.setSpaceIcon("provider-child", null)).rejects.toMatchObject({ code: "notFound" });
+
+      engine.pushShell({ kind: "thread.updated", thread: engine.shell("live-child", "Live side chat", { lineage: { sideChat: true } }) });
+      engine.pushShell({ kind: "thread.updated", thread: engine.shell("live-step", "Workflow step", { lineage: { workflowStep: true } }) });
+      engine.pushShell({ kind: "thread.updated", thread: engine.shell("live-space", "Lisbon trip") });
+      await expect.poll(listed).toEqual(["live-space", "main", "ordinary-fork", "subagent"]);
+    } finally {
+      await service.disconnect();
+    }
+  });
+
   test("an older icon refresh cannot undo a choice made while the read was pending", async () => {
     const engine = new ScriptedEngine();
     const started = Promise.withResolvers<void>();
@@ -370,6 +400,125 @@ describe("the engine service", () => {
       ]);
     } finally {
       release.resolve();
+      await service.disconnect();
+    }
+  });
+
+  test("a saved first-letter choice wins over a generated icon from another client", async () => {
+    const engine = new ScriptedEngine();
+    const path = `.botto-space-icons/${stableID("garden")}`;
+    engine.iconFiles.set(path + ".auto.json", JSON.stringify({
+      svg: '<svg><path d="M4 4H20V20H4Z"/></svg>', color: "#386947", origin: "auto",
+    }));
+    const { service } = await connected(engine);
+    try {
+      const icon = async () => (await service.snapshot()).spaces.find((space) => space.id === "garden")?.icon;
+      await expect.poll(icon).toMatchObject({ color: "#386947", origin: "auto" });
+      await service.setSpaceIcon("garden", null);
+      expect(await icon()).toBeUndefined();
+      expect(engine.iconFiles.has(path + ".auto.json")).toBe(true);
+      engine.iconFiles.set(`.botto-space-icons/${stableID("lisbon")}.json`, JSON.stringify({
+        svg: '<svg><path d="M4 4H20V20H4Z"/></svg>', color: "#85558F", origin: "chosen",
+      }));
+
+      const { service: other } = await connected(engine);
+      try {
+        await expect.poll(async () => (await other.snapshot()).spaces.find((space) => space.id === "lisbon")?.icon?.color)
+          .toBe("#85558F");
+        expect((await other.snapshot()).spaces.find((space) => space.id === "garden")?.icon).toBeUndefined();
+        expect(JSON.parse(engine.iconFiles.get(path + ".json")!)).toEqual({ letter: true });
+      } finally {
+        await other.disconnect();
+      }
+    } finally {
+      await service.disconnect();
+    }
+  });
+
+  test("a new Space draws once and a malformed Redraw keeps the current icon", async () => {
+    const prompts: string[] = [];
+    const { service } = await connected(undefined, [], undefined, {
+      oneOffModelCalls: {
+        sweep: async () => {},
+        run: async (_context, request) => {
+          prompts.push(request.prompt);
+          const value = request.output.decode({
+            svg: prompts.length === 1 ? '<svg><path d="M4 4H20V20H4Z"/></svg>' : "<svg/>",
+          });
+          if (value === undefined) throw new Error("Invalid output fixture");
+          return value;
+        },
+      },
+    });
+    try {
+      const space = await service.createSpace({ title: "Kitchen garden" });
+      const current = async () => (await service.snapshot()).spaces.find(({ id }) => id === space.id)?.icon;
+      expect(space.icon).toBeUndefined();
+      await expect.poll(current).toMatchObject({ origin: "auto", svg: expect.stringContaining("viewBox") });
+      const drawn = await current();
+      await expect(service.redrawSpaceIcon(space.id, "a watering can")).rejects.toMatchObject({ code: "invalid" });
+      expect(await current()).toEqual(drawn);
+      expect(prompts).toHaveLength(2);
+      expect(prompts[0]).toContain("Kitchen garden");
+      expect(prompts[1]).toContain("a watering can");
+      await expect(service.redrawSpaceIcon("main")).rejects.toMatchObject({ code: "invalid" });
+    } finally {
+      await service.disconnect();
+    }
+  });
+
+  test("Redraw reads legacy and incomplete model selections through the service contract", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("legacy", "Legacy", { modelSelection: { provider: "claude-1", model: "legacy-model" } }),
+      engine.shell("incomplete", "Incomplete", { modelSelection: { instanceId: "claude-1" } }),
+    ];
+    const models: unknown[] = [];
+    const { service } = await connected(engine, [], undefined, {
+      oneOffModelCalls: {
+        sweep: async () => {},
+        run: async (context) => {
+          models.push(context.model);
+          throw new OneOffModelCallError("providerUnavailable");
+        },
+      },
+    });
+    try {
+      for (const id of ["legacy", "incomplete"]) {
+        await expect(service.redrawSpaceIcon(id)).rejects.toMatchObject({ code: "unavailable" });
+      }
+      expect(models).toEqual([
+        { providerInstanceId: "claude-1", model: "legacy-model" },
+        expect.objectContaining({ model: engine.configuredModel }),
+      ]);
+    } finally {
+      await service.disconnect();
+    }
+  });
+
+  test("the first message supplies the drawing context for an unnamed Space", async () => {
+    const prompts: string[] = [];
+    const { service } = await connected(undefined, [], undefined, {
+      oneOffModelCalls: {
+        sweep: async () => {},
+        run: async (_context, request) => {
+          prompts.push(request.prompt);
+          const value = request.output.decode({ svg: '<svg><circle cx="12" cy="12" r="8"/></svg>' });
+          if (value === undefined) throw new Error("Invalid output fixture");
+          return value;
+        },
+      },
+    });
+    try {
+      const space = await service.createSpace();
+      const conversation = await service.selectSpace(space.id);
+      expect(prompts).toEqual([]);
+      await service.send({ spaceId: space.id, selection: conversation!.selection, text: "Plan a herb garden", attachments: [] });
+      await expect.poll(async () => (await service.snapshot()).spaces.find(({ id }) => id === space.id)?.icon?.origin).toBe("auto");
+      expect(prompts).toHaveLength(1);
+      expect(prompts[0]).toContain('"firstMessage":"Plan a herb garden"');
+    } finally {
       await service.disconnect();
     }
   });

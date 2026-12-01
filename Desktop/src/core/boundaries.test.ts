@@ -32,6 +32,14 @@ describe("the T3 client's boundaries", () => {
     expect(imports("look.ts")).toEqual(["../contract/model.ts", "./avatarCatalog.json"]);
   });
 
+  test("Space icon rules share only the contract and icon style across processes", () => {
+    expect(imports("spaceIcon.ts")).toEqual([
+      "../contract/model.ts",
+      "../contract/oneOffModelCall.ts",
+      "./spaceIconStyle.json",
+    ]);
+  });
+
   test("only the wire module reaches T3's contracts", () => {
     for (const name of sources) {
       const reaches = imports(name).some((source) => source.includes("vendor/t3-contracts") || source.startsWith("effect"));

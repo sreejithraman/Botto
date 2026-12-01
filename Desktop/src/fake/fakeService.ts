@@ -736,16 +736,35 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.updateSpace(spaceId, { title: trimmed });
   }
 
-  async setSpaceIcon(spaceId: string, icon: SpaceIcon): Promise<void> {
+  async setSpaceIcon(spaceId: string, icon: SpaceIcon | null): Promise<void> {
     this.begin("setSpaceIcon");
     this.listed(spaceId);
     const clean = readSpaceIcon(icon);
-    if (!clean || clean.origin !== "chosen") throw invalid("Choose a valid Space icon.");
+    if (icon !== null && clean?.origin !== "chosen") throw invalid("Choose a valid Space icon.");
     const space = this.space(spaceId);
     if (space.isMain) throw invalid("The Main Space uses the bot's face.");
     if (JSON.stringify(space.icon) === JSON.stringify(clean)) return;
-    this.updateSpace(spaceId, { icon: clean });
-    for (const listener of this.listeners) listener({ type: "spaceIconChanged", spaceId, icon: clean });
+    if (clean) this.updateSpace(spaceId, { icon: clean });
+    else {
+      const { icon: _icon, ...letter } = space;
+      this.spaces = this.spaces.map((row) => row.id === spaceId ? letter : row);
+      this.sync();
+    }
+    for (const listener of this.listeners) listener({ type: "spaceIconChanged", spaceId, icon: clean ?? null });
+  }
+
+  async redrawSpaceIcon(spaceId: string, description?: string): Promise<void> {
+    this.begin("redrawSpaceIcon");
+    this.listed(spaceId);
+    const space = this.space(spaceId);
+    if (space.isMain) throw invalid("The Main Space uses the bot's face.");
+    const icon = readSpaceIcon({
+      svg: '<svg><path d="M5 20V8L12 3L19 8V20Z"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>',
+      color: space.icon?.color ?? "#3F8A68", origin: "auto", prompt: description,
+    });
+    if (!icon) throw invalid("The drawing could not be used as a Space icon.");
+    this.updateSpace(spaceId, { icon });
+    for (const listener of this.listeners) listener({ type: "spaceIconChanged", spaceId, icon });
   }
 
   async setSpacePinned(spaceId: string, pinned: boolean, options: { readonly before?: string } = {}): Promise<readonly PinWrite[]> {

@@ -12,6 +12,7 @@ import type {
   Conversation,
   ConversationActivity,
   Message,
+  ModelRef,
   PendingRequest,
   PendingRequestSummary,
   QueuedMessage,
@@ -33,8 +34,19 @@ export const approvalKinds: ReadonlySet<string> = new Set(["command", "file-read
 // Pure ordering and naming rules live in the shelf, which the window also reads.
 export { compareSpaces, untitledWireTitle } from "./shelf.ts";
 
-export function isWorkflowStep(shell: JsonObject): boolean {
-  return asObject(shell["lineage"])?.["workflowStep"] === true;
+/** App-owned subagents stay listed so their approval notifications can open their conversations. */
+export function spaceShellVisibility(shell: JsonObject): "listed" | "subagent" | "hidden" {
+  const lineage = asObject(shell["lineage"]);
+  if (lineage?.["sideChat"] === true || lineage?.["workflowStep"] === true) return "hidden";
+  if (lineage?.["relationshipToParent"] === "subagent") return shell["creationSource"] === "provider" ? "hidden" : "subagent";
+  return "listed";
+}
+
+export function readModelRef(value: unknown): ModelRef | undefined {
+  const model = asObject(value);
+  const providerInstanceId = nonempty(model?.["instanceId"]) ?? nonempty(model?.["provider"]);
+  const id = nonempty(model?.["model"]);
+  if (providerInstanceId && id) return { providerInstanceId, model: id };
 }
 
 // Spaces
@@ -42,7 +54,7 @@ export function isWorkflowStep(shell: JsonObject): boolean {
 /** One shell as a Space. `previews` holds the latest message text Botto saw in Spaces whose shell carries none. */
 export function space(shell: JsonObject, mainSpaceId: string | undefined, previews: ReadonlyMap<string, string>): Space | undefined {
   const id = nonempty(shell["id"]);
-  if (!id) return undefined;
+  if (!id || spaceShellVisibility(shell) === "hidden") return undefined;
   const latest = asObject(shell["latestVisibleMessage"]);
   const latestMessageAt =
     date(latest?.["updatedAt"]) ?? date(shell["latestRunCompletedAt"]) ?? date(shell["latestUserMessageAt"]);
@@ -52,9 +64,7 @@ export function space(shell: JsonObject, mainSpaceId: string | undefined, previe
   const preview = nonempty(latest?.["text"]) ?? previews.get(id) ?? "";
   const status = shellStatus(shell);
   const isUnread = latestMessageAt !== undefined && latestMessageAt > visitedAt;
-  const model = asObject(shell["modelSelection"]);
-  const providerInstanceId = nonempty(model?.["instanceId"]) ?? nonempty(model?.["provider"]);
-  const modelId = nonempty(model?.["model"]);
+  const model = readModelRef(shell["modelSelection"]);
   const pinOrder = nonempty(shell["pinOrderKey"]);
   return {
     id,
@@ -67,7 +77,7 @@ export function space(shell: JsonObject, mainSpaceId: string | undefined, previe
     status,
     preview,
     ...(updatedAt !== undefined ? { updatedAt: new Date(updatedAt).toISOString() } : {}),
-    ...(providerInstanceId && modelId ? { model: { providerInstanceId, model: modelId } } : {}),
+    ...(model ? { model } : {}),
     hasMessages: latestMessageAt !== undefined || preview !== "" || status !== "idle" || isUnread,
     ...(createdAt !== undefined ? { createdAt: new Date(createdAt).toISOString() } : {}),
     pendingRequests: requestSummaries(shell),

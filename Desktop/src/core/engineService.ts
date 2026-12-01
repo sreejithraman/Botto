@@ -42,6 +42,7 @@ import type {
   WorkflowRoutineProposal,
   WorkflowRoutineQuestion,
 } from "../contract/model.ts";
+import { OneOffModelCallError } from "../contract/oneOffModelCall.ts";
 import { type PinsAside, planNewPin, planPinnedMove } from "../contract/pinOrder.ts";
 import {
   type BottoEvent,
@@ -57,7 +58,8 @@ import {
 import { type ValidateDefinition, mergeLook, migrateLook, mirrorV1, prepareLook, readLook, rollLook } from "./look.ts";
 import { operationID, stableID } from "./identity.ts";
 import { hasSameWireRevision } from "./requests.ts";
-import { decodeSpaceIcon, readSpaceIcon } from "./spaceIcon.ts";
+import { decodeSpaceIcon, defaultSpaceIconColor, firstLetterIconChoice, readSpaceIcon, spaceIconPrompt } from "./spaceIcon.ts";
+import { T3OneOffModelCalls } from "./oneOffModelCall.ts";
 import {
   defaultManifest,
   defaultModel,
@@ -69,7 +71,8 @@ import {
 } from "./manifest.ts";
 import {
   compareSpaces,
-  isWorkflowStep,
+  readModelRef,
+  spaceShellVisibility,
   requestAnswers,
   space as spaceFromShell,
   ThreadProjection,
@@ -148,6 +151,7 @@ export interface SpaceActivitySession {
 }
 
 export interface EngineServiceOptions {
+  readonly oneOffModelCalls?: Pick<T3OneOffModelCalls, "run" | "sweep">;
   readonly validateAvatar?: ValidateDefinition;
   readonly access: EngineAccess;
   /** The engine to follow and control. Without one, the engine at `access.origin` is taken as running. */
@@ -229,11 +233,13 @@ const attachmentLimits = { count: 10, fileBytes: 25 * 1024 * 1024, totalBytes: 5
 type ShellStreamItem = Reply<"orchestration.subscribeShell">;
 const spaceIconDirectory = ".botto-space-icons";
 
-function spaceIconPath(spaceId: string): string {
-  return `${spaceIconDirectory}/${stableID(spaceId)}.json`;
+function spaceIconPath(spaceId: string, automatic = false): string {
+  return `${spaceIconDirectory}/${stableID(spaceId)}${automatic ? ".auto" : ""}.json`;
 }
 
 class Session {
+  readonly iconSweep = new AbortController();
+  readonly drawingIcons = new Set<string>();
   readonly shells = new Map<string, JsonObject>();
   readonly archived = new Map<string, JsonObject>();
   /** Other projects' pin keys, by thread: T3 sorts every project's pins in one key space. */
@@ -328,6 +334,7 @@ export class EngineBottoService implements BottoService {
   private readonly reconnectDelaysMs: readonly number[];
   private readonly subscribeTimeoutMs: number;
   private readonly now: () => Date;
+  private readonly oneOffModelCalls: Pick<T3OneOffModelCalls, "run" | "sweep">;
   private session: Session | undefined;
   private connection: Connection = { state: "disconnected" };
   /** Bumped by every connect and disconnect; work for an older attempt stops. */
@@ -363,6 +370,7 @@ export class EngineBottoService implements BottoService {
     this.reconnectDelaysMs = options.reconnectDelaysMs ?? defaultReconnectDelaysMs;
     this.subscribeTimeoutMs = options.subscribeTimeoutMs ?? 30_000;
     this.now = options.now ?? (() => new Date());
+    this.oneOffModelCalls = options.oneOffModelCalls ?? new T3OneOffModelCalls();
     this.engineState = options.engine?.engine.state;
     this.phoneWatch = new PhonePairingWatch(
       (linkId) => {
@@ -633,6 +641,7 @@ export class EngineBottoService implements BottoService {
     const id = await this.createThread(session, title);
     const created = this.spaces(session).find((candidate) => candidate.id === id);
     if (!created) throw failure("failed", "Botto's engine didn't list the new Space.");
+    if (title) void this.drawSpaceIcon(session, id, { title }).catch(() => {});
     return created;
   }
 
@@ -640,21 +649,26 @@ export class EngineBottoService implements BottoService {
     await this.spaceCommand(spaceId, { type: "thread.metadata.update", title: name(title) });
   }
 
-  async setSpaceIcon(spaceId: string, icon: SpaceIcon): Promise<void> {
+  async setSpaceIcon(spaceId: string, icon: SpaceIcon | null): Promise<void> {
     const session = this.requireSession();
     const path = spaceIconPath(spaceId);
     const clean = readSpaceIcon(icon);
-    if (!clean || clean.origin !== "chosen") throw failure("invalid", "Choose a valid Space icon.");
+    if (icon !== null && clean?.origin !== "chosen") throw failure("invalid", "Choose a valid Space icon.");
     const write = async () => {
       this.requireListed(session, spaceId);
       if (spaceId === session.manifest.mainThreadID) throw failure("invalid", "The Main Space uses the bot's face.");
       // The first line is the complete record, even if an overlapping host write leaves trailing bytes.
-      await this.writeFile(session, path, `${JSON.stringify(clean)}\n`);
+      await this.writeFile(session, path, (clean ? JSON.stringify(clean) : firstLetterIconChoice) + "\n");
       this.publishSpaceIcons(session, [[spaceId, clean]]);
     };
-    const pending = session.iconWrites.then(write, write);
-    session.iconWrites = pending;
-    await pending;
+    await this.queueIconWrite(session, write);
+  }
+
+  async redrawSpaceIcon(spaceId: string, description?: string): Promise<void> {
+    const session = this.requireSession();
+    const words = description?.trim();
+    if (words && words.length > 1000) throw failure("invalid", "Describe the icon in fewer than 1000 characters.");
+    await this.drawSpaceIcon(session, spaceId, undefined, words || undefined);
   }
 
   async setSpacePinned(spaceId: string, pinned: boolean, options: { readonly before?: string } = {}): Promise<readonly PinWrite[]> {
@@ -840,6 +854,9 @@ export class EngineBottoService implements BottoService {
     if (this.listed(session, input.spaceId)?.["archivedAt"] != null) throw failure("invalid", "Unarchive this Space to send.");
     const projection = open.projection;
     if (!projection) throw stale();
+    const shell = this.listed(session, input.spaceId);
+    const startsUntitledSpace = !projection.hasUserMessages && shell?.["title"] === untitledWireTitle
+      && shell["titleRenamed"] !== true;
     let bytes = 0;
     const attachments = input.attachments.map((attachment) => {
       const staged = session.uploads.get(attachment.path);
@@ -866,6 +883,9 @@ export class EngineBottoService implements BottoService {
       ...(input.model ? { modelSelection: selection(input.model.providerInstanceId, input.model.modelId) } : {}),
     });
     for (const attachment of input.attachments) session.uploads.delete(attachment.path);
+    if (startsUntitledSpace) {
+      void this.drawSpaceIcon(session, input.spaceId, { ...(seed ? { title: seed } : {}), firstMessage: message }).catch(() => {});
+    }
   }
 
   async stop(spaceId: string, selection: string): Promise<void> {
@@ -1292,6 +1312,9 @@ export class EngineBottoService implements BottoService {
       if (this.phoneWatch.waiting) this.watchAccess(session);
       this.setConnection({ state: "connected" });
       if (this.session === session) void this.refreshSpaceIcons(session);
+      if (this.session === session) void this.oneOffModelCalls.sweep(this.oneOffHost(session),
+        () => this.firstStreamValue(session, "orchestration.subscribeShell", { requestCompletionMarker: true }),
+        session.iconSweep.signal).catch(() => {});
       if (this.session === session && this.options.notifications) {
         session.activity = {
           scope: { environmentID: session.pairing.environmentID, projectID: session.projectID },
@@ -1427,8 +1450,10 @@ export class EngineBottoService implements BottoService {
         }
         // One moved here from another project is no longer a key held elsewhere.
         session.foreignPins.delete(id);
-        if (isWorkflowStep(shell)) {
-          changed = session.shells.delete(id) || session.archived.delete(id);
+        if (spaceShellVisibility(shell) === "hidden") {
+          const active = session.shells.delete(id);
+          const archived = session.archived.delete(id);
+          changed = active || archived;
         } else {
           waitingForSetup = session.ready && !session.manifestRefresh && this.needsBotSetup(session);
           if (shell["archivedAt"] == null) {
@@ -1913,12 +1938,81 @@ export class EngineBottoService implements BottoService {
     if (reply?.["relativePath"] !== path) throw uncertain();
   }
 
+  private async queueIconWrite(session: Session, write: () => Promise<void>): Promise<void> {
+    const pending = session.iconWrites.then(write, write);
+    session.iconWrites = pending;
+    await pending;
+  }
+
+  private oneOffHost(session: Session) {
+    return { rpc: session.rpc, projectId: session.projectID, config: session.config };
+  }
+
+  private async drawSpaceIcon(
+    session: Session, id: string, created?: { readonly title?: string; readonly firstMessage?: string }, description?: string,
+  ): Promise<void> {
+    this.checkSession(session);
+    const shell = this.listed(session, id);
+    if (!shell) throw failure("notFound", "This Space is no longer available.");
+    if (id === session.manifest.mainThreadID) throw failure("invalid", "The Main Space uses the bot's face.");
+    if (session.drawingIcons.has(id)) throw failure("conflict", "An icon is already being drawn for this Space.");
+    session.drawingIcons.add(id);
+    try {
+      const choicePath = spaceIconPath(id);
+      const generatedPath = spaceIconPath(id, true);
+      const original = (await this.readFile(session, choicePath, true))?.split("\n", 1)[0];
+      const choice = decodeSpaceIcon(original);
+      if (created && (choice !== undefined || await this.readFile(session, generatedPath, true) !== undefined)) return;
+      const model = readModelRef(shell["modelSelection"]) ?? readModelRef(modelSelection(session, false));
+      const title = created?.title ?? text(shell["title"]) ?? untitledWireTitle;
+      let firstMessage = created?.firstMessage;
+      if (!created) {
+        const projection = await this.call(session, "orchestration.getThreadProjection",
+          { threadId: id } as Payload<"orchestration.getThreadProjection">);
+        firstMessage = text(objects(projection.messages).find((message) => message["role"] === "user")?.["text"]);
+      }
+      const host = this.oneOffHost(session);
+      const svg = await this.oneOffModelCalls.run({
+        ...host, parentThreadId: id, ...(model ? { model } : {}),
+      }, spaceIconPrompt(title, firstMessage, description));
+      const clean = readSpaceIcon({
+        svg, color: choice?.color ?? session.icons.get(id)?.color ?? defaultSpaceIconColor(id),
+        origin: "auto", prompt: description,
+      });
+      if (!clean) throw failure("invalid", "The drawing could not be used as a Space icon.");
+      await this.queueIconWrite(session, async () => {
+        this.checkSession(session);
+        this.requireListed(session, id);
+        const current = (await this.readFile(session, choicePath, true))?.split("\n", 1)[0];
+        if (created) {
+          // A generated image has its own path. A glyph or first-letter choice remains authoritative.
+          if (decodeSpaceIcon(current) !== undefined) return;
+          await this.writeFile(session, generatedPath, JSON.stringify(clean) + "\n");
+          const latest = decodeSpaceIcon(await this.readFile(session, choicePath, true));
+          this.publishSpaceIcons(session, [[id, latest === undefined ? clean : latest ?? undefined]]);
+        } else {
+          if (current !== original) throw failure("conflict", "Someone changed this Space's icon while it was being drawn.");
+          await this.writeFile(session, choicePath, JSON.stringify(clean) + "\n");
+          this.publishSpaceIcons(session, [[id, clean]]);
+        }
+      });
+    } catch (error) {
+      this.checkSession(session);
+      if (error instanceof OneOffModelCallError && error.code === "providerUnavailable") {
+        throw failure("unavailable", error.message);
+      }
+      throw this.serviceError(error);
+    } finally {
+      session.drawingIcons.delete(id);
+    }
+  }
+
   private async refreshSpaceIcons(session: Session): Promise<void> {
     try {
       const writes = session.iconWrites;
       await writes.catch(() => {});
       const ids = [...session.shells.keys(), ...session.archived.keys()]
-        .filter((id) => id !== session.manifest.mainThreadID);
+        .filter((id) => id !== session.manifest.mainThreadID && this.listed(session, id));
       if (ids.length === 0) return;
       const directory = await this.call(session, "projects.listEntries", { cwd: session.workspace, directoryPath: spaceIconDirectory })
         .catch(() => undefined);
@@ -1926,9 +2020,14 @@ export class EngineBottoService implements BottoService {
       const changes: [string, SpaceIcon | undefined][] = [];
       for (const id of new Set(ids)) {
         const path = spaceIconPath(id);
-        if (!directory?.truncated && !paths.has(path) && !session.icons.has(id)) continue;
+        const automatic = spaceIconPath(id, true);
+        if (!directory?.truncated && !paths.has(path) && !paths.has(automatic) && !session.icons.has(id)) continue;
         try {
-          changes.push([id, decodeSpaceIcon(await this.readFile(session, path, true))]);
+          const choice = decodeSpaceIcon(await this.readFile(session, path, true));
+          const icon = choice === undefined
+            ? decodeSpaceIcon(await this.readFile(session, automatic, true))
+            : choice;
+          changes.push([id, icon ?? undefined]);
         } catch {
           // A failed read cannot establish that an icon disappeared.
         }
@@ -2004,6 +2103,7 @@ export class EngineBottoService implements BottoService {
     session.ready = false;
     clearTimeout(session.iconRefresh);
     session.pinWaitEnds?.();
+    session.iconSweep.abort();
     if (session.activity) this.options.notifications?.onSpaceActivity(undefined);
     if (session.selection) this.wantedSpaceId = session.selection.spaceId;
     this.closeSelection(session);
@@ -2162,7 +2262,8 @@ export class EngineBottoService implements BottoService {
   }
 
   private listed(session: Session, spaceId: string): JsonObject | undefined {
-    return session.shells.get(spaceId) ?? session.archived.get(spaceId);
+    const shell = session.shells.get(spaceId) ?? session.archived.get(spaceId);
+    if (shell && spaceShellVisibility(shell) !== "hidden") return shell;
   }
 
   private requireListed(session: Session, spaceId: string): void {
@@ -2338,7 +2439,7 @@ function index(session: Session, target: Map<string, JsonObject>, rows: unknown)
   target.clear();
   for (const row of objects(rows)) {
     const id = text(row["id"]);
-    if (id && row["projectId"] === session.projectID && !isWorkflowStep(row)) target.set(id, row);
+    if (id && row["projectId"] === session.projectID && spaceShellVisibility(row) !== "hidden") target.set(id, row);
   }
 }
 

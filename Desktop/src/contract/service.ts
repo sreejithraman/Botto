@@ -141,7 +141,8 @@ export interface BottoService {
   /** Creates a Space. Without a title, T3 names it from the first message. */
   createSpace(options?: { readonly title?: string }): Promise<Space>;
   renameSpace(spaceId: string, title: string): Promise<void>;
-  setSpaceIcon(spaceId: string, icon: SpaceIcon): Promise<void>;
+  setSpaceIcon(spaceId: string, icon: SpaceIcon | null): Promise<void>;
+  redrawSpaceIcon(spaceId: string, description?: string): Promise<void>;
   /**
    * Pins or unpins a Space. A pin goes after every pinned Space, or just before
    * the pinned Space `before` (as a drop between two pins asks), in one pin.
@@ -384,6 +385,7 @@ export const bottoServiceMethods = Object.keys({
   createSpace: true,
   renameSpace: true,
   setSpaceIcon: true,
+  redrawSpaceIcon: true,
   setSpacePinned: true,
   movePinnedSpace: true,
   setSpaceArchived: true,
