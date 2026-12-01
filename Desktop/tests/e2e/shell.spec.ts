@@ -240,6 +240,22 @@ test("keeps keyboard focus when ⌃⌘S folds away what had it", async ({ page }
   await expect(row(page, "Lisbon trip")).toBeFocused();
 });
 
+test("hears ⌘K pressed the moment Home first shows", async ({ app, page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  // On a reload, ⌘K comes as soon as Home is on the page, before React's passive effects have run.
+  await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows().find((candidate) => candidate.webContents.getURL().startsWith("botto-app:"))!;
+    const pressWhenHomeShows = `new MutationObserver((_records, observer) => {
+      if (!document.querySelector('main.b-shell__main[aria-label="Home"]:not([hidden])')) return;
+      observer.disconnect();
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", metaKey: true, ctrlKey: true, bubbles: true }));
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "aria-label"] });`;
+    window.webContents.once("dom-ready", () => void window.webContents.executeJavaScript(pressWhenHomeShows));
+    window.webContents.reload();
+  });
+  await expect(find(page)).toBeFocused();
+});
+
 test("closes a sidebar opened for one pick once focus leaves it, like an overlay", async ({ page }) => {
   const home = page.getByRole("main", { name: "Home" });
   await expect(home).toBeVisible();

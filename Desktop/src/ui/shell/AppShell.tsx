@@ -312,7 +312,9 @@ function ShellFrame(props: AppShellProps): ReactNode {
   // Main Space and pinned Spaces, in the rail's order; ⌃Tab and ⌃⇧Tab walk
   // every Space; ⌃⌘S shows or hides the sidebar; ⌘K opens it to find a Space.
   const holds = firstRunHolds || isBlocked;
-  useEffect(() => {
+  // Swapped as the window changes, before it paints: a key pressed the moment a place shows meets the listener
+  // for that place, never one left from the moment before, such as while the window was still blocked.
+  useLayoutEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // First run, a window-wide state, and a modal sheet or dialog keep the place behind them still.
       if (holds || document.querySelector("dialog[open]:modal")) return;
