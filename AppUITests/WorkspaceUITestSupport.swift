@@ -172,10 +172,11 @@ import Vision
 }
 
 @MainActor enum WorkspaceNavigation {
-    static func openDrawer(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        let search = app.textFields["t3-drawer-search"]
+    static func openDrawer(in app: XCUIApplication, accessibilityPrefix: String = "t3",
+                           file: StaticString = #filePath, line: UInt = #line) {
+        let search = app.textFields["\(accessibilityPrefix)-drawer-search"]
         if search.exists && search.isHittable { return }
-        let open = app.buttons["t3-open-drawer"]
+        let open = app.buttons["\(accessibilityPrefix)-open-drawer"]
         XCTAssertTrue(open.waitForExistence(timeout: readinessTimeout), file: file, line: line)
         open.tap()
         XCTAssertTrue(search.waitForExistence(timeout: readinessTimeout), file: file, line: line)
@@ -200,9 +201,9 @@ import Vision
         XCTAssertTrue(header.waitForExistence(timeout: readinessTimeout), file: file, line: line)
     }
 
-    static func openSettings(in app: XCUIApplication) {
-        openDrawer(in: app)
-        let settings = app.buttons["t3-drawer-settings"]
+    static func openSettings(in app: XCUIApplication, accessibilityPrefix: String = "t3") {
+        openDrawer(in: app, accessibilityPrefix: accessibilityPrefix)
+        let settings = app.buttons["\(accessibilityPrefix)-drawer-settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         settings.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))

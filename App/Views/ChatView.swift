@@ -26,6 +26,7 @@ struct ChatView: View {
     @State private var childModals: Set<UUID> = []
     @State private var importPresentationRevision = UUID()
     @Environment(\.t3Chrome) private var t3Chrome
+    @Environment(\.t3AccessibilityPrefix) private var accessibilityPrefix
 
     private var workspace: ConversationWorkspace { store.chats }
     private var screen: ChatScreen? {
@@ -206,7 +207,7 @@ struct ChatView: View {
                         editing.cancel()
                         t3Chrome.openDrawer()
                     }
-                    .accessibilityIdentifier("t3-open-drawer")
+                    .accessibilityIdentifier("\(accessibilityPrefix)-open-drawer")
                 }
                 // In the bar itself, so it shares the buttons' center line.
                 if #available(iOS 26, *) {

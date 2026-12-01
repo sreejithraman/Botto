@@ -88,6 +88,7 @@ struct T3ChromeActions {
 
 extension EnvironmentValues {
     @Entry var t3Chrome: T3ChromeActions?
+    @Entry var t3AccessibilityPrefix = "t3"
 }
 
 /// What Botto is doing, said quietly under a space's name. Nothing when it is simply idle.

@@ -57,6 +57,7 @@ struct BotMotionPrototype: View {
                     Group {
                         if demo.configuration != nil {
                             RootView(store: demo, onExitDemoPreview: { inApp = false })
+                                .environment(\.t3AccessibilityPrefix, "t3-preview")
                         } else if let error = demo.connectionError {
                             ContentUnavailableView("Can’t open demo", systemImage: "exclamationmark.triangle",
                                                    description: Text(error))

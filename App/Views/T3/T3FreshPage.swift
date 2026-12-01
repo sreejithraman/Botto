@@ -33,6 +33,7 @@ struct T3FreshPage: View {
     let onStarted: () -> Void
 
     @Environment(\.t3Chrome) private var chrome
+    @Environment(\.t3AccessibilityPrefix) private var accessibilityPrefix
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private enum Field { case name, message }
     @FocusState private var focused: Field?
@@ -65,7 +66,7 @@ struct T3FreshPage: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Spaces", systemImage: "line.3.horizontal") { focused = nil; chrome?.openDrawer() }
-                    .accessibilityIdentifier("t3-open-drawer")
+                    .accessibilityIdentifier("\(accessibilityPrefix)-open-drawer")
             }
         }
         .onChange(of: form.message) { _, value in if !value.isEmpty { onDraft() } }

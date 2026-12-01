@@ -17,6 +17,7 @@ struct T3ChatsDrawer: View {
     let onClose: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.t3AccessibilityPrefix) private var accessibilityPrefix
     @FocusState private var searching: Bool
     @State private var query = ""
     @State private var showsArchived = false
@@ -77,7 +78,7 @@ struct T3ChatsDrawer: View {
                 .focused($searching)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
-                .accessibilityIdentifier("t3-drawer-search")
+                .accessibilityIdentifier("\(accessibilityPrefix)-drawer-search")
             if !query.isEmpty {
                 Button { query = "" } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
@@ -351,7 +352,7 @@ struct T3ChatsDrawer: View {
             Button("Settings", systemImage: "gearshape") { searching = false; onSettings() }
                 .labelStyle(.iconOnly).font(.body).foregroundStyle(.secondary)
                 .frame(width: 44, height: 44).contentShape(Rectangle())
-                .accessibilityIdentifier("t3-drawer-settings")
+                .accessibilityIdentifier("\(accessibilityPrefix)-drawer-settings")
         }
         .padding(.leading, 16).padding(.trailing, 10).padding(.vertical, 10)
         .overlay(alignment: .top) { Rectangle().fill(.separator).frame(height: 0.5) }
