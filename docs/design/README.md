@@ -165,7 +165,7 @@ The licence is in `LICENSES/Allo.txt` and ships inside each app.
 | `MenuButton` | Row actions and pickers. Arrow keys, Home, End, Escape. |
 | `Toast` | A short confirmation. One with Undo stays until used or closed, so the keyboard reaches it. Never for errors that need a fix. |
 | `FindOrStart` | The one search: finds Spaces by name or by what was said, and the bot's files; Return on a new name starts a Space with it. `compact` sits in the sidebar's foot, where ⌘K focuses it. |
-| `ComposerFrame` | Where every message is written: `large` on Home; `pill` (field and buttons on one row) is the Space's shape, though the Space screen still uses `regular` (W26-F14). The conversation fills its slots. |
+| `ComposerFrame` | Where every message is written: `large` on Home; `pill` in a Space (W26-F14), the field and its buttons on one row. One line tall it is a pill; as the message grows, or files wait above it, the same 26 px corners (`--radius-sheet`) round a taller shape, and the buttons stay centred on the last line. The conversation fills its slots. |
 | `EngineProblem`, `ConnectionBanner`, `UncertainSendNotice`, `TurnFailureNotice` | The shared problems, each with one fix. `EngineProblem` offers Open Settings when the engine couldn't start, since Settings holds its t3. `TurnFailureNotice` says why a turn failed and what to do next, in the conversation, with the provider's own words behind Show details. |
 | `EmptyState`, `LoadingState`, `ErrorState` | A place with nothing yet, waiting that blocks, or a failure that blocks. |
 
@@ -229,10 +229,17 @@ Safari-style switching on iPhone).
   `src/core/shelf.ts`, and it never moves with activity. Pinned Spaces sort
   and are rewritten as T3's own clients do them (`src/contract/pinOrder.ts`,
   ported from T3): pins with a key (`Space.pinOrder`) come first, by key, then
-  any without one, newest first. One choice is Botto's own: a new pin joins
-  the end, where T3's clients put it at the top. Dragging a pinned Space, or
-  ⌥⌘↑ and ⌥⌘↓ on its row, moves it with `movePinnedSpace`. That usually
-  writes one key; when a neighbour has none, the section is rewritten. The
+  any without one, newest first. Where a new pin goes is Botto's own, shared
+  with the phone (W19's `planNewPin`, `planNewPin` here): at the end, where
+  T3's clients put it at the top. Dragging any other Space, from the sidebar
+  or a Home card, into the rail or the Pinned group pins it where it lands,
+  with one `thread.pin` carrying its key. Either way, older pins without a key
+  are keyed first. Dragging a pinned Space, or ⌥⌘↑ and ⌥⌘↓ on its row, moves
+  it with `movePinnedSpace`. That usually writes one key; when a neighbour
+  has none, the section is rewritten. Keys that archived pins keep for a
+  restore are kept clear of. Each move, and each pin made by dragging, is
+  announced once the service has written it and the Spaces show its keys; one
+  that a later change has overtaken by then is never announced. The
   other Spaces come in the order they were made (`Space.createdAt`), so a new
   one appears at the end. Any whose host gives no creation time follow, in
   the service's order.
@@ -277,7 +284,7 @@ shortcuts stay quiet while a sheet or dialog is open.
 | Type | Allo at fixed sizes from the type table. | Allo with Dynamic Type by the same style names. | Dynamic Type. | iOS text sizing. |
 | Motion | Hover and press feedback, 150 ms. | Touch feedback and haptics. | Both. | Input. |
 | Shortcuts | ⇧⌘H, ⌘1–9, ⌃Tab, ⌃⌘S, ⌘K, ⌘N, ⌘I, ⇧⌘P, ⌘[, ⌘], ⌥⌘↑ and ⌥⌘↓. | None. | With a keyboard, the desktop set. | Keyboard. |
-| Drag and drop | Files onto the composer; pinned Spaces within the rail or the sidebar. | The share sheet and the attach button. | Both. | Platform convention. |
+| Drag and drop | Files onto the composer; pinned Spaces within the rail or the sidebar; other Spaces, from the sidebar or Home, into the rail or the Pinned group to pin them. | The share sheet and the attach button. | Both. | Platform convention. |
 | The bot's page | The face and name in a column beside every section, on one page: personality, memory, skills, routines, default model. | The same sections in the same order, one column. | The desktop layout. | Width. |
 | Unsaved prose on the way out | Quit, closing the window and Settings' Restart wait for personality and memory to save; if they can't, Botto asks (keep open or don't restart, copy, try again, or go on without saving). Leaving the bot's page saves without waiting; a save that fails keeps its text and shows why when the page opens again. | Saves when the editor closes; iOS can’t refuse to close an app. | As iPhone. | Platform convention. |
 | Settings | A page from the app menu's Settings… (⌘,) that opens even when the engine can't start: the engine and its t3, updates, phone notifications, the phone's tunnel, and About Botto. | A sheet: the connection, appearance, touch, notifications, and About Botto. | As iPhone. | The computer runs the bot and the phone reaches it, so each keeps its own side's settings. About Botto and Open-source licenses read the same. |

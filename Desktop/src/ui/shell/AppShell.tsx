@@ -20,7 +20,7 @@ import {
 
 import type { DesktopOS } from "../../contract/bridge.ts";
 import type { Bot, ServiceSnapshot } from "../../contract/model.ts";
-import { type BottoService, BottoServiceError } from "../../contract/service.ts";
+import { type BottoService, BottoServiceError, type PinWrite } from "../../contract/service.ts";
 import { displayTitle } from "../../core/shelf.ts";
 import { activityOf, type BotActivity, type BotLook } from "../avatar/index.ts";
 import { ConnectionBanner, EngineProblem } from "../components/Banners.tsx";
@@ -33,8 +33,8 @@ import { Button } from "../components/Button.tsx";
 import type { ShellCommands } from "./commands.ts";
 import type { ShellHistory } from "./history.ts";
 import { home, matchPath, pathOf, type Place, type RouteParams, type ScreenRoute, spacePlace } from "./routes.ts";
-import { neighbourhood, type SpaceNeighbourhood } from "./spaces.ts";
-import { Sidebar, type SidebarComponent } from "./Sidebar.tsx";
+import { neighbourhood, spaceGroups, type SpaceNeighbourhood } from "./spaces.ts";
+import { type PinsWritten, Sidebar, type SidebarComponent } from "./Sidebar.tsx";
 import { SpaceHeader } from "./SpaceHeader.tsx";
 import { usePairedPhone } from "./usePairedPhone.ts";
 
@@ -312,7 +312,9 @@ function ShellFrame(props: AppShellProps): ReactNode {
   // Main Space and pinned Spaces, in the rail's order; ⌃Tab and ⌃⇧Tab walk
   // every Space; ⌃⌘S shows or hides the sidebar; ⌘K opens it to find a Space.
   const holds = firstRunHolds || isBlocked;
-  useEffect(() => {
+  // Swapped as the window changes, before it paints: a key pressed the moment a place shows meets the listener
+  // for that place, never one left from the moment before, such as while the window was still blocked.
+  useLayoutEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // First run, a window-wide state, and a modal sheet or dialog keep the place behind them still.
       if (holds || document.querySelector("dialog[open]:modal")) return;
@@ -404,17 +406,30 @@ function ShellFrame(props: AppShellProps): ReactNode {
     if (ready && asked.current === waitedFrom) createSpace();
     // Runs when the window has finished opening; `createSpace` is fresh each render.
   }, [windowOpening, ready]);
-  const movePinned = (movedId: string, before: string | undefined) =>
-    service.movePinnedSpace(movedId, before === undefined ? {} : { before }).then(
-      () => true,
+  // A failure says so in a toast, and resolves with nothing written.
+  // With the pins as the service shows them once it answers, which is once they show its keys, unless a later
+  // change has moved them on since.
+  const pinWrites = (written: Promise<readonly PinWrite[]>, uncertain: string, failed: string): Promise<PinsWritten | undefined> =>
+    written.then(
+      async (writes) => ({ writes, pinned: writes.length === 0 ? [] : spaceGroups((await service.snapshot()).spaces).pinned }),
       (error: unknown) => {
-        toast.show(
-          error instanceof BottoServiceError && error.code === "uncertain"
-            ? "That move may not have gone through. Check the order before moving it again."
-            : "Couldn’t move that Space.",
-        );
-        return false;
+        toast.show(error instanceof BottoServiceError && error.code === "uncertain" ? uncertain : failed);
+        return undefined;
       },
+    )
+    // Written, but the pins couldn't be read back: nothing is said.
+    .catch(() => undefined);
+  const movePinned = (movedId: string, before: string | undefined) =>
+    pinWrites(
+      service.movePinnedSpace(movedId, before === undefined ? {} : { before }),
+      "That move may not have gone through. Check the order before moving it again.",
+      "Couldn’t move that Space.",
+    );
+  const pinAt = (spaceId: string, before: string | undefined) =>
+    pinWrites(
+      service.setSpacePinned(spaceId, true, before === undefined ? {} : { before }),
+      "That Space may not have been pinned. Check the sidebar before pinning it again.",
+      "Couldn’t pin that Space.",
     );
   const settings = routes.find((candidate) => candidate.id === "settings");
   const { openPairing } = props;
@@ -509,6 +524,7 @@ function ShellFrame(props: AppShellProps): ReactNode {
               ? { onSettings: () => go({ route: settings.id, params: {} }), atSettings: route?.id === settings.id }
               : {})}
             onMovePinned={movePinned}
+            onPinAt={pinAt}
             botMenu={botMenu}
           />
         )}

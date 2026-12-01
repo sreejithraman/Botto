@@ -472,6 +472,14 @@ describe("FakeBottoService", () => {
     expect(events).toEqual([]);
   });
 
+  it("refuses to pin an archived Space, as the engine does, even one that kept its pin", async () => {
+    const service = new FakeBottoService({ now });
+    await service.setSpaceArchived("thread-lisbon", true);
+    expect((await service.snapshot()).spaces.find((space) => space.id === "thread-lisbon")?.isPinned).toBe(true);
+
+    await expect(service.setSpacePinned("thread-lisbon", true)).rejects.toMatchObject({ code: "invalid" });
+  });
+
   it("answers a pending request once", async () => {
     const service = new FakeBottoService({ now });
     const input = {

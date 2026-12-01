@@ -42,7 +42,7 @@ import type {
   WorkflowRoutineProposal,
   WorkflowRoutineQuestion,
 } from "../contract/model.ts";
-import { pinOrderForNewPin, type PinsAside, planPinnedMove } from "../contract/pinOrder.ts";
+import { type PinsAside, planNewPin, planPinnedMove } from "../contract/pinOrder.ts";
 import {
   type BottoEvent,
   type BottoService,
@@ -52,6 +52,7 @@ import {
   type UpdateCheck,
   type UpdateStatus,
   validateUpdateChannel,
+  type PinWrite,
 } from "../contract/service.ts";
 import { type ValidateDefinition, mergeLook, migrateLook, mirrorV1, prepareLook, readLook, rollLook } from "./look.ts";
 import { operationID, stableID } from "./identity.ts";
@@ -168,6 +169,8 @@ export interface EngineServiceOptions {
   readonly reconnectDelaysMs?: readonly number[];
   /** How long a stream may take to send its first snapshot. */
   readonly subscribeTimeoutMs?: number;
+  /** How long a pin or move may take to show in the Spaces before it's uncertain. */
+  readonly pinConfirmTimeoutMs?: number;
   readonly now?: () => Date;
   readonly notifications?: Notifications;
 }
@@ -235,6 +238,30 @@ class Session {
   readonly archived = new Map<string, JsonObject>();
   /** Other projects' pin keys, by thread: T3 sorts every project's pins in one key space. */
   readonly foreignPins = new Map<string, string>();
+  /**
+   * Other projects' archived pin keys, as the last archive read listed them, since T3 keeps a pin's key for a
+   * restore. Apart from `foreignPins`, so a read answering late never undoes what the stream said since.
+   */
+  readonly foreignArchived = new Map<string, string>();
+  /** Pins and moves take turns, each planned from the pins the last one left (W19's pin-order turn). */
+  pinTurn: Promise<unknown> = Promise.resolve();
+  /** Moves past each pin or move that may have gone through unseen: the ones queued behind it are refused. */
+  pinEra = 0;
+  /**
+   * Pin keys sent that T3 may have taken but the Spaces haven't shown: no later pin or move takes one until its
+   * own Space shows it, so two Spaces never end up with one key. One never shown is kept clear of until the
+   * connection ends; the next connection plans from what T3 says then.
+   */
+  readonly unshownPins = new Set<{ readonly id: string; readonly key: string }>();
+  /**
+   * Pin keys of Spaces that just left the active list, kept clear of until the archive says whether they went
+   * there, where T3 keeps a pin's key for a restore.
+   */
+  readonly leavingPins = new Map<string, { readonly key: string }>();
+  /** Heard after each change to the Spaces, by a pin or move waiting to see its keys. */
+  readonly spacesHeard = new Set<() => void>();
+  /** Settles the pin or move waiting to see its keys when the connection ends. */
+  pinWaitEnds: (() => void) | undefined;
   readonly previews = new Map<string, string>();
   readonly uploads = new Map<string, { readonly attachment: Attachment; readonly wire: WireAttachment; readonly selection: Selection }>();
   archiveSequence: number | undefined;
@@ -630,24 +657,126 @@ export class EngineBottoService implements BottoService {
     await pending;
   }
 
-  async setSpacePinned(spaceId: string, pinned: boolean): Promise<void> {
-    if (!pinned) {
-      await this.spaceCommand(spaceId, { type: "thread.unpin" });
-      return;
-    }
-    // T3 keeps a pin's place only when the pin carries a key. A new pin joins the end in one write;
-    // after a corrupt key, it goes without one, as T3's own clients do.
-    const session = this.requireSession();
-    const orderKey = pinOrderForNewPin(this.spaces(session), spaceId, pinsAside(session));
-    await this.spaceCommand(spaceId, { type: "thread.pin", ...(orderKey === undefined ? {} : { orderKey }) });
+  async setSpacePinned(spaceId: string, pinned: boolean, options: { readonly before?: string } = {}): Promise<readonly PinWrite[]> {
+    // An unpin takes its turn too: a pin asked after it plans from the pins once it shows.
+    if (!pinned) return this.changePins(() => [{ write: { id: spaceId, orderKey: undefined }, kind: "unpin" }]);
+    // T3 keeps a pin's place only when the pin carries a key. The pin goes where the phone's would (W19's
+    // pinChannel): older pins without a key are keyed first, then one pin carries its own key, so it never
+    // lands somewhere and moves after. After a corrupt key, it goes without one, as T3's own clients do.
+    return this.changePins((spaces, aside) => {
+      const space = spaces.find((candidate) => candidate.id === spaceId);
+      // Archived meanwhile, perhaps on another device: nothing is keyed for a pin T3 would refuse.
+      if (!space || space.isArchived) throw failure("invalid", "That Space is archived or gone, so it can't be pinned.");
+      if (space.isPinned) return [];
+      const { keyFirst, orderKey } = planNewPin(spaces, spaceId, options.before, aside);
+      return [...keyFirst.map((write) => ({ write, kind: "reorder" as const })), { write: { id: spaceId, orderKey }, kind: "pin" }];
+    });
   }
 
-  async movePinnedSpace(spaceId: string, options: { readonly before?: string }): Promise<void> {
+  async movePinnedSpace(spaceId: string, options: { readonly before?: string }): Promise<readonly PinWrite[]> {
     // Usually one key, for the moved Space; T3 rewrites the section only when its neighbours have no usable key.
+    return this.changePins((spaces, aside) => planPinnedMove(spaces, spaceId, options.before, aside).map((write) => ({ write, kind: "reorder" })));
+  }
+
+  /**
+   * One pin, unpin or move at a time, planned from the pins the last one left: a plan made before an earlier
+   * write shows would take a key that write took. Each is done once the Spaces show all it wrote. One that may
+   * have gone through unseen is uncertain (ADR 0005), and the ones already queued behind it, planned by someone
+   * who saw an order that may no longer hold, are refused, as W19's pin-order turn does. Its keys stay taken
+   * until their Spaces' pins show a change. Returns the keys written; an unpin writes none.
+   */
+  private changePins(plan: (spaces: readonly Space[], aside: PinsAside) => readonly PinStep[]): Promise<readonly PinWrite[]> {
     const session = this.requireSession();
-    for (const { id, orderKey } of planPinnedMove(this.spaces(session), spaceId, options.before, pinsAside(session))) {
-      await this.spaceCommand(id, { type: "thread.pin.reorder", orderKey });
+    const era = session.pinEra;
+    const turn = session.pinTurn.then(async () => {
+      this.checkSession(session);
+      if (session.pinEra !== era) {
+        throw failure("uncertain", "An earlier pin or move may not have gone through. Check the order before trying again.");
+      }
+      const spaces = this.spaces(session);
+      const steps = plan(spaces, pinsAside(session, this.unshownPinKeys(session, spaces)));
+      let sent = false;
+      try {
+        for (const { write, kind } of steps) {
+          const { orderKey } = write;
+          // Taken before it's sent: once sent, T3 may take it even if no good reply comes.
+          const held = orderKey === undefined ? undefined : { id: write.id, key: orderKey };
+          if (held) session.unshownPins.add(held);
+          try {
+            await this.spaceCommand(
+              write.id,
+              kind === "unpin"
+                ? { type: "thread.unpin" }
+                : kind === "pin"
+                  ? { type: "thread.pin", ...(orderKey === undefined ? {} : { orderKey }) }
+                  : { type: "thread.pin.reorder", orderKey: orderKey! },
+            );
+          } catch (error) {
+            // T3 answered no, so it took nothing.
+            if (held && !BottoServiceError.is(error, "uncertain")) session.unshownPins.delete(held);
+            throw error;
+          }
+          sent = true;
+        }
+        if (steps.length > 0) await this.pinsShow(session, steps);
+      } catch (error) {
+        // Past the first write T3 took, the order may have changed: what's queued was asked of the old one.
+        if (sent || BottoServiceError.is(error, "uncertain")) {
+          session.pinEra += 1;
+          throw BottoServiceError.is(error, "uncertain") ? error : uncertain();
+        }
+        throw error;
+      }
+      return steps.filter(({ kind }) => kind !== "unpin").map(({ write }) => write);
+    });
+    session.pinTurn = turn.catch(() => undefined);
+    return turn;
+  }
+
+  /**
+   * Keys sent that may be taken: each until its own Space shows it. A later key for the same Space, or any other
+   * change to it, says nothing of whether this write still lands, since T3 may apply it after.
+   */
+  private unshownPinKeys(session: Session, spaces: readonly Space[]): string[] {
+    const byId = new Map(spaces.map((space) => [space.id, space]));
+    for (const held of session.unshownPins) {
+      const space = byId.get(held.id);
+      if (space?.isPinned && space.pinOrder === held.key) session.unshownPins.delete(held);
     }
+    return [...session.unshownPins].map(({ key }) => key);
+  }
+
+  private pinsShow(session: Session, steps: readonly PinStep[]): Promise<void> {
+    const shows = () => {
+      const spaces = new Map(this.spaces(session).map((space) => [space.id, space]));
+      return steps.every(({ write, kind }) => {
+        const space = spaces.get(write.id);
+        return kind === "unpin" ? !space?.isPinned : space?.isPinned === true && space.pinOrder === write.orderKey;
+      });
+    };
+    if (shows()) return Promise.resolve();
+    // A connection that ended already can't show it: it may have gone through, so it's uncertain now.
+    if (this.session !== session) return Promise.reject(uncertain());
+    return new Promise((resolve, reject) => {
+      const done = () => {
+        clearTimeout(timer);
+        session.spacesHeard.delete(heard);
+        session.pinWaitEnds = undefined;
+      };
+      const heard = () => {
+        if (!shows()) return;
+        done();
+        resolve();
+      };
+      const unseen = () => {
+        done();
+        reject(uncertain());
+      };
+      const timer = setTimeout(unseen, this.options.pinConfirmTimeoutMs ?? 10_000);
+      session.spacesHeard.add(heard);
+      // A connection that ends first can't show it either.
+      session.pinWaitEnds = unseen;
+    });
   }
 
   async setSpaceArchived(spaceId: string, archived: boolean): Promise<void> {
@@ -1277,6 +1406,7 @@ export class EngineBottoService implements BottoService {
           session.foreignPins.clear();
           for (const row of objects(snapshot?.threads)) noteForeignPin(session, row);
           if (session.archiveSequence === undefined) index(session, session.archived, snapshot?.archivedThreads);
+          noteForeignArchived(session, snapshot?.archivedThreads);
           changed = true;
         }
         if (project) {
@@ -1315,13 +1445,30 @@ export class EngineBottoService implements BottoService {
       case "thread.removed": {
         const id = text(item.threadId);
         if (!id) return;
-        session.foreignPins.delete(id);
         if (item.location === "archive") {
+          session.foreignPins.delete(id);
+          session.foreignArchived.delete(id);
           changed = session.archived.delete(id);
         } else {
+          // An active removal can be a move into the archive, which T3 lists separately, keeping a pin's key for a
+          // restore, or a deletion: T3 says the same for both. A pin's key, this project's or another's, is held
+          // until the archive read started now answers, unless a later removal has taken its place; the archive
+          // then holds it, if it went there.
+          const leaving = session.shells.get(id);
           changed = session.shells.delete(id);
-          // An active removal can be a move into the archive, which T3 lists separately.
-          if (session.ready) void this.refreshArchive(session).catch(() => {});
+          if (session.ready) {
+            const own = leaving?.["pinnedAt"] == null ? undefined : text(leaving["pinOrderKey"]);
+            const key = own ?? session.foreignPins.get(id);
+            session.foreignPins.delete(id);
+            const held = key === undefined ? undefined : { key };
+            if (held) session.leavingPins.set(id, held);
+            void this.refreshArchive(session).then(
+              () => {
+                if (held && session.leavingPins.get(id) === held) session.leavingPins.delete(id);
+              },
+              () => {},
+            );
+          }
         }
         break;
       }
@@ -1342,6 +1489,7 @@ export class EngineBottoService implements BottoService {
         return;
     }
     if (!changed) return;
+    for (const heard of session.spacesHeard) heard();
     // A Main Space change or first-run rename can be another Botto's edit to bot.json.
     if (session.ready && !session.manifestRefresh && (!this.currentMain(session) || waitingForSetup)) {
       session.manifestRefresh = true;
@@ -1365,6 +1513,9 @@ export class EngineBottoService implements BottoService {
     if (sequence < (session.archiveSequence ?? 0)) return;
     session.archiveSequence = sequence;
     index(session, session.archived, snapshot["threads"]);
+    noteForeignArchived(session, snapshot["threads"]);
+    // A pin waiting to see its key may see it here: on a Space archived just after T3 took the pin.
+    for (const heard of session.spacesHeard) heard();
     this.retireUnlistedSpace(session);
     if (session.ready) this.sync();
   }
@@ -1852,6 +2003,7 @@ export class EngineBottoService implements BottoService {
     this.session = undefined;
     session.ready = false;
     clearTimeout(session.iconRefresh);
+    session.pinWaitEnds?.();
     if (session.activity) this.options.notifications?.onSpaceActivity(undefined);
     if (session.selection) this.wantedSpaceId = session.selection.spaceId;
     this.closeSelection(session);
@@ -2151,18 +2303,35 @@ function stale(): BottoServiceError {
   return failure("invalid", "Open this Space again to continue.");
 }
 
-/** Keeps another project's pin key, so Botto's keys stay clear of it. */
+/** Keeps another project's pin key, archived or not, since T3 keeps it for a restore: Botto's keys stay clear of it. */
 function noteForeignPin(session: Session, row: JsonObject): void {
   const id = text(row["id"]);
   if (!id || row["projectId"] === session.projectID) return;
   const key = text(row["pinOrderKey"]);
-  if (row["pinnedAt"] != null && row["archivedAt"] == null && key) session.foreignPins.set(id, key);
+  if (row["pinnedAt"] != null && key) session.foreignPins.set(id, key);
   else session.foreignPins.delete(id);
 }
 
 /** Every other project's pin keys, which T3 sorts with this project's. */
-function pinsAside(session: Session): PinsAside {
-  return { reservedKeys: [...session.foreignPins.values()] };
+/** One write of a pin, unpin or move. */
+interface PinStep {
+  readonly write: PinWrite;
+  readonly kind: "pin" | "reorder" | "unpin";
+}
+
+/** Other projects' archived pin keys, from an archive listing. */
+function noteForeignArchived(session: Session, rows: unknown): void {
+  session.foreignArchived.clear();
+  for (const row of objects(rows)) {
+    const id = text(row["id"]);
+    const key = text(row["pinOrderKey"]);
+    if (id && row["projectId"] !== session.projectID && row["pinnedAt"] != null && key) session.foreignArchived.set(id, key);
+  }
+}
+
+function pinsAside(session: Session, unshown: readonly string[]): PinsAside {
+  const leaving = [...session.leavingPins.values()].map(({ key }) => key);
+  return { reservedKeys: [...session.foreignPins.values(), ...session.foreignArchived.values(), ...leaving, ...unshown] };
 }
 
 function index(session: Session, target: Map<string, JsonObject>, rows: unknown): void {

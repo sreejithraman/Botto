@@ -1,5 +1,5 @@
 /** Rows and tiles: the two ways Botto lists Spaces, files and notes. */
-import { type ButtonHTMLAttributes, type ReactNode, type Ref, useId } from "react";
+import { type ButtonHTMLAttributes, type DragEvent, type ReactNode, type Ref, useId } from "react";
 
 import { cx } from "./cx.ts";
 import { Dot } from "./Marks.tsx";
@@ -66,6 +66,8 @@ export interface TileProps {
   /** A row-actions menu shown on hover and focus. */
   readonly menu?: ReactNode;
   readonly headingLevel?: 2 | 3;
+  /** Makes the card draggable, from anywhere it opens. */
+  readonly onDragStart?: (event: DragEvent<HTMLButtonElement>) => void;
 }
 
 /**
@@ -73,7 +75,7 @@ export interface TileProps {
  * card reads as one link with its preview as description.
  */
 export function Tile(props: TileProps): ReactNode {
-  const { title, preview, face, kicker, footer, unread = false, hero = false, current = false, onOpen, menu } = props;
+  const { title, preview, face, kicker, footer, unread = false, hero = false, current = false, onOpen, menu, onDragStart } = props;
   const Heading = props.headingLevel === 2 ? "h2" : "h3";
   return (
     <div className={cx("b-tile", hero && "b-tile--hero", current && "is-current")}>
@@ -84,6 +86,7 @@ export function Tile(props: TileProps): ReactNode {
           type="button"
           className="b-tile__open"
           onClick={onOpen}
+          {...(onDragStart ? { draggable: true, onDragStart } : {})}
           aria-label={unread ? `${title}, unread` : undefined}
           aria-current={current ? "page" : undefined}
         >

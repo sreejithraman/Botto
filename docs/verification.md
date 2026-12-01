@@ -41,7 +41,9 @@ these checks again. Each row compares Botto Desktop with BottoMac.
   `1d83280b`: it passes 33 cases and skips 3 (`desktop.engine.a6`,
   `desktop.conversation.a5` and `desktop.bot.a7`), with `desktop.spaces.a2`,
   `a3` and `a9`, `desktop.bot.a1`, `desktop.pairing.a2` and
-  `desktop.settings.a2` closed. Earlier, on
+  `desktop.settings.a2` closed. W51 added a drag-to-pin case under
+  `desktop.spaces.a5` on 2 December 2026: 34 pass and the same 3 skip.
+  Earlier, on
   `389c2e99`, `npm run check:live` passed 10 cases and `npm run test:e2e:engine`
   passed 5.
 

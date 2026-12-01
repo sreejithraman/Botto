@@ -55,6 +55,15 @@ class ScriptedEngine {
   readonly missingThreads = new Set<string>();
   /** Fail every Space stream right after it synchronizes. */
   failThreads = false;
+  /** Pins, unpins and pin moves show on the Space list a moment after their reply, as T3's can; off, they never show. */
+  echoPins = true;
+  /** How long after its reply a pin command shows on the Space list. */
+  echoDelayMs = 0;
+  /** Ends the connection just after the next pin's reply, before the client can wait to see it. */
+  closeAfterPinReply = false;
+  /** Holds each archive read this long before answering, or the next read by the first of `archiveDelays`. */
+  archiveDelayMs = 0;
+  archiveDelays: number[] = [];
   private sequence = 10;
 
   http(): Http {
@@ -93,6 +102,20 @@ class ScriptedEngine {
   pushShell(item: JsonObject): void {
     const { socket, id } = this.request("orchestration.subscribeShell");
     socket.push({ _tag: "Chunk", requestId: id, values: [item] });
+  }
+
+  /** A pin command's change, on the Space list of the connection that sent it. */
+  private echoPin(socket: EngineSocket, command: JsonObject): void {
+    const type = command["type"];
+    if (type !== "thread.pin" && type !== "thread.unpin" && type !== "thread.pin.reorder") return;
+    const at = this.shells.findIndex((shell) => shell["id"] === command["threadId"]);
+    if (at < 0) return;
+    const shell: JsonObject = { ...this.shells[at]! };
+    if (type === "thread.unpin") Object.assign(shell, { pinnedAt: null, pinOrderKey: null });
+    else Object.assign(shell, { pinnedAt: shell["pinnedAt"] ?? "2026-11-24T12:00:00Z", pinOrderKey: command["orderKey"] ?? null });
+    this.shells[at] = shell;
+    const frame = socket.requests.findLast((request) => request["tag"] === "orchestration.subscribeShell");
+    if (frame) socket.push({ _tag: "Chunk", requestId: frame["id"], values: [{ kind: "thread.updated", thread: shell }] });
   }
 
   /** The engine ends one Space's stream on the latest connection. */
@@ -141,6 +164,12 @@ class ScriptedEngine {
         if (this.failNextArchiveRead) {
           this.failNextArchiveRead = false;
           return socket.push({ _tag: "Exit", requestId: id, exit: { _tag: "Failure", cause: [{ _tag: "Die", defect: "archive unavailable" }] } });
+        }
+        const delay = this.archiveDelays.shift() ?? this.archiveDelayMs;
+        if (delay > 0) {
+          const threads = this.archivedShells;
+          setTimeout(() => success({ snapshotSequence: 1, threads }), delay);
+          return;
         }
         return success({ snapshotSequence: 1, threads: this.archivedShells });
       case "orchestration.getThreadLinkMetadata":
@@ -211,7 +240,14 @@ class ScriptedEngine {
           return socket.push({ _tag: "Exit", requestId: id, exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: answer.fail }] } });
         }
         this.sequence += 1;
-        return success(answer ? answer.value : { sequence: this.sequence });
+        success(answer ? answer.value : { sequence: this.sequence });
+        // T3's Space list hears it after the reply, so the client can't rely on seeing it at once.
+        if (this.echoPins) setTimeout(() => this.echoPin(socket, payload), this.echoDelayMs);
+        if (this.closeAfterPinReply && payload["type"] === "thread.pin") {
+          this.closeAfterPinReply = false;
+          socket.drop();
+        }
+        return;
       }
       default:
         return;
@@ -289,7 +325,12 @@ class MemoryCredentials implements CredentialStore {
   }
 }
 
-async function connected(engine = new ScriptedEngine(), reconnectDelaysMs: number[] = [], credentials: CredentialStore = new MemoryCredentials()) {
+async function connected(
+  engine = new ScriptedEngine(),
+  reconnectDelaysMs: number[] = [],
+  credentials: CredentialStore = new MemoryCredentials(),
+  options: { readonly pinConfirmTimeoutMs?: number } = {},
+) {
   if (engine.shells.length === 0) engine.shells = [engine.shell("main", "Pip"), engine.shell("lisbon", "Lisbon trip"), engine.shell("garden", "Garden plan")];
   const events: BottoEvent[] = [];
   const service = new EngineBottoService({
@@ -299,6 +340,7 @@ async function connected(engine = new ScriptedEngine(), reconnectDelaysMs: numbe
     http: engine.http(),
     openSocket: engine.open,
     reconnectDelaysMs,
+    ...options,
   });
   service.subscribe((event) => events.push(event));
   await service.connect();
@@ -734,8 +776,9 @@ describe("the engine service", () => {
     await service.setSpacePinned("lisbon", false);
     await service.setSpacePinned("lisbon", true);
     // After "m", "t" is held by Taxes in the other project: the new pin steps past it.
-    const pin = String(engine.commands.at(-1)?.["orderKey"]);
-    expect(pin > "m" && pin !== "t").toBe(true);
+    expect(engine.commands.at(-1)?.["type"]).toBe("thread.pin");
+    const pin = engine.commands.at(-1)?.["orderKey"];
+    expect(typeof pin === "string" && pin > "m" && pin !== "t").toBe(true);
     await service.disconnect();
   });
 
@@ -792,6 +835,334 @@ describe("the engine service", () => {
     expect(typeof key === "string" && key > "m").toBe(true);
     await service.setSpacePinned("garden", false);
     expect(engine.commands.at(-1)).toMatchObject({ type: "thread.unpin", threadId: "garden" });
+  });
+
+  test("pins a Space just before a pinned one in one pin, keying older keyless pins first (W19's pinChannel)", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: "g" }),
+      engine.shell("taxes", "Taxes", { pinnedAt, pinOrderKey: "m" }),
+      engine.shell("garden", "Garden plan"),
+      engine.shell("notes", "Notes"),
+      engine.shell("loose", "Loose ends"),
+    ];
+    const { service } = await connected(engine);
+    const written = engine.commands.length;
+    // Into the gap between Lisbon trip and Taxes: one pin, with its key, and nothing else; it's done once it shows.
+    expect(await service.setSpacePinned("garden", true, { before: "taxes" })).toEqual([{ id: "garden", orderKey: "j" }]);
+    expect(engine.commands.slice(written)).toEqual([expect.objectContaining({ type: "thread.pin", threadId: "garden", orderKey: "j" })]);
+    expect((await service.snapshot()).spaces.find((space) => space.id === "garden")).toMatchObject({ isPinned: true, pinOrder: "j" });
+    // Already pinned: nothing is sent.
+    expect(await service.setSpacePinned("garden", true, { before: "lisbon" })).toEqual([]);
+    expect(engine.commands).toHaveLength(written + 1);
+
+    // With a keyless pin in the section, the section is keyed first, then the pin goes in.
+    engine.pushShell({ kind: "thread.updated", thread: engine.shell("garden", "Garden plan", { pinnedAt }) });
+    await waitFor(async () => expect((await service.snapshot()).spaces.find((space) => space.id === "garden")?.pinOrder).toBeUndefined());
+    const before = engine.commands.length;
+    const writes = await service.setSpacePinned("notes", true, { before: "taxes" });
+    const sent = engine.commands.slice(before);
+    expect(sent.map((command) => command["type"])).toEqual([...sent.slice(0, -1).map(() => "thread.pin.reorder"), "thread.pin"]);
+    expect(sent.map((command) => [command["threadId"], command["orderKey"]])).toEqual(writes.map(({ id, orderKey }) => [id, orderKey]));
+    const order = (await service.snapshot()).spaces.filter((space) => space.isPinned && !space.isMain).sort((a, b) => (a.pinOrder! < b.pinOrder! ? -1 : 1));
+    expect(order.map((space) => space.id)).toEqual(["lisbon", "notes", "taxes", "garden"]);
+    // Before the Main Space, or a Space that isn't pinned, is refused before anything is sent.
+    const after = engine.commands.length;
+    await expect(service.setSpacePinned("loose", true, { before: "main" })).rejects.toMatchObject({ code: "invalid" });
+    await expect(service.setSpacePinned("loose", true, { before: "loose" })).rejects.toMatchObject({ code: "invalid" });
+    expect(engine.commands).toHaveLength(after);
+    await service.disconnect();
+  });
+
+  test("takes pins and moves in turn, each planned from the pins the last one left", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip"), engine.shell("lisbon", "Lisbon trip"), engine.shell("garden", "Garden plan"), engine.shell("taxes", "Taxes")];
+    const { service } = await connected(engine);
+    // Asked at once, as two quick drops: the second plans after the first shows, so the keys differ.
+    const pins = await Promise.all([service.setSpacePinned("lisbon", true), service.setSpacePinned("garden", true), service.setSpacePinned("taxes", true, { before: "lisbon" })]);
+    const keys = pins.map((writes) => writes.at(-1)!.orderKey!);
+    expect(new Set(keys).size).toBe(3);
+    expect(keys[2]! < keys[0]! && keys[0]! < keys[1]!).toBe(true);
+    await service.disconnect();
+  });
+
+  test("refuses pins queued behind one that may have gone through unseen, and plans later ones around its key", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip"), engine.shell("lisbon", "Lisbon trip"), engine.shell("garden", "Garden plan"), engine.shell("taxes", "Taxes")];
+    const { service } = await connected(engine, undefined, undefined, { pinConfirmTimeoutMs: 40 });
+    // The first pin shows only after its wait is over.
+    engine.echoDelayMs = 120;
+    const first = service.setSpacePinned("lisbon", true);
+    const queued = service.setSpacePinned("garden", true);
+    await expect(first).rejects.toMatchObject({ code: "uncertain" });
+    await expect(queued).rejects.toMatchObject({ code: "uncertain" });
+    expect(engine.commands.filter((command) => command["type"] === "thread.pin").map((command) => command["threadId"])).toEqual(["lisbon"]);
+    // Asked before the late update comes, the next pin still steps past the key T3 took.
+    engine.echoDelayMs = 0;
+    const taken = String(engine.commands.find((command) => command["type"] === "thread.pin")?.["orderKey"]);
+    const next = await service.setSpacePinned("taxes", true);
+    expect(next.at(-1)!.orderKey! > taken).toBe(true);
+    await service.disconnect();
+  });
+
+  test("keys nothing for an archived Space, and calls a pin that failed after a key was written uncertain", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [engine.shell("main", "Pip"), engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: "g" }), engine.shell("garden", "Garden plan", { pinnedAt }), engine.shell("notes", "Notes")];
+    engine.archivedShells = [engine.shell("taxes", "Taxes", { archivedAt: "2026-11-25T12:00:00Z" })];
+    const { service } = await connected(engine);
+    const sent = engine.commands.length;
+    await expect(service.setSpacePinned("taxes", true, { before: "lisbon" })).rejects.toMatchObject({ code: "invalid" });
+    expect(engine.commands).toHaveLength(sent);
+    // A keyless pin means the section is keyed first; the engine takes those keys, then refuses the pin.
+    engine.answers.push({ value: { sequence: 90 } }, { value: { sequence: 91 } }, { fail: { _tag: "OrchestrationV2DispatchCommandError", message: "Thread is archived." } });
+    await expect(service.setSpacePinned("notes", true)).rejects.toMatchObject({ code: "uncertain" });
+    expect(engine.commands.slice(sent).map((command) => command["type"])).toEqual(["thread.pin.reorder", "thread.pin.reorder", "thread.pin"]);
+    await service.disconnect();
+  });
+
+  test("calls a pin waiting to show uncertain as soon as the connection ends", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip"), engine.shell("lisbon", "Lisbon trip"), engine.shell("garden", "Garden plan")];
+    const { service } = await connected(engine);
+    engine.echoPins = false;
+    const pin = service.setSpacePinned("lisbon", true);
+    const queued = service.setSpacePinned("garden", true);
+    await waitFor(async () => expect(engine.commands.some((command) => command["type"] === "thread.pin")).toBe(true));
+    const ended = Date.now();
+    await service.disconnect();
+    await expect(pin).rejects.toMatchObject({ code: "uncertain" });
+    await expect(queued).rejects.toMatchObject({ code: expect.stringMatching(/^(disconnected|uncertain)$/u) });
+    // Well inside the default ten seconds.
+    expect(Date.now() - ended).toBeLessThan(1_000);
+  });
+
+  test("keeps a key that may have been taken from later pins, whatever else of its Space changes", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip"), engine.shell("lisbon", "Lisbon trip"), engine.shell("garden", "Garden plan"), engine.shell("taxes", "Taxes")];
+    const { service } = await connected(engine, undefined, undefined, { pinConfirmTimeoutMs: 40 });
+    engine.echoPins = false;
+    const keys = () => engine.commands.filter((command) => command["type"] === "thread.pin").map((command) => command["orderKey"]);
+    // T3 takes Lisbon's pin, but the reply says nothing usable.
+    engine.answers.push({ value: {} });
+    await expect(service.setSpacePinned("lisbon", true)).rejects.toMatchObject({ code: "uncertain" });
+    // T3 takes Garden's pin and says so, but the Spaces don't show it; then only Garden's name changes.
+    await expect(service.setSpacePinned("garden", true)).rejects.toMatchObject({ code: "uncertain" });
+    engine.pushShell({ kind: "thread.updated", thread: engine.shell("garden", "Garden ideas") });
+    await waitFor(async () => expect((await service.snapshot()).spaces.find((space) => space.id === "garden")?.title).toBe("Garden ideas"));
+    engine.echoPins = true;
+    await service.setSpacePinned("taxes", true);
+    expect(new Set(keys()).size).toBe(3);
+    await service.disconnect();
+  });
+
+  test("keeps a newer key for a Space clear even after an older one for it shows", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: "b" }),
+      engine.shell("garden", "Garden plan", { pinnedAt, pinOrderKey: "g" }),
+      engine.shell("taxes", "Taxes", { pinnedAt, pinOrderKey: "m" }),
+      engine.shell("notes", "Notes"),
+    ];
+    const { service } = await connected(engine, undefined, undefined, { pinConfirmTimeoutMs: 40 });
+    engine.echoPins = false;
+    // Two moves of Lisbon trip that T3 takes, neither shown in time.
+    await expect(service.movePinnedSpace("lisbon", { before: "taxes" })).rejects.toMatchObject({ code: "uncertain" });
+    await expect(service.movePinnedSpace("lisbon", { before: "taxes" })).rejects.toMatchObject({ code: "uncertain" });
+    const [older, newer] = engine.commands.filter((command) => command["type"] === "thread.pin.reorder").map((command) => String(command["orderKey"]));
+    expect(older).not.toBe(newer);
+    // The older one shows late; the newer may still land.
+    engine.pushShell({ kind: "thread.updated", thread: engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: older! }) });
+    await waitFor(async () => expect((await service.snapshot()).spaces.find((space) => space.id === "lisbon")?.pinOrder).toBe(older));
+    engine.echoPins = true;
+    const [pin] = (await service.setSpacePinned("notes", true, { before: "taxes" })).slice(-1);
+    expect([older, newer]).not.toContain(pin!.orderKey);
+    await service.disconnect();
+  });
+
+  test("keeps a pin's key clear while its Space may be on its way into the archive", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: "g" }),
+      engine.shell("garden", "Garden plan", { pinnedAt, pinOrderKey: "j" }),
+      engine.shell("taxes", "Taxes", { pinnedAt, pinOrderKey: "m" }),
+      engine.shell("notes", "Notes"),
+    ];
+    const { service } = await connected(engine);
+    // Another device archives Garden plan: it leaves the active list before the archive is read again.
+    engine.archiveDelayMs = 200;
+    engine.archivedShells = [engine.shell("garden", "Garden plan", { pinnedAt, pinOrderKey: "j", archivedAt: "2026-11-25T12:00:00Z" })];
+    engine.pushShell({ kind: "thread.removed", threadId: "garden", location: "active" });
+    await waitFor(async () => expect((await service.snapshot()).spaces.find((space) => space.id === "garden")).toBeUndefined());
+    const [pin] = (await service.setSpacePinned("notes", true, { before: "taxes" })).slice(-1);
+    expect(pin!.orderKey).not.toBe("j");
+    await service.disconnect();
+  });
+
+  test("keeps clear of another project's pin key once it's archived", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: "g" }),
+      engine.shell("taxes", "Taxes", { pinnedAt, pinOrderKey: "m" }),
+      engine.shell("notes", "Notes"),
+      engine.shell("elsewhere", "Elsewhere", { pinnedAt, pinOrderKey: "j", projectId: "another-project" }),
+    ];
+    const { service } = await connected(engine);
+    // Another project's pin is archived: it leaves the active list, and the archive lists it.
+    engine.archivedShells = [engine.shell("elsewhere", "Elsewhere", { pinnedAt, pinOrderKey: "j", projectId: "another-project", archivedAt: "2026-11-25T12:00:00Z" })];
+    engine.pushShell({ kind: "thread.removed", threadId: "elsewhere", location: "active" });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const [pin] = (await service.setSpacePinned("notes", true, { before: "taxes" })).slice(-1);
+    expect(pin!.orderKey).not.toBe("j");
+    await service.disconnect();
+  });
+
+  test("keeps a pin's key clear when an earlier archive read answers while a later one is out", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: "g" }),
+      engine.shell("garden", "Garden plan", { pinnedAt, pinOrderKey: "j" }),
+      engine.shell("taxes", "Taxes", { pinnedAt, pinOrderKey: "m" }),
+      engine.shell("notes", "Notes"),
+    ];
+    const { service } = await connected(engine);
+    const gone = async () => waitFor(async () => expect((await service.snapshot()).spaces.find((space) => space.id === "garden")).toBeUndefined());
+    // Archived, restored and archived again: the first read answers quickly, from before; the second is slow.
+    engine.archiveDelays = [50, 2_000];
+    engine.pushShell({ kind: "thread.removed", threadId: "garden", location: "active" });
+    await gone();
+    engine.pushShell({ kind: "thread.updated", thread: engine.shell("garden", "Garden plan", { pinnedAt, pinOrderKey: "j" }) });
+    await waitFor(async () => expect((await service.snapshot()).spaces.find((space) => space.id === "garden")).toBeDefined());
+    engine.pushShell({ kind: "thread.removed", threadId: "garden", location: "active" });
+    await gone();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const [pin] = (await service.setSpacePinned("notes", true, { before: "taxes" })).slice(-1);
+    expect(pin!.orderKey).not.toBe("j");
+    await service.disconnect();
+  });
+
+  test("lets go of another project's pin key once the archive shows it was deleted", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("notes", "Notes"),
+      engine.shell("gone", "Gone", { pinnedAt, pinOrderKey: "n", projectId: "another-project" }),
+      engine.shell("kept", "Kept", { pinnedAt, pinOrderKey: "q", projectId: "another-project" }),
+    ];
+    const { service } = await connected(engine);
+    // Deleted, which T3 says as it says an archive: the archive read then doesn't list it.
+    engine.pushShell({ kind: "thread.removed", threadId: "gone", location: "active" });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const [pin] = (await service.setSpacePinned("notes", true)).slice(-1);
+    expect(pin!.orderKey).toBe("n");
+    await service.disconnect();
+  });
+
+  test("keeps another project's restored pin key clear when an archive read from before answers late", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: "g" }),
+      engine.shell("taxes", "Taxes", { pinnedAt, pinOrderKey: "m" }),
+      engine.shell("notes", "Notes"),
+      engine.shell("elsewhere", "Elsewhere", { pinnedAt, pinOrderKey: "h", projectId: "another-project" }),
+    ];
+    const { service } = await connected(engine);
+    // Archived at "h"; the archive read is slow. Meanwhile it's restored and moved to "j".
+    engine.archiveDelays = [200];
+    engine.archivedShells = [engine.shell("elsewhere", "Elsewhere", { pinnedAt, pinOrderKey: "h", projectId: "another-project", archivedAt: "2026-11-25T12:00:00Z" })];
+    engine.pushShell({ kind: "thread.removed", threadId: "elsewhere", location: "active" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    engine.pushShell({ kind: "thread.updated", thread: engine.shell("elsewhere", "Elsewhere", { pinnedAt, pinOrderKey: "j", projectId: "another-project" }) });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const [pin] = (await service.setSpacePinned("notes", true, { before: "taxes" })).slice(-1);
+    expect(pin!.orderKey).not.toBe("j");
+    await service.disconnect();
+  });
+
+  test("sees a pin's key on a Space archived just after T3 took the pin", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip"), engine.shell("notes", "Notes")];
+    const { service } = await connected(engine, undefined, undefined, { pinConfirmTimeoutMs: 1_000 });
+    engine.echoPins = false;
+    const pin = service.setSpacePinned("notes", true);
+    await waitFor(async () => expect(engine.commands.some((command) => command["type"] === "thread.pin")).toBe(true));
+    const key = String(engine.commands.find((command) => command["type"] === "thread.pin")?.["orderKey"]);
+    // Another device archives it before the stream shows the pin: only the archive lists the key.
+    engine.archivedShells = [engine.shell("notes", "Notes", { pinnedAt: "2026-11-24T12:00:00Z", pinOrderKey: key, archivedAt: "2026-11-25T12:00:00Z" })];
+    engine.pushShell({ kind: "thread.removed", threadId: "notes", location: "active" });
+    expect(await pin).toEqual([{ id: "notes", orderKey: key }]);
+    await service.disconnect();
+  });
+
+  test("leaves no two pins with one key when a pin's keying is cut short", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: "ff" }),
+      engine.shell("garden", "Garden plan", { pinnedAt, pinOrderKey: "kk" }),
+      engine.shell("taxes", "Taxes", { pinnedAt }),
+      engine.shell("notes", "Notes"),
+    ];
+    const { service } = await connected(engine);
+    // The section is keyed first; T3 takes the first key, then refuses the second.
+    engine.answers.push({ value: { sequence: 90 } }, { fail: { _tag: "OrchestrationV2DispatchCommandError", message: "Busy." } });
+    await expect(service.setSpacePinned("notes", true, { before: "lisbon" })).rejects.toMatchObject({ code: "uncertain" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const keys = engine.shells.flatMap((shell) => (shell["pinnedAt"] != null && shell["pinOrderKey"] != null ? [String(shell["pinOrderKey"])] : []));
+    expect(engine.commands.filter((command) => command["type"] === "thread.pin.reorder")).toHaveLength(2);
+    expect(new Set(keys).size).toBe(keys.length);
+    await service.disconnect();
+  });
+
+  test("pins again a Space just unpinned, once the unpin shows", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [engine.shell("main", "Pip"), engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: "n" })];
+    const { service } = await connected(engine);
+    engine.echoDelayMs = 30;
+    expect(await service.setSpacePinned("lisbon", false)).toEqual([]);
+    const pin = await service.setSpacePinned("lisbon", true);
+    expect(engine.commands.slice(-2).map((command) => command["type"])).toEqual(["thread.unpin", "thread.pin"]);
+    expect(pin).toEqual([{ id: "lisbon", orderKey: expect.any(String) }]);
+    await waitFor(async () => expect((await service.snapshot()).spaces.find((space) => space.id === "lisbon")?.isPinned).toBe(true));
+    await service.disconnect();
+  });
+
+  test("calls a pin uncertain at once when the connection ends just after its reply", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip"), engine.shell("lisbon", "Lisbon trip")];
+    const { service } = await connected(engine);
+    engine.echoPins = false;
+    engine.closeAfterPinReply = true;
+    const asked = Date.now();
+    await expect(service.setSpacePinned("lisbon", true)).rejects.toMatchObject({ code: "uncertain" });
+    expect(Date.now() - asked).toBeLessThan(1_000);
+    await service.disconnect();
+  });
+
+  test("calls a pin that never shows uncertain, and lets the next one go", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip"), engine.shell("lisbon", "Lisbon trip"), engine.shell("garden", "Garden plan")];
+    const { service } = await connected(engine, undefined, undefined, { pinConfirmTimeoutMs: 50 });
+    engine.echoPins = false;
+    await expect(service.setSpacePinned("lisbon", true)).rejects.toMatchObject({ code: "uncertain" });
+    engine.echoPins = true;
+    expect(await service.setSpacePinned("garden", true)).toHaveLength(1);
+    await service.disconnect();
   });
 
   test("a lost reply makes a send uncertain, and nothing replays it (ADR 0005)", async () => {

@@ -2,6 +2,7 @@ import { BrowserWindow } from "electron";
 import { join } from "node:path";
 
 import type { DesktopPlatform } from "../platform/index.ts";
+import { followLoading } from "./afterLoading.ts";
 
 /** The renderer's security settings. Changing any of these needs a security review. */
 export const rendererWebPreferences = {
@@ -31,6 +32,7 @@ export function createMainWindow(platform: DesktopPlatform, entryURL: string): B
     },
   });
   window.once("ready-to-show", () => window.show());
+  followLoading(window.webContents);
   void window.loadURL(entryURL);
   return window;
 }

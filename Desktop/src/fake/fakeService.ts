@@ -42,13 +42,14 @@ import {
   type UpdateCheck,
   type UpdateStatus,
   validateUpdateChannel,
+  type PinWrite,
 } from "../contract/service.ts";
 import { validateAvatar } from "open-bot-avatar";
 import { hasSameWireRevision } from "../core/requests.ts";
 import { readSpaceIcon } from "../core/spaceIcon.ts";
 import { type AvatarMirror, mergeLook, migrateLook, mirrorV1, prepareLook, readLook, rollLook } from "../core/look.ts";
 import { pairingLinkCode, pairingOrigin, phonePairingLink, phonePairingRoutes } from "../main/engine/pairing.ts";
-import { pinOrderForNewPin, pinOrderKeyBetween, planPinnedMove } from "../contract/pinOrder.ts";
+import { pinOrderKeyBetween, planNewPin, planPinnedMove } from "../contract/pinOrder.ts";
 import { compareSpaces } from "../core/projection.ts";
 import { type FakeSeed, type FakeSeedName, fakeSeeds } from "./seed.ts";
 
@@ -747,23 +748,30 @@ export class FakeBottoService implements BottoService, FakeControls {
     for (const listener of this.listeners) listener({ type: "spaceIconChanged", spaceId, icon: clean });
   }
 
-  async setSpacePinned(spaceId: string, pinned: boolean): Promise<void> {
+  async setSpacePinned(spaceId: string, pinned: boolean, options: { readonly before?: string } = {}): Promise<readonly PinWrite[]> {
     this.begin("setSpacePinned");
     this.listed(spaceId);
     const space = this.space(spaceId);
-    if (space.isPinned === pinned) return;
+    // As the engine's: nothing is keyed for a pin T3 would refuse, even for an archived Space that kept its pin.
+    if (pinned && space.isArchived) throw invalid("That Space is archived or gone, so it can't be pinned.");
+    if (space.isPinned === pinned) return [];
     if (pinned) {
-      const pinOrder = pinOrderForNewPin(this.spaces, spaceId);
+      const { keyFirst, orderKey: pinOrder } = planNewPin(this.spaces, spaceId, options.before);
+      for (const { id, orderKey } of keyFirst) this.updateSpace(id, { pinOrder: orderKey });
       this.updateSpace(spaceId, { isPinned: true, ...(pinOrder === undefined ? {} : { pinOrder }) });
+      return [...keyFirst, { id: spaceId, orderKey: pinOrder }];
     } else {
       const { pinOrder: _pinOrder, ...unpinned } = space;
       this.replaceSpace({ ...unpinned, isPinned: false });
+      return [];
     }
   }
 
-  async movePinnedSpace(spaceId: string, options: { readonly before?: string }): Promise<void> {
+  async movePinnedSpace(spaceId: string, options: { readonly before?: string }): Promise<readonly PinWrite[]> {
     this.begin("movePinnedSpace");
-    for (const { id, orderKey } of planPinnedMove(this.spaces, spaceId, options.before)) this.updateSpace(id, { pinOrder: orderKey });
+    const writes = planPinnedMove(this.spaces, spaceId, options.before);
+    for (const { id, orderKey } of writes) this.updateSpace(id, { pinOrder: orderKey });
+    return writes;
   }
 
   async setSpaceArchived(spaceId: string, archived: boolean): Promise<void> {

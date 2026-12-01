@@ -240,6 +240,22 @@ test("keeps keyboard focus when ⌃⌘S folds away what had it", async ({ page }
   await expect(row(page, "Lisbon trip")).toBeFocused();
 });
 
+test("hears ⌘K pressed the moment Home first shows", async ({ app, page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  // On a reload, ⌘K comes as soon as Home is on the page, before React's passive effects have run.
+  await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows().find((candidate) => candidate.webContents.getURL().startsWith("botto-app:"))!;
+    const pressWhenHomeShows = `new MutationObserver((_records, observer) => {
+      if (!document.querySelector('main.b-shell__main[aria-label="Home"]:not([hidden])')) return;
+      observer.disconnect();
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", metaKey: true, ctrlKey: true, bubbles: true }));
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "aria-label"] });`;
+    window.webContents.once("dom-ready", () => void window.webContents.executeJavaScript(pressWhenHomeShows));
+    window.webContents.reload();
+  });
+  await expect(find(page)).toBeFocused();
+});
+
 test("closes a sidebar opened for one pick once focus leaves it, like an overlay", async ({ page }) => {
   const home = page.getByRole("main", { name: "Home" });
   await expect(home).toBeVisible();
@@ -419,6 +435,7 @@ test("says a move from the order that results, not the one asked for", async ({ 
     fake.movePinnedSpace = async () => {
       fake.movePinnedSpace = move;
       await fake.setSpacePinned("thread-taxes", false);
+      return [];
     };
   });
   await row(page, "Lisbon trip").focus();
@@ -461,6 +478,391 @@ test("ignores a pinned Space dropped on one that isn't pinned", async ({ app, pa
   await expect(pinned.nth(1)).toHaveAccessibleName("Lisbon trip");
   await expect(moveStatus(page)).toHaveText("");
   await expect(page.getByRole("status").filter({ hasText: "Couldn’t move" })).toHaveCount(0);
+});
+
+const pinnedIds = (app: ElectronApplication) =>
+  withFake(app, (fake) =>
+    fake.snapshot().then((value) => value.spaces.filter((space) => space.isPinned).sort((a, b) => ((a.pinOrder ?? "") < (b.pinOrder ?? "") ? -1 : 1)).map((space) => space.id)),
+  );
+const pinCalls = (app: ElectronApplication) =>
+  withFake(app, (fake) => fake.mutationLog().filter((entry) => entry.method === "setSpacePinned" || entry.method === "movePinnedSpace").map((entry) => entry.method));
+
+test("pins a Space dragged into the Pinned group where it lands, in one pin (W26-F15)", async ({ app, page }) => {
+  await showSidebar(page);
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u]);
+  const calls = (await pinCalls(app)).length;
+  await row(page, "Tax documents").dragTo(row(page, "Lisbon trip"));
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u]);
+  await expect(moveStatus(page)).toHaveText("Tax documents pinned at place 2 of 3.");
+  // The service's order, from one pin and no move after it.
+  expect((await pinnedIds(app)).filter((id) => id !== "thread-main")).toEqual(["thread-taxes", "thread-lisbon"]);
+  expect((await pinCalls(app)).slice(calls)).toEqual(["setSpacePinned"]);
+});
+
+test("pins a Space dragged from Home into the rail, before a pin or at the end", async ({ app, page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  const card = (id: string) => page.locator(`.spaces__card[data-space-id="${id}"] .b-tile__open`);
+  await card("thread-taxes").dragTo(row(page, "Lisbon trip"));
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u]);
+  expect((await pinnedIds(app)).filter((id) => id !== "thread-main")).toEqual(["thread-taxes", "thread-lisbon"]);
+  // Past the last pin, the rail offers its end.
+  const from = (await card("thread-garden").boundingBox())!;
+  const last = (await row(page, "Lisbon trip").boundingBox())!;
+  await page.mouse.move(from.x + 40, from.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(last.x + last.width / 2, last.y + last.height / 2, { steps: 8 });
+  const end = page.locator(".b-sidebar__drop-end");
+  await expect(end).toHaveCount(1);
+  const slot = (await end.boundingBox())!;
+  await page.mouse.move(slot.x + slot.width / 2, slot.y + slot.height / 2, { steps: 4 });
+  // A drag hears where it is as the pointer moves.
+  await page.mouse.move(slot.x + slot.width / 2 + 2, slot.y + slot.height / 2, { steps: 2 });
+  await expect(end).toHaveClass(/is-drop-target/u);
+  await page.mouse.up();
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
+  await expect(end).toHaveCount(0);
+  // The Main Space's card stays put: it's always pinned, first.
+  await expect(card("thread-main")).not.toHaveAttribute("draggable", "true");
+});
+
+test("drops where the line shows, in the gap above a pin as on it", async ({ app, page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  await page.locator('.spaces__card[data-space-id="thread-taxes"] .b-tile__open').hover();
+  const to = (await row(page, "Lisbon trip").boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + 4, { steps: 8 });
+  // Just above the row, where its line sits, outside the row itself.
+  const gap = (await row(page, "Lisbon trip").boundingBox())!;
+  await page.mouse.move(gap.x + gap.width / 2, gap.y - 2, { steps: 2 });
+  await page.mouse.move(gap.x + gap.width / 2 + 1, gap.y - 2, { steps: 1 });
+  await expect(page.locator(".b-sidebar__pins .is-drop-target")).toHaveCount(1);
+  await page.mouse.up();
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u]);
+  expect((await pinnedIds(app)).filter((id) => id !== "thread-main")).toEqual(["thread-taxes", "thread-lisbon"]);
+});
+
+test("never says a move another one has overtaken, even when its key comes back", async ({ app, page }) => {
+  await withFake(app, async (fake) => {
+    await fake.setSpacePinned("thread-taxes", true);
+    await fake.setSpacePinned("thread-garden", true);
+  });
+  await showSidebar(page);
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Tax documents/u, /Garden plan/u]);
+  // Each move is made at once, but its reply waits; the first one's key is kept.
+  await withFake(app, (fake) => {
+    const gate = globalThis as unknown as { releaseMoves?: () => void; held?: Promise<void>; firstKey?: string };
+    gate.held = new Promise((resolve) => (gate.releaseMoves = resolve));
+    const move = fake.movePinnedSpace.bind(fake);
+    fake.movePinnedSpace = async (spaceId: string, options: { readonly before?: string }) => {
+      const writes = await move(spaceId, options);
+      gate.firstKey ??= writes.at(-1)?.orderKey ?? "";
+      await gate.held;
+      return writes;
+    };
+  });
+  await row(page, "Lisbon trip").focus();
+  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
+  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Garden plan/u, /Lisbon trip/u]);
+  await app.evaluate(() => (globalThis as unknown as { releaseMoves: () => void }).releaseMoves());
+  await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 4 of 4 pinned.");
+  // Another device then puts Lisbon trip back where the first move had it, with that same key.
+  await app.evaluate(() => {
+    const fake = (globalThis as unknown as { bottoFake: { updateSpace(id: string, fields: { pinOrder: string }): void } }).bottoFake;
+    fake.updateSpace("thread-lisbon", { pinOrder: (globalThis as unknown as { firstKey: string }).firstKey });
+  });
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
+  await page.waitForTimeout(300);
+  await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 4 of 4 pinned.");
+});
+
+test("never says a move put back by another device before its reply came, when a later move takes its key again", async ({ app, page }) => {
+  await withFake(app, async (fake) => {
+    await fake.setSpacePinned("thread-taxes", true);
+    await fake.setSpacePinned("thread-garden", true);
+  });
+  await showSidebar(page);
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Tax documents/u, /Garden plan/u]);
+  // The first move shows at once, but its reply waits; Lisbon trip's key before it is kept.
+  await withFake(app, async (fake) => {
+    const gate = globalThis as unknown as { releaseMoves?: () => void; held?: Promise<void>; lisbonKey?: string };
+    gate.lisbonKey = (await fake.snapshot()).spaces.find((space) => space.id === "thread-lisbon")?.pinOrder ?? "";
+    gate.held = new Promise((resolve) => (gate.releaseMoves = resolve));
+    const move = fake.movePinnedSpace.bind(fake);
+    fake.movePinnedSpace = async (spaceId: string, options: { readonly before?: string }) => {
+      const writes = await move(spaceId, options);
+      await gate.held;
+      return writes;
+    };
+  });
+  await row(page, "Lisbon trip").focus();
+  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
+  // Another device puts Lisbon trip back, then the reply comes.
+  await app.evaluate(() => {
+    const gate = globalThis as unknown as { bottoFake: { updateSpace(id: string, fields: { pinOrder: string }): void }; lisbonKey: string };
+    gate.bottoFake.updateSpace("thread-lisbon", { pinOrder: gate.lisbonKey });
+  });
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Tax documents/u, /Garden plan/u]);
+  await app.evaluate(() => (globalThis as unknown as { releaseMoves: () => void }).releaseMoves());
+  await page.waitForTimeout(300);
+  await expect(moveStatus(page)).toHaveText("");
+  // The same move again writes the same key: only it is said.
+  await row(page, "Lisbon trip").focus();
+  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
+  await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 3 of 4 pinned.");
+  await page.waitForTimeout(300);
+  await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 3 of 4 pinned.");
+});
+
+test("offers the rail's end as soon as a Home card is picked up", async ({ app, page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  const card = page.locator('.spaces__card[data-space-id="thread-taxes"] .b-tile__open');
+  await card.hover();
+  const from = (await card.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2 - 12, from.y + from.height / 2, { steps: 3 });
+  const end = page.locator(".b-sidebar__drop-end");
+  await expect(end).toHaveCount(1);
+  // Straight to the slot below the last pin, never over a pin.
+  const slot = (await end.boundingBox())!;
+  await page.mouse.move(slot.x + slot.width / 2, slot.y + slot.height / 2, { steps: 6 });
+  await page.mouse.move(slot.x + slot.width / 2 + 1, slot.y + slot.height / 2, { steps: 1 });
+  await expect(end).toHaveClass(/is-drop-target/u);
+  await page.mouse.up();
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Tax documents/u]);
+  await expect(end).toHaveCount(0);
+  expect((await pinnedIds(app)).filter((id) => id !== "thread-main")).toEqual(["thread-lisbon", "thread-taxes"]);
+});
+
+test("never says a move whose Space was unpinned elsewhere before its reply came", async ({ app, page }) => {
+  // Lisbon trip has a key; Garden plan is a pin without one, after it.
+  await withFake(app, (fake) => {
+    const shown = fake as unknown as { updateSpace(id: string, fields: { isPinned?: boolean; pinOrder?: string }): void };
+    shown.updateSpace("thread-lisbon", { pinOrder: "rj" });
+    shown.updateSpace("thread-garden", { isPinned: true });
+  });
+  await showSidebar(page);
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Garden plan/u]);
+  await withFake(app, (fake) => {
+    const gate = globalThis as unknown as { releaseMoves?: () => void; held?: Promise<void> };
+    gate.held = new Promise((resolve) => (gate.releaseMoves = resolve));
+    const move = fake.movePinnedSpace.bind(fake);
+    fake.movePinnedSpace = async (spaceId: string, options: { readonly before?: string }) => {
+      const writes = await move(spaceId, options);
+      await gate.held;
+      return writes;
+    };
+  });
+  // To the end: only Garden plan is keyed, before Lisbon trip's own key.
+  await row(page, "Lisbon trip").focus();
+  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await expect(pinned).toHaveText([/Pip/u, /Garden plan/u, /Lisbon trip/u]);
+  await withFake(app, (fake) => fake.setSpacePinned("thread-lisbon", false));
+  await expect(pinned).toHaveText([/Pip/u, /Garden plan/u]);
+  await app.evaluate(() => (globalThis as unknown as { releaseMoves: () => void }).releaseMoves());
+  await page.waitForTimeout(300);
+  await expect(moveStatus(page)).toHaveText("");
+});
+
+test("says a move asked while an earlier one of the same Space was still on its way", async ({ app, page }) => {
+  await withFake(app, async (fake) => {
+    await fake.setSpacePinned("thread-taxes", true, { before: "thread-lisbon" });
+    await fake.setSpacePinned("thread-garden", true);
+  });
+  await showSidebar(page);
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
+  // The service takes moves in turn, each a moment after the one before is done, so the window shows each
+  // change on its own; none starts until let through.
+  await withFake(app, (fake) => {
+    const gate = globalThis as unknown as { releaseMoves?: () => void; held?: Promise<void> };
+    gate.held = new Promise((resolve) => (gate.releaseMoves = resolve));
+    const move = fake.movePinnedSpace.bind(fake);
+    let turn: Promise<unknown> = Promise.resolve();
+    fake.movePinnedSpace = (spaceId: string, options: { readonly before?: string }) => {
+      const mine = turn.then(async () => {
+        await gate.held;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        return move(spaceId, options);
+      });
+      turn = mine.catch(() => undefined);
+      return mine;
+    };
+  });
+  await row(page, "Lisbon trip").focus();
+  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
+  await app.evaluate(() => (globalThis as unknown as { releaseMoves: () => void }).releaseMoves());
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Tax documents/u, /Garden plan/u]);
+  await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 2 of 4 pinned.");
+});
+
+test("pins nothing when a pin being dragged is unpinned elsewhere before the drop", async ({ app, page }) => {
+  await withFake(app, (fake) => fake.setSpacePinned("thread-taxes", true));
+  await showSidebar(page);
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Tax documents/u]);
+  const from = (await row(page, "Tax documents").boundingBox())!;
+  const to = (await row(page, "Lisbon trip").boundingBox())!;
+  await page.mouse.move(from.x + 40, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 60, to.y + 8, { steps: 8 });
+  await expect(page.locator(".b-sidebar__pins .is-drop-target")).toHaveCount(1);
+  await withFake(app, (fake) => fake.setSpacePinned("thread-taxes", false));
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u]);
+  await page.mouse.move(to.x + 61, to.y + 8, { steps: 2 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u]);
+  expect(await pinnedIds(app)).not.toContain("thread-taxes");
+});
+
+test("says the last of four moves of one Space asked while earlier ones were on their way", async ({ app, page }) => {
+  await withFake(app, async (fake) => {
+    await fake.setSpacePinned("thread-taxes", true, { before: "thread-lisbon" });
+    await fake.setSpacePinned("thread-garden", true);
+  });
+  await showSidebar(page);
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
+  await withFake(app, (fake) => {
+    const gate = globalThis as unknown as { releaseMoves?: () => void; held?: Promise<void> };
+    gate.held = new Promise((resolve) => (gate.releaseMoves = resolve));
+    const move = fake.movePinnedSpace.bind(fake);
+    let turn: Promise<unknown> = Promise.resolve();
+    fake.movePinnedSpace = (spaceId: string, options: { readonly before?: string }) => {
+      const mine = turn.then(async () => {
+        await gate.held;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        return move(spaceId, options);
+      });
+      turn = mine.catch(() => undefined);
+      return mine;
+    };
+  });
+  await row(page, "Lisbon trip").focus();
+  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await app.evaluate(() => (globalThis as unknown as { releaseMoves: () => void }).releaseMoves());
+  // Once the first shows, Lisbon trip at the end, one more: up, before Garden plan.
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Garden plan/u, /Lisbon trip/u]);
+  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u], { timeout: 8_000 });
+  await page.waitForTimeout(1_200);
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
+  await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 3 of 4 pinned.");
+});
+
+test("pins the first Space dragged into the rail when no pin shows, as while the Main Space is missing", async ({ app, page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  // Lisbon trip unpinned, and the Main Space missing: the rail has no pins.
+  await withFake(app, async (fake) => {
+    await fake.setSpacePinned("thread-lisbon", false);
+    fake.reserveMainSpace();
+  });
+  await expect(sidebar(page).getByRole("list", { name: "Pinned" })).toHaveCount(0);
+  const card = page.locator('.spaces__card[data-space-id="thread-taxes"] .b-tile__open');
+  await card.hover();
+  const from = (await card.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2 - 12, from.y + from.height / 2, { steps: 3 });
+  const end = page.locator(".b-sidebar__drop-end");
+  await expect(end).toHaveCount(1);
+  const slot = (await end.boundingBox())!;
+  await page.mouse.move(slot.x + slot.width / 2, slot.y + slot.height / 2, { steps: 6 });
+  await page.mouse.move(slot.x + slot.width / 2 + 1, slot.y + slot.height / 2, { steps: 1 });
+  await expect(end).toHaveClass(/is-drop-target/u);
+  await page.mouse.up();
+  await expect(sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u })).toHaveText([/Tax documents/u]);
+});
+
+test("ends a drag from Home when its Space is archived elsewhere mid-drag", async ({ app, page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  const card = page.locator('.spaces__card[data-space-id="thread-taxes"] .b-tile__open');
+  await card.hover();
+  const from = (await card.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2 - 12, from.y + from.height / 2, { steps: 3 });
+  const end = page.locator(".b-sidebar__drop-end");
+  await expect(end).toHaveCount(1);
+  await withFake(app, (fake) => fake.setSpaceArchived("thread-taxes", true));
+  await expect(end).toHaveCount(0);
+  await page.mouse.up();
+  await expect(end).toHaveCount(0);
+});
+
+test("never says a move whose Space another device moved before its reply came, though its other keys show", async ({ app, page }) => {
+  // Lisbon trip has a key; Garden plan is a pin without one, after it.
+  await withFake(app, (fake) => {
+    const shown = fake as unknown as { updateSpace(id: string, fields: { isPinned?: boolean; pinOrder?: string }): void };
+    shown.updateSpace("thread-lisbon", { pinOrder: "rj" });
+    shown.updateSpace("thread-garden", { isPinned: true });
+  });
+  await showSidebar(page);
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Garden plan/u]);
+  await withFake(app, (fake) => {
+    const gate = globalThis as unknown as { releaseMoves?: () => void; held?: Promise<void> };
+    gate.held = new Promise((resolve) => (gate.releaseMoves = resolve));
+    const move = fake.movePinnedSpace.bind(fake);
+    fake.movePinnedSpace = async (spaceId: string, options: { readonly before?: string }) => {
+      const writes = await move(spaceId, options);
+      await gate.held;
+      return writes;
+    };
+  });
+  // To the end: only Garden plan is keyed, before Lisbon trip's own key.
+  await row(page, "Lisbon trip").focus();
+  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await expect(pinned).toHaveText([/Pip/u, /Garden plan/u, /Lisbon trip/u]);
+  // Another device moves Lisbon trip back to the top; Garden plan keeps the key the move wrote.
+  await withFake(app, (fake) => (fake as unknown as { updateSpace(id: string, fields: { pinOrder: string }): void }).updateSpace("thread-lisbon", { pinOrder: "a" }));
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Garden plan/u]);
+  await app.evaluate(() => (globalThis as unknown as { releaseMoves: () => void }).releaseMoves());
+  await page.waitForTimeout(300);
+  await expect(moveStatus(page)).toHaveText("");
+});
+
+test("says moves whose replies come together, every one", async ({ app, page }) => {
+  await withFake(app, async (fake) => {
+    await fake.setSpacePinned("thread-taxes", true);
+    await fake.setSpacePinned("thread-garden", true);
+  });
+  await showSidebar(page);
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Tax documents/u, /Garden plan/u]);
+  // Each move is made at once, but its reply waits.
+  await withFake(app, (fake) => {
+    const gate = globalThis as unknown as { releaseMoves?: () => void; held?: Promise<void> };
+    gate.held = new Promise((resolve) => (gate.releaseMoves = resolve));
+    const move = fake.movePinnedSpace.bind(fake);
+    fake.movePinnedSpace = async (spaceId: string, options: { readonly before?: string }) => {
+      const writes = await move(spaceId, options);
+      await gate.held;
+      return writes;
+    };
+  });
+  await row(page, "Lisbon trip").focus();
+  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
+  await row(page, "Garden plan, needs you, unread").focus();
+  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Garden plan/u, /Lisbon trip/u]);
+  await app.evaluate(() => (globalThis as unknown as { releaseMoves: () => void }).releaseMoves());
+  await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 4 of 4 pinned. Garden plan moved to place 3 of 4 pinned.");
 });
 
 test("keeps the sidebar's controls in reach in the narrowest window", async ({ page }, testInfo) => {
@@ -1088,6 +1490,17 @@ test.describe("a Space being made leaves the window alone when something came fi
     await problem.getByRole("button", { name: "Try again" }).click();
     await expect(page.getByRole("main", { name: "Lisbon trip" })).toBeVisible();
   });
+});
+
+test("hears an app-menu command chosen as the window finishes loading, before it stops", async ({ app, page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  // Chromium says the page finished loading a moment before it stops loading: Settings is chosen in between.
+  await app.evaluate(({ BrowserWindow, Menu }) => {
+    const window = BrowserWindow.getAllWindows().find((candidate) => candidate.webContents.getURL().startsWith("botto-app:"))!;
+    window.webContents.once("did-finish-load", () => Menu.getApplicationMenu()?.getMenuItemById("settings")?.click());
+    window.webContents.reload();
+  });
+  await expect(page.getByRole("main", { name: "Settings" })).toBeVisible();
 });
 
 test("hears an app-menu command sent while the window is still loading", async ({ app, page }) => {
