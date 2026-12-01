@@ -42,6 +42,13 @@ import BottoCore
         XCTAssertEqual(presentation.monogram, "K")
     }
 
+    func testArcWithNonfiniteDerivedGeometryFallsBackToTheFirstLetter() {
+        let radius = "0." + String(repeating: "0", count: 199) + "1"
+        let svg = Self.root + "<path d=\"M2 12A\(radius) 1 0 0 1 22 12\"/></svg>"
+        XCTAssertNotNil(SpaceIconSVG.parse(svg))
+        XCTAssertNil(SpaceIconDrawing(svg: svg))
+    }
+
     func testPathDataReadsRelativeArcsAndCompactNumbers() throws {
         // A half circle above y = 12, written with compact arc flags.
         let arc = try XCTUnwrap(SpaceIconPathData.path("M2 12a10 10 0 0120 0"))

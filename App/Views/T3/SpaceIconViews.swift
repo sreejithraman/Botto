@@ -217,7 +217,8 @@ enum SpaceIconPathData {
             case UInt8(ascii: "a"):
                 guard sawMove, let rx = scanner.number(), let ry = scanner.number(), let rotation = scanner.number(),
                       let large = scanner.flag(), let sweep = scanner.flag(), let p = point() else { return nil }
-                addArc(to: &path, from: current, to: p, rx: rx, ry: ry, rotation: rotation, large: large, sweep: sweep)
+                guard addArc(to: &path, from: current, to: p, rx: rx, ry: ry, rotation: rotation,
+                             large: large, sweep: sweep) else { return nil }
                 current = p
             default:
                 return nil
@@ -229,10 +230,10 @@ enum SpaceIconPathData {
 
     /// SVG's endpoint arc as cubic curves (SVG 1.1 implementation notes, F.6.5 and F.6.6).
     private static func addArc(to path: inout Path, from p0: CGPoint, to p1: CGPoint, rx rawRX: CGFloat, ry rawRY: CGFloat,
-                               rotation: CGFloat, large: Bool, sweep: Bool) {
-        guard p0 != p1 else { return }
+                               rotation: CGFloat, large: Bool, sweep: Bool) -> Bool {
+        guard p0 != p1 else { return true }
         var rx = abs(rawRX), ry = abs(rawRY)
-        guard rx > 0, ry > 0 else { path.addLine(to: p1); return }
+        guard rx > 0, ry > 0 else { path.addLine(to: p1); return true }
         let phi = rotation * .pi / 180, cosPhi = cos(phi), sinPhi = sin(phi)
         let dx = (p0.x - p1.x) / 2, dy = (p0.y - p1.y) / 2
         let x1 = cosPhi * dx + sinPhi * dy, y1 = -sinPhi * dx + cosPhi * dy
@@ -252,6 +253,8 @@ enum SpaceIconPathData {
         var delta = angle((x1 - cx1) / rx, (y1 - cy1) / ry, (-x1 - cx1) / rx, (-y1 - cy1) / ry)
         if !sweep, delta > 0 { delta -= 2 * .pi } else if sweep, delta < 0 { delta += 2 * .pi }
 
+        guard rx.isFinite, ry.isFinite, center.x.isFinite, center.y.isFinite,
+              theta.isFinite, delta.isFinite else { return false }
         let segments = max(1, Int((abs(delta) / (.pi / 2)).rounded(.up)))
         let step = delta / CGFloat(segments)
         let k = 4 / 3 * tan(step / 4)
@@ -269,6 +272,7 @@ enum SpaceIconPathData {
                           control2: CGPoint(x: b.point.x - k * b.tangent.x, y: b.point.y - k * b.tangent.y))
             t += step
         }
+        return true
     }
 }
 
