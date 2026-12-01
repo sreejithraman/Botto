@@ -21,14 +21,19 @@ final class SpacePinDragUITests: XCTestCase {
     }
 
     @MainActor func testDraggingAHomeCardOntoTheRailPinsItThere() throws {
-        let app = try openSidebar()
+        let app = try launch()
+        // Home's cards are the Spaces waiting on you, Saturday plans among them. Unpin it first.
+        drag(app.buttons["t3-rail-atlas"], to: app.buttons["t3-chat-header"], at: 0.5)
+        assertGone(app.buttons["t3-rail-atlas"], "Saturday plans comes off the rail.")
+        app.buttons["t3-rail-show-sidebar"].tap()
+        XCTAssertTrue(app.buttons["t3-sidebar-home"].waitForHittable())
         app.buttons["t3-sidebar-home"].tap()
         if app.buttons["t3-sidebar-hide"].isHittable { closeSidebar(app) }
-        // Home's cards are the Spaces waiting on you; Saturday plans is one, and pinned last.
         let card = app.buttons["t3-away-atlas"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         drag(card, to: app.buttons["t3-rail-scout"], at: 0.2)
         assertOrder(["canvas", "atlas", "scout", "iris"], of: "t3-rail-", in: app)
+        attach(app, "Rail: Saturday plans pinned from Home")
     }
 
     @MainActor func testDraggingAPinInTheSidebarReordersPinned() throws {

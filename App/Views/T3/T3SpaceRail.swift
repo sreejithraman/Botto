@@ -106,6 +106,7 @@ struct T3SpaceRailShell<Content: View, Sidebar: View>: View {
             let p = progress
             ZStack(alignment: .topLeading) {
                 content()
+                    .environment(\.t3RailTakesDrops, true)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     // A pin dragged off the rail and let go over the content comes unpinned; the strip beside
                     // the rail takes nothing, so a near miss stays pinned.
@@ -333,7 +334,9 @@ struct T3SpaceRailShell<Content: View, Sidebar: View>: View {
             let others = pins.filter { !$0.isMain && $0.id != id }.map { railTiles.frame($0.id) }
             let lead = pins.first { $0.isMain }.flatMap { railTiles.frame($0.id) }
             let after = others.indices.contains(target.slot) ? others[target.slot] : nil
-            let before = target.slot > 0 ? others[min(target.slot, others.count) - 1] : lead
+            // Pins can change under a drag, so the saved gap may lie past the current ones.
+            let previous = min(target.slot, others.count) - 1
+            let before = previous >= 0 ? others[previous] : lead
             if let y = after.map({ $0.minY - Metrics.gap / 2 }) ?? before.map({ $0.maxY + Metrics.gap / 2 }) {
                 T3DropLine().frame(width: 36).offset(y: y - 1.5)
             }

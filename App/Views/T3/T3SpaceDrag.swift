@@ -154,9 +154,10 @@ struct T3DropLine: View {
 
 extension AppStore {
     /// Writes a drop to the host: pins and moves go into T3's shared pin order, so other clients see them.
-    /// Writes take turns, each waiting until the order it wrote comes back, so the next one plans from it.
+    /// Writes take turns, each waiting until the host's pinned order changes, so the next one plans from what it wrote.
     func applyPinDrop(_ drop: T3PinDrop, to id: String) async throws {
         try await T3PinWrites.shared.run { [self] in
+            try Task.checkCancellation()
             // Read the Space again as it lands: another client may have archived, pinned or unpinned it meanwhile.
             var pins: [String] { T3ChatShelf.spaces(t3Channels).pinned.map(\.id) }
             guard let space = t3Channels.first(where: { $0.id == id }), !space.isMain, !space.isArchived else { return }
@@ -169,19 +170,29 @@ extension AppStore {
             case .unpin where space.isPinned: write = .unpin
             default: return
             }
-            let expected = write.applied(to: pins, moving: id)
+            // A move whose neighbour left may now land where the Space already is; the host would see no change.
+            if case .move = write, write.applied(to: pins, moving: id) == pins { return }
+            // The pinned set as the host last sent it: Spaces, keys and order.
+            var snapshot: [String] { T3ChatShelf.spaces(t3Channels).pinned.map { "\($0.id) \($0.pinOrder ?? "-")" } }
+            let prior = snapshot
             switch write {
             case .pin(let next): try await pinT3Channel(threadID: id, before: next)
             case .move(let next): try await moveT3PinnedChannel(threadID: id, before: next)
             case .unpin: try await setT3ChannelPinned(threadID: id, pinned: false)
             }
-            // The host answers before its order comes back; wait for it, briefly.
-            for _ in 0..<40 {
-                guard pins != expected else { break }
+            // The host answers before its new order comes back. The next write must plan from that order, so wait for it.
+            for _ in 0..<100 {
+                guard snapshot == prior else { return }
                 try await Task.sleep(for: .milliseconds(50))
             }
+            throw T3PinWriteUnconfirmed()
         }
     }
+}
+
+/// The host took a pin change but its new order hasn't come back.
+struct T3PinWriteUnconfirmed: LocalizedError {
+    var errorDescription: String? { String(localized: "Your pinned Spaces haven’t updated yet. Check their order and try again.") }
 }
 
 /// Pin writes, one at a time across the app.
@@ -203,11 +214,17 @@ extension AppStore {
 /// Where droppable rows sit, in the view that takes the drop. Kept outside state: only a drag reads them.
 @MainActor final class T3SpaceDropFrames {
     nonisolated static var space: NamedCoordinateSpace { .named("t3-space-drop") }
-    /// Where the Archived group starts; a drop there is no unpin.
+    /// Where the Archived group starts and where Spaces ends; a drop past either is no unpin.
     static let archived = "#archived"
+    static let spacesEnd = "#spaces-end"
     var rows: [String: CGRect] = [:]
 
     func frame(_ id: String) -> CGRect? {
         rows[id].flatMap { $0.isNull ? nil : $0 }
     }
+}
+
+extension EnvironmentValues {
+    /// Whether this content sits beside the iPad's rail, which takes Spaces dropped on it.
+    @Entry var t3RailTakesDrops = false
 }

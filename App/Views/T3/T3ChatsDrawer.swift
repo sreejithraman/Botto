@@ -245,6 +245,10 @@ struct T3ChatsDrawer: View {
             .opacity(morph?.restOpacity ?? 1)
             .disabled(openingChatID != nil)
             .accessibilityIdentifier("t3-drawer-create-space")
+            .onGeometryChange(for: CGRect.self) { style == .sidebar ? $0.frame(in: T3SpaceDropFrames.space) : .null } action: {
+                dropFrames.rows[T3SpaceDropFrames.spacesEnd] = $0
+            }
+            .onDisappear { dropFrames.rows[T3SpaceDropFrames.spacesEnd] = nil }
         } header: {
             if !shelf.spaces.isEmpty { groupHeader(String(localized: "Spaces")) }
         }
@@ -507,8 +511,12 @@ struct T3ChatsDrawer: View {
         if let bottom = pinned.map(\.maxY).max(), point.y <= bottom + 12 {
             return .init(place: .pinned, slot: T3PinDrop.slot(at: point.y, among: others.map { dropFrames.frame($0) }))
         }
-        // Spaces ends where Archived begins.
-        if let archived = dropFrames.frame(T3SpaceDropFrames.archived), point.y >= archived.minY - 4 { return nil }
+        // Spaces ends with Create a space. With it out of view, an open Archived group may be what shows instead.
+        if let end = dropFrames.frame(T3SpaceDropFrames.spacesEnd) {
+            if point.y > end.maxY + 4 { return nil }
+        } else if showsArchived {
+            return nil
+        }
         return dragged.isPinned ? .init(place: .spaces) : nil
     }
 
@@ -526,7 +534,9 @@ struct T3ChatsDrawer: View {
             let lead = shelf.main.flatMap { dropFrames.frame($0.id) }
             // The line sits above the pin after the gap, or under the shown row before it.
             let after = others.indices.contains(target.slot) ? others[target.slot] : nil
-            let before = target.slot > 0 ? others[min(target.slot, others.count) - 1] : lead
+            // Pins can change under a drag, so the saved gap may lie past the current ones.
+            let previous = min(target.slot, others.count) - 1
+            let before = previous >= 0 ? others[previous] : lead
             let last = others.last { $0 != nil } ?? lead
             switch target.place {
             case .pinned:
@@ -536,7 +546,7 @@ struct T3ChatsDrawer: View {
             case .spaces:
                 let top = (last?.maxY ?? 0) + 8
                 GeometryReader { geometry in
-                    let bottom = dropFrames.frame(T3SpaceDropFrames.archived).map { $0.minY - 4 } ?? geometry.size.height - 8
+                    let bottom = (dropFrames.frame(T3SpaceDropFrames.spacesEnd)?.maxY ?? geometry.size.height - 8)
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .fill(BottoTheme.selection.opacity(0.5))
                         .strokeBorder(BottoTheme.action.opacity(0.6), lineWidth: 1.5)

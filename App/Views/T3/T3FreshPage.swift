@@ -317,9 +317,10 @@ extension T3ChatShelf.Greeting {
 
 private struct HomeCardDrag: ViewModifier {
     let channel: T3ChannelSummary
+    @Environment(\.t3RailTakesDrops) private var railTakesDrops
 
     func body(content: Content) -> some View {
-        if UIDevice.current.userInterfaceIdiom == .pad, !channel.isMain, !channel.isArchived {
+        if railTakesDrops, !channel.isMain, !channel.isArchived {
             content.onDrag { T3SpaceDrag.shared.provider(for: channel.id, from: .home) } preview: {
                 T3SpaceDragPreview(channel: channel)
             }
