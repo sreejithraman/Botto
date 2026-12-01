@@ -427,6 +427,53 @@ import Testing
         #expect(service.currentT3Channels.first { $0.id == "archived-channel" }?.icon == icon.sanitized())
     }
 
+    @Test func reconnectKeepsASpaceIconUntilTheHostConfirmsRemoval() async throws {
+        let host = T3ServiceHost(existing: true, archivedChannel: true, ticketStatuses: [200, 503, 200])
+        let recoveredHost = T3ServiceHost(existing: true, archivedChannel: true)
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { request in
+            request.url?.absoluteString.contains("reconnect-ticket") == true ? recoveredHost : host
+        }, reconnectDelays: [.milliseconds(1), .milliseconds(5)])
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        let icon = SpaceIcon(svg: #"<svg><path d="M4 4H20V20H4Z"/></svg>"#, color: "#386947", origin: .chosen)
+        try await service.setChannelIcon(threadID: "archived-channel", icon: icon)
+        let (connections, observe) = AsyncStream<SpaceIcon?>.makeStream()
+        defer { observe.finish() }
+        service.onEvent = { event in
+            switch event {
+            case .botsChanged:
+                observe.yield(service.currentT3Channels.first { $0.id == "archived-channel" }?.icon)
+            case .spaceIconChanged(_, "archived-channel", nil):
+                observe.yield(nil)
+                observe.finish()
+            default: break
+            }
+        }
+        await host.dropSocket()
+        var reconnected = connections.makeAsyncIterator()
+        try #require(await reconnected.next(isolation: MainActor.shared) == .some(icon.sanitized()))
+        #expect(await reconnected.next(isolation: MainActor.shared) == .some(nil))
+    }
+
+    @Test(arguments: [true, false]) func savedIconIsOnlySeededForABoundWorkspace(bound: Bool) async throws {
+        let host = T3ServiceHost(existing: true, archivedChannel: true)
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        var configuration = try existingConfiguration()
+        if bound { configuration.t3?.workspaceRoot = "/host/.botto/bots/main" }
+        let icon = SpaceIcon(svg: #"<svg><path d="M4 4H20V20H4Z"/></svg>"#, color: "#386947", origin: .chosen)
+        let cached = T3ChannelSummary(id: "archived-channel", title: "Archived channel", isMain: false, isPinned: false,
+                                      isArchived: true, isUnread: false, status: .idle, preview: "", updatedAt: nil, icon: icon)
+        var published: SpaceIcon?
+        service.onEvent = { event in
+            if case .botsChanged = event { published = service.currentT3Channels.first { $0.id == cached.id }?.icon }
+        }
+
+        _ = try await service.connect(configuration: configuration, cachedChannels: [cached])
+
+        #expect(published == (bound ? icon.sanitized() : nil))
+    }
+
     @Test func modelChangeMergesWithProfileEditsAndClearsSavedEffectiveChoice() async throws {
         let host = T3ServiceHost(existing: true)
         var saved = try existingConfiguration()
