@@ -113,17 +113,28 @@ nonisolated public enum T3PinOrder {
         } else {
             order.append(id)
         }
-        let keysByID = Dictionary(uniqueKeysWithValues: pinned.compactMap { channel in
-            channel.pinOrder.map { (channel.id, $0) }
-        })
-        return planReorder(orderedIDs: order, keysByID: keysByID, movedID: id)
+        return planReorder(orderedIDs: order, keysByID: keysByID(for: pinned), movedID: id)
     }
 
-    /// Botto puts a new pin after the last keyed live pin.
-    public static func keyForNewPin(_ channels: [T3ChannelSummary], pinning id: String) -> String? {
-        let last = channels.filter { $0.isPinned && !$0.isArchived && $0.id != id }
-            .compactMap(\.pinOrder).max { $0.utf16.lexicographicallyPrecedes($1.utf16) }
-        return keyBetween(last, nil)
+    /// Preserve the order of existing pins, assigning keys to the section first
+    /// if needed so the new pin follows every live pin.
+    public static func planNewPin(_ channels: [T3ChannelSummary], pinning id: String)
+        -> (keyFirst: [Assignment], orderKey: String?) {
+        let pinned = channels.filter { $0.isPinned && !$0.isArchived && $0.id != id }
+        let movable = pinned.filter { !$0.isMain }
+        if movable.contains(where: { $0.pinOrder == nil }) {
+            let order = sortPinned(movable).map(\.id) + [id]
+            let plan = planReorder(orderedIDs: order, keysByID: keysByID(for: pinned), movedID: id)
+            return (plan.filter { $0.id != id }, plan.first { $0.id == id }?.orderKey)
+        }
+        let last = pinned.compactMap(\.pinOrder).max { $0.utf16.lexicographicallyPrecedes($1.utf16) }
+        return ([], keyBetween(last, nil))
+    }
+
+    private static func keysByID(for channels: [T3ChannelSummary]) -> [String: String] {
+        Dictionary(uniqueKeysWithValues: channels.compactMap { channel in
+            channel.pinOrder.map { (channel.id, $0) }
+        })
     }
 
     private static func isValid(_ key: String) -> Bool {

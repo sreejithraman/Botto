@@ -43,7 +43,6 @@ extension ConversationTestService {
     func createChat(title: String?) async throws -> CreatedSession { throw T3ServiceError.unsupported }
     func renameChannel(threadID: String, title: String) async throws { throw T3ServiceError.unsupported }
     func setChannelPinned(threadID: String, pinned: Bool) async throws { throw T3ServiceError.unsupported }
-    func movePinnedChannel(threadID: String, before: String?) async throws { throw T3ServiceError.unsupported }
     func archiveChannel(threadID: String, archived: Bool) async throws { throw T3ServiceError.unsupported }
     func markChannelVisited(threadID: String) async throws { throw T3ServiceError.unsupported }
     func setChannelModel(threadID: String, providerInstanceID: String, model: String) async throws { throw T3ServiceError.unsupported }

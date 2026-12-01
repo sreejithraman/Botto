@@ -66,7 +66,8 @@ import Testing
         struct NewPin: Decodable {
             let spaces: [Space]
             let pinning: String
-            let key: String?
+            let keyFirst: [Assignment]
+            let orderKey: String?
         }
 
         struct Sort: Decodable {
@@ -90,7 +91,7 @@ import Testing
         return try decoder.decode(Fixture.self, from: Data(contentsOf: url))
     }
 
-    @Test func midpointMatchesDesktop() throws {
+    @Test func midpointFindsKeysBetweenUsableBounds() throws {
         for entry in try fixture().between {
             #expect(T3PinOrder.keyBetween(entry.before, entry.after) == entry.key)
         }
@@ -120,7 +121,7 @@ import Testing
         }
     }
 
-    @Test func reorderPlansMatchDesktop() throws {
+    @Test func reorderKeepsClearOfReservedKeysAndSkipsMatchingKeys() throws {
         for entry in try fixture().reorders {
             let plan = T3PinOrder.planReorder(orderedIDs: entry.orderedIds, keysByID: entry.keysById.compactMapValues { $0 },
                                               movedID: entry.movedId)
@@ -128,7 +129,7 @@ import Testing
         }
     }
 
-    @Test func movePlansMatchDesktop() throws {
+    @Test func onlyLivePinsOutsideMainCanMove() throws {
         let moves = try fixture().moves
         let spaces = moves.spaces.map(\.channel)
         for entry in moves.cases {
@@ -144,13 +145,15 @@ import Testing
         }
     }
 
-    @Test func newPinsGetTheSameKeysAsDesktop() throws {
+    @Test func newPinsJoinTheEndAndGiveKeylessPinsKeysFirst() throws {
         for entry in try fixture().newPins {
-            #expect(T3PinOrder.keyForNewPin(entry.spaces.map(\.channel), pinning: entry.pinning) == entry.key)
+            let plan = T3PinOrder.planNewPin(entry.spaces.map(\.channel), pinning: entry.pinning)
+            #expect(plan.keyFirst == entry.keyFirst.map(\.assignment))
+            #expect(plan.orderKey == entry.orderKey)
         }
     }
 
-    @Test func sortMatchesDesktop() throws {
+    @Test func pinsSortByKeyThenByNewestCreation() throws {
         let entry = try fixture().sort
         #expect(T3PinOrder.sortPinned(entry.spaces.map(\.channel)).map(\.id) == entry.ids)
     }

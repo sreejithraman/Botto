@@ -47,6 +47,15 @@ import Testing
         #expect(shelf.pinned.map(\.id) == ["a", "b", "new", "old"])
     }
 
+    @Test func cachedKeylessPinsKeepTheirCreationOrder() throws {
+        let pins = [space("old", hoursAgo: 1, pinned: true, createdHoursAgo: 10),
+                    space("new", hoursAgo: 2, pinned: true, createdHoursAgo: 5)]
+        let saved = try JSONEncoder().encode(pins)
+        let cached = try JSONDecoder().decode([T3ChannelSummary].self, from: saved)
+        #expect(cached == pins)
+        #expect(T3ChatShelf.spaces(cached).pinned.map(\.id) == ["new", "old"])
+    }
+
     @Test func launchOpensAnActiveSpaceElseTheMainSpace() {
         let home = space("home", hoursAgo: 24 * 9, main: true)
         #expect(T3ChatShelf.initialSpace([space("recent", hoursAgo: 1), home])?.id == "home")

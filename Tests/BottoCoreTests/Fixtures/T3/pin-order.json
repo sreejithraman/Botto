@@ -60,10 +60,22 @@
     ]
   },
   "newPins": [
-    {"spaces": [{"id": "a", "pinOrder": "g"}, {"id": "b", "pinOrder": "m"}], "pinning": "new", "key": "t"},
-    {"spaces": [{"id": "a", "pinOrder": "zz-bad"}], "pinning": "new", "key": null},
-    {"spaces": [{"id": "keyless"}], "pinning": "new", "key": "n"},
-    {"spaces": [{"id": "a", "pinOrder": "g"}, {"id": "b", "pinOrder": "m"}], "pinning": "b", "key": "q"}
+    {"spaces": [{"id": "a", "pinOrder": "g"}, {"id": "b", "pinOrder": "m"}], "pinning": "new", "keyFirst": [], "orderKey": "t"},
+    {"spaces": [{"id": "a", "pinOrder": "zz-bad"}], "pinning": "new", "keyFirst": [], "orderKey": null},
+    {"spaces": [{"id": "keyless"}], "pinning": "new", "keyFirst": [{"id": "keyless", "orderKey": "ir"}], "orderKey": "rj"},
+    {"spaces": [{"id": "a", "pinOrder": "g"}, {"id": "b", "pinOrder": "m"}], "pinning": "b", "keyFirst": [], "orderKey": "q"},
+    {
+      "spaces": [
+        {"id": "main", "isMain": true, "pinOrder": "d"},
+        {"id": "keyed", "pinOrder": "g"},
+        {"id": "older", "createdAt": "2026-01-01T00:00:00Z"},
+        {"id": "newer", "createdAt": "2026-02-01T00:00:00Z"},
+        {"id": "new", "isPinned": false}
+      ],
+      "pinning": "new",
+      "keyFirst": [{"id": "keyed", "orderKey": "ej"}, {"id": "newer", "orderKey": "ir"}, {"id": "older", "orderKey": "nb"}],
+      "orderKey": "rj"
+    }
   ],
   "sort": {
     "spaces": [

@@ -1113,6 +1113,35 @@ import Testing
         #expect(commands.last?.fields?["orderKey"] == nil)
     }
 
+    @Test func pinningAssignsExistingKeylessPinsBeforeSendingTheNewPin() async throws {
+        let host = T3ServiceHost(existing: true)
+        await host.addSpace("existing-general", pinned: true, orderKey: "d")
+        await host.addSpace("keyed", pinned: true, orderKey: "g")
+        await host.addSpace("a-older", pinned: true, createdAt: "2026-01-01T00:00:00Z")
+        await host.addSpace("z-newer", pinned: true, createdAt: "2026-02-01T00:00:00Z")
+        await host.addSpace("new")
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+
+        await #expect(throws: ConversationServiceError.wrongConversation) {
+            try await service.setChannelPinned(threadID: "missing", pinned: true)
+        }
+        #expect(await host.pinCommands.isEmpty)
+        try await service.setChannelPinned(threadID: "new", pinned: true)
+
+        let commands = await host.pinCommands
+        #expect(commands.map { $0["type"].text } == ["thread.pin.reorder", "thread.pin.reorder", "thread.pin.reorder", "thread.pin"])
+        #expect(commands.map { $0["threadId"].text } == ["keyed", "z-newer", "a-older", "new"])
+        #expect(commands.map { $0["orderKey"].text } == ["ej", "ir", "nb", "rj"])
+
+        let shells = await host.state.threads
+        #expect(shells["existing-general"]?["pinOrderKey"].text == "d")
+        let saved = try T3ProjectionMapper.directory(Array(shells.values), profile: ExactID("bot-project"),
+                                                      observedAt: .now, mainThreadID: "existing-general")
+        #expect(T3ChatShelf.spaces(saved.channels).pinned.map(\.id) == ["keyed", "z-newer", "a-older", "new"])
+    }
+
     @Test func movingAPinSendsThePlannedReorderCommands() async throws {
         let host = T3ServiceHost(existing: true)
         await host.addSpace("first", pinned: true, orderKey: "gn")
@@ -1930,11 +1959,12 @@ private actor T3ServiceHost: T3WebSocketTransport {
         }
     }
 
-    func addSpace(_ id: String, pinned: Bool = false, orderKey: String? = nil, archived: Bool = false) {
+    func addSpace(_ id: String, pinned: Bool = false, orderKey: String? = nil, archived: Bool = false, createdAt: String? = nil) {
         var shell: JSONValue = .object(["id": .string(id), "projectId": .string(projectID), "title": .string(id)])
         if pinned { shell["pinnedAt"] = .string(time) }
         if let orderKey { shell["pinOrderKey"] = .string(orderKey) }
         if archived { shell["archivedAt"] = .string(time) }
+        if let createdAt { shell["createdAt"] = .string(createdAt) }
         threads[id] = shell
     }
 

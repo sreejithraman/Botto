@@ -115,7 +115,7 @@ public struct T3ChannelSummary: Identifiable, Codable, Equatable, Sendable {
     public let status: BotStatus
     public let preview: String
     public let updatedAt: Date?
-    /// Creation time from a live shell. Cached summaries use their activity date.
+    /// Creation time from the host, when available.
     public let createdAt: Date?
     /// The space's own model, from the host's thread row when it reports one.
     public let providerInstanceID: String?
@@ -145,10 +145,10 @@ public struct T3ChannelSummary: Identifiable, Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, title, icon, isMain, isPinned, pinOrder, isArchived, isUnread, status, preview, updatedAt
-        case providerInstanceID, model, hasMessages
+        case createdAt, providerInstanceID, model, hasMessages
     }
 
-    /// Older caches carry no `isMain`, `hasMessages`, or `pinOrder`.
+    /// Older caches may omit `isMain`, `hasMessages`, `pinOrder`, and `createdAt`.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(id: try container.decode(String.self, forKey: .id),
@@ -164,7 +164,8 @@ public struct T3ChannelSummary: Identifiable, Codable, Equatable, Sendable {
                   model: try container.decodeIfPresent(String.self, forKey: .model),
                   hasMessages: try container.decodeIfPresent(Bool.self, forKey: .hasMessages) ?? false,
                   icon: (try? container.decodeIfPresent(SpaceIcon.self, forKey: .icon))?.sanitized(),
-                  pinOrder: try container.decodeIfPresent(String.self, forKey: .pinOrder))
+                  pinOrder: try container.decodeIfPresent(String.self, forKey: .pinOrder),
+                  createdAt: try container.decodeIfPresent(Date.self, forKey: .createdAt))
     }
 
     /// A plain title: no `#`, and a friendly name while T3 has not titled the space yet.

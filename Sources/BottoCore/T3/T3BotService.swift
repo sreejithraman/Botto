@@ -766,18 +766,18 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
             try await channelCommand("thread.unpin", threadID: threadID, in: session)
             return
         }
-        let key = T3PinOrder.keyForNewPin(currentT3Channels, pinning: threadID)
-        let fields = key.map { ["orderKey": JSONValue.string($0)] } ?? [:]
+        // An unavailable Space must fail before assigning keys to existing pins.
+        try validate(T3ProjectionMapper.identity(profile: session.profile, threadID: threadID), in: session)
+        let plan = T3PinOrder.planNewPin(currentT3Channels, pinning: threadID)
+        try await writePinOrder(plan.keyFirst, in: session)
+        let fields = plan.orderKey.map { ["orderKey": JSONValue.string($0)] } ?? [:]
         try await channelCommand("thread.pin", threadID: threadID, in: session, fields: fields)
     }
 
     public func movePinnedChannel(threadID: String, before: String?) async throws {
         let session = try requireSession()
         let assignments = try T3PinOrder.planMove(currentT3Channels, moving: threadID, before: before)
-        for assignment in assignments {
-            try await channelCommand("thread.pin.reorder", threadID: assignment.id, in: session,
-                                     fields: ["orderKey": .string(assignment.orderKey)])
-        }
+        try await writePinOrder(assignments, in: session)
     }
 
     public func archiveChannel(threadID: String, archived: Bool) async throws {
@@ -1766,6 +1766,13 @@ private extension T3BotService {
         }
         if publish { publishDirectory(session) }
         return CreatedSession(operationID: operationID, summary: summary)
+    }
+
+    func writePinOrder(_ assignments: [T3PinOrder.Assignment], in session: Session) async throws {
+        for assignment in assignments {
+            try await channelCommand("thread.pin.reorder", threadID: assignment.id, in: session,
+                                     fields: ["orderKey": .string(assignment.orderKey)])
+        }
     }
 
     func channelCommand(_ command: String, threadID: String, in session: Session, fields: [String: JSONValue] = [:]) async throws {
