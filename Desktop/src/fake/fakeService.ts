@@ -752,10 +752,10 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.begin("setSpacePinned");
     this.listed(spaceId);
     const space = this.space(spaceId);
+    // As the engine's: nothing is keyed for a pin T3 would refuse, even for an archived Space that kept its pin.
+    if (pinned && space.isArchived) throw invalid("That Space is archived or gone, so it can't be pinned.");
     if (space.isPinned === pinned) return [];
     if (pinned) {
-      // As the engine's: nothing is keyed for a pin T3 would refuse.
-      if (space.isArchived) throw invalid("That Space is archived or gone, so it can't be pinned.");
       const { keyFirst, orderKey: pinOrder } = planNewPin(this.spaces, spaceId, options.before);
       for (const { id, orderKey } of keyFirst) this.updateSpace(id, { pinOrder: orderKey });
       this.updateSpace(spaceId, { isPinned: true, ...(pinOrder === undefined ? {} : { pinOrder }) });

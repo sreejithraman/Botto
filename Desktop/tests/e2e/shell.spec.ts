@@ -566,6 +566,68 @@ test("never says a move another one has overtaken, even when its key comes back"
   await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 4 of 4 pinned.");
 });
 
+test("never says a move put back by another device before its reply came, when a later move takes its key again", async ({ app, page }) => {
+  await withFake(app, async (fake) => {
+    await fake.setSpacePinned("thread-taxes", true);
+    await fake.setSpacePinned("thread-garden", true);
+  });
+  await showSidebar(page);
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Tax documents/u, /Garden plan/u]);
+  // The first move shows at once, but its reply waits; Lisbon trip's key before it is kept.
+  await withFake(app, async (fake) => {
+    const gate = globalThis as unknown as { releaseMoves?: () => void; held?: Promise<void>; lisbonKey?: string };
+    gate.lisbonKey = (await fake.snapshot()).spaces.find((space) => space.id === "thread-lisbon")?.pinOrder ?? "";
+    gate.held = new Promise((resolve) => (gate.releaseMoves = resolve));
+    const move = fake.movePinnedSpace.bind(fake);
+    fake.movePinnedSpace = async (spaceId: string, options: { readonly before?: string }) => {
+      const writes = await move(spaceId, options);
+      await gate.held;
+      return writes;
+    };
+  });
+  await row(page, "Lisbon trip").focus();
+  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
+  // Another device puts Lisbon trip back, then the reply comes.
+  await app.evaluate(() => {
+    const gate = globalThis as unknown as { bottoFake: { updateSpace(id: string, fields: { pinOrder: string }): void }; lisbonKey: string };
+    gate.bottoFake.updateSpace("thread-lisbon", { pinOrder: gate.lisbonKey });
+  });
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Tax documents/u, /Garden plan/u]);
+  await app.evaluate(() => (globalThis as unknown as { releaseMoves: () => void }).releaseMoves());
+  await page.waitForTimeout(300);
+  await expect(moveStatus(page)).toHaveText("");
+  // The same move again writes the same key: only it is said.
+  await row(page, "Lisbon trip").focus();
+  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
+  await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 3 of 4 pinned.");
+  await page.waitForTimeout(300);
+  await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 3 of 4 pinned.");
+});
+
+test("offers the rail's end as soon as a Home card is picked up", async ({ app, page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  const card = page.locator('.spaces__card[data-space-id="thread-taxes"] .b-tile__open');
+  await card.hover();
+  const from = (await card.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2 - 12, from.y + from.height / 2, { steps: 3 });
+  const end = page.locator(".b-sidebar__drop-end");
+  await expect(end).toHaveCount(1);
+  // Straight to the slot below the last pin, never over a pin.
+  const slot = (await end.boundingBox())!;
+  await page.mouse.move(slot.x + slot.width / 2, slot.y + slot.height / 2, { steps: 6 });
+  await page.mouse.move(slot.x + slot.width / 2 + 1, slot.y + slot.height / 2, { steps: 1 });
+  await expect(end).toHaveClass(/is-drop-target/u);
+  await page.mouse.up();
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Tax documents/u]);
+  await expect(end).toHaveCount(0);
+  expect((await pinnedIds(app)).filter((id) => id !== "thread-main")).toEqual(["thread-lisbon", "thread-taxes"]);
+});
+
 test("says moves whose replies come together, every one", async ({ app, page }) => {
   await withFake(app, async (fake) => {
     await fake.setSpacePinned("thread-taxes", true);

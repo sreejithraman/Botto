@@ -59,6 +59,8 @@ class ScriptedEngine {
   echoPins = true;
   /** How long after its reply a pin command shows on the Space list. */
   echoDelayMs = 0;
+  /** Ends the connection just after the next pin's reply, before the client can wait to see it. */
+  closeAfterPinReply = false;
   private sequence = 10;
 
   http(): Http {
@@ -232,6 +234,10 @@ class ScriptedEngine {
         success(answer ? answer.value : { sequence: this.sequence });
         // T3's Space list hears it after the reply, so the client can't rely on seeing it at once.
         if (this.echoPins) setTimeout(() => this.echoPin(socket, payload), this.echoDelayMs);
+        if (this.closeAfterPinReply && payload["type"] === "thread.pin") {
+          this.closeAfterPinReply = false;
+          socket.drop();
+        }
         return;
       }
       default:
@@ -761,8 +767,9 @@ describe("the engine service", () => {
     await service.setSpacePinned("lisbon", false);
     await service.setSpacePinned("lisbon", true);
     // After "m", "t" is held by Taxes in the other project: the new pin steps past it.
-    const pin = String(engine.commands.at(-1)?.["orderKey"]);
-    expect(pin > "m" && pin !== "t").toBe(true);
+    expect(engine.commands.at(-1)?.["type"]).toBe("thread.pin");
+    const pin = engine.commands.at(-1)?.["orderKey"];
+    expect(typeof pin === "string" && pin > "m" && pin !== "t").toBe(true);
     await service.disconnect();
   });
 
@@ -921,6 +928,51 @@ describe("the engine service", () => {
     await expect(queued).rejects.toMatchObject({ code: expect.stringMatching(/^(disconnected|uncertain)$/u) });
     // Well inside the default ten seconds.
     expect(Date.now() - ended).toBeLessThan(1_000);
+  });
+
+  test("keeps a key that may have been taken from later pins, whatever else of its Space changes", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip"), engine.shell("lisbon", "Lisbon trip"), engine.shell("garden", "Garden plan"), engine.shell("taxes", "Taxes")];
+    const { service } = await connected(engine, undefined, undefined, { pinConfirmTimeoutMs: 40 });
+    engine.echoPins = false;
+    const keys = () => engine.commands.filter((command) => command["type"] === "thread.pin").map((command) => command["orderKey"]);
+    // T3 takes Lisbon's pin, but the reply says nothing usable.
+    engine.answers.push({ value: {} });
+    await expect(service.setSpacePinned("lisbon", true)).rejects.toMatchObject({ code: "uncertain" });
+    // T3 takes Garden's pin and says so, but the Spaces don't show it; then only Garden's name changes.
+    await expect(service.setSpacePinned("garden", true)).rejects.toMatchObject({ code: "uncertain" });
+    engine.pushShell({ kind: "thread.updated", thread: engine.shell("garden", "Garden ideas") });
+    await waitFor(async () => expect((await service.snapshot()).spaces.find((space) => space.id === "garden")?.title).toBe("Garden ideas"));
+    engine.echoPins = true;
+    await service.setSpacePinned("taxes", true);
+    expect(new Set(keys()).size).toBe(3);
+    await service.disconnect();
+  });
+
+  test("pins again a Space just unpinned, once the unpin shows", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [engine.shell("main", "Pip"), engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: "n" })];
+    const { service } = await connected(engine);
+    engine.echoDelayMs = 30;
+    expect(await service.setSpacePinned("lisbon", false)).toEqual([]);
+    const pin = await service.setSpacePinned("lisbon", true);
+    expect(engine.commands.slice(-2).map((command) => command["type"])).toEqual(["thread.unpin", "thread.pin"]);
+    expect(pin).toEqual([{ id: "lisbon", orderKey: expect.any(String) }]);
+    await waitFor(async () => expect((await service.snapshot()).spaces.find((space) => space.id === "lisbon")?.isPinned).toBe(true));
+    await service.disconnect();
+  });
+
+  test("calls a pin uncertain at once when the connection ends just after its reply", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip"), engine.shell("lisbon", "Lisbon trip")];
+    const { service } = await connected(engine);
+    engine.echoPins = false;
+    engine.closeAfterPinReply = true;
+    const asked = Date.now();
+    await expect(service.setSpacePinned("lisbon", true)).rejects.toMatchObject({ code: "uncertain" });
+    expect(Date.now() - asked).toBeLessThan(1_000);
+    await service.disconnect();
   });
 
   test("calls a pin that never shows uncertain, and lets the next one go", async () => {

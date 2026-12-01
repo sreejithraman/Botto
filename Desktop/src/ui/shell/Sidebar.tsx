@@ -174,11 +174,26 @@ export function Sidebar(props: SidebarProps): ReactNode {
   pinKeys.current = new Map(spaces.pinned.map((space) => [space.id, space.pinOrder]));
   const shownPins = useRef(pinnedIds);
   shownPins.current = pinnedIds;
-  const pending = useRef(
-    new Set<{ readonly id: string; readonly title: string; readonly pin: boolean; readonly writes: readonly PinWrite[]; readonly from: ReadonlyMap<string, string> }>(),
-  );
   // A Space's pin as the list shows it: its key, "" for a pin with none, or that it isn't pinned.
   const pinOf = (keys: ReadonlyMap<string, string | undefined>, id: string) => (keys.has(id) ? (keys.get(id) ?? "") : "\u0000unpinned");
+  // How many times each Space's pin has changed as the list showed it, counted from the list's first showing.
+  const pinChanges = useRef(new Map<string, number>());
+  const lastPinKeys = useRef(pinKeys.current);
+  if (lastPinKeys.current !== pinKeys.current) {
+    for (const id of new Set([...lastPinKeys.current.keys(), ...pinKeys.current.keys()])) {
+      if (pinOf(lastPinKeys.current, id) !== pinOf(pinKeys.current, id)) pinChanges.current.set(id, (pinChanges.current.get(id) ?? 0) + 1);
+    }
+    lastPinKeys.current = pinKeys.current;
+  }
+  const pending = useRef(
+    new Set<{
+      readonly id: string;
+      readonly title: string;
+      readonly pin: boolean;
+      readonly writes: readonly PinWrite[];
+      readonly asked: ReadonlyMap<string, number>;
+    }>(),
+  );
   // Changes said before the window next shows join one announcement, so replies that come together are all said.
   const saying = useRef(false);
   useEffect(() => {
@@ -187,11 +202,12 @@ export function Sidebar(props: SidebarProps): ReactNode {
   const sayChanges = useCallback(() => {
     const said: string[] = [];
     for (const change of pending.current) {
-      const shown = (write: PinWrite) => pinOf(pinKeys.current, write.id) === (write.orderKey ?? "");
+      // Each Space it wrote may change once, to what it wrote. One that changed otherwise, or again, was changed
+      // by a later move here or another device: this change is past, so it's never said, even if its key comes back.
+      const since = (write: PinWrite) => (pinChanges.current.get(write.id) ?? 0) - (change.asked.get(write.id) ?? 0);
+      const shown = (write: PinWrite) => pinOf(pinKeys.current, write.id) === (write.orderKey ?? "") && since(write) <= 1;
       if (!change.writes.every(shown)) {
-        // A Space whose pin is now neither what it was nor what this wrote was changed again, by a later move here
-        // or another device: this change is past, so it's never said, even if that key comes back.
-        if (change.writes.some((write) => !shown(write) && pinOf(pinKeys.current, write.id) !== change.from.get(write.id))) pending.current.delete(change);
+        if (change.writes.some((write) => !shown(write) && since(write) > 0)) pending.current.delete(change);
         continue;
       }
       pending.current.delete(change);
@@ -213,12 +229,11 @@ export function Sidebar(props: SidebarProps): ReactNode {
   const track = (space: Space, pin: boolean, written: Promise<readonly PinWrite[] | undefined>) => {
     saying.current = false;
     setMoved("");
-    // Every Space's pin as the list showed it when this was asked.
-    const asked = new Map(pinKeys.current);
+    // How often each Space's pin had changed when this was asked.
+    const asked = new Map(pinChanges.current);
     void written.then((writes) => {
       if (!writes?.length) return;
-      const from = new Map(writes.map((write) => [write.id, pinOf(asked, write.id)]));
-      const change = { id: space.id, title: rowTitle(space, botName), pin, writes, from };
+      const change = { id: space.id, title: rowTitle(space, botName), pin, writes, asked };
       pending.current.add(change);
       sayChanges();
       // Overtaken by another device's change before it showed: it's no longer this one's to say.
@@ -287,23 +302,29 @@ export function Sidebar(props: SidebarProps): ReactNode {
   useEffect(() => {
     if (!draggedGone) return;
     setDragging(undefined);
+    setIncoming(false);
     setDropAt(undefined);
   }, [draggedGone]);
   const carries = (event: DragEvent) => event.dataTransfer.types.includes(spaceDragType);
-  // A drag from elsewhere that ends anywhere, dropped or not, ends here too.
+  // A Space picked up anywhere in the window, such as a Home card, is carried from then on, so the pins offer
+  // their end before the pointer reaches them. A drag that ends anywhere, dropped or not, ends here too.
   useEffect(() => {
-    if (!incoming) return;
+    const start = (event: globalThis.DragEvent) => {
+      if (event.dataTransfer?.types.includes(spaceDragType)) setIncoming(true);
+    };
     const end = () => {
       setIncoming(false);
       setDropAt(undefined);
     };
+    window.addEventListener("dragstart", start);
     window.addEventListener("dragend", end);
     window.addEventListener("drop", end);
     return () => {
+      window.removeEventListener("dragstart", start);
       window.removeEventListener("dragend", end);
       window.removeEventListener("drop", end);
     };
-  }, [incoming]);
+  }, []);
   // Where a drop over the pins lands, from the pointer: nothing over the Main Space, which stays first; before
   // the pin the pointer is on, or whose gap above it the pointer is in; else at the end. So the line, which
   // sits in the gap above its row, and the drop always agree, wherever in the list the pointer is.
@@ -527,12 +548,9 @@ export function Sidebar(props: SidebarProps): ReactNode {
               <ul
                 className="b-sidebar__list b-sidebar__pins"
                 aria-labelledby={`${ids}-pinned`}
-                // A Space dragged from elsewhere in the window shows where it would land once it's over the pins.
+                // A carried Space shows where it would land once it's over the pins.
                 onDragOver={onPinsDragOver}
                 onDrop={onPinsDrop}
-                onDragEnter={(event) => {
-                  if (carries(event) && dragging === undefined) setIncoming(true);
-                }}
                 // Off the pinned list, a drop would do nothing, so no line promises one. Chromium names no
                 // element a drag goes to, so the pointer says whether it left the list or only moved within it.
                 onDragLeave={(event) => {
@@ -540,7 +558,6 @@ export function Sidebar(props: SidebarProps): ReactNode {
                   const { clientX: x, clientY: y } = event;
                   if (x > box.left && x < box.right && y > box.top && y < box.bottom) return;
                   setDropAt(undefined);
-                  setIncoming(false);
                 }}
               >
                 {pinned.map((space) => row(space, !open))}
