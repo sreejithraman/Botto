@@ -23,7 +23,8 @@ import {
   useToast,
 } from "../../../../ui/components/index.ts";
 import { Icon } from "../../../../ui/icons.tsx";
-import { home, type ScreenRoute, spaceTitle, useShell } from "../../../../ui/shell/index.ts";
+import { displayTitle } from "../../../../core/shelf.ts";
+import { home, type ScreenRoute, useShell } from "../../../../ui/shell/index.ts";
 import { FileCards, type FileActions, useFileActions } from "../../replies/index.ts";
 import { ReplyContent } from "../../slots/ReplyContent.tsx";
 import { guideForInstance } from "../first-run/rules.ts";
@@ -44,7 +45,7 @@ export const spaceRoute: ScreenRoute = {
   kind: "space",
   title: (params, snapshot) => {
     const space = snapshot.spaces.find((candidate) => candidate.id === params["spaceId"]);
-    return space ? spaceTitle(space) : "Space";
+    return space ? displayTitle(space) : "Space";
   },
   render: (params) => <SpaceScreen key={params["spaceId"]} spaceId={params["spaceId"] ?? ""} />,
 };
@@ -100,8 +101,8 @@ function SpaceScreen(props: { readonly spaceId: string }): ReactNode {
   if (conversation) {
     return <Room space={space} conversation={conversation} live={conversation === live && !missing} held={missing} />;
   }
-  if (failure) return <SpaceOpenError title={spaceTitle(space)} message={failure} />;
-  return <LoadingState label={`Opening ${spaceTitle(space)}…`} fill />;
+  if (failure) return <SpaceOpenError title={displayTitle(space)} message={failure} />;
+  return <LoadingState label={`Opening ${displayTitle(space)}…`} fill />;
 }
 
 function SpaceOpenError({ title, message }: { readonly title: string; readonly message: string }): ReactNode {
@@ -238,7 +239,7 @@ function Room(props: {
           <ProviderGuidePanel />
         ) : empty ? (
           <EmptyState look={look} title={space.isMain ? `Say hi to ${botName}` : `What should ${botName} do here?`} compact>
-            <p>{space.isMain ? `This is your Main Space, where you and ${botName} catch up.` : `Nothing has been said in ${spaceTitle(space)} yet.`}</p>
+            <p>{space.isMain ? `This is your Main Space, where you and ${botName} catch up.` : `Nothing has been said in ${displayTitle(space)} yet.`}</p>
           </EmptyState>
         ) : (
           <ol className="room__messages" aria-label="Messages">
@@ -326,7 +327,7 @@ function Room(props: {
       <div className="room__dock">
         {stalled && !held && (
           <div className="room__stalled" role="status">
-            <span>{spaceTitle(space)} isn’t following along right now.</span>
+            <span>{displayTitle(space)} isn’t following along right now.</span>
             <Button
               variant="soft"
               size="small"
@@ -404,7 +405,7 @@ function ArchivedBar(props: {
   useEffect(() => {
     if (connected && offlineProblem) setProblem(undefined);
   }, [connected, offlineProblem]);
-  const title = spaceTitle(space);
+  const title = displayTitle(space);
   const unarchive = () => {
     if (inFlight.current) return;
     inFlight.current = true;

@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import type { Space } from "../../contract/model.ts";
 import { checkRoutes, matchPath, pathOf, type ScreenRoute } from "./routes.ts";
-import { neighbourhood, spaceOrder, spaceTitle } from "./spaces.ts";
+import { neighbourhood, spaceGroups } from "./spaces.ts";
 
 const route = (id: string, path: string, kind: ScreenRoute["kind"] = "page"): ScreenRoute => ({
   id,
@@ -77,7 +77,34 @@ describe("the current Space and its neighbours", () => {
   ];
 
   test("order the Main Space, then pinned, then the rest, leaving out archived", () => {
-    expect(spaceOrder(spaces).map((s) => s.id)).toEqual(["main", "pinned", "recent", "waiting"]);
+    const { pinned, others } = spaceGroups(spaces);
+    expect([...pinned, ...others].map((s) => s.id)).toEqual(["main", "pinned", "recent", "waiting"]);
+  });
+
+  test("keep pinned Spaces in the person's order and the rest oldest first, whatever the service's order", () => {
+    const dated = [
+      { ...space("new"), createdAt: "2026-11-29T10:00:00Z" },
+      { ...space("b", { isPinned: true }), pinOrder: "t" },
+      { ...space("old"), createdAt: "2026-11-01T10:00:00Z" },
+      space("main", { isMain: true, isPinned: true }),
+      { ...space("a", { isPinned: true }), pinOrder: "g" },
+    ];
+    const groups = spaceGroups(dated);
+    expect(groups.pinned.map((s) => s.id)).toEqual(["main", "a", "b"]);
+    expect(groups.others.map((s) => s.id)).toEqual(["old", "new"]);
+  });
+
+  test("follow keyed pins with keyless ones, and dated Spaces with undated ones in the service's order", () => {
+    const mixed = [
+      { ...space("b", { isPinned: true }), pinOrder: "t" },
+      space("a", { isPinned: true }),
+      space("undated"),
+      { ...space("new"), createdAt: "2026-11-29T10:00:00Z" },
+      space("later"),
+    ];
+    const groups = spaceGroups(mixed);
+    expect(groups.pinned.map((s) => s.id)).toEqual(["b", "a"]);
+    expect(groups.others.map((s) => s.id)).toEqual(["new", "undated", "later"]);
   });
 
   test("find the neighbours either side, wrapping at the ends", () => {
@@ -98,10 +125,5 @@ describe("the current Space and its neighbours", () => {
 
   test("list the Spaces waiting on the person", () => {
     expect(neighbourhood(spaces, undefined).needingYou.map((s) => s.id)).toEqual(["waiting"]);
-  });
-
-  test("title an untitled Space plainly", () => {
-    expect(spaceTitle({ title: "New thread", isMain: false })).toBe("New space");
-    expect(spaceTitle({ title: "## Garden", isMain: false })).toBe("Garden");
   });
 });

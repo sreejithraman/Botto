@@ -71,6 +71,21 @@ describe("Spaces from thread shells", () => {
     expect(mapped).toMatchObject({ preview: "Hey Sree!", isUnread: true });
   });
 
+  test("pinned Spaces keep their stored keys and sort by them before activity", () => {
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    const mapped = spaces([
+      { id: "recent-pin", pinnedAt, pinOrderKey: "t", updatedAt: "2026-11-24T12:10:00Z" },
+      { id: "earlier-pin", pinnedAt, pinOrderKey: "f", updatedAt: "2026-11-24T12:05:00Z" },
+      { id: "legacy-pin", pinnedAt, pinOrderKey: "", updatedAt: pinnedAt },
+      { id: "unpinned", pinOrderKey: null, updatedAt: "2026-11-24T12:15:00Z" },
+    ]);
+
+    expect(mapped.map((entry) => entry.id)).toEqual(["earlier-pin", "recent-pin", "legacy-pin", "unpinned"]);
+    expect(mapped.slice(0, 2).map((entry) => entry.pinOrder)).toEqual(["f", "t"]);
+    expect(mapped[2]).not.toHaveProperty("pinOrder");
+    expect(mapped[3]).not.toHaveProperty("pinOrder");
+  });
+
   /** T3 sends no message text with a Space, and opening one marks it read. */
   test("a Space remembers it was talked in", () => {
     const mapped = spaces(

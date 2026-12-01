@@ -7,6 +7,26 @@ import { expect, test, withFake } from "./fixtures.ts";
 
 const shoot = (page: Page, path: string) => page.screenshot({ path, animations: "disabled" });
 
+// The sidebar: closed, a rail of the Main Space and the pinned Spaces; open, Home, then every Space.
+const aside = (page: Page) => page.getByRole("complementary", { name: "Sidebar" });
+const sidebar = (page: Page) => page.getByRole("navigation", { name: "Spaces" });
+const toggle = (page: Page) => aside(page).getByRole("button", { name: /^(Show|Hide) sidebar/u });
+async function showSidebar(page: Page) {
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
+  await toggle(page).click();
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
+  await settled(page);
+}
+/** The sidebar has finished growing or folding. */
+const settled = (page: Page) =>
+  expect.poll(() => aside(page).evaluate((element) => element.getAnimations({ subtree: true }).length)).toBe(0);
+const row = (page: Page, name: string) => sidebar(page).getByRole("button", { name, exact: true });
+const homeRow = (page: Page) => sidebar(page).getByRole("button", { name: /^Home/u });
+// W9's find-or-start field, in the sidebar's foot.
+const find = (page: Page) => page.getByRole("complementary", { name: "Sidebar" }).getByRole("combobox", { name: "Find or start a Space" });
+// The sidebar's own announcement of a pinned Space's move.
+const moveStatus = (page: Page) => page.locator(".b-sidebar > [role='status']");
+
 /** One open stays in flight while the window navigates or the host disconnects. */
 function holdOpen(app: ElectronApplication) {
   return app.evaluateHandle(() => {
@@ -32,8 +52,36 @@ function holdOpen(app: ElectronApplication) {
 
 test("opens on Home with the bot's greeting and every live Space", async ({ page }, testInfo) => {
   await expect(page).toHaveTitle("Botto");
-  const places = page.getByRole("navigation", { name: "Places" });
-  await expect(places.getByRole("button", { name: "Home" })).toHaveAttribute("aria-current", "page");
+  // The rail: the sidebar button, then the Main Space and the pinned Spaces, centred on the window's left edge.
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  await expect(pinned).toHaveCount(2);
+  await expect(pinned.nth(0)).toHaveAccessibleName("Pip, Main Space");
+  await expect(pinned.nth(1)).toHaveAccessibleName("Lisbon trip");
+  // Garden plan needs you, outside the rail, so the button says so.
+  await expect(toggle(page)).toHaveAccessibleName("Show sidebar, 1 more Space needs you");
+  await expect(homeRow(page)).toBeHidden();
+  await expect(sidebar(page).getByRole("button", { name: "Create a space" })).toBeHidden();
+  await expect(find(page)).toBeHidden();
+  const rail = (await aside(page).boundingBox())!;
+  const height = await page.evaluate(() => window.innerHeight);
+  expect(rail.x).toBeLessThan(16);
+  expect(rail.width).toBeLessThan(64);
+  expect(Math.abs(rail.y + rail.height / 2 - height / 2)).toBeLessThanOrEqual(1);
+  await shoot(page, testInfo.outputPath("shell-rail.png"));
+
+  // Open, the same surface: Home, pinned Spaces with the Main Space first, then the rest, then "Create a space".
+  await showSidebar(page);
+  await expect(row(page, "Home")).toHaveAttribute("aria-current", "page");
+  await expect(pinned).toHaveCount(2);
+  const others = sidebar(page).getByRole("list", { name: "Spaces" }).getByRole("button");
+  await expect(others).toHaveCount(2);
+  await expect(others.nth(0)).toHaveAccessibleName("Garden plan, needs you, unread");
+  await expect(others.nth(1)).toHaveAccessibleName("Tax documents");
+  await expect(sidebar(page).getByRole("button", { name: "Create a space" })).toBeVisible();
+  const sideFoot = page.getByRole("complementary", { name: "Sidebar" });
+  await expect(find(page)).toBeVisible();
+  await expect(sideFoot.getByRole("button", { name: "New Space" })).toBeVisible();
+
   const main = page.getByRole("main", { name: "Home" });
   await expect(main.getByRole("heading", { level: 1 })).toHaveText(/^Good (morning|afternoon|evening)$/u);
   await expect(main).toContainText("Garden plan needs a decision from you.");
@@ -45,33 +93,36 @@ test("opens on Home with the bot's greeting and every live Space", async ({ page
   await shoot(page, testInfo.outputPath("shell-home.png"));
 });
 
-test("moves between Home and a Space with the keyboard alone", async ({ page }, testInfo) => {
-  const places = page.getByRole("navigation", { name: "Places" });
+test("moves between Home and Spaces with the keyboard alone", async ({ page }, testInfo) => {
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
-  // Tab reaches Home, then the switcher.
+  // Tab reaches the sidebar button, then the rail at its first Space; the arrow keys move within it.
   await page.keyboard.press("Tab");
-  await expect(places.getByRole("button", { name: "Home" })).toBeFocused();
+  await expect(toggle(page)).toBeFocused();
   await page.keyboard.press("Tab");
-  const switcher = places.getByRole("button", { name: "Spaces" });
-  await expect(switcher).toBeFocused();
+  await expect(row(page, "Pip, Main Space")).toBeFocused();
+  // A focused pin says its name beside the rail; the Main Space goes by the bot's name.
+  await expect(page.locator(".b-rail-tip")).toHaveText("Pip⌘1");
+  await page.keyboard.press("End");
+  await expect(row(page, "Lisbon trip")).toBeFocused();
+  await expect(page.locator(".b-rail-tip")).toHaveText("Lisbon trip⌘2");
 
-  // The switcher opens with Enter and lists Home and every live Space.
-  await page.keyboard.press("Enter");
-  const menu = page.getByRole("menu", { name: "Switch Space" });
-  await expect(menu.getByRole("menuitemradio")).toHaveText([
-    "Home⇧⌘H",
-    "Pip (Main Space)",
-    "Lisbon trip",
-    "Garden plan, needs you",
-    "Tax documents",
-  ]);
-  await expect(menu.getByRole("menuitemradio", { name: /^Home/u })).toBeFocused();
+  // ⌃⌘S opens the sidebar: Home, every Space, and "Create a space" join the list.
+  await page.keyboard.press("Control+Meta+S");
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator(".b-rail-tip")).toHaveCount(0);
+  await page.keyboard.press("End");
+  await expect(sidebar(page).getByRole("button", { name: "Create a space" })).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(homeRow(page)).toBeFocused();
+  // Escape closes it, back to the sidebar button.
+  await page.keyboard.press("Escape");
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle(page)).toBeFocused();
+  await page.keyboard.press("Tab");
   await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
-  await expect(menu.getByRole("menuitemradio", { name: "Lisbon trip" })).toBeFocused();
   await page.keyboard.press("Enter");
 
-  // The Space opens: its title in the toolbar and the window, its history in the content.
+  // The Space opens: its name under its face, in the window title, and its history.
   await expect(page).toHaveTitle("Lisbon trip – Botto");
   await expect(page.getByRole("heading", { level: 1, name: "Lisbon trip" })).toBeVisible();
   const room = page.getByRole("main", { name: "Lisbon trip" });
@@ -81,16 +132,31 @@ test("moves between Home and a Space with the keyboard alone", async ({ page }, 
     // The reply shows the plan it delivered as a file card (W11).
     /^Here is a first plan\. Day 2 could start at the Alfama viewpoints\.lisbon-plan\.md/u,
   ]);
-  await expect(places.getByRole("button", { name: /^Home/u })).not.toHaveAttribute("aria-current");
+  await expect(row(page, "Lisbon trip")).toHaveAttribute("aria-current", "page");
   await shoot(page, testInfo.outputPath("shell-space.png"));
 
-  // The switcher marks the open Space.
-  await switcher.focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(menu.getByRole("menuitemradio", { name: "Lisbon trip" })).toHaveAttribute("aria-checked", "true");
-  await page.keyboard.press("Escape");
-  await expect(menu).toBeHidden();
-  await expect(switcher).toBeFocused();
+  // Shift-Tab from the Space reaches the rail at the open Space.
+  await page.keyboard.press("Shift+Tab");
+  await expect(row(page, "Lisbon trip")).toBeFocused();
+  // Open, Shift-Tab reaches the sidebar's foot, the control just before the place.
+  await page.keyboard.press("Control+Meta+S");
+  await expect(homeRow(page)).toHaveAccessibleName("Home, 1 Space needs you");
+  await expect(homeRow(page)).not.toHaveAttribute("aria-current");
+  await page.getByRole("main", { name: "Lisbon trip" }).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(aside(page).getByRole("button", { name: "New Space" })).toBeFocused();
+  await page.keyboard.press("Control+Meta+S");
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
+
+  // ⌘1 opens the Main Space, ⌘2 the first pinned Space; ⌃Tab walks every Space.
+  await page.keyboard.press("Meta+1");
+  await expect(page.getByRole("main", { name: "Pip" })).toBeVisible();
+  await page.keyboard.press("Meta+2");
+  await expect(page.getByRole("main", { name: "Lisbon trip" })).toBeVisible();
+  await page.keyboard.press("Control+Tab");
+  await expect(page.getByRole("main", { name: "Garden plan" })).toBeVisible();
+  await page.keyboard.press("Control+Shift+Tab");
+  await expect(page.getByRole("main", { name: "Lisbon trip" })).toBeVisible();
 
   // ⇧⌘H goes Home; ⌘[ and ⌘] go back and forward.
   await page.keyboard.press("Meta+Shift+H");
@@ -100,14 +166,418 @@ test("moves between Home and a Space with the keyboard alone", async ({ page }, 
   await page.keyboard.press("Meta+BracketRight");
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
 
+  // ⌘K opens the sidebar and focuses find; its results open upward, inside the window; Return opens the
+  // picked Space and the sidebar closes again; Escape clears, then closes.
+  await page.keyboard.press("Meta+K");
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
+  await expect(find(page)).toBeFocused();
+  await page.keyboard.type("tax");
+  const results = page.getByRole("listbox", { name: "Spaces and files" });
+  await expect(results.getByRole("option", { name: /Tax documents/u })).toBeVisible();
+  const box = (await results.boundingBox())!;
+  const field = (await find(page).boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(field.y);
+  await page.keyboard.press("ArrowDown");
+  await expect(results.getByRole("option", { selected: true })).toContainText("Tax documents");
+  await shoot(page, testInfo.outputPath("shell-find.png"));
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("main", { name: "Tax documents" })).toBeVisible();
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("Meta+K");
+  await expect(find(page)).toBeFocused();
+  await page.keyboard.type("x");
+  await page.keyboard.press("Escape");
+  await expect(find(page)).toHaveValue("");
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle(page)).toBeFocused();
+
   // A Space's card on Home opens it with Enter.
-  await page.getByRole("button", { name: "Garden plan, unread" }).focus();
+  await page.keyboard.press("Meta+Shift+H");
+  await page.getByRole("main", { name: "Home" }).getByRole("button", { name: /^Garden plan/u }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { level: 1, name: "Garden plan" })).toBeVisible();
 });
 
+test("enters the open sidebar at the open place, and reaches the bot's menu from its row", async ({ page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  await row(page, "Lisbon trip").click();
+  await expect(page.getByRole("main", { name: "Lisbon trip" })).toBeVisible();
+  await showSidebar(page);
+  await toggle(page).focus();
+  await page.keyboard.press("Tab");
+  await expect(row(page, "Lisbon trip")).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(row(page, "Pip, Main Space")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(aside(page).getByRole("button", { name: "More for Pip" })).toBeFocused();
+});
+
+test("keeps keyboard focus when ⌃⌘S folds away what had it", async ({ page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  const foldsFrom = async (focus: () => Promise<void>) => {
+    await showSidebar(page);
+    await focus();
+    await page.keyboard.press("Control+Meta+S");
+    await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
+  };
+  // Another Space's row, the foot's Settings, and the bot's open menu all go back to the sidebar button.
+  await foldsFrom(() => row(page, "Tax documents").focus());
+  await expect(toggle(page)).toBeFocused();
+  await foldsFrom(() => aside(page).getByRole("button", { name: "Settings", exact: true }).focus());
+  await expect(toggle(page)).toBeFocused();
+  await foldsFrom(async () => {
+    await aside(page).getByRole("button", { name: "More for Pip" }).click();
+    await expect(page.getByRole("menuitem").first()).toBeFocused();
+  });
+  await expect(toggle(page)).toBeFocused();
+  // The menu folds away with its button: it's closed, not left open out of sight.
+  await expect(aside(page).locator(".b-menu")).toHaveCount(0);
+  // A pinned Space's row stays in the rail, and keeps focus.
+  await foldsFrom(() => row(page, "Lisbon trip").focus());
+  await expect(row(page, "Lisbon trip")).toBeFocused();
+});
+
+test("closes a sidebar opened for one pick once focus leaves it, like an overlay", async ({ page }) => {
+  const home = page.getByRole("main", { name: "Home" });
+  await expect(home).toBeVisible();
+  // ⌘K: a click between the sidebar's controls keeps it open; a click on the content closes it.
+  await page.keyboard.press("Meta+K");
+  await expect(find(page)).toBeFocused();
+  await settled(page);
+  const panel = (await aside(page).boundingBox())!;
+  await page.mouse.click(panel.x + panel.width - 6, panel.y + panel.height / 2);
+  await page.waitForTimeout(100);
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
+  await home.getByRole("heading", { level: 1 }).click();
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
+  // Tabbing out closes it too.
+  await page.keyboard.press("Meta+K");
+  await expect(find(page)).toBeFocused();
+  await home.getByRole("button").first().focus();
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
+  // Picking the place already showing closes it too.
+  await page.keyboard.press("Meta+K");
+  await expect(find(page)).toBeFocused();
+  await homeRow(page).click();
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
+  await row(page, "Lisbon trip").click();
+  await page.keyboard.press("Meta+K");
+  await find(page).fill("Lisbon trip");
+  await expect(page.getByRole("listbox", { name: "Spaces and files" }).getByRole("option", { selected: true })).toContainText("Lisbon trip");
+  await find(page).press("Enter");
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("Meta+Shift+H");
+  // Opened with its button, it stays open whatever has focus.
+  await showSidebar(page);
+  await home.getByRole("heading", { level: 1 }).click();
+  await home.getByRole("button").first().focus();
+  await page.waitForTimeout(100);
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
+});
+
+test("grows the rail into the sidebar panel and back, or fades the new shape in with Reduce Motion", async ({ page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  const shape = () =>
+    aside(page).evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const running = element.getAnimations().map((animation) =>
+        animation instanceof CSSTransition ? animation.transitionProperty : (animation as CSSAnimation).animationName,
+      );
+      return { left: box.left, width: box.width, running: running.sort() };
+    });
+  const rail = await shape();
+  // One surface: the same rounded panel widens and grows where it floats, inset from the window's edge.
+  await toggle(page).click();
+  const growing = await shape();
+  expect(growing.width).toBeLessThan(200);
+  expect(growing.running).toEqual(expect.arrayContaining(["height", "width"]));
+  await settled(page);
+  const docked = await shape();
+  expect(docked.width).toBeGreaterThanOrEqual(200);
+  expect(docked.left).toBe(rail.left);
+  expect(await aside(page).evaluate((element) => getComputedStyle(element).borderTopLeftRadius)).toBe("28px");
+  await toggle(page).click();
+  await settled(page);
+  expect(await shape()).toMatchObject({ left: rail.left, width: rail.width });
+
+  // Reduce Motion: the open shape at once, fading in; then the rail at once, fading in.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await toggle(page).click();
+  const open = await shape();
+  expect(open.width).toBeGreaterThanOrEqual(200);
+  expect(open.running).toEqual(["b-sidebar-fade-open"]);
+  // Its content comes with it, not after the fade.
+  const delays = await homeRow(page).evaluate((element) => getComputedStyle(element.closest(".b-reveal")!).transitionDelay);
+  expect(delays.split(", ").every((delay) => delay === "0s")).toBe(true);
+  // So does the needs-you ring.
+  const ring = await row(page, "Garden plan, needs you, unread").evaluate(
+    (element) => getComputedStyle(element.querySelector(".b-side-row__icon")!, "::after").transitionDelay,
+  );
+  expect(ring).toBe("0s");
+  await settled(page);
+  await toggle(page).click();
+  const closed = await shape();
+  expect(closed.width).toBe(rail.width);
+  expect(closed.running).toEqual(["b-sidebar-fade-rail"]);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+});
+
+test("moves pinned Spaces with the keyboard and by dragging, and keeps the Main Space first", async ({ app, page }, testInfo) => {
+  await withFake(app, (fake) => fake.setSpacePinned("thread-taxes", true));
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  await expect(pinned).toHaveCount(3);
+  await expect(pinned.nth(2)).toHaveAccessibleName("Tax documents");
+
+  await row(page, "Tax documents").focus();
+  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await expect(pinned.nth(1)).toHaveAccessibleName("Tax documents");
+  await expect(row(page, "Tax documents")).toBeFocused();
+  await expect(moveStatus(page)).toHaveText("Tax documents moved to place 2 of 3 pinned.");
+  // The Main Space stays first.
+  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await expect(pinned.nth(0)).toHaveAccessibleName("Pip, Main Space");
+  await expect(pinned.nth(1)).toHaveAccessibleName("Tax documents");
+  // ⌘2 now opens Tax documents.
+  await page.keyboard.press("Meta+2");
+  await expect(page.getByRole("main", { name: "Tax documents" })).toBeVisible();
+  await shoot(page, testInfo.outputPath("shell-pinned.png"));
+
+  // Drag Lisbon trip back above Tax documents.
+  await row(page, "Lisbon trip").dragTo(row(page, "Tax documents"));
+  await expect(pinned.nth(1)).toHaveAccessibleName("Lisbon trip");
+  await expect(pinned.nth(2)).toHaveAccessibleName("Tax documents");
+  // The order is the service's, not just the screen's.
+  const order = await withFake(app, (fake) =>
+    fake.snapshot().then((value) => value.spaces.filter((space) => space.isPinned).sort((a, b) => ((a.pinOrder ?? "") < (b.pinOrder ?? "") ? -1 : 1)).map((space) => space.id)),
+  );
+  expect(order.filter((id) => id !== "thread-main")).toEqual(["thread-lisbon", "thread-taxes"]);
+});
+
+test("shows where a dragged pin will land, inset like the rows", async ({ app, page }) => {
+  await withFake(app, (fake) => fake.setSpacePinned("thread-taxes", true));
+  await showSidebar(page);
+  const from = (await row(page, "Tax documents").boundingBox())!;
+  const to = (await row(page, "Lisbon trip").boundingBox())!;
+  await page.mouse.move(from.x + 40, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 60, to.y + 8, { steps: 8 });
+  const line = page.locator(".b-sidebar__pins .is-drop-target");
+  await expect(line).toHaveCount(1);
+  const panel = (await aside(page).boundingBox())!;
+  const mark = await line.evaluate((element) => {
+    const style = getComputedStyle(element, "::after");
+    return { left: element.getBoundingClientRect().left + Number.parseFloat(style.left), radius: style.borderTopLeftRadius };
+  });
+  expect(mark.left - panel.x).toBeGreaterThanOrEqual(10);
+  expect(mark.radius).not.toBe("0px");
+  // Over the Main Space, which stays first, nothing would drop: the line goes.
+  const main = (await row(page, "Pip, Main Space").boundingBox())!;
+  await page.mouse.move(main.x + 60, main.y + main.height / 2, { steps: 6 });
+  await expect(line).toHaveCount(0);
+  await page.mouse.move(to.x + 60, to.y + 8, { steps: 6 });
+  await expect(line).toHaveCount(1);
+  // Off the pinned list, a drop would do nothing, so the line goes.
+  await page.mouse.move(panel.x + panel.width + 200, to.y, { steps: 6 });
+  await expect(line).toHaveCount(0);
+  await page.mouse.up();
+
+  // A pin unpinned elsewhere mid-drag ends the drag: no line, no end slot left behind.
+  await page.mouse.move(from.x + 40, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 60, to.y + 8, { steps: 8 });
+  await expect(line).toHaveCount(1);
+  await withFake(app, (fake) => fake.setSpacePinned("thread-taxes", false));
+  await expect(line).toHaveCount(0);
+  await expect(page.locator(".b-sidebar__drop-end")).toHaveCount(0);
+  await page.mouse.up();
+});
+
+test("puts the window buttons on the sidebar's top bar, open or not", async ({ app, page }) => {
+  test.skip(process.platform !== "darwin", "macOS draws the window buttons.");
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  const position = await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().startsWith("botto-app:"))?.getWindowButtonPosition(),
+  );
+  // 12 px from the window's edges to the panel, then clear of its 28 px corner and level with its 46 px top bar.
+  expect(position).toEqual({ x: 30, y: 29 });
+});
+
+test("says a move from the order that results, not the one asked for", async ({ app, page }) => {
+  await withFake(app, async (fake) => {
+    await fake.setSpacePinned("thread-taxes", true);
+    await fake.setSpacePinned("thread-garden", true);
+  });
+  await showSidebar(page);
+  // Another device unpins Tax documents just as Lisbon trip is moved below it, before Garden plan: Lisbon trip
+  // is already there, so it stays where it was.
+  await app.evaluate(() => {
+    const fake = (globalThis as typeof globalThis & { bottoFake: FakeBottoService }).bottoFake;
+    const move = fake.movePinnedSpace.bind(fake);
+    fake.movePinnedSpace = async () => {
+      fake.movePinnedSpace = move;
+      await fake.setSpacePinned("thread-taxes", false);
+    };
+  });
+  await row(page, "Lisbon trip").focus();
+  await page.keyboard.press("Meta+Alt+ArrowDown");
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Garden plan/u]);
+  await page.waitForTimeout(300);
+  await expect(moveStatus(page)).toHaveText("");
+  // Another device then reorders the pins: that's its move, not this one, so nothing is said of Lisbon trip.
+  await withFake(app, (fake) => fake.movePinnedSpace("thread-garden", { before: "thread-lisbon" }));
+  await expect(pinned).toHaveText([/Pip/u, /Garden plan/u, /Lisbon trip/u]);
+  await page.waitForTimeout(300);
+  await expect(moveStatus(page)).toHaveText("");
+  // Its own next move is said.
+  await row(page, "Lisbon trip").focus();
+  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 2 of 3 pinned.");
+});
+
+test("moves nothing when a pin is dropped where it already is", async ({ app, page }) => {
+  await withFake(app, (fake) => fake.setSpacePinned("thread-taxes", true));
+  await showSidebar(page);
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Tax documents/u]);
+  const keys = () => withFake(app, (fake) => fake.snapshot().then((value) => value.spaces.filter((space) => space.isPinned).map((space) => [space.id, space.pinOrder ?? ""])));
+  const before = await keys();
+  // Lisbon trip already sits just before Tax documents.
+  await row(page, "Lisbon trip").dragTo(row(page, "Tax documents"));
+  await page.waitForTimeout(200);
+  expect(await keys()).toEqual(before);
+  await expect(moveStatus(page)).toHaveText("");
+});
+
+test("ignores a pinned Space dropped on one that isn't pinned", async ({ app, page }) => {
+  await withFake(app, (fake) => fake.setSpacePinned("thread-taxes", true));
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  await expect(pinned).toHaveCount(3);
+  await showSidebar(page);
+  await row(page, "Lisbon trip").dragTo(row(page, "Garden plan, needs you, unread"));
+  await expect(pinned.nth(1)).toHaveAccessibleName("Lisbon trip");
+  await expect(moveStatus(page)).toHaveText("");
+  await expect(page.getByRole("status").filter({ hasText: "Couldn’t move" })).toHaveCount(0);
+});
+
+test("keeps the sidebar's controls in reach in the narrowest window", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 720, height: 560 });
+  await showSidebar(page);
+  const surface = (await aside(page).boundingBox())!;
+  for (const control of [
+    page.getByRole("button", { name: "New Space" }),
+    find(page),
+    sidebar(page).getByRole("button", { name: "Create a space" }),
+  ]) {
+    const box = (await control.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(surface.x + surface.width);
+  }
+  await shoot(page, testInfo.outputPath("shell-narrow.png"));
+});
+
+test("fits Home to the room the open sidebar leaves in a narrow window", async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 560 });
+  const home = page.getByRole("main", { name: "Home" });
+  await expect(home).toBeVisible();
+  const columns = () => home.locator(".home__band").evaluate((band) => getComputedStyle(band).gridTemplateColumns.split(" ").length);
+  await showSidebar(page);
+  await expect.poll(columns).toBe(1);
+  // Nothing on Home draws over anything else.
+  const boxes = await home.locator(".home__band > *").evaluateAll((items) => items.map((item) => item.getBoundingClientRect().toJSON() as DOMRect));
+  for (const [index, box] of boxes.entries()) {
+    for (const other of boxes.slice(index + 1)) {
+      const overlaps = box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom;
+      expect(overlaps).toBe(false);
+    }
+  }
+});
+
+test("keeps a Space's face clear of the offline banner, however many lines it takes", async ({ app, page }, testInfo) => {
+  await row(page, "Lisbon trip").click();
+  await expect(page.getByRole("heading", { level: 1, name: "Lisbon trip" })).toBeVisible();
+  await withFake(app, (fake) => fake.setConnection({ state: "disconnected", reason: "The engine stopped." }));
+  const banner = page.getByRole("status").filter({ hasText: "Lost connection to Pip." });
+  await expect(banner).toBeVisible();
+  const clear = async () => {
+    const face = (await page.locator(".b-space-header .b-face").boundingBox())!;
+    const covering = (await banner.boundingBox())!;
+    expect(covering.y + covering.height).toBeLessThanOrEqual(face.y + 1);
+  };
+  await clear();
+  await shoot(page, testInfo.outputPath("shell-space-offline.png"));
+  await page.setViewportSize({ width: 720, height: 560 });
+  await clear();
+  // A failed reconnect adds a line saying why.
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await withFake(app, (fake) => fake.failNext("connect", { code: "disconnected", message: "The engine refused the pairing." }));
+  await banner.getByRole("button", { name: "Reconnect" }).click();
+  await expect(banner).toContainText("The engine refused the pairing.");
+  await clear();
+  await shoot(page, testInfo.outputPath("shell-space-offline-problem.png"));
+});
+
+test("gives a Space's content the full reading column", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await showSidebar(page);
+  for (const name of ["Lisbon trip", "Tax documents"]) {
+    await row(page, name).click();
+    const room = page.getByRole("main", { name }).locator(".room__column");
+    await expect(room).toBeVisible();
+    const column = await room.evaluate((element) => Number.parseFloat(getComputedStyle(element).maxWidth));
+    expect((await room.boundingBox())!.width).toBeCloseTo(column, 0);
+  }
+});
+
+test("starts a Space from the sidebar's search", async ({ page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  await page.keyboard.press("Meta+K");
+  await find(page).fill("Bike repair");
+  await expect(page.getByRole("listbox", { name: "Spaces and files" }).getByRole("option", { selected: true })).toContainText(
+    "Start “Bike repair”",
+  );
+  await find(page).press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: "Bike repair" })).toBeVisible();
+  await showSidebar(page);
+  await expect(row(page, "Bike repair")).toHaveAttribute("aria-current", "page");
+});
+
+test("keeps the sidebar's search, and the place, under a window-wide problem", async ({ app, page }) => {
+  // Home, then Lisbon trip, so back and forward have somewhere to go.
+  await row(page, "Lisbon trip").click();
+  await expect(page).toHaveTitle("Lisbon trip – Botto");
+  await showSidebar(page);
+  await find(page).fill("tax");
+  await withFake(app, (fake) => fake.setEngine("failed", "Another app is using port 3774."));
+  const problem = page.getByRole("alert");
+  await expect(problem.getByRole("heading", { level: 1, name: "Pip couldn’t start" })).toBeVisible();
+  // The window is named for no place while the problem covers it.
+  await expect(page).toHaveTitle("Botto");
+  // The sidebar stays, out of sight, keeping what was typed; shortcuts stay quiet behind the problem.
+  await expect(page.locator(".b-sidebar")).toBeHidden();
+  for (const key of ["Meta+2", "Control+Tab", "Meta+Shift+H", "Meta+BracketLeft", "Meta+BracketRight", "Control+Meta+S", "Meta+K"]) {
+    await page.keyboard.press(key);
+  }
+  await problem.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("main", { name: "Lisbon trip" })).toBeVisible();
+  await expect(page).toHaveTitle("Lisbon trip – Botto");
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
+  await expect(find(page)).toHaveValue("tax");
+});
+
+test("creates a Space from the sidebar and opens it", async ({ page }) => {
+  await showSidebar(page);
+  await sidebar(page).getByRole("button", { name: "Create a space" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "New space" })).toBeVisible();
+  // Until Spaces carry a creation date (W9), a new one sits where the service lists it.
+  const created = sidebar(page).getByRole("list", { name: "Spaces" }).getByRole("button", { name: "New space", exact: true });
+  await expect(created).toHaveAttribute("aria-current", "page");
+});
+
 test("selects the open Space in the service and follows its live changes", async ({ app, page }) => {
-  await page.getByRole("button", { name: "Lisbon trip", exact: true }).click();
+  await row(page, "Lisbon trip").click();
   const room = page.getByRole("main", { name: "Lisbon trip" });
   await expect(room.getByRole("list", { name: "Messages" }).locator(":scope > li")).toHaveCount(2);
   expect(await withFake(app, (fake) => fake.snapshot().then((value) => value.selectedSpaceId))).toBe("thread-lisbon");
@@ -125,14 +595,14 @@ test("speaks a lost connection over the content and reconnects", async ({ app, p
   const banner = page.getByRole("status").filter({ hasText: "Lost connection to Pip. Your draft is safe." });
   await expect(banner).toBeVisible();
   // The Spaces stay readable while offline.
-  await expect(page.getByRole("button", { name: "Lisbon trip", exact: true })).toBeVisible();
+  await expect(row(page, "Lisbon trip")).toBeVisible();
   await shoot(page, testInfo.outputPath("shell-offline.png"));
   await banner.getByRole("button", { name: "Reconnect" }).click();
   await expect(banner).toBeHidden();
 });
 
 test("offers Start when the engine stops under content, and keeps the screen mounted", async ({ app, page }, testInfo) => {
-  await page.getByRole("button", { name: "Lisbon trip", exact: true }).click();
+  await row(page, "Lisbon trip").click();
   await expect(page.getByRole("main", { name: "Lisbon trip", exact: true }).getByRole("list", { name: "Messages" }).locator(":scope > li")).toHaveCount(2);
   await withFake(app, (fake) => fake.setEngine("stopped"));
   const banner = page.getByRole("status").filter({ hasText: "Pip isn’t running. Your draft is safe." });
@@ -156,7 +626,8 @@ test("says why a reconnect failed", async ({ app, page }) => {
 
 test("says a Space didn't open, and opens it on Try again", async ({ app, page }) => {
   await withFake(app, (fake) => fake.failNext("selectSpace", { code: "failed", message: "The engine didn’t answer." }));
-  await page.getByRole("button", { name: "Garden plan, unread" }).click();
+  await showSidebar(page);
+  await row(page, "Garden plan, needs you, unread").click();
   const alert = page.getByRole("alert");
   await expect(alert.getByRole("heading", { name: "Garden plan didn’t open" })).toBeVisible();
   await expect(alert).toContainText("The engine didn’t answer.");
@@ -181,7 +652,7 @@ test("keeps an uncached Space's open error visible after disconnecting", async (
 });
 
 test("keeps a conversation and its draft when a reopen fails offline", async ({ app, page }, testInfo) => {
-  await page.getByRole("button", { name: "Lisbon trip", exact: true }).click();
+  await page.getByRole("main", { name: "Home" }).getByRole("button", { name: "Lisbon trip", exact: true }).click();
   const room = page.getByRole("main", { name: "Lisbon trip" });
   const messages = room.getByRole("list", { name: "Messages" });
   const draft = room.getByRole("textbox", { name: "Message Pip" });
@@ -210,7 +681,7 @@ test("keeps a conversation and its draft when a reopen fails offline", async ({ 
 
 for (const interruption of ["leaving", "disconnecting"] as const) {
   test(`can open the same Space after ${interruption} while the first open is pending`, async ({ app, page }) => {
-    const card = page.getByRole("button", { name: "Lisbon trip", exact: true });
+    const card = page.getByRole("main", { name: "Home" }).getByRole("button", { name: "Lisbon trip", exact: true });
     const room = page.getByRole("main", { name: "Lisbon trip" });
     const pending = await holdOpen(app);
     await card.click();
@@ -237,7 +708,7 @@ for (const interruption of ["leaving", "disconnecting"] as const) {
 
 test("forgets a failed open after the Space opens another way", async ({ app, page }) => {
   await withFake(app, (fake) => fake.failNext("selectSpace", { code: "failed", message: "The engine didn’t answer." }));
-  await page.getByRole("button", { name: "Lisbon trip", exact: true }).click();
+  await page.getByRole("main", { name: "Home" }).getByRole("button", { name: "Lisbon trip", exact: true }).click();
   const room = page.getByRole("main", { name: "Lisbon trip" });
   await expect(room.getByRole("heading", { name: "Lisbon trip didn’t open" })).toBeVisible();
 
@@ -250,15 +721,16 @@ test("forgets a failed open after the Space opens another way", async ({ app, pa
 });
 
 test("selects a Space again on every visit, so the service marks it seen", async ({ app, page }) => {
-  await page.getByRole("button", { name: "Lisbon trip", exact: true }).click();
+  await showSidebar(page);
+  await row(page, "Lisbon trip").click();
   await expect(page.getByRole("main", { name: "Lisbon trip", exact: true }).getByRole("list", { name: "Messages" }).locator(":scope > li")).toHaveCount(2);
   await page.keyboard.press("Meta+Shift+H");
   // The next selection fails; if the revisit didn't select, opening Garden plan would.
   await withFake(app, (fake) => fake.failNext("selectSpace", { code: "failed", message: "Refused." }));
-  await page.getByRole("button", { name: "Lisbon trip", exact: true }).click();
+  await row(page, "Lisbon trip").click();
   await expect(page.getByRole("main", { name: "Lisbon trip", exact: true }).getByRole("list", { name: "Messages" }).locator(":scope > li")).toHaveCount(2);
   await page.keyboard.press("Meta+Shift+H");
-  await page.getByRole("button", { name: "Garden plan, unread" }).click();
+  await row(page, "Garden plan, needs you, unread").click();
   await expect(page.getByRole("main", { name: "Garden plan" }).getByRole("list", { name: "Messages" })).toBeVisible();
 });
 
@@ -294,6 +766,344 @@ test.describe("on a fresh install", () => {
 
   test("opens on first run, before any place", async ({ page }) => {
     await expect(page.getByRole("heading", { name: "Meet your new bot" })).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "Places" })).toHaveCount(0);
+    await expect(page.getByRole("complementary", { name: "Sidebar" })).toHaveCount(0);
   });
+});
+
+test("opens the bot's own menu from the rail's Main Space, its More button and the context-menu key", async ({ page }, testInfo) => {
+  const pair = page.getByRole("main", { name: "Pair a phone" });
+  const menu = page.getByRole("menu", { name: "More for Pip" });
+  const more = page.getByRole("button", { name: "More for Pip" });
+  // A right-click on the Main Space's face in the rail opens the sidebar for the menu, on its first item.
+  await row(page, "Pip, Main Space").click({ button: "right" });
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
+  await expect(menu.getByRole("menuitem")).toHaveText(["Pip’s page", "Pair a Phone…", "Settings…"]);
+  await expect(menu.getByRole("menuitem", { name: "Pip’s page" })).toBeFocused();
+  await shoot(page, testInfo.outputPath("shell-bot-menu.png"));
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+  // Opened for the menu, the sidebar closes again once a place is picked.
+  await more.click();
+  await menu.getByRole("menuitem", { name: "Pair a Phone…" }).click();
+  await expect(pair).toBeVisible();
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
+
+  // The context-menu key on the rail's Main Space.
+  await page.keyboard.press("Meta+Shift+H");
+  await expect(page.getByRole("main", { name: "Home" })).toBeFocused();
+  await row(page, "Pip, Main Space").focus();
+  await page.keyboard.press("ContextMenu");
+  await expect(menu.getByRole("menuitem", { name: "Pip’s page" })).toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("main", { name: "Settings" })).toBeFocused();
+
+  // ⇧F10 on the Main Space in the open sidebar.
+  await showSidebar(page);
+  await row(page, "Pip, Main Space").focus();
+  await page.keyboard.press("Shift+F10");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("main", { name: "Pip’s page" })).toBeFocused();
+});
+
+test("offers to pair another phone once one is paired", async ({ app, page }) => {
+  const menu = page.getByRole("menu", { name: "More for Pip" });
+  await row(page, "Pip, Main Space").click({ button: "right" });
+  await menu.getByRole("menuitem", { name: "Pair a Phone…" }).click();
+  await expect(page.getByRole("main", { name: "Pair a phone" }).getByRole("img", { name: "Phone pairing code" })).toBeVisible();
+  expect(await withFake(app, (fake) => fake.phoneScans())).toBe(true);
+  await row(page, "Pip, Main Space").click({ button: "right" });
+  await expect(menu.getByRole("menuitem")).toHaveText(["Pip’s page", "Pair Another Phone…", "Settings…"]);
+  // Over the screen saying the phone paired, Pair Another Phone… brings a fresh code, as the app menu does.
+  await expect(page.getByRole("heading", { level: 1, name: "Pip is on your phone now" })).toBeVisible();
+  const pairings = () => withFake(app, (fake) => fake.mutationLog().filter((entry) => entry.method === "pairPhone").length);
+  const before = await pairings();
+  await menu.getByRole("menuitem", { name: "Pair Another Phone…" }).click();
+  await expect(page.getByRole("main", { name: "Pair a phone" }).getByRole("img", { name: "Phone pairing code" })).toBeVisible();
+  expect(await pairings()).toBe(before + 1);
+  // The sidebar, opened for the menu, closes again.
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
+});
+
+test("pairs a phone from the app menu", async ({ app, page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("pair-phone")?.click());
+  await expect(page.getByRole("main", { name: "Pair a phone" })).toBeVisible();
+  await expect(page).toHaveTitle("Pair a phone – Botto");
+});
+
+test("starts a Space, shows the bot's page and checks for updates from the app menu", async ({ app, page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  const choose = (id: string) => app.evaluate(({ Menu }, id) => Menu.getApplicationMenu()?.getMenuItemById(id)?.click(), id);
+  await choose("new-space");
+  await expect(page.getByRole("heading", { level: 1, name: "New space" })).toBeVisible();
+  await choose("bot-page");
+  await expect(page.getByRole("main", { name: "Pip’s page" })).toBeVisible();
+  // Settings opens and runs its own check: the answer shows where its button is.
+  await choose("check-for-updates");
+  const settings = page.getByRole("main", { name: "Settings" });
+  await expect(settings).toBeVisible();
+  await expect(settings.getByRole("status").filter({ hasText: "You’re up to date." })).toBeVisible();
+});
+
+test("keeps the place still under a sheet when an app-menu item is chosen", async ({ app, page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  const choose = (id: string) => app.evaluate(({ Menu }, id) => Menu.getApplicationMenu()?.getMenuItemById(id)?.click(), id);
+  await choose("bot-page");
+  const botPage = page.getByRole("main", { name: "Pip’s page" });
+  await expect(botPage).toBeVisible();
+  await page.getByRole("complementary", { name: "Pip’s name and look" }).getByRole("button", { name: "Change look" }).click();
+  const sheet = page.getByRole("dialog", { name: "Pip’s look" });
+  await expect(sheet).toBeVisible();
+  for (const id of ["new-space", "settings", "check-for-updates"]) await choose(id);
+  await page.waitForTimeout(200);
+  await expect(sheet).toBeVisible();
+  await expect(botPage).toBeVisible();
+  // Pairing, which the menu bar item offers too, waits for the sheet to close.
+  await choose("pair-phone");
+  await page.waitForTimeout(200);
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole("main", { name: "Pair a phone" })).toBeVisible();
+  // With the sheet closed, the menu works again.
+  await choose("new-space");
+  await expect(page.getByRole("heading", { level: 1, name: "New space" })).toBeVisible();
+});
+
+/**
+ * Holds the reply to each Space being made, which the fake has already made, as a slow engine
+ * would. `release` lets the reply through; `heard` waits for the window to have heard it.
+ */
+async function holdCreateReplies(
+  app: ElectronApplication,
+  page: Page,
+): Promise<{ release: () => Promise<void>; heard: () => Promise<void> }> {
+  await withFake(app, (fake) => {
+    const gate = globalThis as unknown as { releaseCreate?: () => void; held?: Promise<void> };
+    gate.held = new Promise((resolve) => (gate.releaseCreate = resolve));
+    const create = fake.createSpace.bind(fake);
+    fake.createSpace = async (options?: { readonly title?: string }) => {
+      const space = await create(options);
+      await gate.held;
+      return space;
+    };
+  });
+  // The foot's compose, folded into the rail or not, is off while a Space is being made.
+  const compose = page.locator(".b-sidebar__foot").getByRole("button", { name: "New Space", includeHidden: true });
+  return {
+    release: async () => {
+      await expect.poll(() => withFake(app, (fake) => fake.mutationLog().filter((entry) => entry.method === "createSpace").length)).toBe(1);
+      await app.evaluate(() => (globalThis as unknown as { releaseCreate: () => void }).releaseCreate());
+    },
+    heard: () => expect(compose).toBeEnabled(),
+  };
+}
+const chooseFromAppMenu = (app: ElectronApplication, id: string) =>
+  app.evaluate(({ Menu }, id) => Menu.getApplicationMenu()?.getMenuItemById(id)?.click(), id);
+
+/**
+ * Holds the window's first snapshot after a reload. The returned function lets it through once the new
+ * page has asked for it and finished loading, which is when the app menu's waiting commands reach it.
+ */
+async function holdSnapshot(app: ElectronApplication): Promise<() => Promise<void>> {
+  await withFake(app, (fake) => {
+    const gate = globalThis as unknown as { releaseSnapshot?: () => void; held?: Promise<void>; snapshotAsked?: boolean };
+    gate.held = new Promise((resolve) => (gate.releaseSnapshot = resolve));
+    gate.snapshotAsked = false;
+    const snapshot = fake.snapshot.bind(fake);
+    fake.snapshot = async () => {
+      gate.snapshotAsked = true;
+      await gate.held;
+      return snapshot();
+    };
+  });
+  return async () => {
+    await expect.poll(() => app.evaluate(() => (globalThis as unknown as { snapshotAsked: boolean }).snapshotAsked)).toBe(true);
+    await expect
+      .poll(() =>
+        app.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows()
+            .find((candidate) => candidate.webContents.getURL().startsWith("botto-app:"))
+            ?.webContents.isLoading(),
+        ),
+      )
+      .toBe(false);
+    // The commands go out as loading finishes; a moment more and the page has them.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await app.evaluate(() => (globalThis as unknown as { releaseSnapshot: () => void }).releaseSnapshot());
+  };
+}
+/** Reloads the window, then chooses app-menu items at once, before the new page's script runs. */
+const reloadAndChoose = (app: ElectronApplication, ids: readonly string[]) =>
+  app.evaluate(({ BrowserWindow, Menu }, ids) => {
+    const window = BrowserWindow.getAllWindows().find((candidate) => candidate.webContents.getURL().startsWith("botto-app:"));
+    window?.webContents.reload();
+    for (const id of ids) Menu.getApplicationMenu()?.getMenuItemById(id)?.click();
+  }, ids);
+const spacesMade = (app: ElectronApplication) =>
+  withFake(app, (fake) => fake.mutationLog().filter((entry) => entry.method === "createSpace").length);
+
+test.describe("a Space being made leaves the window alone when something came first", () => {
+  test("pairing opened meanwhile", async ({ app, page }) => {
+    await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+    const { release, heard } = await holdCreateReplies(app, page);
+    await chooseFromAppMenu(app, "new-space");
+    await chooseFromAppMenu(app, "pair-phone");
+    const pair = page.getByRole("main", { name: "Pair a phone" });
+    await expect(pair.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
+    await release();
+    await heard();
+    await expect(pair).toBeVisible();
+    // The new Space waits in the sidebar.
+    await showSidebar(page);
+    await expect(sidebar(page).getByRole("list", { name: "Spaces" }).getByRole("button", { name: "New space", exact: true })).toBeVisible();
+  });
+
+  test("a fresh code where pairing shows", async ({ app, page }) => {
+    await chooseFromAppMenu(app, "pair-phone");
+    await expect(page.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
+    expect(await withFake(app, (fake) => fake.phoneScans())).toBe(true);
+    await expect(page.getByRole("heading", { level: 1, name: "Pip is on your phone now" })).toBeVisible();
+    const { release, heard } = await holdCreateReplies(app, page);
+    await chooseFromAppMenu(app, "new-space");
+    await chooseFromAppMenu(app, "pair-phone");
+    const code = page.getByRole("main", { name: "Pair a phone" }).getByRole("img", { name: "Phone pairing code" });
+    await expect(code).toBeVisible();
+    await release();
+    await heard();
+    await expect(code).toBeVisible();
+  });
+
+  test("Check for Updates where Settings shows", async ({ app, page }) => {
+    await chooseFromAppMenu(app, "settings");
+    const settings = page.getByRole("main", { name: "Settings" });
+    await expect(settings).toBeVisible();
+    const { release, heard } = await holdCreateReplies(app, page);
+    await chooseFromAppMenu(app, "new-space");
+    await chooseFromAppMenu(app, "check-for-updates");
+    await expect(settings.getByRole("status").filter({ hasText: "You’re up to date." })).toBeVisible();
+    await release();
+    await heard();
+    await expect(settings).toBeVisible();
+  });
+
+  test("the pairing screen's own Pair another phone", async ({ app, page }) => {
+    await chooseFromAppMenu(app, "pair-phone");
+    await expect(page.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
+    expect(await withFake(app, (fake) => fake.phoneScans())).toBe(true);
+    const pair = page.getByRole("main", { name: "Pair a phone" });
+    await expect(pair.getByRole("heading", { level: 1, name: "Pip is on your phone now" })).toBeVisible();
+    const { release, heard } = await holdCreateReplies(app, page);
+    await chooseFromAppMenu(app, "new-space");
+    await pair.getByRole("button", { name: "Pair another phone" }).click();
+    const code = pair.getByRole("img", { name: "Phone pairing code" });
+    await expect(code).toBeVisible();
+    await release();
+    await heard();
+    await expect(code).toBeVisible();
+  });
+
+  test("a command after a New Space that waited for the window to open", async ({ app, page }) => {
+    await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+    // The window's first snapshot waits, so both commands come while it's still opening.
+    const release = await holdSnapshot(app);
+    await reloadAndChoose(app, ["new-space", "settings"]);
+    // Settings was heard: the address is there while the window still waits for its snapshot.
+    await expect.poll(() => new URL(page.url()).hash).toBe("#/settings");
+    await expect(page.getByRole("main", { name: "Settings" })).toBeHidden();
+    await release();
+    const settings = page.getByRole("main", { name: "Settings" });
+    await expect(settings).toBeVisible();
+    await page.waitForTimeout(500);
+    // The New Space was dropped, not made.
+    expect(await spacesMade(app)).toBe(0);
+    await expect(settings).toBeVisible();
+  });
+
+  test("pairing after a New Space that waited for the window to open", async ({ app, page }) => {
+    await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+    const release = await holdSnapshot(app);
+    await reloadAndChoose(app, ["new-space", "pair-phone"]);
+    await expect(page.getByRole("main", { name: "Pair a phone" })).toBeHidden();
+    await release();
+    const pair = page.getByRole("main", { name: "Pair a phone" });
+    await expect(pair.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
+    await page.waitForTimeout(500);
+    // Pairing, though it waited for the window too, came after: the New Space was dropped, not made.
+    expect(await spacesMade(app)).toBe(0);
+    await expect(pair).toBeVisible();
+  });
+
+  test("Back and Forward", async ({ app, page }) => {
+    await row(page, "Lisbon trip").click();
+    const lisbon = page.getByRole("main", { name: "Lisbon trip" });
+    await expect(lisbon).toBeVisible();
+    const { release, heard } = await holdCreateReplies(app, page);
+    await chooseFromAppMenu(app, "new-space");
+    // Back and Forward as a swipe or the mouse's buttons make them, with no key pressed in the page.
+    const travel = (way: "goBack" | "goForward") =>
+      app.evaluate(({ BrowserWindow }, way) => {
+        const window = BrowserWindow.getAllWindows().find((candidate) => candidate.webContents.getURL().startsWith("botto-app:"));
+        window?.webContents.navigationHistory[way]();
+      }, way);
+    await travel("goBack");
+    await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+    await travel("goForward");
+    await expect(lisbon).toBeVisible();
+    await release();
+    await heard();
+    await expect(lisbon).toBeVisible();
+  });
+
+  test("a sheet that's open when the Space is ready", async ({ app, page }) => {
+    await chooseFromAppMenu(app, "bot-page");
+    const botPage = page.getByRole("main", { name: "Pip’s page" });
+    await expect(botPage).toBeVisible();
+    const { release, heard } = await holdCreateReplies(app, page);
+    await chooseFromAppMenu(app, "new-space");
+    // Opened without a key or a press in the page, so only the open sheet holds the window.
+    await page.getByRole("complementary", { name: "Pip’s name and look" }).getByRole("button", { name: "Change look" }).dispatchEvent("click");
+    const sheet = page.getByRole("dialog", { name: "Pip’s look" });
+    await expect(sheet).toBeVisible();
+    await release();
+    await heard();
+    await expect(sheet).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(botPage).toBeVisible();
+  });
+
+  test("a window-wide problem", async ({ app, page }) => {
+    await row(page, "Lisbon trip").click();
+    await expect(page.getByRole("main", { name: "Lisbon trip" })).toBeVisible();
+    const { release, heard } = await holdCreateReplies(app, page);
+    await chooseFromAppMenu(app, "new-space");
+    await withFake(app, (fake) => fake.setEngine("failed", "T3 exited with status 1."));
+    const problem = page.getByRole("alert");
+    await expect(problem.getByRole("heading", { level: 1, name: "Pip couldn’t start" })).toBeVisible();
+    await release();
+    await heard();
+    await expect(problem).toBeVisible();
+    await problem.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByRole("main", { name: "Lisbon trip" })).toBeVisible();
+  });
+});
+
+test("hears an app-menu command sent while the window is still loading", async ({ app, page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  // Reload, then choose the item at once, before the new page's script runs.
+  await app.evaluate(({ BrowserWindow, Menu }) => {
+    const window = BrowserWindow.getAllWindows().find((candidate) => candidate.webContents.getURL().startsWith("botto-app:"));
+    window?.webContents.reload();
+    Menu.getApplicationMenu()?.getMenuItemById("pair-phone")?.click();
+  });
+  await expect(page.getByRole("main", { name: "Pair a phone" })).toBeVisible();
+  // New Space waits for the window to open, then makes the Space.
+  await app.evaluate(({ BrowserWindow, Menu }) => {
+    const window = BrowserWindow.getAllWindows().find((candidate) => candidate.webContents.getURL().startsWith("botto-app:"));
+    window?.webContents.reload();
+    Menu.getApplicationMenu()?.getMenuItemById("new-space")?.click();
+  });
+  await expect(page.getByRole("heading", { level: 1, name: "New space" })).toBeVisible();
 });

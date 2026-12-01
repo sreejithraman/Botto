@@ -105,7 +105,7 @@ export interface BottoDesktopBridge {
 }
 
 /** What the app menu can ask the window to do. The preload passes on nothing else. */
-export const menuCommands = ["pair-phone", "settings"] as const;
+export const menuCommands = ["pair-phone", "settings", "new-space", "bot-page", "check-for-updates"] as const;
 export type MenuCommand = (typeof menuCommands)[number];
 
 export function isMenuCommand(value: unknown): value is MenuCommand {

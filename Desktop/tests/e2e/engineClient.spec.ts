@@ -48,6 +48,23 @@ test("opens a Botto window on the engine's Main Space and Spaces", async ({ page
     await phone.setSpaceArchived(archived.id, true);
     // Main, then pinned, then the order they were made (W9); archived Spaces stay out of the list.
     await expect(spaceTiles(page)).toHaveText(["Botto", "Lisbon trip", "Tax documents", "Garden plan"]);
+
+    // A second pin joins the end of the pinned Spaces; the window moves it up with the keyboard,
+    // and the engine keeps that order for every client.
+    await phone.setSpacePinned(created[1]!.id, true);
+    const pinned = page.getByRole("navigation", { name: "Spaces" }).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+    await expect(pinned).toHaveText([/Main/u, /Lisbon trip/u, /Garden plan/u]);
+    await pinned.nth(2).focus();
+    await page.keyboard.press("Meta+Alt+ArrowUp");
+    await expect(pinned).toHaveText([/Main/u, /Garden plan/u, /Lisbon trip/u]);
+    await expect
+      .poll(async () =>
+        (await phone.snapshot()).spaces
+          .filter((space) => space.isPinned && !space.isMain)
+          .sort((lhs, rhs) => ((lhs.pinOrder ?? "") < (rhs.pinOrder ?? "") ? -1 : 1))
+          .map((space) => space.title),
+      )
+      .toEqual(["Garden plan", "Lisbon trip"]);
   } finally {
     await phone.disconnect();
   }
@@ -59,7 +76,9 @@ test("opens a Space and follows live changes from the engine", async ({ page, en
   const phone = await otherClient(engine!);
   try {
     const space = await phone.createSpace({ title: "Lisbon trip" });
-    await page.getByRole("button", { name: "Lisbon trip", exact: true }).click();
+    // An unpinned Space is in the open sidebar.
+    await page.getByRole("button", { name: /^Show sidebar/u }).click();
+    await page.getByRole("navigation", { name: "Spaces" }).getByRole("button", { name: /^Lisbon trip/u }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Lisbon trip" })).toBeVisible();
     const conversation = page.getByRole("main", { name: "Lisbon trip" });
     await expect(conversation.getByRole("list", { name: "Messages" }).getByRole("listitem")).toHaveCount(0);

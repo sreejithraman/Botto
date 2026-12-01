@@ -46,6 +46,8 @@ import { validateAvatar } from "open-bot-avatar";
 import { hasSameWireRevision } from "../core/requests.ts";
 import { type AvatarMirror, mergeLook, migrateLook, mirrorV1, prepareLook, readLook, rollLook } from "../core/look.ts";
 import { pairingLinkCode, pairingOrigin, phonePairingLink, phonePairingRoutes } from "../main/engine/pairing.ts";
+import { pinOrderForNewPin, pinOrderKeyBetween, planPinnedMove } from "../contract/pinOrder.ts";
+import { compareSpaces } from "../core/projection.ts";
 import { type FakeSeed, type FakeSeedName, fakeSeeds } from "./seed.ts";
 
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
@@ -734,7 +736,20 @@ export class FakeBottoService implements BottoService, FakeControls {
   async setSpacePinned(spaceId: string, pinned: boolean): Promise<void> {
     this.begin("setSpacePinned");
     this.listed(spaceId);
-    this.updateSpace(spaceId, { isPinned: pinned });
+    const space = this.space(spaceId);
+    if (space.isPinned === pinned) return;
+    if (pinned) {
+      const pinOrder = pinOrderForNewPin(this.spaces, spaceId);
+      this.updateSpace(spaceId, { isPinned: true, ...(pinOrder === undefined ? {} : { pinOrder }) });
+    } else {
+      const { pinOrder: _pinOrder, ...unpinned } = space;
+      this.replaceSpace({ ...unpinned, isPinned: false });
+    }
+  }
+
+  async movePinnedSpace(spaceId: string, options: { readonly before?: string }): Promise<void> {
+    this.begin("movePinnedSpace");
+    for (const { id, orderKey } of planPinnedMove(this.spaces, spaceId, options.before)) this.updateSpace(id, { pinOrder: orderKey });
   }
 
   async setSpaceArchived(spaceId: string, archived: boolean): Promise<void> {
@@ -1147,7 +1162,12 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.attemptedLookMigration = false;
     const look = readLook(this.stored.look);
     this.bot = seed.bot && { ...seed.bot, ...(look && { look }) };
-    this.spaces = [...seed.spaces];
+    let lastPinOrder: string | undefined;
+    this.spaces = seed.spaces.map((space) => {
+      if (!space.isPinned) return space;
+      lastPinOrder = pinOrderKeyBetween(lastPinOrder);
+      return lastPinOrder === undefined ? space : { ...space, pinOrder: lastPinOrder };
+    });
     this.conversations = new Map(seed.conversations.map((conversation) => [conversation.spaceId, conversation]));
     this.selectedSpaceId = undefined;
     this.away.clear();
@@ -1365,8 +1385,11 @@ export class FakeBottoService implements BottoService, FakeControls {
   }
 
   private updateSpace(spaceId: string, fields: Partial<Space>): void {
-    const updated = { ...this.space(spaceId), ...fields };
-    this.spaces = this.spaces.map((space) => (space.id === spaceId ? updated : space));
+    this.replaceSpace({ ...this.space(spaceId), ...fields });
+  }
+
+  private replaceSpace(updated: Space): void {
+    this.spaces = this.spaces.map((space) => (space.id === updated.id ? updated : space));
     this.sync();
   }
 
@@ -1426,7 +1449,7 @@ export class FakeBottoService implements BottoService, FakeControls {
   }
 
   private listedSpaces(): Space[] {
-    return this.spaces.filter((space) => !this.away.has(space.id));
+    return this.spaces.filter((space) => !this.away.has(space.id)).sort(compareSpaces);
   }
 
   private deliver(event: BottoEvent): boolean {

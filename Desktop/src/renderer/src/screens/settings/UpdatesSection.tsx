@@ -13,6 +13,19 @@ const channels = [
   { value: "beta", label: "Beta" },
 ] as const;
 
+// The app menu's Check for Updates… opens Settings and asks this section to check, as its button does.
+let checkAsked = false;
+const askListeners = new Set<() => void>();
+
+/** Asks for a check. Returns a function that withdraws the ask if no Updates section has taken it yet. */
+export function requestUpdateCheck(): () => void {
+  checkAsked = true;
+  for (const listener of askListeners) listener();
+  return () => {
+    checkAsked = false;
+  };
+}
+
 export function UpdatesSection(): ReactNode {
   const { service } = useShell();
   const [status, setStatus] = useState<UpdateStatus>();
@@ -63,6 +76,23 @@ export function UpdatesSection(): ReactNode {
       (error: unknown) => settle({ failed: messageOf(error) }),
     );
   };
+
+  // A check the app menu asked for runs once this build's status is known.
+  const [asks, setAsks] = useState(0);
+  useEffect(() => {
+    const hear = () => setAsks((count) => count + 1);
+    askListeners.add(hear);
+    return () => {
+      askListeners.delete(hear);
+    };
+  }, []);
+  useEffect(() => {
+    if (!status || !checkAsked) return;
+    checkAsked = false;
+    checkButton.current?.scrollIntoView({ block: "center" });
+    if (status.canCheck) check();
+    // `check` is fresh each render; only a new ask or the status starts one.
+  }, [status, asks]);
 
   const switchTo = (next: UpdateChannel) => {
     if (next === channel) return;

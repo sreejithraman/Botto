@@ -132,6 +132,8 @@ export interface BottoService {
   createSpace(options?: { readonly title?: string }): Promise<Space>;
   renameSpace(spaceId: string, title: string): Promise<void>;
   setSpacePinned(spaceId: string, pinned: boolean): Promise<void>;
+  /** Moves a pinned Space to just before another pinned Space, or to the end without `before`. */
+  movePinnedSpace(spaceId: string, options: { readonly before?: string }): Promise<void>;
   setSpaceArchived(spaceId: string, archived: boolean): Promise<void>;
   markSpaceRead(spaceId: string): Promise<void>;
   /** Sets the Space's own model. */
@@ -360,6 +362,7 @@ export const bottoServiceMethods = Object.keys({
   createSpace: true,
   renameSpace: true,
   setSpacePinned: true,
+  movePinnedSpace: true,
   setSpaceArchived: true,
   markSpaceRead: true,
   markSpaceReadThrough: true,

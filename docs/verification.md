@@ -36,7 +36,12 @@ these checks again. Each row compares Botto Desktop with BottoMac.
   `0a811b8c`, when `desktop.spaces.a6` and `desktop.settings.a1` closed. Since
   W16-D1, `desktop.engine.a6` is skipped too, naming that decision, and
   `desktop.engine.a7` runs: on `01ec4da6` the suite passes 28 cases and skips
-  6, and the `desktop.engine` cases pass again on W42's final head. Earlier, on
+  6, and the `desktop.engine` cases pass again on W42's final head. W26 reran it
+  with #124's sidebar and app menu on 1 December 2026, rebased on W42's
+  `1d83280b`: it passes 33 cases and skips 3 (`desktop.engine.a6`,
+  `desktop.conversation.a5` and `desktop.bot.a7`), with `desktop.spaces.a2`,
+  `a3` and `a9`, `desktop.bot.a1`, `desktop.pairing.a2` and
+  `desktop.settings.a2` closed. Earlier, on
   `389c2e99`, `npm run check:live` passed 10 cases and `npm run test:e2e:engine`
   passed 5.
 
@@ -74,14 +79,14 @@ purpose, and **untested**. A fake pass covers the screen, not the engine path.
 | Assertion | Verdict | Evidence |
 | --- | --- | --- |
 | `desktop.spaces.a1` order and archived | passed (engine) | |
-| `desktop.spaces.a2` start by typing | passed (fake); field pending (W26) | Home's Start a Space card works on the fake. The find-or-start field comes with W26's sidebar. |
-| `desktop.spaces.a3` New Space ⌘N | failed (W16-F7, routed to W26) | No menu command |
+| `desktop.spaces.a2` start by typing | passed (engine, fake) | Typing a new name in the sidebar's find-or-start field (⌘K) and pressing Return starts the Space on the engine. Home's Start a Space card works on the fake. |
+| `desktop.spaces.a3` New Space ⌘N | passed (engine) | File › New Space (⌘N) starts a Space on the engine (W26). |
 | `desktop.spaces.a4` rename, Main too | passed (engine) | |
 | `desktop.spaces.a5` pin, not Main | passed (engine) | |
 | `desktop.spaces.a6` archive, archived state | passed (engine) | Archive and Restore pass on the engine. An open archived Space says "This Space is archived." with Unarchive, which restores it in place with the composer focused (W36). |
 | `desktop.spaces.a7` unread | passed (engine, fake) | Opening a Space clears unread on the engine. Settled news in a visible, focused Space reads as seen through the conversation shown. The fake covers visible background and hidden windows, where new replies stay unread. |
 | `desktop.spaces.a8` needs you | blocked (needs provider); passed (fake) | No real engine request without a model turn |
-| `desktop.spaces.a9` search | passed (fake); pending (W26) | `findOrStart.spec`, in the gallery |
+| `desktop.spaces.a9` search | passed (engine, fake) | The sidebar's find field finds a Space and a file the bot made on the engine. `findOrStart.spec` covers what was said, on the fake. |
 | `desktop.spaces.a10` while you were away | passed (fake) | `home.spec` |
 | `desktop.spaces.a11` didn't open, retry | passed (fake) | `shell.spec` |
 
@@ -110,7 +115,7 @@ purpose, and **untested**. A fake pass covers the screen, not the engine path.
 | `desktop.files.a2` isolated HTML | passed (fake) | `replies.spec`. The packaged preview window isn't driven (W16-F15, routed to W38). |
 | `desktop.files.a3` Show in Finder, Share, Open | passed (engine, shell stubbed); passed (fake) | `fileActionsEngine.spec`: Show in Finder and Open with Default App get the output's real path. `fileActions.spec`: Share gets a private copy, and Open is offered only for documents, pictures and media (W35). |
 | `desktop.files.a4` failed file, Try Again | passed (fake) | `replies.spec` |
-| `desktop.bot.a1` page findable, ⌘I | pending (W26); ⌘I failed (W16-F7, routed to W26) | On `main`, nothing links to the page. |
+| `desktop.bot.a1` page findable, ⌘I | passed (engine) | The bot's menu on the Main Space and View › Bot Page (⌘I) open it (W26). |
 | `desktop.bot.a2` name and look | passed (engine) | They survive a relaunch. |
 | `desktop.bot.a3` prose and conflict | passed (engine) | |
 | `desktop.bot.a4` skills | passed (engine) | |
@@ -118,13 +123,13 @@ purpose, and **untested**. A fake pass covers the screen, not the engine path.
 | `desktop.bot.a6` workflow routines | blocked (needs provider); passed (fake) | Proposals come from a model turn. |
 | `desktop.bot.a7` default model | blocked (needs provider); passed (fake) | Automatic saves on the engine. |
 | `desktop.bot.a8` Made by Botto, folder | passed (engine) | The list, See all and the folder's Show in Finder (W35; `fileActions.spec` on the fake, `fileActionsEngine.spec`) |
-| `desktop.bot.a9` pairing and log links | passed (moved) | Phone is in the toolbar and the log is in Settings. |
+| `desktop.bot.a9` pairing and log links | passed (moved) | Pair a Phone… is in the bot's menu and the app menu, and the log is in Settings. |
 | `desktop.pairing.a1` codes per route | passed (engine) | A second client pairs with the code on screen. |
-| `desktop.pairing.a2` Pair a Phone command | pending (W26) | |
+| `desktop.pairing.a2` Pair a Phone command | passed (engine) | In the app menu with ⇧⌘P, and in the bot's menu (W26). |
 | `desktop.notifications.a1` bridge | passed (Vitest) | The bridge tests, plus BottoCore's five observer tests ported to `activity.test.ts` |
 | `desktop.notifications.a2` Settings code | passed (engine) | A relay on a free port, and Copy Code per route |
 | `desktop.settings.a1` t3, port, data folder | passed (engine, fake) | The t3 in use, the engine's port and its data folder show on the engine. Selecting the folder passes on the fake (`settings.spec`). Show in Finder for it gets exactly the engine's folder, with Finder stubbed, on the fake (`settings.spec`, W36-F1). |
-| `desktop.settings.a2` updates | failed (W16-F7, routed to W26) | Stable, Beta and Check for Updates show in Settings on the engine. Switching channels and checking pass on the fake (`settings.spec`). The app menu has no Check for Updates item. |
+| `desktop.settings.a2` updates | passed (engine, fake) | Stable, Beta and Check for Updates show in Settings on the engine, and the app menu has Check for Updates… (W26), which runs Settings' check. Switching channels and checking pass on the fake (`settings.spec`, `shell.spec`). |
 | `desktop.settings.a3` ⌘, | passed (engine) | |
 | `desktop.quit.a1` quit saves prose | passed (engine) | |
 | `desktop.quit.a2` refused when unsaved | passed (engine) | Keep Botto open, Quit without saving, Copy, and Try again |

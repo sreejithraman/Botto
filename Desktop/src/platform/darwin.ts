@@ -6,21 +6,29 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import type { DesktopPlatform } from "./index.ts";
+import { viewMenu } from "./menus.ts";
 import { describeProcessWithPs, findPortListenerWithLsof } from "./portListener.ts";
 
 /** macOS: the app keeps running without windows and has an app menu. */
 export const darwinPlatform: DesktopPlatform = {
   os: "darwin",
   quitsWithLastWindow: false,
-  // The window buttons sit inside Botto's toolbar (src/ui/shell/shell.css), centred in its 52 px.
+  // A preview's window buttons sit in its header's leading corner (previews/viewer/viewer.css).
   windowOptions: { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 20, y: 20 } },
+  // The main window's sit on the open sidebar's top bar, level with its button and clear of its curve, and stay
+  // there beside the rail (W6-D8; src/ui/shell/shell.css: the panel's 12 px inset and 46 px top bar).
+  mainWindowOptions: { trafficLightPosition: { x: 30, y: 29 } },
   applicationMenu: (appName, command) => [
     {
       label: appName,
       submenu: [
         { role: "about" },
+        // As BottoMac has them: Check for Updates…, New Space (⌘N) and the bot's page (⌘I).
+        { id: "check-for-updates", label: "Check for Updates…", click: () => command("check-for-updates") },
         { type: "separator" },
         { id: "settings", label: "Settings…", accelerator: "Command+,", click: () => command("settings") },
+        // As BottoMac has it.
+        { id: "pair-phone", label: "Pair a Phone…", accelerator: "Shift+Command+P", click: () => command("pair-phone") },
         { type: "separator" },
         { role: "services" },
         { type: "separator" },
@@ -31,9 +39,16 @@ export const darwinPlatform: DesktopPlatform = {
         { role: "quit" },
       ],
     },
-    { role: "fileMenu" },
+    {
+      label: "File",
+      submenu: [
+        { id: "new-space", label: "New Space", accelerator: "Command+N", click: () => command("new-space") },
+        { type: "separator" },
+        { role: "close" },
+      ],
+    },
     { role: "editMenu" },
-    { role: "viewMenu" },
+    viewMenu("Command+I", command),
     { role: "windowMenu" },
   ],
   // Without the user's keychains, safeStorage waits on a prompt to create one, and that holds the app open.

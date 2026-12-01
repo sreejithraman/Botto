@@ -41,6 +41,7 @@ import type {
   WorkflowRoutineProposal,
   WorkflowRoutineQuestion,
 } from "../contract/model.ts";
+import { pinOrderForNewPin, type PinsAside, planPinnedMove } from "../contract/pinOrder.ts";
 import {
   type BottoEvent,
   type BottoService,
@@ -225,6 +226,8 @@ type ShellStreamItem = Reply<"orchestration.subscribeShell">;
 class Session {
   readonly shells = new Map<string, JsonObject>();
   readonly archived = new Map<string, JsonObject>();
+  /** Other projects' pin keys, by thread: T3 sorts every project's pins in one key space. */
+  readonly foreignPins = new Map<string, string>();
   readonly previews = new Map<string, string>();
   readonly uploads = new Map<string, { readonly attachment: Attachment; readonly wire: WireAttachment; readonly selection: Selection }>();
   archiveSequence: number | undefined;
@@ -599,7 +602,23 @@ export class EngineBottoService implements BottoService {
   }
 
   async setSpacePinned(spaceId: string, pinned: boolean): Promise<void> {
-    await this.spaceCommand(spaceId, { type: pinned ? "thread.pin" : "thread.unpin" });
+    if (!pinned) {
+      await this.spaceCommand(spaceId, { type: "thread.unpin" });
+      return;
+    }
+    // T3 keeps a pin's place only when the pin carries a key. A new pin joins the end in one write;
+    // after a corrupt key, it goes without one, as T3's own clients do.
+    const session = this.requireSession();
+    const orderKey = pinOrderForNewPin(this.spaces(session), spaceId, pinsAside(session));
+    await this.spaceCommand(spaceId, { type: "thread.pin", ...(orderKey === undefined ? {} : { orderKey }) });
+  }
+
+  async movePinnedSpace(spaceId: string, options: { readonly before?: string }): Promise<void> {
+    // Usually one key, for the moved Space; T3 rewrites the section only when its neighbours have no usable key.
+    const session = this.requireSession();
+    for (const { id, orderKey } of planPinnedMove(this.spaces(session), spaceId, options.before, pinsAside(session))) {
+      await this.spaceCommand(id, { type: "thread.pin.reorder", orderKey });
+    }
   }
 
   async setSpaceArchived(spaceId: string, archived: boolean): Promise<void> {
@@ -1222,6 +1241,8 @@ export class EngineBottoService implements BottoService {
         if (item.resolvedRepositoryIdentityRoots == null) {
           if (!project) throw new WorkspaceGone();
           index(session, session.shells, snapshot?.threads);
+          session.foreignPins.clear();
+          for (const row of objects(snapshot?.threads)) noteForeignPin(session, row);
           if (session.archiveSequence === undefined) index(session, session.archived, snapshot?.archivedThreads);
           changed = true;
         }
@@ -1234,7 +1255,15 @@ export class EngineBottoService implements BottoService {
       case "thread.updated": {
         const shell = asObject(item.thread);
         const id = text(shell?.["id"]);
-        if (!shell || !id || shell["projectId"] !== session.projectID) return;
+        if (!shell || !id) return;
+        if (shell["projectId"] !== session.projectID) {
+          noteForeignPin(session, shell);
+          // A thread moved to another project leaves this one's Spaces.
+          changed = session.shells.delete(id) || session.archived.delete(id);
+          break;
+        }
+        // One moved here from another project is no longer a key held elsewhere.
+        session.foreignPins.delete(id);
         if (isWorkflowStep(shell)) {
           changed = session.shells.delete(id) || session.archived.delete(id);
         } else {
@@ -1253,6 +1282,7 @@ export class EngineBottoService implements BottoService {
       case "thread.removed": {
         const id = text(item.threadId);
         if (!id) return;
+        session.foreignPins.delete(id);
         if (item.location === "archive") {
           changed = session.archived.delete(id);
         } else {
@@ -2034,6 +2064,20 @@ function ambiguousRequest(): BottoServiceError {
 
 function stale(): BottoServiceError {
   return failure("invalid", "Open this Space again to continue.");
+}
+
+/** Keeps another project's pin key, so Botto's keys stay clear of it. */
+function noteForeignPin(session: Session, row: JsonObject): void {
+  const id = text(row["id"]);
+  if (!id || row["projectId"] === session.projectID) return;
+  const key = text(row["pinOrderKey"]);
+  if (row["pinnedAt"] != null && row["archivedAt"] == null && key) session.foreignPins.set(id, key);
+  else session.foreignPins.delete(id);
+}
+
+/** Every other project's pin keys, which T3 sorts with this project's. */
+function pinsAside(session: Session): PinsAside {
+  return { reservedKeys: [...session.foreignPins.values()] };
 }
 
 function index(session: Session, target: Map<string, JsonObject>, rows: unknown): void {

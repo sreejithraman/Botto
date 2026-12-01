@@ -1247,6 +1247,26 @@
   min-height: 1lh;
   font: 600 19px/1.35 var(--font-display);
 }
+/* A Space's slim pill: the field and its buttons on one row. */
+.b-composer--pill {
+  padding: 6px;
+  border-radius: var(--radius-pill);
+}
+.b-composer__line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.b-composer--pill .b-composer__field {
+  flex: 1;
+  min-width: 0;
+  min-height: 1lh;
+  max-height: 140px;
+  padding: 5px var(--space-1);
+}
+.b-composer--pill .b-composer__note {
+  margin-left: var(--space-3);
+}
 .b-composer--large .b-icon-button--action {
   width: 38px;
   height: 38px;

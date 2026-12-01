@@ -9,7 +9,8 @@
   width: 100%;
   max-width: var(--layout-reading-column);
   margin: 0 auto;
-  padding: 26px var(--space-8) var(--space-6);
+  /* Room for the Space's floating header (the shell's SpaceHeader). */
+  padding: var(--layout-space-header, 26px) var(--space-8) var(--space-6);
 }
 .room__earlier {
   margin: 0 0 var(--space-5);

@@ -17,7 +17,9 @@ test("a phone pairs with the code the window shows", async ({ page, engine }, te
   await page.setViewportSize({ width: 1280, height: 820 });
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible({ timeout: 40_000 });
   await expect(page.getByRole("status").filter({ hasText: /connection|Reconnecting/u })).toHaveCount(0, { timeout: 20_000 });
-  await page.getByRole("button", { name: "Phone", exact: true }).click();
+  await page.getByRole("button", { name: /^Show sidebar/u }).click();
+  await page.getByRole("button", { name: /^More for /u }).click();
+  await page.getByRole("menuitem", { name: "Pair a Phone…" }).click();
   const main = page.getByRole("main", { name: "Pair a phone" });
   const code = main.getByRole("img", { name: "Phone pairing code" });
   const routes = page.getByRole("list", { name: "Routes" }).getByRole("listitem");

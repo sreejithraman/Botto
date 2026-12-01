@@ -61,7 +61,7 @@ test.describe("on a fresh install", () => {
 
   test("names the bot, picks its face, gets a provider working, and lands Home", async ({ app, page }, testInfo) => {
     await expect(meet(page)).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "Places" })).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "Spaces" })).toHaveCount(0);
     // The name field has the keyboard; leaving it empty keeps the name the bot came with.
     await expect(nameField(page)).toBeFocused();
     await expect(page.getByRole("button", { name: "Say hello to Botto" })).toBeVisible();
@@ -121,7 +121,7 @@ test.describe("on a fresh install", () => {
     await expect(home(page)).toBeVisible();
     await expect(home(page)).toBeFocused();
     await expect(home(page).getByRole("region", { name: "Spaces" }).getByRole("heading", { name: "Juno" })).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "Places" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Spaces" })).toBeVisible();
     expect(await writes(app)).toEqual(["setUpBot"]);
     await shoot(page, testInfo, "04-home");
   });

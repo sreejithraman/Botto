@@ -11,6 +11,13 @@
   - button "Attach a file"
   - button "Claude Opus"
   - button "Send"
+  - button "Attach a file"
+  - textbox "Message Pip in a Space":
+    - /placeholder: Message
+  - button "Send" [disabled]
+  - textbox "Message Pip, pill while it works":
+    - /placeholder: Message
+  - button "Stop"
   - textbox "Message Pip, while it works"
   - button "Stop"
   - textbox "Message Pip, sending": Book it.

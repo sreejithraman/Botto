@@ -7,9 +7,9 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { BottoService } from "../../../../contract/service.ts";
-import { greeting, placeOrder } from "../../../../core/shelf.ts";
+import { displayTitle, greeting, placeOrder } from "../../../../core/shelf.ts";
 import { Beads, BotFace, BotSays, Button, ListRow, Section } from "../../../../ui/components/index.ts";
-import { type ScreenRoute, spacePlace, spaceTitle, useShell } from "../../../../ui/shell/index.ts";
+import { type ScreenRoute, spacePlace, useShell } from "../../../../ui/shell/index.ts";
 import { ProviderBanner } from "../providers/ProviderHelp.tsx";
 import { awayNotes, homeSummary, needsYouItems, shortTime } from "../spaces/order.ts";
 import { SpaceCards } from "../spaces/SpaceCards.tsx";
@@ -72,7 +72,7 @@ function HomeScreen(): ReactNode {
               {notes.map((space) => (
                 <li key={space.id}>
                   <ListRow
-                    title={space.isMain ? "Main Space" : spaceTitle(space)}
+                    title={space.isMain ? "Main Space" : displayTitle(space)}
                     subtitle={space.preview || undefined}
                     leading={
                       space.isMain ? (

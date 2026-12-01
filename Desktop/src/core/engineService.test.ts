@@ -596,6 +596,133 @@ describe("the engine service", () => {
     expect(events.at(-1)).toEqual({ type: "connection", connection: { state: "connected" } });
   });
 
+  test("moves a pinned Space by dispatching a key between its new neighbours", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [
+      engine.shell("main", "Pip", { pinnedAt, pinOrderKey: "z" }),
+      engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: "g" }),
+      engine.shell("garden", "Garden plan", { pinnedAt, pinOrderKey: "h" }),
+      engine.shell("taxes", "Taxes", { pinnedAt, pinOrderKey: "m" }),
+    ];
+    const { service } = await connected(engine);
+
+    await service.movePinnedSpace("taxes", { before: "garden" });
+    const reorder = engine.commands.at(-1);
+    expect(reorder).toMatchObject({ type: "thread.pin.reorder", threadId: "taxes" });
+    const key = reorder?.["orderKey"];
+    expect(typeof key === "string" && "g" < key && key < "h").toBe(true);
+
+    await service.movePinnedSpace("lisbon", {});
+    const append = engine.commands.at(-1);
+    expect(append).toMatchObject({ type: "thread.pin.reorder", threadId: "lisbon" });
+    const lastKey = append?.["orderKey"];
+    // The Main Space keeps its own place, so the end is after Taxes, clear of the Main Space's key.
+    expect(typeof lastKey === "string" && "m" < lastKey && lastKey !== "z").toBe(true);
+  });
+
+  test("plans pins clear of other projects' keys", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: "g" }),
+      engine.shell("garden", "Garden plan", { pinnedAt, pinOrderKey: "m" }),
+      engine.shell("taxes", "Taxes", { pinnedAt, pinOrderKey: "t" }),
+      // Another project's pin shares the key space.
+      engine.shell("elsewhere", "Elsewhere", { pinnedAt, pinOrderKey: "j", projectId: "another-project" }),
+    ];
+    const { service } = await connected(engine);
+    const reorders = () => engine.commands.filter((command) => command["type"] === "thread.pin.reorder");
+
+    // Taxes before Garden plan: "j", their midpoint, is another project's, so one key past it.
+    await service.movePinnedSpace("taxes", { before: "garden" });
+    expect(reorders()).toHaveLength(1);
+    const key = String(reorders()[0]!["orderKey"]);
+    expect(key > "g" && key < "m" && key !== "j").toBe(true);
+
+  });
+
+  test("follows a pinned thread moved to another project, and one moved here", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: "g" }),
+      engine.shell("garden", "Garden plan", { pinnedAt, pinOrderKey: "m" }),
+      engine.shell("taxes", "Taxes", { pinnedAt, pinOrderKey: "t" }),
+      engine.shell("elsewhere", "Elsewhere", { pinnedAt, pinOrderKey: "j", projectId: "another-project" }),
+    ];
+    const { service } = await connected(engine);
+    // Taxes leaves for another project: it leaves Botto's Spaces, and its key is now held elsewhere.
+    engine.pushShell({ kind: "thread.updated", thread: engine.shell("taxes", "Taxes", { pinnedAt, pinOrderKey: "t", projectId: "another-project" }) });
+    await waitFor(async () => expect((await service.snapshot()).spaces.map((space) => space.id)).not.toContain("taxes"));
+    // Elsewhere arrives here, unpinned: its "j" is no longer kept clear of.
+    engine.pushShell({ kind: "thread.updated", thread: engine.shell("elsewhere", "Elsewhere", { pinnedAt: null }) });
+    await waitFor(async () => expect((await service.snapshot()).spaces.map((space) => space.id)).toContain("elsewhere"));
+    await service.setSpacePinned("lisbon", false);
+    await service.setSpacePinned("lisbon", true);
+    // After "m", "t" is held by Taxes in the other project: the new pin steps past it.
+    const pin = String(engine.commands.at(-1)?.["orderKey"]);
+    expect(pin > "m" && pin !== "t").toBe(true);
+    await service.disconnect();
+  });
+
+  test("rewrites the pinned keys, as T3 does, when a move lands next to a keyless pin", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: "m" }),
+      engine.shell("garden", "Garden plan", { pinnedAt }),
+      engine.shell("taxes", "Taxes", { pinnedAt, pinOrderKey: "t" }),
+    ];
+    const { service } = await connected(engine);
+    // T3's order: keyed pins by key, then keyless ones.
+    expect((await service.snapshot()).spaces.filter((space) => space.isPinned).map((space) => space.id)).toEqual(["lisbon", "taxes", "garden"]);
+
+    await service.movePinnedSpace("lisbon", {});
+    const keys = new Map<string, string | undefined>([["lisbon", "m"], ["garden", undefined], ["taxes", "t"]]);
+    for (const command of engine.commands.filter((candidate) => candidate["type"] === "thread.pin.reorder")) {
+      keys.set(String(command["threadId"]), String(command["orderKey"]));
+    }
+    const order = [...keys].sort(([, lhs], [, rhs]) => ((lhs ?? "~") < (rhs ?? "~") ? -1 : 1)).map(([id]) => id);
+    expect(order).toEqual(["taxes", "garden", "lisbon"]);
+  });
+
+  test("never makes up a key next to a corrupt one", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: "NOT-A-KEY" }),
+      engine.shell("garden", "Garden plan"),
+    ];
+    const { service } = await connected(engine);
+    await service.setSpacePinned("garden", true);
+    // A corrupt last key: the pin goes without a key, as T3's own clients send it.
+    expect(engine.commands.at(-1)).toEqual(expect.not.objectContaining({ orderKey: expect.anything() }));
+    expect(engine.commands.at(-1)).toMatchObject({ type: "thread.pin", threadId: "garden" });
+  });
+
+  test("pins a Space at the end of the pinned ones", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: "m" }),
+      engine.shell("garden", "Garden plan"),
+    ];
+    const { service } = await connected(engine);
+    await service.setSpacePinned("garden", true);
+    const pin = engine.commands.at(-1);
+    expect(pin).toMatchObject({ type: "thread.pin", threadId: "garden" });
+    const key = pin?.["orderKey"];
+    expect(typeof key === "string" && key > "m").toBe(true);
+    await service.setSpacePinned("garden", false);
+    expect(engine.commands.at(-1)).toMatchObject({ type: "thread.unpin", threadId: "garden" });
+  });
+
   test("a lost reply makes a send uncertain, and nothing replays it (ADR 0005)", async () => {
     const { engine, service } = await connected(undefined, [10]);
     const opened = await service.selectSpace("lisbon");

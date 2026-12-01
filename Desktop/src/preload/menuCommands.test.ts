@@ -15,11 +15,12 @@ describe("the app menu's commands for the window", () => {
     onMenuCommand(ipc, (...args) => received.push(args));
     const event = { sender: { send: () => {} }, senderFrame: {} };
     ipc.emit(ipcChannels.menuCommand, event, "pair-phone");
+    for (const command of ["new-space", "bot-page", "check-for-updates"]) ipc.emit(ipcChannels.menuCommand, event, command);
     ipc.emit(ipcChannels.menuCommand, event, "quit");
     ipc.emit(ipcChannels.menuCommand, event, { command: "pair-phone" });
     ipc.emit(ipcChannels.menuCommand, event);
     ipc.emit("botto:other", event, "pair-phone");
-    expect(received).toEqual([["pair-phone"]]);
+    expect(received).toEqual([["pair-phone"], ["new-space"], ["bot-page"], ["check-for-updates"]]);
   });
 
   test("stop when unsubscribed", () => {
