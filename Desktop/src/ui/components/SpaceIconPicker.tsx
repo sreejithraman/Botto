@@ -1,6 +1,6 @@
 /**
  * Change icon: Redraw, Describe it…, Use first letter, a tile colour and Pick
- * a glyph, as BottoCore's `SpaceIconPicker` offers them. Each choice saves at
+ * a glyph, as the native picker offers them. Each choice saves at
  * once, through `redrawSpaceIcon` or `setSpaceIcon`; Done closes. One change
  * runs at a time. The icon shown follows the service, so a change made on
  * another device shows here too.
@@ -26,29 +26,36 @@ export interface SpaceIconPickerProps {
   readonly botName: string;
 }
 
-/** Enough for a few words; well inside the host's prompt bound. BottoCore's `SpaceIconPicker.descriptionLimit`. */
-export const iconDescriptionLimit = 200;
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const descriptionLimit = 200;
+const promptCodeUnitLimit = 1000;
 
-/** The person's words for a drawing, trimmed and cut to the limit in characters, or undefined to let the bot choose. */
+function boundDescription(text: string): string {
+  let count = 0;
+  // Follow the native character limit and the Desktop service's code-unit bound.
+  for (const { index, segment } of graphemes.segment(text)) {
+    if (count === descriptionLimit || index + segment.length > promptCodeUnitLimit) return text.slice(0, index);
+    count += 1;
+  }
+  return text;
+}
+
+/** The optional description sent to the drawing service. */
 export function iconDescription(text: string): string | undefined {
-  const words = text.trim();
-  if (!words) return undefined;
-  const characters = [...graphemes.segment(words)];
-  return characters.length <= iconDescriptionLimit ? words : characters.slice(0, iconDescriptionLimit).map(({ segment }) => segment).join("").trimEnd();
+  return boundDescription(text.trim()).trimEnd() || undefined;
 }
 
 /** What the picker is waiting on. Only one change runs at a time. */
 type Pending =
   /** A glyph or colour save: the tile shows it until the service confirms. */
-  | { readonly kind: "icon"; readonly icon: SpaceIcon }
+  | { readonly kind: "icon"; readonly icon: SpaceIcon; readonly source: "colors" | "glyphs" }
   /** The first letter: the tile shows it until the service confirms. */
   | { readonly kind: "letter" }
   /**
    * A new drawing: the tile keeps the current icon or letter until the drawing arrives.
    * `described` when it came from Describe it…, whose words are spent once it's drawn.
    */
-  | { readonly kind: "redraw"; readonly description?: string; readonly described?: boolean };
+  | { readonly kind: "redraw"; readonly description?: string | undefined; readonly described?: boolean };
 
 interface Problem {
   readonly message: string;
@@ -199,32 +206,36 @@ function SpaceIconChoices({ service, space, botName }: {
         if (alive.current) setPending(undefined);
       });
   };
-  const save = (icon: SpaceIcon) => run({ kind: "icon", icon });
   const pickColor = (hex: SpaceTileColor["hex"]) => {
     if (pending) return;
     // A saved icon takes the colour now; a letter keeps it here for the glyph picked next.
     if (!shown) setPendingColor(hex);
-    else if (shown.color.toUpperCase() !== hex) save({ svg: shown.svg, color: hex, origin: "chosen" });
+    else if (shown.color.toUpperCase() !== hex) run({ kind: "icon", icon: { svg: shown.svg, color: hex, origin: "chosen" }, source: "colors" });
   };
   const toggleDescribing = () => {
     if (pending) return;
     setDescribing(!describing);
   };
+  const redrawDescribed = () => run({ kind: "redraw", description: iconDescription(words), described: true });
   // Try again leaves the notice it sits in, so focus moves to the control that started the change.
   const retry = (change: Pending) => {
+    if (change.kind === "redraw" && change.described) {
+      (drawButton.current ?? describeButton.current)?.focus();
+      redrawDescribed();
+      return;
+    }
     const control =
       change.kind === "redraw"
-        ? (change.described && drawButton.current) || redrawButton.current
+        ? redrawButton.current
         : change.kind === "letter"
           ? letterButton.current
-          : body.current?.querySelector<HTMLButtonElement>(".b-icon-picker__glyphs button[tabindex='0']");
+          : body.current?.querySelector<HTMLButtonElement>(`.b-icon-picker__${change.source} button[tabindex='0']`);
     control?.focus();
     run(change);
   };
   const drawDescribed = (event: FormEvent) => {
     event.preventDefault();
-    const description = iconDescription(words);
-    run(description === undefined ? { kind: "redraw", described: true } : { kind: "redraw", description, described: true });
+    redrawDescribed();
   };
 
   const title = displayTitle(space);
@@ -282,9 +293,8 @@ function SpaceIconChoices({ service, space, botName }: {
             labelHidden
             placeholder="A few words, like “a red bicycle”"
             value={words}
-            maxLength={iconDescriptionLimit}
             readOnly={pending !== undefined}
-            onChange={(event) => setWords(event.currentTarget.value)}
+            onChange={(event) => setWords(boundDescription(event.currentTarget.value))}
           />
           <Button
             ref={drawButton}
@@ -333,7 +343,7 @@ function SpaceIconChoices({ service, space, botName }: {
               data-glyph={glyph.id}
               onFocus={() => setGlyphFocus(glyph.id)}
               onClick={() => {
-                if (!selected) save({ svg: glyph.svg, color, origin: "chosen" });
+                if (!selected) run({ kind: "icon", icon: { svg: glyph.svg, color, origin: "chosen" }, source: "glyphs" });
               }}
             >
               <SpaceIconMark svg={glyph.svg} size={22} />

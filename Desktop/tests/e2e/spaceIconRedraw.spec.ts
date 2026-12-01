@@ -140,16 +140,15 @@ test("Redraw, Describe it… and Use first letter change a Space's icon", async 
   await expect(picker(page).getByRole("status")).toHaveText("Drawn by Pip");
   await shootThemes(page, testInfo, "03-picker-describe-failed", picker(page));
 
-  // Try again sends the same words; once drawn, the field closes and focus returns to Describe it….
-  await words.focus();
+  // Try again uses the edited draft and returns focus to Describe it… after drawing.
+  await words.fill("   a plant pot   ");
   await alert.getByRole("button", { name: "Try again" }).click();
   await expect(alert).toBeHidden();
   await expect(words).toBeHidden();
   await expect(describe).toHaveAttribute("aria-expanded", "false");
   await expect(picker(page).getByRole("status")).toHaveText("Drawn by Pip");
-  await expect.poll(() => icon(app, "thread-lisbon")).toMatchObject({ origin: "auto", prompt: "a seed tray" });
-  // The refused attempt and the retry, each with the same trimmed words.
-  expect((await gate.evaluate((g) => g.calls())).slice(1)).toEqual([["thread-lisbon", "a seed tray"], ["thread-lisbon", "a seed tray"]]);
+  expect((await gate.evaluate((g) => g.calls())).slice(1)).toEqual([["thread-lisbon", "a seed tray"], ["thread-lisbon", "a plant pot"]]);
+  await expect.poll(() => icon(app, "thread-lisbon")).toMatchObject({ origin: "auto", prompt: "a plant pot" });
 
   // Draw from the keyboard, then the field is empty next time.
   await describe.click();
@@ -172,6 +171,44 @@ test("Redraw, Describe it… and Use first letter change a Space's icon", async 
   await picker(page).getByRole("button", { name: "Done" }).click();
   await expect(picker(page)).toBeHidden();
   await expect(header(page).getByRole("button", { name: "Change icon for Lisbon trip" })).toBeFocused();
+});
+
+test("an uncertain drawing keeps the icon and draft without offering a retry", async ({ app, page }) => {
+  await withFake(app, (fake, value: SpaceIcon) =>
+    (fake as unknown as { updateSpace(id: string, fields: Partial<Space>): void }).updateSpace("thread-lisbon", { icon: value }), torii);
+  await openPicker(page, "Lisbon trip");
+  await picker(page).getByRole("button", { name: "Describe it…" }).click();
+  const words = picker(page).getByRole("textbox", { name: "Describe the icon" });
+  await words.fill("a bicycle");
+  await withFake(app, (fake) => fake.failNext("redrawSpaceIcon", { code: "uncertain", message: "The connection closed." }));
+  await page.keyboard.press("Enter");
+  const alert = picker(page).getByRole("alert");
+  await expect(alert).toHaveText("Pip’s drawing may still arrive. Check the icon before redrawing.");
+  await expect(alert.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(words).toHaveValue("a bicycle");
+  await expect(picker(page).getByRole("status")).toHaveText("Drawn by Pip");
+  expect(await icon(app, "thread-lisbon")).toEqual(torii);
+});
+
+test("the description field limits whole characters", async ({ page }) => {
+  await openPicker(page, "Lisbon trip");
+  await picker(page).getByRole("button", { name: "Describe it…" }).click();
+  const words = picker(page).getByRole("textbox", { name: "Describe the icon" });
+  await words.fill("🇯🇵".repeat(201));
+  await expect(words).toHaveValue("🇯🇵".repeat(200));
+});
+
+test("retrying a colour save returns focus to the colour choice", async ({ app, page }) => {
+  await withFake(app, (fake, value: SpaceIcon) =>
+    (fake as unknown as { updateSpace(id: string, fields: Partial<Space>): void }).updateSpace("thread-lisbon", { icon: value }), torii);
+  await openPicker(page, "Lisbon trip");
+  const teal = picker(page).getByRole("button", { name: "Teal" });
+  await withFake(app, (fake) => fake.failNext("setSpaceIcon", { code: "unavailable", message: "The colour could not be saved." }));
+  await teal.focus();
+  await teal.press("Space");
+  await picker(page).getByRole("button", { name: "Try again" }).click();
+  await expect(teal).toHaveAttribute("aria-pressed", "true");
+  await expect(teal).toBeFocused();
 });
 
 test("a drawing that finishes after its picker closed leaves another Space's picker alone", async ({ app, page }) => {
