@@ -12,6 +12,8 @@ export interface MenuBarItem {
   menu(): Menu;
   state(): MenuBarState;
   faces(): MenuBarFaces;
+  /** The face the item shows now. */
+  face(): "awake" | "resting";
 }
 
 /**
@@ -31,8 +33,10 @@ export async function showMenuBarItem(
   let tray: Tray | undefined;
   let menu = Menu.buildFromTemplate([]);
   let faces: MenuBarFaces | undefined;
+  let face: "awake" | "resting" = "resting";
   let drawn: string | undefined;
   let drawing = Promise.resolve();
+  let removed = false;
 
   const state = (): MenuBarState => ({
     botName: bot?.name || "Botto",
@@ -40,23 +44,38 @@ export async function showMenuBarItem(
     ...(pairedPhone === undefined ? {} : { pairedPhone }),
   });
   const render = () => {
-    if (!tray || !faces) return;
+    if (!faces || removed) return;
+    // The item appears once it has a face to show.
+    if (!tray) {
+      tray = new Tray(faces.resting);
+      expose(tray);
+    }
     const now = state();
-    tray.setImage(isAwake(now) ? faces.awake : faces.resting);
+    face = isAwake(now) ? "awake" : "resting";
+    tray.setImage(faces[face]);
     tray.setToolTip(statusLine(now));
     menu = Menu.buildFromTemplate(
       menuBarMenu(now, { ...actions, start: () => void service.startEngine().catch(() => undefined) }),
     );
     tray.setContextMenu(menu);
   };
-  // A new look redraws the face; the latest look wins.
+  const expose = (item: Tray) => {
+    (globalThis as { bottoMenuBar?: MenuBarItem }).bottoMenuBar = {
+      tray: item,
+      menu: () => menu,
+      state,
+      faces: () => faces!,
+      face: () => face,
+    };
+  };
+  // A new look redraws the face; the latest look wins. A draw that failed is tried again on the next change.
   const redraw = () => {
     drawing = drawing
       .then(async () => {
         const look = bot?.look;
         const key = JSON.stringify(look ?? null);
         if (key === drawn) return;
-        faces = await drawMenuBarFaces(look);
+        faces = drawMenuBarFaces(look);
         drawn = key;
         render();
       })
@@ -92,15 +111,8 @@ export async function showMenuBarItem(
   if (connected === undefined) connection(snapshot.connection.state === "connected");
   redraw();
   await drawing;
-  if (!faces) {
-    unsubscribe();
-    phone.stop();
-    return () => undefined;
-  }
-  tray = new Tray(faces.resting);
-  render();
-  (globalThis as { bottoMenuBar?: MenuBarItem }).bottoMenuBar = { tray, menu: () => menu, state, faces: () => faces! };
   return () => {
+    removed = true;
     unsubscribe();
     phone.stop();
     endRead?.();

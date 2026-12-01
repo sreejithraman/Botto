@@ -264,6 +264,6 @@ closing the window leaves Botto running.
   when stopped, Try Again when it failed. When something holds the engine's
   port, there's no fix in the menu, because Open Botto shows the window's
   explanation.
-- **Pair a Phone…** opens pairing in the window, as the app menu's command
-  does. **Quit Botto** quits as ⌘Q does, so waiting personality and memory
+- **Pair a Phone…** opens pairing in the window, through the same allowlisted
+  command the app menu uses for Settings…. **Quit Botto** quits as ⌘Q does, so waiting personality and memory
   text saves first.

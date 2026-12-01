@@ -129,7 +129,7 @@ async function start(): Promise<void> {
   if (platform.os === "darwin") {
     // The menu bar item reaches Botto without the Dock. Botto comes forward from it, even hidden.
     const forward = () => app.focus({ steal: true });
-    void showMenuBarItem(host.service, {
+    const menuBar = showMenuBarItem(host.service, {
       open: () => {
         showMain();
         forward();
@@ -139,7 +139,10 @@ async function start(): Promise<void> {
         forward();
       },
       quit: () => app.quit(),
-    }).catch((error: unknown) => console.error("The menu bar item didn't start:", error));
+    });
+    menuBar.catch((error: unknown) => console.error("The menu bar item didn't start:", error));
+    // Once Quit is agreed, nothing in the menu can act, so it goes before the engine stops.
+    app.once("will-quit", () => void menuBar.then((remove) => remove(), () => undefined));
   }
   app.on("activate", () => {
     if (ending.exiting) return;

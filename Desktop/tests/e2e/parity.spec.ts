@@ -14,6 +14,7 @@ import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/t
 
 import { EngineBottoService } from "../../src/core/engineService.ts";
 import { routePairingURL } from "../../src/main/engine/pairing.ts";
+import type { MenuBarItem } from "../../src/main/menuBar/index.ts";
 import { type EngineSandbox, MemoryCredentials } from "../engine/disposableEngine.ts";
 import { expect as baseExpect, chooseFromMenuBar, launchBotto, menuBarLabels, shootMenuBar, test } from "./fixtures.ts";
 import { readQRCode } from "./qr.ts";
@@ -156,6 +157,7 @@ test.describe("desktop.engine", () => {
     // Stopped, the face rests and the menu offers the window's own Start.
     expect(await page.evaluate(() => window.botto.call("stopEngine", []))).toEqual({ ok: true });
     await expect.poll(() => menuBarLabels(app), { timeout: 30_000 }).toEqual(["Botto isn’t running", "Start", "—", "Open Botto", "Pair a Phone…", "—", "Quit Botto"]);
+    expect(await app.evaluate(() => (globalThis as { bottoMenuBar?: MenuBarItem }).bottoMenuBar?.face())).toBe("resting");
     if (folder) await shootMenuBar(app, folder, "menu-bar-stopped");
     await chooseFromMenuBar(app, "start");
     await connected(page);

@@ -15,7 +15,7 @@ export interface MenuBarActions {
   start(): void;
   /** Shows and focuses the main window, opening one if none is open. */
   open(): void;
-  /** Opens pairing in the main window, as the app menu's Pair a Phone… does. */
+  /** Opens pairing in the main window, through the app menu's allowlisted commands. */
   pairPhone(): void;
   /** Quits the way the app menu's Quit does, so waiting prose saves first. */
   quit(): void;

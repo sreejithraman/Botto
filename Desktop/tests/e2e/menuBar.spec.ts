@@ -9,9 +9,9 @@ import { chooseFromMenuBar, expect, menuBarLabels, tabTo, test, withFake } from 
 
 test.skip(process.platform !== "darwin", "The menu bar item is macOS's.");
 
-/** Whether the face in the menu bar is awake. */
+/** Whether the face the menu bar item shows is the awake one. */
 const awake = (app: ElectronApplication) =>
-  app.evaluate(() => (globalThis as { bottoMenuBar?: MenuBarItem }).bottoMenuBar?.state().engine.state === "running");
+  app.evaluate(() => (globalThis as { bottoMenuBar?: MenuBarItem }).bottoMenuBar?.face() === "awake");
 
 const home = (page: Page) => page.getByRole("main", { name: "Home" });
 
@@ -38,7 +38,7 @@ test("Open Botto opens the window again after it was closed", async ({ app, page
   await page.close();
   await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(0);
   // Closing the window left Botto, and its menu bar item, running.
-  await expect.poll(() => menuBarLabels(app)).toContain("Open Botto");
+  expect(await app.evaluate(() => (globalThis as { bottoMenuBar?: MenuBarItem }).bottoMenuBar?.tray.isDestroyed())).toBe(false);
   const opened = app.waitForEvent("window");
   await chooseFromMenuBar(app, "open");
   await expect(home(await opened)).toBeVisible();
