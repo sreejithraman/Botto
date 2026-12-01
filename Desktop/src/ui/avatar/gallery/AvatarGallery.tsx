@@ -268,7 +268,8 @@ function shapeNamed(id: string | null): CatalogShape {
 /**
  * Every shape at the sizes screens draw it: a list row (22), a message (28)
  * and the toolbar (30), then a tile (72). One texture per page, `texture=`,
- * on Botto's paper in `theme=light` (default) or `theme=dark`.
+ * on Botto's paper in `theme=light` (default) or `theme=dark`. `sizes=22,48`
+ * picks other sizes; `color=lemon` draws every shape in that palette colour.
  */
 function Sizes(): ReactNode {
   const requestedSizes = params.get("sizes")?.split(",").map(Number).filter((px) => Number.isFinite(px) && px > 0);

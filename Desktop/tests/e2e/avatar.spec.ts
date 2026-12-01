@@ -476,6 +476,7 @@ test.describe("bot avatar", () => {
         if (color === "lemon") params.set("color", color);
         await page.goto(`${gallery}?${params}`);
         const hasWebGL2 = await webgl2(page);
+        if (texture === "fluffy" || texture === "glass") expect(hasWebGL2, "materials need WebGL2 to be tested").toBe(true);
         await expect(page.locator(".botto-avatar")).toHaveCount(shapeCount * sizes.length);
         await settled(page.locator("table"));
         for (const name of names) {
@@ -485,8 +486,8 @@ test.describe("bot avatar", () => {
             const avatar = cell.locator(".botto-avatar");
             await expect(avatar).toHaveAttribute("data-edge", "");
             const finish = await avatar.getAttribute("data-finish");
-            // Glass shading darkens rows on its own. Without WebGL2 the engine paints flat even when the policy requests a material.
-            const passMark = hasWebGL2 && (finish === "fluffy" || finish === "glass") ? 0.85 : 0.5;
+            // Glass shading darkens rows on its own, so faces that draw a material need the higher mark.
+            const passMark = finish === "fluffy" || finish === "glass" ? 0.85 : 0.5;
             const share = await edgedRows(page, await cell.screenshot());
             results.push({ texture, name, size, finish, hasWebGL2, share, passMark });
             expect.soft(share, `${color} ${name} ${texture} at ${size} px`).toBeGreaterThan(passMark);
