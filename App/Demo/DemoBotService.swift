@@ -75,6 +75,9 @@ import BottoCore
             #endif
             registerSpace(mainID, title: "Main Space")
             seedSideChats()
+            #if DEBUG
+            seedSpaceTabsDemo(ProcessInfo.processInfo.arguments)
+            #endif
         }
         return ServerInfo(version: "Demo")
     }
@@ -719,6 +722,19 @@ import BottoCore
     }
 
     #if DEBUG
+    /// A full iPhone tab bar: four pinned spaces in a set order, one waiting on you. `--space-tabs-overflow` pins two more, for More.
+    private func seedSpaceTabsDemo(_ arguments: [String]) {
+        guard arguments.contains("--space-tabs-demo") || arguments.contains("--space-tabs-overflow") else { return }
+        var order = ["canvas", "scout", "iris", "atlas"]
+        if arguments.contains("--space-tabs-overflow") { order += ["demo-milo-weekend", "demo-milo-research"] }
+        pinned.formUnion(order)
+        // A set pin order, so the tabs read the same on every launch.
+        for (id, key) in zip(order, T3PinOrder.spreadKeys(order.count)) { pinOrders[id] = key }
+        chats[Data("atlas".utf8)]?.pendingRequests = [PendingRequest(id: "demo-atlas-question", kind: .question,
+            title: "Rain or shine?", detail: "Should I plan Saturday around the forecast?",
+            choices: [.init(id: "rain", label: "Plan for rain"), .init(id: "shine", label: "Keep it outdoors")])]
+    }
+
     /// Tool rows for the work-details sheet UI test.
     private func seedWorkDetailsDemo() {
         chats[Data("milo".utf8)] = Conversation(id: "demo-milo", storedID: "milo", profileID: "milo", messages: [

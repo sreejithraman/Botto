@@ -193,6 +193,7 @@
 		D25467E923B5B4B813668C5F /* ConversationStorePersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E623C6D0CC34AA3E47F26DB4 /* ConversationStorePersistenceTests.swift */; };
 		D30632AB31BFB973F4FA4A9D /* PushAuthorization.swift in Sources */ = {isa = PBXBuildFile; fileRef = E86FE30407E5B8448EC028AF /* PushAuthorization.swift */; };
 		D389E78EFE2D38C508D0347E /* MacFilePreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8016C0078A32835B539DFED5 /* MacFilePreview.swift */; };
+		D5525CED5C4840BAA9E7E1EE /* T3SpaceTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB2FED368BFD1F00DC64C704 /* T3SpaceTabs.swift */; };
 		D60A8422F184BCFA333469B8 /* RichContentDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AA4287B6EB83965FA95D80E /* RichContentDocument.swift */; };
 		D6FC589D8743E32EE495461C /* ArtifactTextReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A0D71DD62CCF297DB2F90A4 /* ArtifactTextReader.swift */; };
 		D7A05DEBEE1BA8D6DBFB52E8 /* ArtifactCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42DB3A669B8BEC3CAC78FEF /* ArtifactCache.swift */; };
@@ -201,7 +202,9 @@
 		DBBBC310DC702689DB19F041 /* ConversationDirectoryPreviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2CB6F5CDBACF0A0D15C29CB /* ConversationDirectoryPreviewTests.swift */; };
 		E03302F75EF023292C55907F /* ConversationHapticTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D82C28F910821BD83A75A87 /* ConversationHapticTests.swift */; };
 		E065F1C3FDE24EA201C41927 /* TranscriptMeasurements.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6261CD06251FF8B719DC72D2 /* TranscriptMeasurements.swift */; };
+		E1F1E3763DE0C13BEAC4A269 /* SpaceTabsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90DD126D538379A5E26F3E7D /* SpaceTabsUITests.swift */; };
 		E2AC48AE58622E08D49E1287 /* ConversationRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF3248870A254D73C37A554E /* ConversationRecoveryTests.swift */; };
+		E581C738AC9E8984DCC164A3 /* T3SpaceTabSetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC16C1C10518F123F9C2BFAD /* T3SpaceTabSetTests.swift */; };
 		E6539137082AD87AE2AE351A /* ArtifactCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E6E4472AF57C4CDD3FDB026 /* ArtifactCacheTests.swift */; };
 		E76E30E21DE8FEB3D906EB22 /* DiagramImageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F741E4EE6E1AB25429227C5 /* DiagramImageView.swift */; };
 		E7835E8C2668B58AFB5E8A44 /* HapticPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = C46AD168574DE076DBA42CA4 /* HapticPresentation.swift */; };
@@ -397,6 +400,7 @@
 		8D483D73FC568FFB0442ECC8 /* ChatComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatComposer.swift; sourceTree = "<group>"; };
 		8EF918C6FAAFFA48E476B8EF /* THIRD_PARTY_NOTICES.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = THIRD_PARTY_NOTICES.md; sourceTree = "<group>"; };
 		9095570D3DDC61579E9E7AF4 /* BottoUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = BottoUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		90DD126D538379A5E26F3E7D /* SpaceTabsUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceTabsUITests.swift; sourceTree = "<group>"; };
 		926395D27B151E1D794EA513 /* BotLookPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotLookPicker.swift; sourceTree = "<group>"; };
 		92EDB2B22BE5A509555B84FB /* NativeTranscriptPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeTranscriptPresentation.swift; sourceTree = "<group>"; };
 		9338ADB2B870669D78157EA4 /* BottoType.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BottoType.swift; sourceTree = "<group>"; };
@@ -412,6 +416,7 @@
 		A46D9AF709CE65B73951A304 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A6F08D258CDBAD86FBAEC431 /* MacRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacRootView.swift; sourceTree = "<group>"; };
 		AA8F7808D5261EFAB9091C75 /* Botto.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Botto.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AB2FED368BFD1F00DC64C704 /* T3SpaceTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = T3SpaceTabs.swift; sourceTree = "<group>"; };
 		AB3DB80BE8FA473B1586ADFC /* LocalT3ServerManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalT3ServerManager.swift; sourceTree = "<group>"; };
 		AB4BDABEA1CCE132E8B5F1B5 /* ConversationBook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationBook.swift; sourceTree = "<group>"; };
 		ACC5F8B27B7F98F33638BC7F /* StateTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StateTestSupport.swift; sourceTree = "<group>"; };
@@ -429,6 +434,7 @@
 		B93E8FD3685CD5B3E124D04F /* ConversationOperationReservationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationOperationReservationTests.swift; sourceTree = "<group>"; };
 		BA339AE34A36908AE3DA5DFE /* NotificationChatRoutingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationChatRoutingTests.swift; sourceTree = "<group>"; };
 		BADE8F42D4981A5D222B51A8 /* ConversationActivityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationActivityTests.swift; sourceTree = "<group>"; };
+		BC16C1C10518F123F9C2BFAD /* T3SpaceTabSetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = T3SpaceTabSetTests.swift; sourceTree = "<group>"; };
 		BCB021E6E93B0FF76317AD71 /* ReplyFileInstallationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplyFileInstallationTests.swift; sourceTree = "<group>"; };
 		BE8A7FD724B7C188D88BF410 /* SpaceIconViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceIconViews.swift; sourceTree = "<group>"; };
 		C064E606F4623087518DE402 /* BotFaceMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotFaceMotionTests.swift; sourceTree = "<group>"; };
@@ -562,6 +568,7 @@
 				4DEB7723F080163E54A7CC91 /* MultipleChatUITests.swift */,
 				7DA26201A101B7E2F44CA8B1 /* RichChatUITests.swift */,
 				1BE2D72A453EBACF2BA18E44 /* SetupUITests.swift */,
+				90DD126D538379A5E26F3E7D /* SpaceTabsUITests.swift */,
 				1D74049994EF3E4002DF56E5 /* WorkDetailsUITests.swift */,
 				870CFB815324D657477AE77D /* WorkspaceUITestSupport.swift */,
 			);
@@ -866,6 +873,7 @@
 				F3CA7DE8E82465443602CC9F /* SpaceIconViewTests.swift */,
 				ACC5F8B27B7F98F33638BC7F /* StateTestSupport.swift */,
 				1D64E090AE929D72587B8ACA /* StoreTestFixtures.swift */,
+				BC16C1C10518F123F9C2BFAD /* T3SpaceTabSetTests.swift */,
 				C32637BF282F524B0C51B392 /* T3WorkspaceTests.swift */,
 				ADC0960053535AD532BBE39B /* TranscriptScrollPolicyTests.swift */,
 				417EAFFEB7327B235723370E /* WorkspaceLaunchTests.swift */,
@@ -910,6 +918,7 @@
 				5CA1C3459120C74B281A6B34 /* T3PairingReview.swift */,
 				DF1EAB6F982F8C611736E6F9 /* T3PairingView.swift */,
 				5D1F162F28C4BB573DE94D21 /* T3PushSettingsView.swift */,
+				AB2FED368BFD1F00DC64C704 /* T3SpaceTabs.swift */,
 				9D7D530582C3BBE53ED66853 /* T3Workspace.swift */,
 			);
 			path = T3;
@@ -1294,6 +1303,7 @@
 				8CB477D8AE3D872A295422E1 /* T3PairingView.swift in Sources */,
 				32EA956F8FF79B718932C487 /* T3PushCoordinator.swift in Sources */,
 				61102E8F81114F6236DF262D /* T3PushSettingsView.swift in Sources */,
+				D5525CED5C4840BAA9E7E1EE /* T3SpaceTabs.swift in Sources */,
 				8F69CC8DF089DA5A3FC7C900 /* T3Workspace.swift in Sources */,
 				E065F1C3FDE24EA201C41927 /* TranscriptMeasurements.swift in Sources */,
 				47A72935516871FC3276CB74 /* TranscriptScrollPolicy.swift in Sources */,
@@ -1378,6 +1388,7 @@
 				EBDB910FB174CA34FA4F51AE /* SpaceIconViewTests.swift in Sources */,
 				228AC68EF3BC0FB7BEEF3EA4 /* StateTestSupport.swift in Sources */,
 				06F9E0EBB511816E0FD92F6D /* StoreTestFixtures.swift in Sources */,
+				E581C738AC9E8984DCC164A3 /* T3SpaceTabSetTests.swift in Sources */,
 				17FB57AA0BE3A9142A338856 /* T3WorkspaceTests.swift in Sources */,
 				8ED4B98DFFACFDA838C35C53 /* TranscriptScrollPolicyTests.swift in Sources */,
 				C8DCEB3CD4B74D4687F5ABD0 /* WorkspaceLaunchTests.swift in Sources */,
@@ -1399,6 +1410,7 @@
 				891D3C273C365336FD4F671F /* ReadinessLimit.swift in Sources */,
 				6E883974B649D13444A65120 /* RichChatUITests.swift in Sources */,
 				F86788E00263274A51DD4581 /* SetupUITests.swift in Sources */,
+				E1F1E3763DE0C13BEAC4A269 /* SpaceTabsUITests.swift in Sources */,
 				966298CC67EA8AF9DE314B5E /* WorkDetailsUITests.swift in Sources */,
 				6D838E7C6D9E174E5363D416 /* WorkspaceUITestSupport.swift in Sources */,
 			);
