@@ -152,6 +152,17 @@ this Mac's addresses and its paths are masked.
 | Engine can't start | <img src="screenshots/desktop/engine-failed-light.png" width="300"> | <img src="screenshots/desktop/engine-failed-dark.png" width="300"> |
 | Quit refused | <img src="screenshots/desktop/quit-refused-light.png" width="300"> | <img src="screenshots/desktop/quit-refused-dark.png" width="300"> |
 
+### Small faces on light (W37)
+
+White faces almost vanished at list-row size on the light paper, whatever
+their texture (W16-F11). Faces under 64 px or points whose colour is under
+1.6:1 against the paper (White and Lemon) now get a one-pixel rim
+([avatars](avatars.md#small-light-faces)). Gray is about 4:1 and reads without
+one. `avatar.spec.ts` checks the rim on White Ghost, Egg and Mug at 22, 28 and
+30 px in every texture. On the iPhone simulator the look picker (flat and
+glass) and the Spaces list were checked before and after, light and dark
+([#149](https://github.com/sreejithraman/Botto/pull/149)).
+
 ### Still open
 
 - Rows marked "needs provider" need a disposable macOS account with a test
@@ -160,9 +171,6 @@ this Mac's addresses and its paths are masked.
   choice, workflow routines, and reply files. W39 waits on that account.
 - The engine checks run only on a developer's Apple Silicon Mac. CI runs the
   fake (W16-F12, routed to W38).
-- At list-row size, white and grey faces almost vanish on the light
-  background, whatever their texture (W16-F11, routed to W37). Neon on dark and glass on
-  light read clearly at the bot's page size.
 
 ## Open questions
 

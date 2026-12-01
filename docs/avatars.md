@@ -69,7 +69,8 @@ still that hasn't arrived, or failed, draws flat.
 A face nearly as light as the paper vanishes at list sizes, so faces smaller
 than 64 points or CSS pixels whose painted body is under 1.6:1 against light
 paper get a rim one device pixel wide, in their own colour darkened (W37-D1).
-Today that means White and Lemon. The rim sits inside Sticker's white edge;
+Today that means White and Lemon. The rule ignores the appearance, so on dark
+paper the rim shows only faintly. The rim sits inside Sticker's white edge;
 Neon's dark body never needs one. The rule is the catalog's `smallEdge`, read
 by `BotLook.smallEdge` and `look.ts`'s `smallEdge`. The iPhone strokes it under
 the native fill or shadows a material still, and Desktop draws it with CSS drop
