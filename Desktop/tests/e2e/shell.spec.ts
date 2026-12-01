@@ -964,16 +964,31 @@ test.describe("a Space being made leaves the window alone when something came fi
 
   test("a command after a New Space that waited for the window to open", async ({ app, page }) => {
     await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
-    // Reload, then choose New Space and Settings at once, before the new page's script runs.
+    // The window's first snapshot waits, so both commands come while it's still opening.
+    await withFake(app, (fake) => {
+      const gate = globalThis as unknown as { releaseSnapshot?: () => void; held?: Promise<void> };
+      gate.held = new Promise((resolve) => (gate.releaseSnapshot = resolve));
+      const snapshot = fake.snapshot.bind(fake);
+      fake.snapshot = async () => {
+        await gate.held;
+        return snapshot();
+      };
+    });
     await app.evaluate(({ BrowserWindow, Menu }) => {
       const window = BrowserWindow.getAllWindows().find((candidate) => candidate.webContents.getURL().startsWith("botto-app:"));
       window?.webContents.reload();
       Menu.getApplicationMenu()?.getMenuItemById("new-space")?.click();
       Menu.getApplicationMenu()?.getMenuItemById("settings")?.click();
     });
+    // Settings was heard: the address is there while the window still waits for its snapshot.
+    await expect.poll(() => new URL(page.url()).hash).toBe("#/settings");
+    await expect(page.getByRole("main", { name: "Settings" })).toBeHidden();
+    await app.evaluate(() => (globalThis as unknown as { releaseSnapshot: () => void }).releaseSnapshot());
     const settings = page.getByRole("main", { name: "Settings" });
     await expect(settings).toBeVisible();
     await page.waitForTimeout(500);
+    // The New Space was dropped, not made.
+    expect(await withFake(app, (fake) => fake.mutationLog().filter((entry) => entry.method === "createSpace").length)).toBe(0);
     await expect(settings).toBeVisible();
   });
 
@@ -983,9 +998,15 @@ test.describe("a Space being made leaves the window alone when something came fi
     await expect(lisbon).toBeVisible();
     const { release, heard } = await holdCreateReplies(app, page);
     await chooseFromAppMenu(app, "new-space");
-    await page.keyboard.press("Meta+BracketLeft");
+    // Back and Forward as a swipe or the mouse's buttons make them, with no key pressed in the page.
+    const travel = (way: "goBack" | "goForward") =>
+      app.evaluate(({ BrowserWindow }, way) => {
+        const window = BrowserWindow.getAllWindows().find((candidate) => candidate.webContents.getURL().startsWith("botto-app:"));
+        window?.webContents.navigationHistory[way]();
+      }, way);
+    await travel("goBack");
     await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
-    await page.keyboard.press("Meta+BracketRight");
+    await travel("goForward");
     await expect(lisbon).toBeVisible();
     await release();
     await heard();
@@ -998,7 +1019,8 @@ test.describe("a Space being made leaves the window alone when something came fi
     await expect(botPage).toBeVisible();
     const { release, heard } = await holdCreateReplies(app, page);
     await chooseFromAppMenu(app, "new-space");
-    await page.getByRole("complementary", { name: "Pip’s name and look" }).getByRole("button", { name: "Change look" }).click();
+    // Opened without a key or a press in the page, so only the open sheet holds the window.
+    await page.getByRole("complementary", { name: "Pip’s name and look" }).getByRole("button", { name: "Change look" }).dispatchEvent("click");
     const sheet = page.getByRole("dialog", { name: "Pip’s look" });
     await expect(sheet).toBeVisible();
     await release();
