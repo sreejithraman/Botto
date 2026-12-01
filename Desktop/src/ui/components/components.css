@@ -1413,6 +1413,31 @@
   color: var(--color-ink-secondary);
   font: var(--type-subheadline);
 }
+.b-icon-picker__progress {
+  flex: none;
+  margin-left: auto;
+}
+.b-icon-picker__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.b-icon-picker__describe {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: calc(-1 * var(--space-1));
+}
+.b-icon-picker__describe .b-field {
+  flex: 1;
+  min-width: 0;
+}
+.b-icon-picker__error-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
 .b-icon-picker__error {
   display: flex;
   align-items: center;
@@ -1478,6 +1503,11 @@
 }
 .b-icon-picker [aria-disabled="true"] {
   cursor: progress;
+}
+/* While a change runs, the other ways to change the icon wait, and look it once the wait is noticeable. */
+.b-icon-picker__body :is(.b-button, .b-icon-picker__color, .b-icon-picker__glyph)[aria-disabled="true"] {
+  opacity: 0.5;
+  transition: opacity var(--motion-quick) var(--ease-standard) 300ms;
 }
 .b-icon-picker__gone {
   color: var(--color-ink-secondary);

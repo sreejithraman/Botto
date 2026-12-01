@@ -213,9 +213,12 @@ Safari-style switching on iPhone).
   shortcuts, they leave the place alone while a sheet is open.
 - **A Space's header.** The open Space's live face floats, centred, at the top
   of the place, with its name in a pill beneath. Any Space but Main wears its
-  icon as a badge on the face, and the badge opens Change icon: a tile colour
-  and Pick a glyph, from the glyphs every Botto client shares, each saved as
-  it's picked. A Space card's menu on Home offers Change icon… too. The header
+  icon as a badge on the face, and the badge opens Change icon: Redraw,
+  Describe it… (up to 200 characters), Use first letter, a tile colour and
+  Pick a glyph, from the glyphs every Botto client shares, each saved as it's
+  picked. One change runs at a time; while the bot draws, the tile keeps the
+  current icon, and a failed drawing keeps the unsent words. A Space card's
+  menu on Home offers Change icon… too. The header
   takes no room of its own: a Space's content pads its top by
   `--layout-space-header` and scrolls under the face. While the connection is
   down, the banner rises into the empty strip above the face and pushes the
