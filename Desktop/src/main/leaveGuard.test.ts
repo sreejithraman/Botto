@@ -174,8 +174,11 @@ describe("guardLeaving", () => {
   it("lets an established document keep Quit waiting beyond the startup deadline", async () => {
     vi.useFakeTimers();
     try {
-      const { app, makeWindow } = world();
-      const window = makeWindow();
+      const { app, ipcMain, makeWindow } = world();
+      const window = makeWindow("");
+      window.webContents.url = entryURL;
+      window.webContents.emit("did-navigate", {}, window.webContents.url);
+      ipcMain.emit(ipcChannels.leaveReady, { sender: window.webContents });
       app.quit();
       expect(window.webContents.asked).toEqual([{ id: 1, reason: "quit" }]);
       await vi.advanceTimersByTimeAsync(2_001);
