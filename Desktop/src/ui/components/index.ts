@@ -13,5 +13,7 @@ export { describeLook, LookPicker, type LookPickerProps } from "./LookPicker.tsx
 export { MenuButton, type MenuEntry, type MenuItem } from "./Menu.tsx";
 export { NeedsYouCard, type NeedsYouCardProps } from "./NeedsYouCard.tsx";
 export { Dialog, Sheet, type DialogProps, type SheetProps } from "./Sheet.tsx";
+export { derivedTileColor, SpaceIcon, SpaceIconMark, SpaceIconTile, spaceGlyphs, spaceTileColors } from "./SpaceIcon.tsx";
+export { SpaceIconPicker, type SpaceIconPickerProps } from "./SpaceIconPicker.tsx";
 export { EmptyState, ErrorState, LoadingState } from "./States.tsx";
 export { Toast, ToastProvider, useToast, type ToastMessage } from "./Toast.tsx";

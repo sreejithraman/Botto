@@ -196,11 +196,12 @@ Safari-style switching on iPhone).
   in the person's order. Then come the other Spaces and "Create a space".
   Everything listed is a Space. Each row shows the Space's icon, a ring when
   it needs you, and a dot when it's unread. The Main Space goes by the bot's
-  name, tagged Main, and its icon is the bot's live face; the others are
-  coloured tiles with a letter until W6-D5 settles how Spaces get theirs. The
-  Main Space also carries the bot's own menu: its More button (shown on hover
-  and focus), a right-click, ⇧F10 or the context-menu key, which in the rail
-  open the sidebar first. The menu holds the places about the bot that
+  name, tagged Main, and its icon is the bot's live face. Every other Space
+  shows its icon (W6-D9): its drawing or glyph, white on its tile colour, or
+  its first letter until it has one. The rail fills the open Space's drawing.
+  The Main Space also carries the bot's own menu: its More button (shown on
+  hover and focus), a right-click, ⇧F10 or the context-menu key, which in the
+  rail open the sidebar first. The menu holds the places about the bot that
   screens register: its page, "Pair a Phone…" and Settings. The foot holds
   Settings, the find-or-start field and compose, under a divider inset like
   the rows; nothing inside the panel meets its edge square. On macOS the
@@ -211,11 +212,14 @@ Safari-style switching on iPhone).
   File › New Space (⌘N) and View › Bot Page (⌘I). Like the shell's own
   shortcuts, they leave the place alone while a sheet is open.
 - **A Space's header.** The open Space's live face floats, centred, at the top
-  of the place, with its name in a pill beneath. It takes no room of its own:
-  a Space's content pads its top by `--layout-space-header` and scrolls under
-  the face. While the connection is down, the banner rises into the empty
-  strip above the face and pushes the face down by however much more it
-  needs.
+  of the place, with its name in a pill beneath. Any Space but Main wears its
+  icon as a badge on the face, and the badge opens Change icon: a tile colour
+  and Pick a glyph, from the glyphs every Botto client shares, each saved as
+  it's picked. A Space card's menu on Home offers Change icon… too. The header
+  takes no room of its own: a Space's content pads its top by
+  `--layout-space-header` and scrolls under the face. While the connection is
+  down, the banner rises into the empty strip above the face and pushes the
+  face down by however much more it needs.
 - **Places.** Home (`/`) and a Space (`/space/:spaceId`) are the two routes
   every build has. Screens register more in
   `Desktop/src/renderer/src/routes.tsx`, one line each, from their own folder

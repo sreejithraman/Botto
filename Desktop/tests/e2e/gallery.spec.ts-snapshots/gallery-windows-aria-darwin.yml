@@ -55,6 +55,7 @@
             - button "Kitchen renovation, needs you, unread": Kitchen renovation
       - status
     - main "Kitchen renovation":
+      - button "Change icon for Kitchen renovation"
       - heading "Kitchen renovation" [level=1]
       - text: waiting on you
       - paragraph: The conversation (W10) goes here.
@@ -85,6 +86,7 @@
       - button "New Space"
       - status
     - main "Kitchen renovation":
+      - button "Change icon for Kitchen renovation"
       - heading "Kitchen renovation" [level=1]
       - text: waiting on you
       - paragraph: The conversation (W10) goes here.
@@ -104,6 +106,7 @@
       - paragraph: Lost connection to Pip. Your draft is safe.
       - button "Reconnect"
     - main "Kitchen renovation":
+      - button "Change icon for Kitchen renovation"
       - heading "Kitchen renovation" [level=1]
       - text: offline
       - paragraph: The conversation (W10) goes here.

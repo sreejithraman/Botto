@@ -506,15 +506,21 @@
   opacity: 0;
 }
 
-/* A Space's icon until W6-D5 decides how Spaces get theirs: a coloured tile with a letter. */
+/* A Space's icon (W6-D9): a coloured tile with its white drawing or first letter, the same in light and dark. */
 .b-space-icon {
   display: grid;
+  flex: none;
   place-items: center;
-  border-radius: 28%;
+  border-radius: 30%;
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.12);
   color: #fff;
   font-family: var(--font-display);
   font-weight: 750;
   line-height: 1;
+}
+.b-space-mark {
+  display: block;
+  overflow: visible;
 }
 
 /* In the rail, a pin's name beside it, outside the surface's clip. */
@@ -646,6 +652,34 @@
   margin-bottom: calc(-1 * var(--layout-space-header));
   padding-top: var(--space-2);
   pointer-events: none;
+}
+/* The face, with the Space's icon as a badge at its lower right: it opens Change icon. */
+.b-space-header__face {
+  position: relative;
+}
+.b-space-header__badge {
+  position: absolute;
+  right: -10px;
+  bottom: 6px;
+  display: grid;
+  padding: 2px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--color-paper);
+  box-shadow: var(--elevation-1);
+  pointer-events: auto;
+}
+button.b-space-header__badge {
+  cursor: pointer;
+  transition: scale var(--motion-quick) var(--ease-standard);
+}
+button.b-space-header__badge:hover {
+  scale: 1.08;
+}
+@media (prefers-reduced-motion: reduce) {
+  button.b-space-header__badge {
+    transition: none;
+  }
 }
 .b-space-header__pill {
   display: flex;
