@@ -248,6 +248,11 @@ class Session {
    * connection ends; the next connection plans from what T3 says then.
    */
   readonly unshownPins = new Set<{ readonly id: string; readonly key: string }>();
+  /**
+   * Pin keys of Spaces that just left the active list, kept clear of until the archive says whether they went
+   * there, where T3 keeps a pin's key for a restore.
+   */
+  readonly leavingPins = new Map<string, string>();
   /** Heard after each change to the Spaces, by a pin or move waiting to see its keys. */
   readonly spacesHeard = new Set<() => void>();
   /** Settles the pin or move waiting to see its keys when the connection ends. */
@@ -1438,9 +1443,17 @@ export class EngineBottoService implements BottoService {
         if (item.location === "archive") {
           changed = session.archived.delete(id);
         } else {
+          const leaving = session.shells.get(id);
           changed = session.shells.delete(id);
           // An active removal can be a move into the archive, which T3 lists separately.
-          if (session.ready) void this.refreshArchive(session).catch(() => {});
+          if (session.ready) {
+            const key = leaving?.["pinnedAt"] == null ? undefined : text(leaving["pinOrderKey"]);
+            if (key) session.leavingPins.set(id, key);
+            void this.refreshArchive(session).then(
+              () => session.leavingPins.delete(id),
+              () => {},
+            );
+          }
         }
         break;
       }
@@ -2289,7 +2302,7 @@ interface PinStep {
 }
 
 function pinsAside(session: Session, unshown: readonly string[]): PinsAside {
-  return { reservedKeys: [...session.foreignPins.values(), ...unshown] };
+  return { reservedKeys: [...session.foreignPins.values(), ...session.leavingPins.values(), ...unshown] };
 }
 
 function index(session: Session, target: Map<string, JsonObject>, rows: unknown): void {

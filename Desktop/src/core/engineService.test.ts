@@ -61,6 +61,8 @@ class ScriptedEngine {
   echoDelayMs = 0;
   /** Ends the connection just after the next pin's reply, before the client can wait to see it. */
   closeAfterPinReply = false;
+  /** Holds each archive read this long before answering. */
+  archiveDelayMs = 0;
   private sequence = 10;
 
   http(): Http {
@@ -161,6 +163,11 @@ class ScriptedEngine {
         if (this.failNextArchiveRead) {
           this.failNextArchiveRead = false;
           return socket.push({ _tag: "Exit", requestId: id, exit: { _tag: "Failure", cause: [{ _tag: "Die", defect: "archive unavailable" }] } });
+        }
+        if (this.archiveDelayMs > 0) {
+          const threads = this.archivedShells;
+          setTimeout(() => success({ snapshotSequence: 1, threads }), this.archiveDelayMs);
+          return;
         }
         return success({ snapshotSequence: 1, threads: this.archivedShells });
       case "orchestration.getThreadLinkMetadata":
@@ -972,6 +979,27 @@ describe("the engine service", () => {
     engine.echoPins = true;
     const [pin] = (await service.setSpacePinned("notes", true, { before: "taxes" })).slice(-1);
     expect([older, newer]).not.toContain(pin!.orderKey);
+    await service.disconnect();
+  });
+
+  test("keeps a pin's key clear while its Space may be on its way into the archive", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: "g" }),
+      engine.shell("garden", "Garden plan", { pinnedAt, pinOrderKey: "j" }),
+      engine.shell("taxes", "Taxes", { pinnedAt, pinOrderKey: "m" }),
+      engine.shell("notes", "Notes"),
+    ];
+    const { service } = await connected(engine);
+    // Another device archives Garden plan: it leaves the active list before the archive is read again.
+    engine.archiveDelayMs = 200;
+    engine.archivedShells = [engine.shell("garden", "Garden plan", { pinnedAt, pinOrderKey: "j", archivedAt: "2026-11-25T12:00:00Z" })];
+    engine.pushShell({ kind: "thread.removed", threadId: "garden", location: "active" });
+    await waitFor(async () => expect((await service.snapshot()).spaces.find((space) => space.id === "garden")).toBeUndefined());
+    const [pin] = (await service.setSpacePinned("notes", true, { before: "taxes" })).slice(-1);
+    expect(pin!.orderKey).not.toBe("j");
     await service.disconnect();
   });
 

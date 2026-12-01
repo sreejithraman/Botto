@@ -781,6 +781,38 @@ test("ends a drag from Home when its Space is archived elsewhere mid-drag", asyn
   await expect(end).toHaveCount(0);
 });
 
+test("never says a move whose Space another device moved before its reply came, though its other keys show", async ({ app, page }) => {
+  // Lisbon trip has a key; Garden plan is a pin without one, after it.
+  await withFake(app, (fake) => {
+    const shown = fake as unknown as { updateSpace(id: string, fields: { isPinned?: boolean; pinOrder?: string }): void };
+    shown.updateSpace("thread-lisbon", { pinOrder: "rj" });
+    shown.updateSpace("thread-garden", { isPinned: true });
+  });
+  await showSidebar(page);
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Garden plan/u]);
+  await withFake(app, (fake) => {
+    const gate = globalThis as unknown as { releaseMoves?: () => void; held?: Promise<void> };
+    gate.held = new Promise((resolve) => (gate.releaseMoves = resolve));
+    const move = fake.movePinnedSpace.bind(fake);
+    fake.movePinnedSpace = async (spaceId: string, options: { readonly before?: string }) => {
+      const writes = await move(spaceId, options);
+      await gate.held;
+      return writes;
+    };
+  });
+  // To the end: only Garden plan is keyed, before Lisbon trip's own key.
+  await row(page, "Lisbon trip").focus();
+  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await expect(pinned).toHaveText([/Pip/u, /Garden plan/u, /Lisbon trip/u]);
+  // Another device moves Lisbon trip back to the top; Garden plan keeps the key the move wrote.
+  await withFake(app, (fake) => (fake as unknown as { updateSpace(id: string, fields: { pinOrder: string }): void }).updateSpace("thread-lisbon", { pinOrder: "a" }));
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Garden plan/u]);
+  await app.evaluate(() => (globalThis as unknown as { releaseMoves: () => void }).releaseMoves());
+  await page.waitForTimeout(300);
+  await expect(moveStatus(page)).toHaveText("");
+});
+
 test("says moves whose replies come together, every one", async ({ app, page }) => {
   await withFake(app, async (fake) => {
     await fake.setSpacePinned("thread-taxes", true);

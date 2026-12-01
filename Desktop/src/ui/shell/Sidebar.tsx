@@ -189,15 +189,18 @@ export function Sidebar(props: SidebarProps): ReactNode {
     setTip((shown) => (shown && shownPins.current.indexOf(shown.id) !== shown.at ? undefined : shown));
   }, [pinnedKey]);
   // Said once the service has written it; a failure says so in a toast.
-  const track = (space: Space, pin: boolean, written: Promise<PinsWritten | undefined>) => {
+  const track = (space: Space, pin: boolean, before: string | undefined, written: Promise<PinsWritten | undefined>) => {
     saying.current = false;
     setMoved("");
     void written.then((answer) => {
       if (!answer?.writes.length) return;
       const keys = new Map(answer.pinned.map((shown) => [shown.id, shown.pinOrder ?? ""]));
       const shows = answer.writes.every((write) => keys.get(write.id) === (write.orderKey ?? ""));
+      // A move that wrote only other pins' keys shows them even after another device moves the Space itself, so
+      // then the Space must also be where it was asked to go: just before `before`, or last.
       const at = answer.pinned.findIndex((shown) => shown.id === space.id);
-      if (!shows || at < 0) return;
+      const keptOwnKey = !answer.writes.some((write) => write.id === space.id);
+      if (!shows || at < 0 || (keptOwnKey && answer.pinned[at + 1]?.id !== before)) return;
       const place = `place ${at + 1} of ${answer.pinned.length}`;
       const said = pin ? `${rowTitle(space, botName)} pinned at ${place}.` : `${rowTitle(space, botName)} moved to ${place} pinned.`;
       const joins = saying.current;
@@ -206,10 +209,10 @@ export function Sidebar(props: SidebarProps): ReactNode {
     });
   };
   const move = (space: Space, before: string | undefined) => {
-    if (onMovePinned) track(space, false, onMovePinned(space.id, before));
+    if (onMovePinned) track(space, false, before, onMovePinned(space.id, before));
   };
   const pinAt = (space: Space, before: string | undefined) => {
-    if (onPinAt) track(space, true, onPinAt(space.id, before));
+    if (onPinAt) track(space, true, before, onPinAt(space.id, before));
   };
 
   const onListKey = (event: KeyboardEvent<HTMLElement>) => {
@@ -318,7 +321,8 @@ export function Sidebar(props: SidebarProps): ReactNode {
     return "end";
   };
   const onPinsDragOver = (event: DragEvent<HTMLElement>) => {
-    if (!carries(event)) return;
+    // A drag that ended here, its Space changed elsewhere, offers nothing.
+    if (!carries(event) || !carried.current) return;
     const place = landing(event);
     setDropAt(place ?? undefined);
     if (place === null) return;
