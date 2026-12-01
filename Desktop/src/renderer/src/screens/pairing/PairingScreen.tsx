@@ -100,11 +100,13 @@ function PairingScreen(): ReactNode {
   // Pair a Phone… from a menu while this screen shows: a fresh code when there's no working one to
   // scan (a phone just paired, the code expired, or asking failed), as the screen's own buttons give.
   const needsFresh = useRef(false);
+  // What the screen's own Fresh link and Try again pass on, so the tunnel's draft and routes stay.
+  const lastPairing = useRef<PhonePairing>(undefined);
   useEffect(() => {
     const again = () => {
       if (!needsFresh.current) return;
       focusAfter.current = "#pairing-title";
-      make();
+      make(lastPairing.current);
     };
     pairingRequests.add(again);
     return () => void pairingRequests.delete(again);
@@ -134,6 +136,7 @@ function PairingScreen(): ReactNode {
   const left = useSecondsLeft(link?.expiresAt);
   const working = link !== undefined && left !== 0;
   needsFresh.current = stage.kind === "paired" || stage.kind === "failed" || (stage.kind === "ready" && !working);
+  lastPairing.current = stage.kind === "ready" ? stage.pairing : stage.kind === "paired" ? undefined : stage.last;
   const paired = stage.kind === "paired";
   useEffect(() => {
     if (paired) heading.current?.focus();

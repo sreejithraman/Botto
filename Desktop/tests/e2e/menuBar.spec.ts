@@ -70,10 +70,12 @@ test("Pair a Phone… over an expired code brings a fresh one, and leaves a work
   await expect(code).toBeVisible();
   const timer = page.getByRole("timer");
   await expect(timer).toHaveText(/^Expires in [45]:\d\d · works once$/u);
-  // A working code stays: choosing again doesn't replace it.
+  // A working code stays: choosing again doesn't replace it. Settings next, so once the window
+  // shows it, the window has handled the earlier Pair a Phone… too.
   const before = await withFake(app, (fake) => fake.mutationLog().filter((entry) => entry.method === "pairPhone").length);
   await chooseFromMenuBar(app, "pair-phone");
-  await expect(code).toBeVisible();
+  await app.evaluate(({ BrowserWindow }, channel) => BrowserWindow.getAllWindows()[0]!.webContents.send(channel, "settings"), "botto:menu-command");
+  await expect(page).toHaveTitle(/^Settings/u);
   expect(await withFake(app, (fake) => fake.mutationLog().filter((entry) => entry.method === "pairPhone").length)).toBe(before);
 });
 
@@ -93,6 +95,22 @@ test.describe("Pair a Phone… during first run", () => {
     await page.getByRole("button", { name: "Not now" }).click();
     await expect(page).toHaveTitle("Pair a phone – Botto");
     await expect(page.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
+  });
+
+  test("gives way to a newer Settings…", async ({ app, page }) => {
+    await expect(page.getByRole("textbox", { name: "Your bot’s name" })).toBeFocused();
+    await expect.poll(() => menuBarLabels(app)).toContain("Pair a Phone…");
+    await chooseFromMenuBar(app, "pair-phone");
+    await app.evaluate(({ BrowserWindow }, channel) => BrowserWindow.getAllWindows()[0]!.webContents.send(channel, "settings"), "botto:menu-command");
+    // Settings was the newer ask, so the waiting pairing is dropped: first run ends on Home.
+    const name = page.getByRole("textbox", { name: "Your bot’s name" });
+    await expect(name).toBeVisible();
+    await name.focus();
+    await page.keyboard.type("Juno");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Not now" }).click();
+    await expect(home(page)).toBeVisible();
+    await expect(page).not.toHaveTitle("Pair a phone – Botto");
   });
 });
 
