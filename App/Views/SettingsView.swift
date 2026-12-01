@@ -191,6 +191,16 @@ private struct OpenSourceLicensesView: View {
                         .bottoNavigationChrome()
                         .navigationTitle("Pele").navigationBarTitleDisplayMode(.inline)
                     }
+                    Divider()
+                    Text("Space glyphs").font(.title2.weight(.bold))
+                    NavigationLink("Lucide · ISC and MIT licenses") {
+                        ScrollView {
+                            Text(resource("Lucide", fileExtension: "txt", subdirectory: "LICENSES"))
+                                .font(.subheadline).textSelection(.enabled).padding()
+                        }
+                        .bottoNavigationChrome()
+                        .navigationTitle("Lucide").navigationBarTitleDisplayMode(.inline)
+                    }
                 }
                 .frame(maxWidth: 680, alignment: .leading).padding(24).frame(maxWidth: .infinity)
             }

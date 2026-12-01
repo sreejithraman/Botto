@@ -23,6 +23,7 @@ struct T3ChatsDrawer: View {
     @State private var changing: Set<String> = []
     @State private var renaming: T3ChannelSummary?
     @State private var renameText = ""
+    @State private var changingIcon: String?
     @State private var connectionRequested = false
 
     var body: some View {
@@ -55,12 +56,15 @@ struct T3ChatsDrawer: View {
             Button("Rename") { commitRename() }
             Button("Cancel", role: .cancel) { renaming = nil }
         }
+        .sheet(item: Binding(get: { changingIcon.map(IconTarget.init) }, set: { changingIcon = $0?.id })) { target in
+            SpaceIconPicker(store: store, spaceID: target.id)
+        }
         .onChange(of: isExposed) { _, exposed in
-            if !exposed { searching = false }
+            if !exposed { searching = false; changingIcon = nil }
         }
         .onChange(of: store.isConnected) { _, connected in if connected { connectionRequested = false } }
         .onChange(of: store.configuration?.id) { _, _ in
-            query = ""; showsArchived = false; changing = []; renaming = nil; connectionRequested = false
+            query = ""; showsArchived = false; changing = []; renaming = nil; changingIcon = nil; connectionRequested = false
         }
     }
 
@@ -193,7 +197,14 @@ struct T3ChatsDrawer: View {
         let busy = openingChatID == channel.id || changing.contains(channel.id)
         return Button { searching = false; onOpen(channel) } label: {
             HStack(alignment: isMain ? .center : .top, spacing: 10) {
-                if isMain { mainFace }
+                if isMain {
+                    mainFace
+                } else {
+                    // Other Spaces show their icon or first letter, level with the name's first line.
+                    SpaceIconTile(presentation: SpaceIconPresentation(channel), size: 26)
+                        .opacity(channel.isArchived ? 0.55 : 1)
+                        .frame(width: 34, height: 22)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(channel.displayTitle)
@@ -298,6 +309,9 @@ struct T3ChatsDrawer: View {
                 Button(channel.isPinned ? "Unpin" : "Pin", systemImage: channel.isPinned ? "pin.slash" : "pin") { togglePin(channel) }
             }
             Button("Rename", systemImage: "pencil") { beginRename(channel) }
+            if !isMain {
+                Button("Change icon…", systemImage: "square.on.square") { searching = false; changingIcon = channel.id }
+            }
         }
         if !isMain {
             Button(channel.isArchived ? "Unarchive" : "Archive",
@@ -383,4 +397,8 @@ struct T3ChatsDrawer: View {
             if store.configuration?.id == scope { changing.remove(channel.id) }
         }
     }
+}
+
+private struct IconTarget: Identifiable {
+    let id: String
 }
