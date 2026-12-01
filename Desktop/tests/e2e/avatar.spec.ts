@@ -443,13 +443,20 @@ test.describe("bot avatar", () => {
     expect(sticker.strict / (sticker.width * sticker.height), `sticker differs from flat: ${JSON.stringify(sticker)}`).toBeGreaterThan(0.02);
   });
 
-  test("white faces keep an edge on light paper at list-row, message and toolbar sizes, in every texture", async ({ page }) => {
-    for (const texture of textureIds) {
+  /** A shape's row on the sizes page, held until its faces stop changing; only these rows are measured. */
+  async function settledRow(page: Page, name: string): Promise<Locator> {
+    const row = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name, exact: true }) });
+    await settled(row);
+    return row;
+  }
+
+  // One test per texture, each settling only the rows it reads, so each fits its budget on hosted runners.
+  for (const texture of textureIds) {
+    test(`white faces keep an edge on light paper at list-row, message and toolbar sizes in ${texture}`, async ({ page }) => {
       await page.goto(`${gallery}?mode=sizes&texture=${texture}&theme=light`);
       await expect(page.locator(".botto-avatar")).toHaveCount(shapeCount * 4);
-      await settled(page.locator("table"));
       for (const name of ["Ghost", "Egg", "Mug"]) {
-        const cells = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name, exact: true }) }).getByRole("cell");
+        const cells = (await settledRow(page, name)).getByRole("cell");
         // 22, 28 and 30 px: the last cell is the 72 px tile.
         for (const index of [0, 1, 2]) {
           const cell = cells.nth(index);
@@ -461,26 +468,24 @@ test.describe("bot avatar", () => {
           expect(share, `${name} ${texture} cell ${index}`).toBeGreaterThan(0.5);
         }
       }
-    }
-  });
+    });
+  }
 
   for (const { color, names, sizes, textures } of [
     { color: "white", names: ["Ghost", "Egg", "Mug"], sizes: [48, 60], textures: ["fluffy", "glass"] },
     { color: "lemon", names: ["Duck", "Star", "Cloud"], sizes: [22, 30, 48], textures: ["flat", "sticker", "fluffy", "glass"] },
   ]) {
-    test(`${color} rims stand out on light paper at ${sizes.join(", ")} px`, async ({ page }, testInfo) => {
-      test.setTimeout(60_000);
-      const results = [];
-      for (const texture of textures) {
+    for (const texture of textures) {
+      test(`${color} rims stand out on light paper at ${sizes.join(", ")} px in ${texture}`, async ({ page }, testInfo) => {
         const params = new URLSearchParams({ mode: "sizes", theme: "light", sizes: sizes.join(","), texture });
         if (color === "lemon") params.set("color", color);
         await page.goto(`${gallery}?${params}`);
         const hasWebGL2 = await webgl2(page);
         if (texture === "fluffy" || texture === "glass") expect(hasWebGL2, "materials need WebGL2 to be tested").toBe(true);
         await expect(page.locator(".botto-avatar")).toHaveCount(shapeCount * sizes.length);
-        await settled(page.locator("table"));
+        const results = [];
         for (const name of names) {
-          const cells = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name, exact: true }) }).getByRole("cell");
+          const cells = (await settledRow(page, name)).getByRole("cell");
           for (const [index, size] of sizes.entries()) {
             const cell = cells.nth(index);
             const avatar = cell.locator(".botto-avatar");
@@ -489,13 +494,13 @@ test.describe("bot avatar", () => {
             // Glass shading darkens rows on its own, so faces that draw a material need the higher mark.
             const passMark = finish === "fluffy" || finish === "glass" ? 0.85 : 0.5;
             const share = await edgedRows(page, await cell.screenshot());
-            results.push({ texture, name, size, finish, hasWebGL2, share, passMark });
+            results.push({ name, size, finish, hasWebGL2, share, passMark });
             expect.soft(share, `${color} ${name} ${texture} at ${size} px`).toBeGreaterThan(passMark);
           }
         }
-      }
-      await keep(testInfo, `${color}-rim-shares.json`, JSON.stringify(results, null, 2));
-    });
+        await keep(testInfo, `${color}-${texture}-rim-shares.json`, JSON.stringify(results, null, 2));
+      });
+    }
   }
 
   test("keeps the rim one device pixel wide when the window scale changes", async ({ page }) => {
