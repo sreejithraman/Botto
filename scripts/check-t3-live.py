@@ -11,6 +11,18 @@ from tempfile import TemporaryDirectory
 import time
 
 
+def mint_pairing_url(engine, directory, engine_env, port):
+    pair = subprocess.check_output(
+        [engine, "pair", "--base-dir", directory], cwd=directory,
+        env=engine_env, text=True, timeout=12,
+    )
+    pairing_url = next((line.removeprefix("Pairing URL:").strip() for line in pair.splitlines()
+                        if line.startswith("Pairing URL:")), "")
+    if not pairing_url.startswith(f"http://127.0.0.1:{port}/"):
+        raise ValueError("t3 pair did not print a pairing URL for the disposable server")
+    return pairing_url
+
+
 def main():
     parser = argparse.ArgumentParser(description="Run BottoCore's smoke test against an isolated T3 engine.")
     parser.add_argument("--tag", help="upstream release tag (defaults to Botto's pin)")
@@ -68,25 +80,22 @@ def main():
                 if time.monotonic() >= deadline:
                     raise ValueError("t3 serve did not print its startup pairing URL within 30 seconds")
                 time.sleep(0.1)
-            pair = subprocess.check_output(
-                [engine, "pair", "--base-dir", directory], cwd=directory,
-                env=engine_env, text=True, timeout=12,
-            )
-            pairing_url = next((line.removeprefix("Pairing URL:").strip() for line in pair.splitlines()
-                                if line.startswith("Pairing URL:")), "")
-            if not pairing_url.startswith(f"http://127.0.0.1:{port}/"):
-                raise ValueError("t3 pair did not print a pairing URL for the disposable server")
-
+            pairing = {
+                key: mint_pairing_url(engine, directory, engine_env, port)
+                for key in ("BOTTO_TEST_T3_PAIRING_URL", "BOTTO_TEST_T3_PIN_WRITER_PAIRING_URL",
+                            "BOTTO_TEST_T3_PIN_READER_PAIRING_URL")
+            }
             test = subprocess.run(
                 ["swift", "test", "--scratch-path", ".artifacts/CoreTests", "--filter", "T3LiveSmokeTests"],
-                cwd=root, env={**os.environ, "BOTTO_TEST_T3_PAIRING_URL": pairing_url,
+                cwd=root, env={**os.environ, **pairing,
                                "BOTTO_TEST_T3_WORKSPACE_ROOT": str(Path(directory) / "workspace")},
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
             )
             print(test.stdout, end="", flush=True)
             test.check_returncode()
-            if not any(line.startswith("T3 live smoke completed:") for line in test.stdout.splitlines()):
-                raise ValueError("T3LiveSmokeTests did not complete (skipped or not selected)")
+            for marker in ("T3 live smoke completed:", "T3 live pin order read back:"):
+                if not any(line.startswith(marker) for line in test.stdout.splitlines()):
+                    raise ValueError(f"T3LiveSmokeTests did not print {marker!r} (skipped or not selected)")
         finally:
             for sig in signals:
                 signal.signal(sig, signal.SIG_IGN)
