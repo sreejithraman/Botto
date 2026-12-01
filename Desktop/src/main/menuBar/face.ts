@@ -2,7 +2,7 @@ import { nativeImage, type NativeImage } from "electron";
 import { avatarFrame } from "open-bot-avatar";
 
 import type { BotLook } from "../../contract/model.ts";
-import { resolveLook } from "../../core/look.ts";
+import { resolveLook } from "../../ui/avatar/catalog.ts";
 import { paintFace } from "./paint.ts";
 
 /** The menu bar item's two faces, as template images macOS tints to suit the menu bar. */
@@ -18,7 +18,8 @@ const points = 18;
  * The bot's own face in one colour, so macOS can tint it for a light or dark
  * menu bar. Like every face under 44 px it draws flat (W37), with no texture
  * or colour. Awake, its eyes are cut out; resting, they're closed and the
- * face is dimmed.
+ * face is dimmed. A look resolves as the window resolves it, so a custom
+ * definition that doesn't validate draws the signature face in both.
  */
 export function drawMenuBarFaces(look: BotLook | undefined): MenuBarFaces {
   const frame = avatarFrame(resolveLook(look).definition, { depth: 0, state: "idle", mood: "neutral", time: 0 });

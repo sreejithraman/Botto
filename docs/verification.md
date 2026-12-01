@@ -128,7 +128,7 @@ purpose, and **untested**. A fake pass covers the screen, not the engine path.
 | `desktop.settings.a3` ⌘, | passed (engine) | |
 | `desktop.quit.a1` quit saves prose | passed (engine) | |
 | `desktop.quit.a2` refused when unsaved | passed (engine) | Keep Botto open, Quit without saving, Copy, and Try again |
-| `desktop.quit.a3` stopping the engine saves first | passed (engine: Restart saves first; fake: Restart refused while it can't save, and leaving the bot's page keeps a failed save) | W41. Settings' Restart saves waiting text, or asks with W12's question (Don't restart, Copy, Try again, Restart anyway). Putting Botto to sleep waits on W16-D1. |
+| `desktop.quit.a3` stopping the engine saves first | passed (engine: Restart saves first; fake: Restart refused while it can't save, and leaving the bot's page keeps a failed save) | W41. Settings' Restart saves waiting text, or asks with W12's question (Don't restart, Copy, Try again, Restart anyway). Botto Desktop has no Sleep (W16-D1), so Restart is the only way to stop the engine short of Quit. |
 
 ### Desktop screens
 

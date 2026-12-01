@@ -52,6 +52,30 @@ test("Pair a Phone… opens pairing, and offers another phone once one is paired
   await expect(page.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
   expect(await withFake(app, (fake) => fake.phoneScans())).toBe(true);
   await expect.poll(() => menuBarLabels(app)).toContain("Pair Another Phone…");
+  // The window still says the last phone paired; Pair Another Phone… brings a fresh code there.
+  await expect(page.getByRole("heading", { level: 1, name: "Pip is on your phone now" })).toBeVisible();
+  await chooseFromMenuBar(app, "pair-phone");
+  await expect(page.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
+  expect(await withFake(app, (fake) => fake.phoneScans())).toBe(true);
+});
+
+test.describe("Pair a Phone… during first run", () => {
+  test.use({ fakeSeed: "fresh" });
+
+  test("waits for first run to end, then opens pairing", async ({ app, page }) => {
+    const name = page.getByRole("textbox", { name: "Your bot’s name" });
+    await expect(name).toBeFocused();
+    await expect.poll(() => menuBarLabels(app)).toContain("Pair a Phone…");
+    await chooseFromMenuBar(app, "pair-phone");
+    // Nothing acts for a bot that isn't set up: first run stays.
+    await expect(name).toBeVisible();
+    await page.keyboard.type("Juno");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { level: 1, name: "Juno needs a brain" })).toBeVisible();
+    await page.getByRole("button", { name: "Not now" }).click();
+    await expect(page).toHaveTitle("Pair a phone – Botto");
+    await expect(page.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
+  });
 });
 
 test.describe("Quit Botto", () => {
@@ -74,8 +98,14 @@ test.describe("Quit Botto", () => {
     await page.keyboard.type("- Planning a trip to Porto in May.");
     // Quit before the pause ends: the edit saves on the way out, and nothing is asked.
     const closed = app.waitForEvent("close");
-    // The app may be gone before the call returns.
-    void chooseFromMenuBar(app, "quit").catch(() => undefined);
+    // The text hasn't saved by itself yet, so only Quit can save it. The app may be gone before the call returns.
+    void app
+      .evaluate((_electron, text) => {
+        const fake = (globalThis as unknown as { bottoFake: { brain: { memoryMarkdown: string } } }).bottoFake;
+        if (fake.brain.memoryMarkdown === text) throw new Error("The edit saved before Quit; this test proves nothing.");
+        (globalThis as { bottoMenuBar?: MenuBarItem }).bottoMenuBar!.menu().getMenuItemById("quit")!.click();
+      }, "- Planning a trip to Porto in May.")
+      .catch(() => undefined);
     await closed;
     const { readFileSync } = await import("node:fs");
     expect(readFileSync(record, "utf8")).toBe("- Planning a trip to Porto in May.");

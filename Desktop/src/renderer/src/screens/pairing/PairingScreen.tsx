@@ -37,6 +37,18 @@ type Stage =
     }
   | { readonly kind: "paired" };
 
+const pairingRequests = new Set<() => void>();
+
+/**
+ * A menu's Pair a Phone…: true when this screen is showing and took it,
+ * making a fresh code if a phone has just paired. False when the window
+ * should open the screen instead.
+ */
+export function requestPairing(): boolean {
+  pairingRequests.forEach((request) => request());
+  return pairingRequests.size > 0;
+}
+
 /** "Mac" on a Mac; "computer" elsewhere. */
 const computer = () => (window.botto.os === "darwin" ? "Mac" : "computer");
 
@@ -83,6 +95,19 @@ function PairingScreen(): ReactNode {
     return () => {
       attempt.current += 1;
     };
+  }, [make]);
+
+  // Pair a Phone… from a menu while a phone has just paired here: a fresh code, as Pair another phone gives.
+  const pairedNow = useRef(false);
+  pairedNow.current = stage.kind === "paired";
+  useEffect(() => {
+    const again = () => {
+      if (!pairedNow.current) return;
+      focusAfter.current = "#pairing-title";
+      make();
+    };
+    pairingRequests.add(again);
+    return () => void pairingRequests.delete(again);
   }, [make]);
 
   // A phone used a code from this screen.
