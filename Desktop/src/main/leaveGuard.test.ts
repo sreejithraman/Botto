@@ -61,6 +61,7 @@ function world() {
 }
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const entryURL = "botto-app://app/index.html";
 
 describe("guardLeaving", () => {
   it("holds Quit until every Botto window agrees, then quits once", async () => {
@@ -123,7 +124,7 @@ describe("guardLeaving", () => {
     const { app, ipcMain, makeWindow } = world();
     const window = makeWindow("");
     // Electron can already report the app URL before dispatching did-navigate.
-    window.webContents.url = "botto-app://app/index.html";
+    window.webContents.url = entryURL;
     app.quit();
     expect(window.webContents.asked).toEqual([{ id: 1, reason: "quit" }]);
     expect(app.quits).toBe(0);
@@ -139,7 +140,7 @@ describe("guardLeaving", () => {
     try {
       const { app, ipcMain, makeWindow } = world();
       const window = makeWindow("");
-      window.webContents.url = "botto-app://app/index.html";
+      window.webContents.url = entryURL;
       app.quit();
       expect(window.webContents.asked).toEqual([{ id: 1, reason: "quit" }]);
       window.webContents.emit("did-navigate", {}, window.webContents.url);
@@ -153,29 +154,70 @@ describe("guardLeaving", () => {
     }
   });
 
-  it("keeps the app open when the starting page refuses or a real navigation replaces it", async () => {
+  it("keeps the app open when the first document refuses before the startup deadline", async () => {
     vi.useFakeTimers();
     try {
       const { app, ipcMain, makeWindow } = world();
       const window = makeWindow("");
-      window.webContents.url = "botto-app://app/index.html";
+      window.webContents.url = entryURL;
       app.quit();
       window.webContents.emit("did-navigate", {}, window.webContents.url);
       ipcMain.emit(ipcChannels.leaveReady, { sender: window.webContents });
       window.answer(false);
       await vi.advanceTimersByTimeAsync(2_000);
       expect(app.quits).toBe(0);
-
-      // The page has committed. A reload to the same URL is now a replacement.
-      app.quit();
-      expect(window.webContents.asked).toHaveLength(2);
-      window.webContents.emit("did-navigate", {}, window.webContents.url);
-      window.answer(true);
-      await vi.advanceTimersByTimeAsync(2_000);
-      expect(app.quits).toBe(0);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("lets an established document keep Quit waiting beyond the startup deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const { app, makeWindow } = world();
+      const window = makeWindow();
+      app.quit();
+      expect(window.webContents.asked).toEqual([{ id: 1, reason: "quit" }]);
+      await vi.advanceTimersByTimeAsync(2_001);
+      expect(app.quits).toBe(0);
+      window.answer(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(app.quits).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["a different first document", ["botto-app://app/other.html"]],
+    ["a second commit to the same URL", [entryURL, entryURL]],
+  ] as const)("cancels the pending startup Quit on %s", async (_scenario, urls) => {
+    const { app, ipcMain, makeWindow } = world();
+    const window = makeWindow("");
+    window.webContents.url = entryURL;
+    app.quit();
+    expect(window.webContents.asked).toEqual([{ id: 1, reason: "quit" }]);
+    for (const url of urls) {
+      window.webContents.url = url;
+      window.webContents.emit("did-navigate", {}, url);
+      ipcMain.emit(ipcChannels.leaveReady, { sender: window.webContents });
+    }
+    window.answer(true);
+    await settle();
+    expect(app.quits).toBe(0);
+  });
+
+  it("keeps the first commit's cancellation for a window close", async () => {
+    const { ipcMain, makeWindow } = world();
+    const window = makeWindow("");
+    window.webContents.url = entryURL;
+    window.close();
+    expect(window.webContents.asked).toEqual([{ id: 1, reason: "close" }]);
+    window.webContents.emit("did-navigate", {}, window.webContents.url);
+    ipcMain.emit(ipcChannels.leaveReady, { sender: window.webContents });
+    window.answer(true);
+    await settle();
+    expect(window.closes).toBe(0);
   });
 
   it("stays open when the page is replaced mid-question, then asks the new page", async () => {
