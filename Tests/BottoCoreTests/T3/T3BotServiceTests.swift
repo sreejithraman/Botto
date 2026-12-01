@@ -404,6 +404,29 @@ import Testing
         #expect(freshService.currentT3Channels.first { $0.id == id }?.icon == expected)
     }
 
+    @Test func anIconSaveDoesNotInvalidateOtherDirectories() async throws {
+        let host = T3ServiceHost(existing: true, archivedChannel: true)
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        let icon = SpaceIcon(svg: #"<svg><path d="M4 4H20V20H4Z"/></svg>"#, color: "#386947", origin: .chosen)
+        var notifications: [String] = []
+        service.onEvent = { event in
+            switch event {
+            case .spaceIconChanged: notifications.append("icon")
+            case .botsChanged: notifications.append("bots")
+            case .activityBatch: notifications.append("activity")
+            case .conversationDirectoryChanged: notifications.append("conversations")
+            default: break
+            }
+        }
+
+        try await service.setChannelIcon(threadID: "archived-channel", icon: icon)
+
+        #expect(notifications == ["icon"])
+        #expect(service.currentT3Channels.first { $0.id == "archived-channel" }?.icon == icon.sanitized())
+    }
+
     @Test func modelChangeMergesWithProfileEditsAndClearsSavedEffectiveChoice() async throws {
         let host = T3ServiceHost(existing: true)
         var saved = try existingConfiguration()

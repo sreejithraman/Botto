@@ -5,7 +5,6 @@ const root = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="
 const number = String.raw`-?(?:\d+\.?\d*|\.\d+)`;
 const coordinate = new RegExp(`^${number}$`);
 const coordinates = new RegExp(number, "g");
-const points = new RegExp(`^(?:${number}[ ,]+${number}[ ,]*)+$`);
 const path = /^[MmLlHhVvCcSsQqTtAaZz0-9., \t\r\n-]+$/;
 const geometry = new Map<string, readonly string[]>([
   ["path", ["d"]], ["circle", ["cx", "cy", "r"]],
@@ -73,7 +72,12 @@ function validAttribute(allowed: readonly string[], key: string, value: string):
   if (key === "fill") return value === "none" || value === "currentColor";
   if (key === "stroke") return value === "none";
   if (!allowed.includes(key)) return false;
-  const pattern = key === "d" ? path : key === "points" ? points : coordinate;
+  if (key === "points") {
+    const tokens = value.split(/[ ,]+/);
+    return tokens.length >= 4 && tokens.length % 2 === 0
+      && tokens.every((token) => coordinate.exec(token)?.[0] === token && Math.abs(Number(token)) <= 1024);
+  }
+  const pattern = key === "d" ? path : coordinate;
   // Bound native path calculations even if an otherwise valid decimal is enormous.
   return pattern.test(value) && (value.match(coordinates) ?? []).every((token) => Math.abs(Number(token)) <= 1024);
 }
