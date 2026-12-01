@@ -1051,6 +1051,62 @@ describe("the engine service", () => {
     await service.disconnect();
   });
 
+  test("lets go of another project's pin key once the archive shows it was deleted", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("notes", "Notes"),
+      engine.shell("gone", "Gone", { pinnedAt, pinOrderKey: "n", projectId: "another-project" }),
+      engine.shell("kept", "Kept", { pinnedAt, pinOrderKey: "q", projectId: "another-project" }),
+    ];
+    const { service } = await connected(engine);
+    // Deleted, which T3 says as it says an archive: the archive read then doesn't list it.
+    engine.pushShell({ kind: "thread.removed", threadId: "gone", location: "active" });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const [pin] = (await service.setSpacePinned("notes", true)).slice(-1);
+    expect(pin!.orderKey).toBe("n");
+    await service.disconnect();
+  });
+
+  test("keeps another project's restored pin key clear when an archive read from before answers late", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: "g" }),
+      engine.shell("taxes", "Taxes", { pinnedAt, pinOrderKey: "m" }),
+      engine.shell("notes", "Notes"),
+      engine.shell("elsewhere", "Elsewhere", { pinnedAt, pinOrderKey: "h", projectId: "another-project" }),
+    ];
+    const { service } = await connected(engine);
+    // Archived at "h"; the archive read is slow. Meanwhile it's restored and moved to "j".
+    engine.archiveDelays = [200];
+    engine.archivedShells = [engine.shell("elsewhere", "Elsewhere", { pinnedAt, pinOrderKey: "h", projectId: "another-project", archivedAt: "2026-11-25T12:00:00Z" })];
+    engine.pushShell({ kind: "thread.removed", threadId: "elsewhere", location: "active" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    engine.pushShell({ kind: "thread.updated", thread: engine.shell("elsewhere", "Elsewhere", { pinnedAt, pinOrderKey: "j", projectId: "another-project" }) });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const [pin] = (await service.setSpacePinned("notes", true, { before: "taxes" })).slice(-1);
+    expect(pin!.orderKey).not.toBe("j");
+    await service.disconnect();
+  });
+
+  test("sees a pin's key on a Space archived just after T3 took the pin", async () => {
+    const engine = new ScriptedEngine();
+    engine.shells = [engine.shell("main", "Pip"), engine.shell("notes", "Notes")];
+    const { service } = await connected(engine, undefined, undefined, { pinConfirmTimeoutMs: 1_000 });
+    engine.echoPins = false;
+    const pin = service.setSpacePinned("notes", true);
+    await waitFor(async () => expect(engine.commands.some((command) => command["type"] === "thread.pin")).toBe(true));
+    const key = String(engine.commands.find((command) => command["type"] === "thread.pin")?.["orderKey"]);
+    // Another device archives it before the stream shows the pin: only the archive lists the key.
+    engine.archivedShells = [engine.shell("notes", "Notes", { pinnedAt: "2026-11-24T12:00:00Z", pinOrderKey: key, archivedAt: "2026-11-25T12:00:00Z" })];
+    engine.pushShell({ kind: "thread.removed", threadId: "notes", location: "active" });
+    expect(await pin).toEqual([{ id: "notes", orderKey: key }]);
+    await service.disconnect();
+  });
+
   test("pins again a Space just unpinned, once the unpin shows", async () => {
     const engine = new ScriptedEngine();
     const pinnedAt = "2026-11-24T12:00:00Z";

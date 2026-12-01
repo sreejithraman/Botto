@@ -238,6 +238,11 @@ class Session {
   readonly archived = new Map<string, JsonObject>();
   /** Other projects' pin keys, by thread: T3 sorts every project's pins in one key space. */
   readonly foreignPins = new Map<string, string>();
+  /**
+   * Other projects' archived pin keys, as the last archive read listed them, since T3 keeps a pin's key for a
+   * restore. Apart from `foreignPins`, so a read answering late never undoes what the stream said since.
+   */
+  readonly foreignArchived = new Map<string, string>();
   /** Pins and moves take turns, each planned from the pins the last one left (W19's pin-order turn). */
   pinTurn: Promise<unknown> = Promise.resolve();
   /** Moves past each pin or move that may have gone through unseen: the ones queued behind it are refused. */
@@ -1401,7 +1406,7 @@ export class EngineBottoService implements BottoService {
           session.foreignPins.clear();
           for (const row of objects(snapshot?.threads)) noteForeignPin(session, row);
           if (session.archiveSequence === undefined) index(session, session.archived, snapshot?.archivedThreads);
-          for (const row of objects(snapshot?.archivedThreads)) noteForeignPin(session, row);
+          noteForeignArchived(session, snapshot?.archivedThreads);
           changed = true;
         }
         if (project) {
@@ -1442,15 +1447,19 @@ export class EngineBottoService implements BottoService {
         if (!id) return;
         if (item.location === "archive") {
           session.foreignPins.delete(id);
+          session.foreignArchived.delete(id);
           changed = session.archived.delete(id);
         } else {
           // An active removal can be a move into the archive, which T3 lists separately, keeping a pin's key for a
-          // restore. Another project's key stays held as it was; this project's is held until the archive read
-          // started now answers, unless a later removal has taken its place.
+          // restore, or a deletion: T3 says the same for both. A pin's key, this project's or another's, is held
+          // until the archive read started now answers, unless a later removal has taken its place; the archive
+          // then holds it, if it went there.
           const leaving = session.shells.get(id);
           changed = session.shells.delete(id);
           if (session.ready) {
-            const key = leaving?.["pinnedAt"] == null ? undefined : text(leaving["pinOrderKey"]);
+            const own = leaving?.["pinnedAt"] == null ? undefined : text(leaving["pinOrderKey"]);
+            const key = own ?? session.foreignPins.get(id);
+            session.foreignPins.delete(id);
             const held = key === undefined ? undefined : { key };
             if (held) session.leavingPins.set(id, held);
             void this.refreshArchive(session).then(
@@ -1504,7 +1513,9 @@ export class EngineBottoService implements BottoService {
     if (sequence < (session.archiveSequence ?? 0)) return;
     session.archiveSequence = sequence;
     index(session, session.archived, snapshot["threads"]);
-    for (const row of objects(snapshot["threads"])) noteForeignPin(session, row);
+    noteForeignArchived(session, snapshot["threads"]);
+    // A pin waiting to see its key may see it here: on a Space archived just after T3 took the pin.
+    for (const heard of session.spacesHeard) heard();
     this.retireUnlistedSpace(session);
     if (session.ready) this.sync();
   }
@@ -2308,8 +2319,19 @@ interface PinStep {
   readonly kind: "pin" | "reorder" | "unpin";
 }
 
+/** Other projects' archived pin keys, from an archive listing. */
+function noteForeignArchived(session: Session, rows: unknown): void {
+  session.foreignArchived.clear();
+  for (const row of objects(rows)) {
+    const id = text(row["id"]);
+    const key = text(row["pinOrderKey"]);
+    if (id && row["projectId"] !== session.projectID && row["pinnedAt"] != null && key) session.foreignArchived.set(id, key);
+  }
+}
+
 function pinsAside(session: Session, unshown: readonly string[]): PinsAside {
-  return { reservedKeys: [...session.foreignPins.values(), ...[...session.leavingPins.values()].map(({ key }) => key), ...unshown] };
+  const leaving = [...session.leavingPins.values()].map(({ key }) => key);
+  return { reservedKeys: [...session.foreignPins.values(), ...session.foreignArchived.values(), ...leaving, ...unshown] };
 }
 
 function index(session: Session, target: Map<string, JsonObject>, rows: unknown): void {
