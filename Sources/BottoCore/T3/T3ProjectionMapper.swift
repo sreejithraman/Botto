@@ -34,7 +34,8 @@ enum T3ProjectionMapper {
                                     isUnread: latestMessageAt.map { $0 > visitedAt } ?? false,
                                     status: status(shell), preview: previewText, updatedAt: updatedAt,
                                     providerInstanceID: model["instanceId"].nonempty ?? model["provider"].nonempty,
-                                    model: model["model"].nonempty, hasMessages: latestMessageAt != nil, icon: icons[id])
+                                    model: model["model"].nonempty, hasMessages: latestMessageAt != nil, icon: icons[id],
+                                    pinOrder: shell["pinOrderKey"].nonempty, createdAt: date(shell["createdAt"]))
         }.sorted(by: listOrder)
         let entries = try channels.map { channel -> SessionSummary in
             SessionSummary(identity: try identity(profile: profile, threadID: channel.id), title: channel.displayTitle,
@@ -47,11 +48,12 @@ enum T3ProjectionMapper {
         return (ConversationDirectory(summaries: entries, activity: activity), channels)
     }
 
-    /// Live spaces first: the main space, then pinned ones, then the most recently active.
+    /// Live spaces first: the main space, then pinned ones in T3 order, then the most recently active.
     static func listOrder(_ lhs: T3ChannelSummary, _ rhs: T3ChannelSummary) -> Bool {
         if lhs.isArchived != rhs.isArchived { return !lhs.isArchived }
         if lhs.isMain != rhs.isMain { return lhs.isMain }
         if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
+        if lhs.isPinned { return T3PinOrder.comparePinned(lhs, rhs) == .orderedAscending }
         if lhs.updatedAt != rhs.updatedAt { return (lhs.updatedAt ?? .distantPast) > (rhs.updatedAt ?? .distantPast) }
         return lhs.id < rhs.id
     }

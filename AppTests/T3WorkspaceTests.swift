@@ -2097,6 +2097,7 @@ private final class PairingTokenRequests: @unchecked Sendable {
         }
     }
     func setChannelPinned(threadID: String, pinned: Bool) async throws { throw T3ServiceError.unsupported }
+    func movePinnedChannel(threadID: String, before: String?) async throws { throw T3ServiceError.unsupported }
     func archiveChannel(threadID: String, archived: Bool) async throws { throw T3ServiceError.unsupported }
     func send(text: String, attachments: [ChatAttachment], delivery: MessageDelivery, access: ConversationAccess,
               operationID: UUID) async throws -> MutationReceipt {

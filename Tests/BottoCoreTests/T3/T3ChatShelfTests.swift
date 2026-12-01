@@ -11,9 +11,11 @@ import Testing
     }
 
     private func space(_ id: String, hoursAgo: Double?, main: Bool = false, pinned: Bool = false, archived: Bool = false,
-                       unread: Bool = false, status: BotStatus = .idle, preview: String = "") -> T3ChannelSummary {
+                       unread: Bool = false, status: BotStatus = .idle, preview: String = "",
+                       pinOrder: String? = nil, createdHoursAgo: Double? = nil) -> T3ChannelSummary {
         T3ChannelSummary(id: id, title: id, isMain: main, isPinned: pinned, isArchived: archived, isUnread: unread,
-                         status: status, preview: preview, updatedAt: hoursAgo.map { now.addingTimeInterval(-$0 * 3600) })
+                         status: status, preview: preview, updatedAt: hoursAgo.map { now.addingTimeInterval(-$0 * 3600) },
+                         pinOrder: pinOrder, createdAt: createdHoursAgo.map { now.addingTimeInterval(-$0 * 3600) })
     }
 
     @Test func keepsTheMainSpaceOnTopAndNeverBucketsByTime() {
@@ -32,6 +34,17 @@ import Testing
         #expect(pinnedMain.main?.id == "home" && pinnedMain.others.isEmpty)
         let withoutMain = T3ChatShelf.spaces([space("only", hoursAgo: 1)])
         #expect(withoutMain.main == nil && withoutMain.live.map(\.id) == ["only"])
+    }
+
+    @Test func keyedPinsComeFirstAndKeylessPinsUseCreationTime() {
+        let channels = [space("old", hoursAgo: 1, pinned: true, createdHoursAgo: 10),
+                        space("b", hoursAgo: 2, pinned: true, pinOrder: "m"),
+                        space("a", hoursAgo: 3, pinned: true, pinOrder: "g"),
+                        space("new", hoursAgo: 4, pinned: true, createdHoursAgo: 5),
+                        space("main", hoursAgo: 5, main: true, pinned: true, pinOrder: "t")]
+        let shelf = T3ChatShelf.spaces(channels)
+        #expect(shelf.main?.id == "main")
+        #expect(shelf.pinned.map(\.id) == ["a", "b", "new", "old"])
     }
 
     @Test func launchOpensAnActiveSpaceElseTheMainSpace() {

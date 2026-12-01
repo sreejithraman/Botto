@@ -1,0 +1,157 @@
+import Foundation
+import Testing
+@testable import BottoCore
+
+@Suite struct T3PinOrderTests {
+    private struct Fixture: Decodable {
+        struct Space: Decodable {
+            let id: String
+            let isMain: Bool?
+            let isPinned: Bool?
+            let isArchived: Bool?
+            let pinOrder: String?
+            let createdAt: Date?
+
+            var channel: T3ChannelSummary {
+                T3ChannelSummary(id: id, title: id, isMain: isMain ?? false, isPinned: isPinned ?? true,
+                                 isArchived: isArchived ?? false, isUnread: false, status: .idle,
+                                 preview: "", updatedAt: nil, pinOrder: pinOrder, createdAt: createdAt)
+            }
+        }
+
+        struct Assignment: Decodable {
+            let id: String
+            let orderKey: String
+
+            var assignment: T3PinOrder.Assignment { .init(id: id, orderKey: orderKey) }
+        }
+
+        struct Between: Decodable {
+            let before: String?
+            let after: String?
+            let key: String?
+        }
+
+        struct Inserts: Decodable {
+            let count: Int
+            let gapBefore: String
+            let gapAfter: String
+        }
+
+        struct Spread: Decodable {
+            let count: Int
+            let width: Int
+            let keys: [String]?
+        }
+
+        struct Reorder: Decodable {
+            let orderedIds: [String]
+            let keysById: [String: String?]
+            let movedId: String
+            let assignments: [Assignment]
+        }
+
+        struct Moves: Decodable {
+            struct Move: Decodable {
+                let moving: String
+                let before: String?
+                let assignments: [Assignment]?
+                let error: String?
+            }
+
+            let spaces: [Space]
+            let cases: [Move]
+        }
+
+        struct NewPin: Decodable {
+            let spaces: [Space]
+            let pinning: String
+            let key: String?
+        }
+
+        struct Sort: Decodable {
+            let spaces: [Space]
+            let ids: [String]
+        }
+
+        let between: [Between]
+        let inserts: Inserts
+        let spread: [Spread]
+        let reorders: [Reorder]
+        let moves: Moves
+        let newPins: [NewPin]
+        let sort: Sort
+    }
+
+    private func fixture() throws -> Fixture {
+        let url = try #require(Bundle.module.url(forResource: "pin-order", withExtension: "json", subdirectory: "Fixtures/T3"))
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(Fixture.self, from: Data(contentsOf: url))
+    }
+
+    @Test func midpointMatchesDesktop() throws {
+        for entry in try fixture().between {
+            #expect(T3PinOrder.keyBetween(entry.before, entry.after) == entry.key)
+        }
+    }
+
+    @Test func repeatedInsertsKeepKeysInOrder() throws {
+        let inserts = try fixture().inserts
+        var first = try #require(T3PinOrder.keyBetween(nil, nil))
+        var last = first
+        var upper = inserts.gapAfter
+        for _ in 0..<inserts.count {
+            let front = try #require(T3PinOrder.keyBetween(nil, first))
+            let end = try #require(T3PinOrder.keyBetween(last, nil))
+            let gap = try #require(T3PinOrder.keyBetween(inserts.gapBefore, upper))
+            #expect(front < first && last < end && inserts.gapBefore < gap && gap < upper)
+            (first, last, upper) = (front, end, gap)
+        }
+    }
+
+    @Test func spreadProducesDistinctUsableKeysInOrder() throws {
+        for entry in try fixture().spread {
+            let keys = T3PinOrder.spreadKeys(entry.count)
+            #expect(keys == keys.sorted())
+            #expect(Set(keys).count == entry.count)
+            #expect(keys.allSatisfy { $0.count == entry.width && T3PinOrder.keyBetween($0, nil) != nil })
+            if let expected = entry.keys { #expect(keys == expected) }
+        }
+    }
+
+    @Test func reorderPlansMatchDesktop() throws {
+        for entry in try fixture().reorders {
+            let plan = T3PinOrder.planReorder(orderedIDs: entry.orderedIds, keysByID: entry.keysById.compactMapValues { $0 },
+                                              movedID: entry.movedId)
+            #expect(plan == entry.assignments.map(\.assignment))
+        }
+    }
+
+    @Test func movePlansMatchDesktop() throws {
+        let moves = try fixture().moves
+        let spaces = moves.spaces.map(\.channel)
+        for entry in moves.cases {
+            if let expected = entry.error {
+                let error = #expect(throws: T3PinOrder.MoveError.self) {
+                    try T3PinOrder.planMove(spaces, moving: entry.moving, before: entry.before)
+                }
+                #expect(error?.errorDescription == expected)
+            } else {
+                let assignments = try #require(entry.assignments)
+                #expect(try T3PinOrder.planMove(spaces, moving: entry.moving, before: entry.before) == assignments.map(\.assignment))
+            }
+        }
+    }
+
+    @Test func newPinsGetTheSameKeysAsDesktop() throws {
+        for entry in try fixture().newPins {
+            #expect(T3PinOrder.keyForNewPin(entry.spaces.map(\.channel), pinning: entry.pinning) == entry.key)
+        }
+    }
+
+    @Test func sortMatchesDesktop() throws {
+        let entry = try fixture().sort
+        #expect(T3PinOrder.sortPinned(entry.spaces.map(\.channel)).map(\.id) == entry.ids)
+    }
+}

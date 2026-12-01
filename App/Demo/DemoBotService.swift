@@ -13,6 +13,7 @@ import BottoCore
     private var memory = "This workspace contains sample projects."
     private var manifest = T3BotManifest(displayName: "Milo", mainThreadID: "milo")
     private var pinned: Set<String> = []
+    private var pinOrders: [String: String] = [:]
     private var archived: Set<String> = []
     private var icons: [String: SpaceIcon] = [:]
     private var visited: [String: Date] = [:]
@@ -128,7 +129,7 @@ import BottoCore
                 isPinned: pinned.contains(id), isArchived: archived.contains(id),
                 isUnread: updatedAt.map { $0 > (visited[id] ?? .distantPast) } ?? false,
                 status: status(chat), preview: chat.messages.last?.text ?? "", updatedAt: updatedAt,
-                hasMessages: !chat.messages.isEmpty, icon: icons[id])
+                hasMessages: !chat.messages.isEmpty, icon: icons[id], pinOrder: pinOrders[id])
         }
     }
 
@@ -170,7 +171,20 @@ import BottoCore
 
     func setChannelPinned(threadID: String, pinned: Bool) async throws {
         _ = try spaceKey(threadID)
-        if pinned { self.pinned.insert(threadID) } else { self.pinned.remove(threadID) }
+        if pinned {
+            pinOrders[threadID] = T3PinOrder.keyForNewPin(currentT3Channels, pinning: threadID)
+            self.pinned.insert(threadID)
+        } else {
+            self.pinned.remove(threadID)
+            pinOrders.removeValue(forKey: threadID)
+        }
+    }
+
+    func movePinnedChannel(threadID: String, before: String?) async throws {
+        try requireProfile(ExactID(bot.id))
+        for assignment in try T3PinOrder.planMove(currentT3Channels, moving: threadID, before: before) {
+            pinOrders[assignment.id] = assignment.orderKey
+        }
     }
 
     func setChannelIcon(threadID: String, icon: SpaceIcon) async throws {
@@ -764,6 +778,7 @@ import BottoCore
     private func seedRichDemo(now: Date) {
         registerSpace("canvas", title: "Project update")
         pinned.insert("canvas")
+        pinOrders["canvas"] = T3PinOrder.keyBetween(nil, nil)
         let pdf = Self.samplePDF()
         let notes = Data("Canvas demo\n\nDraft, review, then publish. All sample files stay on this device.\n".utf8)
         let html = Data(Self.sampleHTML.utf8)

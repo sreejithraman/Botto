@@ -1093,6 +1093,47 @@ import Testing
         }
     }
 
+    @Test(arguments: ["m", "zz-bad"])
+    func pinningSendsTheEndKeyUnlessTheLastKeyIsCorrupt(lastKey: String) async throws {
+        let host = T3ServiceHost(existing: true)
+        await host.addSpace("pinned", pinned: true, orderKey: lastKey)
+        await host.addSpace("archived", pinned: true, orderKey: "z", archived: true)
+        await host.addSpace("new")
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+
+        try await service.setChannelPinned(threadID: "new", pinned: true)
+        try await service.setChannelPinned(threadID: "new", pinned: false)
+
+        let commands = await host.pinCommands
+        #expect(commands.map { $0["type"].text } == ["thread.pin", "thread.unpin"])
+        #expect(commands.map { $0["threadId"].text } == ["new", "new"])
+        #expect(commands.first?.fields?["orderKey"] == (lastKey == "m" ? .string("t") : nil))
+        #expect(commands.last?.fields?["orderKey"] == nil)
+    }
+
+    @Test func movingAPinSendsThePlannedReorderCommands() async throws {
+        let host = T3ServiceHost(existing: true)
+        await host.addSpace("first", pinned: true, orderKey: "gn")
+        await host.addSpace("moved", pinned: true, orderKey: "f")
+        await host.addSpace("keyless", pinned: true)
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        #expect(T3ChatShelf.spaces(service.currentT3Channels).pinned.map(\.id) == ["moved", "first", "keyless"])
+
+        await #expect(throws: T3PinOrder.MoveError.invalidDestination) {
+            try await service.movePinnedChannel(threadID: "moved", before: "existing-general")
+        }
+        try await service.movePinnedChannel(threadID: "moved", before: "keyless")
+
+        let commands = await host.pinCommands
+        #expect(commands.map { $0["type"].text } == ["thread.pin.reorder", "thread.pin.reorder"])
+        #expect(commands.map { $0["threadId"].text } == ["moved", "keyless"])
+        #expect(commands.map { $0["orderKey"].text } == ["nb", "tn"])
+    }
+
     @Test func spacesComeAndGoWithoutRewritingThePrompt() async throws {
         let host = T3ServiceHost()
         let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
@@ -1818,6 +1859,7 @@ private actor T3ServiceHost: T3WebSocketTransport {
     private var withholdFirstVisitReply: Bool
     private var withheldVisitID: String?
     private(set) var modelCommands: [JSONValue] = []
+    private(set) var pinCommands: [JSONValue] = []
     private var outputsAvailable = false
     private(set) var listedDirectories: [String] = []
     private var scheduledTasks: [String: JSONValue] = [:]
@@ -1886,6 +1928,14 @@ private actor T3ServiceHost: T3WebSocketTransport {
                 "archivedAt": .string(time), "pinnedAt": .string(time)
             ])
         }
+    }
+
+    func addSpace(_ id: String, pinned: Bool = false, orderKey: String? = nil, archived: Bool = false) {
+        var shell: JSONValue = .object(["id": .string(id), "projectId": .string(projectID), "title": .string(id)])
+        if pinned { shell["pinnedAt"] = .string(time) }
+        if let orderKey { shell["pinOrderKey"] = .string(orderKey) }
+        if archived { shell["archivedAt"] = .string(time) }
+        threads[id] = shell
     }
 
     func addWorkflowStep(_ id: String, archived: Bool = false) throws {
@@ -2457,7 +2507,18 @@ private actor T3ServiceHost: T3WebSocketTransport {
         case "thread.model-selection.set":
             modelCommands.append(command)
         case "thread.pin":
+            pinCommands.append(command)
             threads[thread]?["pinnedAt"] = .string(time)
+            threads[thread]?["pinOrderKey"] = command["orderKey"]
+            try shellUpdate(thread)
+        case "thread.unpin":
+            pinCommands.append(command)
+            threads[thread]?["pinnedAt"] = .null
+            threads[thread]?["pinOrderKey"] = .null
+            try shellUpdate(thread)
+        case "thread.pin.reorder":
+            pinCommands.append(command)
+            threads[thread]?["pinOrderKey"] = command["orderKey"]
             try shellUpdate(thread)
         case "thread.archive":
             try archiveFromAnotherClient(thread)
