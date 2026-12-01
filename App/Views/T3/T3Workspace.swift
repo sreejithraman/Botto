@@ -133,7 +133,7 @@ struct T3Workspace: View {
 
     private var railWorkspace: some View {
         T3SpaceRailShell(store: store, open: sidebarBinding, shownID: showsChat ? store.selectedT3ChannelID : nil,
-                         openingID: openingChat, onOpen: openFromRail, onUnpin: unpin) {
+                         openingID: openingChat, onOpen: openFromRail, onUnpin: unpin, onPinDrop: applyPinDrop) {
             NavigationStack { surface }
                 .environment(\.t3Chrome, chrome(drawerButton: false))
                 .environment(\.composerEditing, editing)
@@ -167,6 +167,14 @@ struct T3Workspace: View {
     private func openFromRail(_ channel: T3ChannelSummary) {
         if showsChat, store.selectedT3ChannelID == channel.id { return }
         open(channel)
+    }
+
+    private func applyPinDrop(_ id: String, _ drop: T3PinDrop) {
+        BottoHaptics.shared.play(.selection)
+        Task {
+            do { try await store.applyPinDrop(drop, to: id) }
+            catch { openingError = error.localizedDescription }
+        }
     }
 
     private func unpin(_ channel: T3ChannelSummary) {

@@ -69,6 +69,30 @@ final class SpaceTabsUITests: XCTestCase {
         attach(app, "Tabs: the panel over a tab")
     }
 
+    @MainActor func testDraggingAPinInThePanelReordersTheTabs() {
+        let app = launch(["--space-tabs-demo"])
+        let window = app.windows.firstMatch
+        let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.45)).withOffset(CGVector(dx: 2, dy: 0))
+        edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: 260, dy: 0)))
+        let saturday = app.buttons["t3-space-atlas"], project = app.buttons["t3-space-canvas"]
+        XCTAssertTrue(saturday.waitForExistence(timeout: 5) && project.exists)
+        // Hold Saturday plans until it lifts, then carry it above Project update.
+        saturday.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 1.2, thenDragTo: project.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)),
+                   withVelocity: .slow, thenHoldForDuration: 0.6)
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { saturday.frame.midY < project.frame.midY }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 5), .completed, "Saturday plans now leads Pinned.")
+        attach(app, "Panel: Saturday plans dragged to the top of Pinned")
+        // The tab bar follows the shared pin order.
+        let bar = app.tabBars.firstMatch
+        let reordered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { bar.buttons.allElementsBoundByIndex.map(\.label) == ["Milo", "Saturday", "Project", "Weekend", "Writing"] }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [reordered], timeout: 5), .completed, "Saw \(tabLabels(bar))")
+    }
+
     @MainActor func testASixthTabMovesToMore() {
         let app = launch(["--space-tabs-overflow"])
         let bar = app.tabBars.firstMatch

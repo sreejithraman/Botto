@@ -69,6 +69,7 @@ enum T3SpaceRailMetrics {
 /// the bot's face and pinned spaces) that widens in place into the sidebar and folds back.
 /// Pins glide into their Pinned rows while the rest of the sidebar fades in; Reduce Motion crossfades instead.
 /// From about 1000 pt the open sidebar pushes the content aside; narrower, it floats over a scrim.
+/// Drop a Space on the rail to pin it there or move it; drag a pin off the rail to unpin it.
 struct T3SpaceRailShell<Content: View, Sidebar: View>: View {
     let store: AppStore
     @Binding var open: Bool
@@ -78,6 +79,7 @@ struct T3SpaceRailShell<Content: View, Sidebar: View>: View {
     let openingID: String?
     let onOpen: (T3ChannelSummary) -> Void
     let onUnpin: (T3ChannelSummary) -> Void
+    let onPinDrop: (String, T3PinDrop) -> Void
     @ViewBuilder let content: () -> Content
     @ViewBuilder let sidebar: () -> Sidebar
 
@@ -91,6 +93,8 @@ struct T3SpaceRailShell<Content: View, Sidebar: View>: View {
     /// Home, Spaces and the foot run on their own clock: they wait for the pins to land, and leave before they set off back.
     @State private var restShown: Double = 0
     @State private var rowIcons = T3PinIconFrames()
+    @State private var railTiles = T3SpaceDropFrames()
+    private let drag = T3SpaceDrag.shared
 
     var body: some View {
         GeometryReader { geometry in
@@ -108,6 +112,10 @@ struct T3SpaceRailShell<Content: View, Sidebar: View>: View {
                              : reduceMotion ? (open ? Metrics.side + Metrics.inset * 2 : Metrics.reserve)
                              : lerp(Metrics.reserve, Metrics.side + Metrics.inset * 2, p))
                     .accessibilityHidden(open && overlay)
+                    // A pin dragged off the rail and let go over the content comes unpinned.
+                    .onDrop(of: [.bottoSpace], delegate: T3SpaceDropDelegate(
+                        drag: drag, isEnabled: !open && drag.source == .rail,
+                        target: { _ in .init(place: .outside) }, perform: { id, _ in onPinDrop(id, .unpin) }))
                 if overlay {
                     Color.black.opacity(0.14 * p)
                         .ignoresSafeArea()
@@ -171,7 +179,8 @@ struct T3SpaceRailShell<Content: View, Sidebar: View>: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous))
             .opacity(reduceMotion ? p : (open || morphing ? 1 : 0))
-            .offset(x: side.minX, y: side.minY)
+            // Padding, not an offset: drag and drop find their views where layout puts them.
+            .padding(.leading, side.minX).padding(.top, side.minY)
             .allowsHitTesting(open && !morphing)
             // VoiceOver meets the sidebar once it has arrived, and the rail once it is back.
             .accessibilityHidden(!open || morphing)
@@ -231,7 +240,11 @@ struct T3SpaceRailShell<Content: View, Sidebar: View>: View {
         }
         .padding(.vertical, Metrics.gap)
         .frame(width: rect.width, height: rect.height, alignment: .top)
-        .offset(x: rect.minX, y: rect.minY)
+        .coordinateSpace(T3SpaceDropFrames.space)
+        .overlay(alignment: .top) { railDropLine(pins) }
+        .onDrop(of: [.bottoSpace], delegate: T3SpaceDropDelegate(
+            drag: drag, isEnabled: !open && !morphing, target: railDropTarget, perform: railDrop))
+        .padding(.leading, rect.minX).padding(.top, rect.minY)
         .opacity(reduceMotion ? 1 - p : max(0, 1 - p * 2.5))
         .allowsHitTesting(!open && !morphing)
         .accessibilityHidden(open || morphing)
@@ -268,20 +281,61 @@ struct T3SpaceRailShell<Content: View, Sidebar: View>: View {
                     if !rowIcons.locked { rowIcons.tiles[channel.id] = frame }
                 }
                 .onDisappear { if !rowIcons.locked { rowIcons.tiles[channel.id] = nil } }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: T3SpaceDropFrames.space) } action: { railTiles.rows[channel.id] = $0 }
+                .opacity(drag.isTargeting(channel.id) ? 0.38 : 1)
         }
         .buttonStyle(.plain)
         .disabled(openingID != nil)
         .hoverEffect(.highlight)
+        .modifier(RailDrag(enabled: !isMain, channel: channel, drag: drag))
+        // The menu lifts the Space, so a finger that moves on carries it in any direction.
         .contextMenu {
             Button("Open", systemImage: "arrow.up.right") { onOpen(channel) }
             if !isMain {
                 Button("Unpin", systemImage: "pin.slash") { onUnpin(channel) }
             }
+        } preview: {
+            railIcon(channel, size: Metrics.icon).padding(10)
         }
         .accessibilityLabel(isMain ? String(localized: "\(channel.displayTitle), main space") : channel.displayTitle)
         .accessibilityValue(channel.needsYou ? String(localized: "Needs you") : "")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier(isMain ? "\(accessibilityPrefix)-rail-main" : "\(accessibilityPrefix)-rail-\(channel.id)")
+        .accessibilityActions {
+            let pins = T3ChatShelf.spaces(store.t3Channels).pinned.map(\.id)
+            if let up = T3PinDrop.step(channel.id, by: -1, among: pins) {
+                Button("Move up") { onPinDrop(channel.id, up) }
+            }
+            if let down = T3PinDrop.step(channel.id, by: 1, among: pins) {
+                Button("Move down") { onPinDrop(channel.id, down) }
+            }
+        }
+    }
+
+    // MARK: Drop
+
+    /// The gap among the other pins a drop at this point fills. Main leads the rail, so a drop above it lands first.
+    private func railDropTarget(_ point: CGPoint) -> T3SpaceDrag.Target? {
+        guard let id = drag.id, let dragged = store.t3Channels.first(where: { $0.id == id }),
+              !dragged.isMain, !dragged.isArchived else { return nil }
+        let others = T3ChatShelf.spaces(store.t3Channels).pinned.map(\.id).filter { $0 != id }
+        return .init(place: .rail, slot: T3PinDrop.slot(at: point.y, among: others.compactMap { railTiles.frame($0) }))
+    }
+
+    private func railDrop(_ id: String, _ target: T3SpaceDrag.Target) {
+        let pins = T3ChatShelf.spaces(store.t3Channels).pinned.map(\.id)
+        if let drop = T3PinDrop.place(id, at: target.slot, among: pins) { onPinDrop(id, drop) }
+    }
+
+    @ViewBuilder private func railDropLine(_ pins: [T3ChannelSummary]) -> some View {
+        if let target = drag.target, target.place == .rail, let id = drag.id {
+            let others = pins.filter { !$0.isMain && $0.id != id }.compactMap { railTiles.frame($0.id) }
+            let lead = pins.first { $0.isMain }.flatMap { railTiles.frame($0.id) }
+            if let y = target.slot < others.count ? others[target.slot].minY - Metrics.gap / 2
+                : (others.last ?? lead).map({ $0.maxY + Metrics.gap / 2 }) {
+                T3DropLine().frame(width: 36).offset(y: y - 1.5)
+            }
+        }
     }
 
     @ViewBuilder private func railIcon(_ channel: T3ChannelSummary, size: CGFloat, selected: Bool = false) -> some View {
@@ -369,6 +423,21 @@ struct T3SpaceRailShell<Content: View, Sidebar: View>: View {
         rowIcons.locked = false
         restShown = open ? 1 : 0
         progress = open ? 1 : 0
+    }
+}
+
+/// A rail pin lifts off to move along the rail or, let go over the content, to unpin.
+private struct RailDrag: ViewModifier {
+    let enabled: Bool
+    let channel: T3ChannelSummary
+    let drag: T3SpaceDrag
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.onDrag { drag.provider(for: channel.id, from: .rail) } preview: { T3SpaceDragPreview(channel: channel) }
+        } else {
+            content
+        }
     }
 }
 

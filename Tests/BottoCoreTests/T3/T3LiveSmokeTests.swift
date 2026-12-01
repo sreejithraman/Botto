@@ -130,9 +130,8 @@ import Testing
 
         let space = try await writer.createChat(title: "Inserted pin")
         let inserted = space.summary.identity.stored.text
-        try await writer.setChannelPinned(threadID: inserted, pinned: true)
-        try await waitForPins([third, first, second, inserted], on: writer)
-        try await writer.movePinnedChannel(threadID: inserted, before: first)
+        // Pinned straight into the middle, as a drop between two pins does.
+        try await writer.pinChannel(threadID: inserted, before: first)
         let intendedOrder = [third, inserted, first, second]
         try await waitForPins(intendedOrder, on: writer)
 
