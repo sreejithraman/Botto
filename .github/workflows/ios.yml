@@ -109,11 +109,20 @@ jobs:
           retention-days: 7
 
   desktop:
+    name: desktop (${{ matrix.shard }}/${{ strategy.job-total }})
     # A native-only diagnostic run skips the desktop app.
     if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && inputs.native_test == ''
     runs-on: xcode-27
-    # Hosted fake Playwright alone can take 17 minutes before packaging and artifact upload.
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1
+            package: false
+          # This shard has the shorter fake-service suite on the hosted runner.
+          - shard: 2
+            package: true
     defaults:
       run:
         working-directory: Desktop
@@ -131,6 +140,7 @@ jobs:
           path: ~/Library/Caches/electron
           key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Desktop/package-lock.json') }}
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        if: matrix.package
         with:
           # The pinned T3 engine archive, staged by scripts/bundle-t3-engine.sh.
           path: .artifacts/t3-engine
@@ -138,12 +148,15 @@ jobs:
       - name: Install
         run: npm ci
       - name: Typecheck
+        if: matrix.package
         run: npm run typecheck
       - name: Unit tests
+        if: matrix.package
         run: npm test
       - name: Playwright on the fake service
-        run: npm run test:e2e
+        run: npm run test:e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - name: Package and launch
+        if: matrix.package
         env:
           # electron-builder skips all signing on PR builds. This job holds no signing
           # secrets; the package needs its ad-hoc signature to launch on Apple Silicon.
@@ -152,8 +165,10 @@ jobs:
           npm run package
           npm run package:smoke
       - name: Engine shutdown with Quit and SIGTERM
+        if: matrix.package
         run: npm run package:engine-check
       - name: Playwright against packaged previews
+        if: matrix.package
         env:
           CSC_FOR_PULL_REQUEST: 'true'
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/packaged-preview
@@ -162,7 +177,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: desktop-playwright-${{ github.run_attempt }}
+          name: desktop-playwright-${{ github.run_attempt }}-shard-${{ matrix.shard }}
           path: |
             Desktop/test-results
             Desktop/playwright-report
@@ -231,7 +246,7 @@ jobs:
   verify:
     name: ${{ github.event_name == 'workflow_dispatch' && inputs.native_test != '' && 'diagnostic-result' || 'verify' }}
     if: always() && (github.event.repository.private == false || github.event_name == 'workflow_dispatch')
-    needs: [core, tooling, native, desktop]
+    needs: [core, tooling, native, desktop] # Desktop requires both matrix jobs.
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
