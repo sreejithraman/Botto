@@ -102,6 +102,8 @@ test("shows each Space's icon or letter, and changes it with a colour and a glyp
   await expect(glyphs.getByRole("button", { name: "Chef hat" })).toBeFocused();
   await expect(glyphs.getByRole("button", { name: "Chef hat" })).toHaveAttribute("tabindex", "0");
   await expect(glyphs.getByRole("button", { name: "House" })).toHaveAttribute("tabindex", "-1");
+  await page.keyboard.press("ArrowUp");
+  await expect(glyphs.getByRole("button", { name: "Chef hat" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(glyphs.locator("button:focus")).not.toHaveAttribute("aria-label", "Chef hat");
   await page.keyboard.press("ArrowUp");
@@ -113,6 +115,7 @@ test("shows each Space's icon or letter, and changes it with a colour and a glyp
   await expect(picker(page).getByText("Chosen by you")).toBeVisible();
   await expect(gardenBadge.locator(".b-space-icon")).toHaveAttribute("data-space-icon", "drawn");
   await expect(tileIn(row(page, "Garden plan, needs you, unread").or(row(page, "Garden plan, needs you")))).toHaveAttribute("data-space-icon", "drawn");
+  await picker(page).locator(".b-sheet__body").evaluate((body) => body.scrollTo(0, 0));
   await shootThemes(page, testInfo, "03-picker-chosen", picker(page));
   await shootThemes(page, testInfo, "04-picker-window");
 
@@ -145,7 +148,46 @@ test("shows each Space's icon or letter, and changes it with a colour and a glyp
   await page.getByRole("button", { name: "Actions for Tax documents" }).click();
   await page.getByRole("menuitem", { name: "Change icon…" }).click();
   await expect(picker(page).getByText("Tax documents")).toBeVisible();
+  await expect(picker(page).locator(".b-icon-picker__preview .b-space-icon")).toHaveText("T");
+  await expect(picker(page).getByText("Shows its first letter until it has an icon")).toBeVisible();
   await picker(page).getByRole("button", { name: "Close" }).click();
+  await expect(picker(page)).toBeHidden();
+});
+
+test("shows the same letter fallback in the rail and picker for a bad icon colour, then saves a glyph", async ({ app, page }) => {
+  await hostIcon(app, "thread-lisbon", { ...torii, color: "url(data:image/png;base64,)" });
+  const lisbon = row(page, "Lisbon trip");
+  await expect(tileIn(lisbon)).toHaveText("L");
+  const fallback = "rgb(194, 79, 118)";
+  await expect(tileIn(lisbon)).toHaveCSS("background-color", fallback);
+  await lisbon.click();
+  await header(page).getByRole("button", { name: "Change icon for Lisbon trip" }).click();
+  const sheet = picker(page);
+  const preview = sheet.locator(".b-icon-picker__preview .b-space-icon");
+  await expect(preview).toHaveText("L");
+  await expect(preview).toHaveCSS("background-color", fallback);
+  await expect(sheet.getByText("Shows its first letter until it has an icon")).toBeVisible();
+
+  await sheet.getByRole("button", { name: "Teal" }).click();
+  await expect(preview).toHaveCSS("background-color", "rgb(43, 124, 140)");
+  await withFake(app, (fake) => fake.failNext("setSpaceIcon", { code: "failed", message: "Could not save the icon." }));
+  await sheet.getByRole("button", { name: "House" }).click();
+  await expect(sheet.getByRole("alert")).toContainText("Could not save the icon.");
+  await expect(preview).toHaveText("L");
+  await sheet.getByRole("button", { name: "House" }).click();
+  await expect(sheet.getByRole("alert")).toBeHidden();
+  await expect(tileIn(lisbon)).toHaveAttribute("data-space-icon", "drawn");
+  await expect(tileIn(lisbon)).toHaveCSS("background-color", "rgb(43, 124, 140)");
+});
+
+test("keeps the picker closed when an engine problem sends the user to Settings", async ({ app, page }) => {
+  await row(page, "Lisbon trip").click();
+  await header(page).getByRole("button", { name: "Change icon for Lisbon trip" }).click();
+  await expect(picker(page)).toBeVisible();
+  await withFake(app, (fake) => fake.setEngine("failed", "T3 exited with status 1."));
+  await expect(picker(page)).toBeHidden();
+  await page.getByRole("button", { name: "Open Settings" }).click();
+  await expect(page.getByRole("main", { name: "Settings" })).toBeVisible();
   await expect(picker(page)).toBeHidden();
 });
 

@@ -13,7 +13,7 @@ import type { ReactNode } from "react";
 
 import type { Space, SpaceIcon as SpaceIconData } from "../../contract/model.ts";
 import { displayTitle } from "../../core/shelf.ts";
-import { sanitizeSpaceIconSVG } from "../../core/spaceIcon.ts";
+import { readSpaceIcon, sanitizeSpaceIconSVG } from "../../core/spaceIcon.ts";
 import catalog from "../../../../Sources/BottoCore/Resources/SpaceGlyphs.json";
 import type { BotActivity, BotLook } from "../avatar/index.ts";
 import { BotFace } from "./BotFace.tsx";
@@ -40,7 +40,7 @@ export function derivedTileColor(spaceId: string): SpaceTileColor {
 }
 
 export function tileColorMatching(hex: string | undefined): SpaceTileColor | undefined {
-  const wanted = hex?.toUpperCase();
+  const wanted = typeof hex === "string" ? hex.toUpperCase() : undefined;
   return spaceTileColors.find((tile) => tile.hex === wanted);
 }
 
@@ -55,12 +55,12 @@ export const spaceGlyphs: readonly SpaceGlyph[] = catalog.flatMap((glyph) => {
   const svg = sanitizeSpaceIconSVG(glyph.svg);
   return svg ? [{ id: glyph.id, label: glyph.label, svg }] : [];
 });
-const catalogSVGs = new Set(spaceGlyphs.map((glyph) => glyph.svg));
+const catalogBySVG = new Map(spaceGlyphs.map((glyph) => [glyph.svg, glyph]));
 
 /** The catalog glyph an icon draws, matched on the sanitizer's rewritten text. */
 export function catalogGlyphOf(svg: string | undefined): SpaceGlyph | undefined {
   const clean = sanitizeSpaceIconSVG(svg);
-  return clean && catalogSVGs.has(clean) ? spaceGlyphs.find((glyph) => glyph.svg === clean) : undefined;
+  return clean ? catalogBySVG.get(clean) : undefined;
 }
 
 type ShapeName = "path" | "circle" | "rect" | "line" | "polyline";
@@ -151,18 +151,18 @@ export function SpaceIconTile(props: {
   /** A selected Space fills the body of a drawing; a catalog glyph has inner details, so it stays outlined. */
   readonly selected?: boolean;
   /** Overrides the icon's colour, for a choice not saved yet. */
-  readonly color?: string;
+  readonly color?: SpaceTileColor["hex"] | undefined;
 }): ReactNode {
   const { spaceId, title, icon, size, selected = false } = props;
-  const drawn = spaceIconShapes(icon?.svg) ? icon : undefined;
-  const background = props.color ?? (drawn ? drawn.color : derivedTileColor(spaceId).hex);
+  const drawn = readSpaceIcon(icon);
+  const backgroundColor = drawn?.color ?? tileColorMatching(props.color)?.hex ?? derivedTileColor(spaceId).hex;
   const mark = Math.round(size * 0.6);
   return (
     <span
       className="b-space-icon"
       aria-hidden="true"
       data-space-icon={drawn ? "drawn" : "letter"}
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.5), background }}
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.5), backgroundColor }}
     >
       {drawn ? <SpaceIconMark svg={drawn.svg} size={mark} filled={selected && !catalogGlyphOf(drawn.svg)} /> : initialOf(title)}
     </span>

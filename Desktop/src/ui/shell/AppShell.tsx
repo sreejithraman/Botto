@@ -458,7 +458,7 @@ function ShellFrame(props: AppShellProps): ReactNode {
 
   // A window-wide problem closes any sheet or dialog in the screen it covers, so the
   // problem's own buttons work; when it clears, focus returns to the screen.
-  const routedMain = useRef<HTMLElement>(null);
+  const shellWindow = useRef<HTMLDivElement>(null);
   const coveredScreen = useRef(false);
   const shownOnce = useRef(false);
   useEffect(() => {
@@ -466,7 +466,7 @@ function ShellFrame(props: AppShellProps): ReactNode {
       // Leaving first run, too, starts the keyboard in the screen it opens on, even
       // when another window-wide state came between.
       coveredScreen.current ||= shownOnce.current || showsSetup;
-      routedMain.current?.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach((dialog) => dialog.close());
+      shellWindow.current?.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach((dialog) => dialog.close());
       return;
     }
     if (coveredScreen.current) main.current?.focus({ preventScroll: true });
@@ -492,7 +492,7 @@ function ShellFrame(props: AppShellProps): ReactNode {
 
   return (
     <ShellContext.Provider value={shell}>
-      <div className={cx("b-shell", `b-shell--${os}`, isBlocked && "b-shell--bare", routed && !isBlocked && (side.open ? "has-sidebar" : "has-rail"))}>
+      <div ref={shellWindow} className={cx("b-shell", `b-shell--${os}`, isBlocked && "b-shell--bare", routed && !isBlocked && (side.open ? "has-sidebar" : "has-rail"))}>
         <div className="b-shell__drag" aria-hidden="true" />
         {routed && (
           <SidebarView
@@ -533,7 +533,6 @@ function ShellFrame(props: AppShellProps): ReactNode {
           {routed && (
             <main
               ref={(element) => {
-                routedMain.current = element;
                 if (!blocking) main.current = element;
               }}
               tabIndex={-1}
@@ -560,14 +559,14 @@ function ShellFrame(props: AppShellProps): ReactNode {
             </main>
           )}
         </div>
+        <SpaceIconPicker
+          service={service}
+          space={snapshot.spaces.find((candidate) => candidate.id === iconSpaceId)}
+          open={iconSpaceId !== undefined}
+          onClose={closeIconPicker}
+          botName={botName}
+        />
       </div>
-      <SpaceIconPicker
-        service={service}
-        space={snapshot.spaces.find((candidate) => candidate.id === iconSpaceId)}
-        open={iconSpaceId !== undefined && !isBlocked}
-        onClose={closeIconPicker}
-        botName={botName}
-      />
     </ShellContext.Provider>
   );
 }

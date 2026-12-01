@@ -12,10 +12,11 @@ import { type CSSProperties, type KeyboardEvent, type ReactNode, useId, useState
 import type { Space, SpaceIcon } from "../../contract/model.ts";
 import { type BottoService, BottoServiceError } from "../../contract/service.ts";
 import { displayTitle } from "../../core/shelf.ts";
+import { readSpaceIcon } from "../../core/spaceIcon.ts";
 import { Button, IconButton } from "./Button.tsx";
 import { cx } from "./cx.ts";
 import { Sheet } from "./Sheet.tsx";
-import { catalogGlyphOf, derivedTileColor, SpaceIconMark, SpaceIconTile, spaceGlyphs, spaceTileColors, tileColorMatching } from "./SpaceIcon.tsx";
+import { catalogGlyphOf, derivedTileColor, SpaceIconMark, SpaceIconTile, spaceGlyphs, type SpaceTileColor, spaceTileColors, tileColorMatching } from "./SpaceIcon.tsx";
 
 export interface SpaceIconPickerProps {
   readonly service: BottoService;
@@ -40,7 +41,7 @@ function moveWithin(event: KeyboardEvent<HTMLElement>): void {
     event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : step[event.key] !== undefined ? at + step[event.key]! : undefined;
   if (target === undefined) return;
   event.preventDefault();
-  buttons[Math.min(Math.max(target, 0), buttons.length - 1)]!.focus();
+  buttons[target]?.focus();
 }
 
 export function SpaceIconPicker(props: SpaceIconPickerProps): ReactNode {
@@ -73,7 +74,7 @@ function SpaceIconChoices({ service, space, botName, drawControls }: {
   readonly drawControls: ReactNode;
 }): ReactNode {
   // A colour picked while the Space still shows its letter, kept for the glyph picked next.
-  const [pendingColor, setPendingColor] = useState<string>();
+  const [pendingColor, setPendingColor] = useState<SpaceTileColor["hex"]>();
   // The icon being saved, shown until the service has it.
   const [saving, setSaving] = useState<SpaceIcon>();
   const [error, setError] = useState<string>();
@@ -81,7 +82,7 @@ function SpaceIconChoices({ service, space, botName, drawControls }: {
   // Each group is one Tab stop: the button last focused, or the selected one.
   const [colorFocus, setColorFocus] = useState<string>();
   const [glyphFocus, setGlyphFocus] = useState<string>();
-  const shown = saving ?? space.icon;
+  const shown = saving ?? readSpaceIcon(space.icon);
   const color = shown?.color ?? pendingColor ?? derivedTileColor(space.id).hex;
   const selectedColor = tileColorMatching(color);
   const chosenGlyph = shown?.origin === "chosen" ? catalogGlyphOf(shown.svg) : undefined;
@@ -104,7 +105,7 @@ function SpaceIconChoices({ service, space, botName, drawControls }: {
       })
       .finally(() => setSaving(undefined));
   };
-  const pickColor = (hex: string) => {
+  const pickColor = (hex: SpaceTileColor["hex"]) => {
     if (saving) return;
     // A saved icon takes the colour now; a letter keeps it here for the glyph picked next.
     if (!shown) setPendingColor(hex);
@@ -117,7 +118,7 @@ function SpaceIconChoices({ service, space, botName, drawControls }: {
   return (
     <div className="b-icon-picker__body" aria-busy={saving ? true : undefined}>
       <div className="b-icon-picker__preview">
-        <SpaceIconTile spaceId={space.id} title={title} icon={shown} size={48} color={color} />
+        <SpaceIconTile spaceId={space.id} title={title} icon={shown} size={48} color={pendingColor} />
         <div className="b-icon-picker__about">
           <strong className="b-icon-picker__name">{title}</strong>
           <span className="b-icon-picker__status">{saving ? "Saving…" : status}</span>
