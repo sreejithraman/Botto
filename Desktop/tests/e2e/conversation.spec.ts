@@ -446,6 +446,8 @@ test("an archived Space says so, and Unarchive brings it back in place", async (
   await page.keyboard.press("Enter");
   const room = page.getByRole("main", { name: "Old ideas" });
   await expect(room.getByText("This Space is archived.")).toBeVisible();
+  // It keeps its name and face, though the sidebar lists only live Spaces.
+  await expect(page.getByRole("heading", { level: 1, name: "Old ideas" })).toBeVisible();
   await expect(room.getByRole("textbox", { name: "Message Pip" })).toHaveCount(0);
   const unarchive = room.getByRole("button", { name: "Unarchive" });
   await shootBoth(page, testInfo, "space-archived");
@@ -677,7 +679,7 @@ test("new replies are read in the focused visible Space and stay unread elsewher
   }
 
   // After leaving, news is news again.
-  await page.getByRole("navigation", { name: "Places" }).getByRole("button", { name: "Home" }).click();
+  await page.keyboard.press("Meta+Shift+H");
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
   await withFake(app, (fake) => fake.receiveReply("thread-lisbon", "The hotel confirmed."));
   await expect(page.getByRole("main", { name: "Home" }).getByRole("button", { name: "Lisbon trip, unread" }).first()).toBeVisible();

@@ -18,7 +18,10 @@ async function shootBoth(page: Page, testInfo: TestInfo, name: string): Promise<
 async function openPairing(page: Page) {
   await page.setViewportSize({ width: 1280, height: 820 });
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
-  await page.getByRole("button", { name: "Phone", exact: true }).click();
+  // The bot's own menu, on its entry in the open sidebar.
+  await page.getByRole("button", { name: /^Show sidebar/u }).click();
+  await page.getByRole("button", { name: "More for Pip" }).click();
+  await page.getByRole("menuitem", { name: "Pair a Phone…" }).click();
   await expect(page).toHaveTitle("Pair a phone – Botto");
   const main = page.getByRole("main", { name: "Pair a phone" });
   await expect(main.getByRole("heading", { level: 1, name: "Take Pip with you" })).toBeVisible();
@@ -146,15 +149,19 @@ test("asks again once a stopped engine runs", async ({ app, page }) => {
 test("is reached and used with the keyboard alone", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 820 });
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
-  const phone = page.getByRole("button", { name: "Phone", exact: true });
-  for (let step = 0; step < 6 && !(await phone.evaluate((element) => element === document.activeElement)); step += 1) {
+  // Tab reaches the bot, the Main Space in the sidebar's rail; ⇧F10 opens its menu, whose second item is Pair a Phone.
+  const bot = page.getByRole("navigation", { name: "Spaces" }).getByRole("button", { name: /, Main Space$/u });
+  for (let step = 0; step < 6 && !(await bot.evaluate((element) => element === document.activeElement)); step += 1) {
     await page.keyboard.press("Tab");
   }
-  await expect(phone).toBeFocused();
+  await expect(bot).toBeFocused();
+  await page.keyboard.press("Shift+F10");
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menuitem", { name: "Pair a Phone…" })).toBeFocused();
   await page.keyboard.press("Enter");
   const main = page.getByRole("main", { name: "Pair a phone" });
   await expect(main).toBeFocused();
-  await expect(phone).toHaveAttribute("aria-current", "page");
+  await expect(bot).not.toHaveAttribute("aria-current");
   await expect(main.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
   await page.keyboard.press("Tab");
   await expect(main.getByRole("button", { name: "Fresh link" })).toBeFocused();

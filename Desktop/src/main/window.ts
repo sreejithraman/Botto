@@ -24,6 +24,7 @@ export function createMainWindow(platform: DesktopPlatform, entryURL: string): B
     minHeight: 480,
     show: false,
     ...platform.windowOptions,
+    ...platform.mainWindowOptions,
     webPreferences: {
       ...rendererWebPreferences,
       preload: join(import.meta.dirname, "../preload/index.cjs"),

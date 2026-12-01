@@ -12,7 +12,7 @@ test("opens a Botto window on the fake's Main Space and Spaces", async ({ page }
 });
 
 test("opens a Space and follows live changes from the service", async ({ app, page }) => {
-  await page.getByRole("button", { name: "Lisbon trip", exact: true }).click();
+  await page.getByRole("navigation", { name: "Spaces" }).getByRole("button", { name: "Lisbon trip", exact: true }).click();
   const conversation = page.getByRole("main", { name: "Lisbon trip" });
   await expect(page.getByRole("heading", { level: 1, name: "Lisbon trip" })).toBeVisible();
   await expect(conversation.getByRole("list", { name: "Messages" }).locator(":scope > li")).toHaveText([

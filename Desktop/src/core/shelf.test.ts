@@ -121,21 +121,30 @@ const placed = (id: string, fields: Partial<Space> = {}): Space => ({
 const day = (n: number) => `2026-11-${String(n).padStart(2, "0")}T12:00:00.000Z`;
 
 describe("places: Home's cards and the sidebar", () => {
-  test("Main, then pinned, then the order they were made; activity and needing you never move a card", () => {
+  test("Main, then pinned in pin order, then the order they were made; activity and needing you never move a card", () => {
     const spaces = [
       placed("busy", { createdAt: day(20), updatedAt: day(29), status: "waiting" }),
       placed("old", { createdAt: day(2), updatedAt: day(3) }),
-      placed("pinned-late", { createdAt: day(25), isPinned: true }),
+      placed("pinned-first", { createdAt: day(25), isPinned: true, pinOrder: "g" }),
       placed("main", { isMain: true, createdAt: day(1) }),
-      placed("pinned-early", { createdAt: day(5), isPinned: true, updatedAt: day(28) }),
+      placed("pinned-second", { createdAt: day(5), isPinned: true, pinOrder: "t", updatedAt: day(28) }),
       placed("gone", { isArchived: true, createdAt: day(3) }),
     ];
     const { live: cards, archived } = placeOrder(spaces);
-    expect(ids(cards)).toEqual(["main", "pinned-early", "pinned-late", "old", "busy"]);
+    expect(ids(cards)).toEqual(["main", "pinned-first", "pinned-second", "old", "busy"]);
     expect(ids(archived)).toEqual(["gone"]);
     // The same world with different activity keeps the same order.
     const later = spaces.map((entry) => ({ ...entry, updatedAt: day(30), status: "idle" as const }));
     expect(ids(placeOrder(later).live)).toEqual(ids(cards));
+  });
+
+  test("pinned Spaces without a key follow the keyed ones, newest first, as T3 orders them", () => {
+    const { live: cards } = placeOrder([
+      placed("keyless-old", { createdAt: day(2), isPinned: true }),
+      placed("keyed", { createdAt: day(1), isPinned: true, pinOrder: "m" }),
+      placed("keyless-new", { createdAt: day(9), isPinned: true, updatedAt: day(1) }),
+    ]);
+    expect(ids(cards)).toEqual(["keyed", "keyless-new", "keyless-old"]);
   });
 
   test("Spaces with no creation time keep the service's order, after dated ones", () => {

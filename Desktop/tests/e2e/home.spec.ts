@@ -139,7 +139,7 @@ test("renames, pins, archives and restores Spaces from their menus", async ({ ap
   await page.keyboard.type("Taxes 2026");
   await shoot(page, testInfo, "home-rename");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("button", { name: "Taxes 2026", exact: true })).toBeFocused();
+  await expect(page.getByRole("main", { name: "Home" }).getByRole("button", { name: "Taxes 2026", exact: true })).toBeFocused();
 
   // A rename that fails after Tab moved on leaves focus where Tab took it (W9-F9).
   await withFake(app, (fake) => fake.failNext("renameSpace", { code: "failed", message: "The engine said no." }));
@@ -155,13 +155,13 @@ test("renames, pins, archives and restores Spaces from their menus", async ({ ap
   await chooseFromMenu(page, "Taxes 2026", "Rename…");
   await page.keyboard.type("Nope");
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: "Taxes 2026", exact: true })).toBeFocused();
+  await expect(page.getByRole("main", { name: "Home" }).getByRole("button", { name: "Taxes 2026", exact: true })).toBeFocused();
 
   // Tab saves and moves on; focus stays where Tab took it.
   await chooseFromMenu(page, "Taxes 2026", "Rename…");
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Start a Space" })).toBeFocused();
-  await expect(page.getByRole("button", { name: "Taxes 2026", exact: true })).toBeVisible();
+  await expect(page.getByRole("main", { name: "Home" }).getByRole("button", { name: "Taxes 2026", exact: true })).toBeVisible();
   await page.waitForTimeout(300);
   await expect(page.getByRole("button", { name: "Start a Space" })).toBeFocused();
 

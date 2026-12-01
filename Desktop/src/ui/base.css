@@ -1,5 +1,10 @@
 /* The document base every Botto window shares. Tokens come from tokens/tokens.css. */
 
+/* `hidden` wins over any component's own display. */
+[hidden] {
+  display: none !important;
+}
+
 *,
 *::before,
 *::after {

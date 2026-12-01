@@ -15,7 +15,7 @@ focused room you return Home from. The W6 prototypes are the visual reference.
 | [`Desktop/src/ui/tokens/tokens.ts`](../../Desktop/src/ui/tokens/tokens.ts) | The tokens: the one source. |
 | [`Desktop/src/ui/tokens/tokens.json`](../../Desktop/src/ui/tokens/tokens.json) | The same tokens as data, for the SwiftUI mirror. Generated. |
 | [`Desktop/src/ui/components`](../../Desktop/src/ui/components) | The components every screen uses. |
-| [`Desktop/src/ui/shell`](../../Desktop/src/ui/shell) | The window: toolbar, routes, the switcher slot, window-wide states. |
+| [`Desktop/src/ui/shell`](../../Desktop/src/ui/shell) | The window: sidebar, a Space's header, routes, window-wide states. |
 | `ui-gallery.html` in the built app | Every token and component, light and dark. `?theme=dark` pins dark. |
 
 ## Principles
@@ -164,17 +164,58 @@ The licence is in `LICENSES/Allo.txt` and ships inside each app.
 | `Sheet`, `Dialog` | A focused task, or a short question, on the platform's modal dialog. |
 | `MenuButton` | Row actions and pickers. Arrow keys, Home, End, Escape. |
 | `Toast` | A short confirmation. One with Undo stays until used or closed, so the keyboard reaches it. Never for errors that need a fix. |
-| `ComposerFrame` | Where every message is written. The conversation fills its slots. |
+| `FindOrStart` | The one search: finds Spaces by name or by what was said, and the bot's files; Return on a new name starts a Space with it. `compact` sits in the sidebar's foot, where ⌘K focuses it. |
+| `ComposerFrame` | Where every message is written: `large` on Home; `pill` (field and buttons on one row) is the Space's shape, though the Space screen still uses `regular` (W26-F14). The conversation fills its slots. |
 | `EngineProblem`, `ConnectionBanner`, `UncertainSendNotice`, `TurnFailureNotice` | The shared problems, each with one fix. `EngineProblem` offers Open Settings when the engine couldn't start, since Settings holds its t3. `TurnFailureNotice` says why a turn failed and what to do next, in the conversation, with the provider's own words behind Show details. |
 | `EmptyState`, `LoadingState`, `ErrorState` | A place with nothing yet, waiting that blocks, or a failure that blocks. |
 
 ## The shell
 
-The window is a toolbar over one routed place.
+The window is a sidebar beside one routed place (W6-D2: a sidebar on desktop,
+Safari-style switching on iPhone).
 
-- **Toolbar.** Home (with the count of Spaces that need you), the switcher
-  slot, the open Space's face, title and status in the middle, and app-wide
-  items at the end. On macOS the window buttons sit in the toolbar.
+- **Sidebar.** One surface, a rail or open (W6-D4, built from W6's A·5
+  reference). Closed, it's a rail floating centred on the window's left edge:
+  the sidebar button, then the Main Space's live face and the pinned Spaces'
+  icons, with a dot on any that needs you and a mark at the edge of the open
+  one. A pin's name and its ⌘ number show beside it on hover and focus. The
+  button carries a mark, and says so, when a Space outside the rail needs you.
+  Open, the same rounded surface grows into a 272 px panel that floats inset
+  from the window's edges at nearly its full height, keeping the rail's
+  corners and shadow (W6-D8). In about 350 ms the pins glide into the Pinned rows, their
+  names riding in beside them, and then Home, the other Spaces, "Create a
+  space" and the foot fade in, all clipped to the surface. It folds back the
+  same way. With Reduce Motion, nothing moves: the new shape takes the old
+  one's place and fades in, its content with it. A window narrower than
+  1100 px gives the rail its own column; a wider one
+  lets it float beside the centred content. The sidebar button, ⌃⌘S, and
+  Escape inside it open and close it. ⌘K opens it at the find field, like
+  an overlay: it closes again once a place is picked or focus leaves it.
+- **Open.** At the top is Home, with the count of Spaces that need you.
+  Below come the pinned Spaces, with the Main Space always first and the rest
+  in the person's order. Then come the other Spaces and "Create a space".
+  Everything listed is a Space. Each row shows the Space's icon, a ring when
+  it needs you, and a dot when it's unread. The Main Space goes by the bot's
+  name, tagged Main, and its icon is the bot's live face; the others are
+  coloured tiles with a letter until W6-D5 settles how Spaces get theirs. The
+  Main Space also carries the bot's own menu: its More button (shown on hover
+  and focus), a right-click, ⇧F10 or the context-menu key, which in the rail
+  open the sidebar first. The menu holds the places about the bot that
+  screens register: its page, "Pair a Phone…" and Settings. The foot holds
+  Settings, the find-or-start field and compose, under a divider inset like
+  the rows; nothing inside the panel meets its edge square. On macOS the
+  window buttons sit on the panel's top bar, level with the sidebar button and
+  clear of its corner, and stay there while the rail is closed (W6-D8).
+- **The app menu.** As BottoMac has it: Check for Updates… (Settings' own
+  check, which never publishes anything), Settings… (⌘,), Pair a Phone… (⇧⌘P),
+  File › New Space (⌘N) and View › Bot Page (⌘I). Like the shell's own
+  shortcuts, they leave the place alone while a sheet is open.
+- **A Space's header.** The open Space's live face floats, centred, at the top
+  of the place, with its name in a pill beneath. It takes no room of its own:
+  a Space's content pads its top by `--layout-space-header` and scrolls under
+  the face. While the connection is down, the banner rises into the empty
+  strip above the face and pushes the face down by however much more it
+  needs.
 - **Places.** Home (`/`) and a Space (`/space/:spaceId`) are the two routes
   every build has. Screens register more in
   `Desktop/src/renderer/src/routes.tsx`, one line each, from their own folder
@@ -184,13 +225,24 @@ The window is a toolbar over one routed place.
   live. Every visit selects it again, which marks it seen. A Space that's
   gone says so and offers Home; one that fails to open says why and offers
   Try again.
-- **Switching Spaces** goes through one slot. The shell hands the switcher
-  the live Spaces in order (Main, pinned, then the rest), the current one and
-  its neighbours either side. Layer 1 ships a plain Spaces menu; the switcher
-  the person picks in W6-D2 replaces it without touching the shell.
-- **Keyboard.** Tab reaches Home, the switcher and every control. ⇧⌘H goes
-  Home; ⌘[ and ⌘] go back and forward. Moving to a place puts focus at the
-  start of its content.
+- **Order.** Home and the sidebar share one order, `placeOrder` in
+  `src/core/shelf.ts`, and it never moves with activity. Pinned Spaces sort
+  and are rewritten as T3's own clients do them (`src/contract/pinOrder.ts`,
+  ported from T3): pins with a key (`Space.pinOrder`) come first, by key, then
+  any without one, newest first. One choice is Botto's own: a new pin joins
+  the end, where T3's clients put it at the top. Dragging a pinned Space, or
+  ⌥⌘↑ and ⌥⌘↓ on its row, moves it with `movePinnedSpace`. That usually
+  writes one key; when a neighbour has none, the section is rewritten. The
+  other Spaces come in the order they were made (`Space.createdAt`), so a new
+  one appears at the end. Any whose host gives no creation time follow, in
+  the service's order.
+- **Keyboard.** Tab reaches the sidebar button, then the list at the open
+  place, or at Home (open) or the first pin (rail) when that place is out of
+  sight. The arrow keys, Home and End move within it. ⇧⌘H goes Home and ⌘1–9
+  open the Main Space and the pinned Spaces, in the rail's order. ⌃Tab and
+  ⌃⇧Tab walk every Space, ⌃⌘S opens and closes the sidebar, ⌘K opens it at
+  find, and ⌘[ and ⌘] go back and forward. Moving to a place puts focus at
+  the start of its content.
 
 Window-wide states take precedence in this order: the snapshot can't load,
 it's loading, the engine failed (or is stopped with nothing to show), first
@@ -218,14 +270,14 @@ shortcuts stay quiet while a sheet or dialog is open.
 | Part | Desktop | iPhone | iPad | Why |
 | --- | --- | --- | --- | --- |
 | Home | Face and greeting beside each other; Needs you and While you were away side by side; Spaces as a tile grid. | One column: face, greeting, Needs you, then Spaces as a list. | The desktop layout. | Width. |
-| Leaving a Space | Home in the toolbar, ⇧⌘H, the switcher. | `‹ Home` in the navigation bar, and the edge swipe. | As iPhone, plus the keyboard. | Window chrome versus a navigation stack. |
-| Space actions | A menu button shown on hover and focus. | Touch and hold. | Both. | Pointer versus touch. |
+| Moving between Spaces | The sidebar's rail and the open sidebar, ⌘1–9, ⌃Tab and ⇧⌘H. | A slim Safari-style bottom bar: swipe it to slide to the next Space, and zoom out to the grid of Spaces. | As iPhone, plus the keyboard. | Room for a sidebar versus one hand on a phone. |
+| Space actions | A menu button shown on hover and focus; right-click, ⇧F10 or the context-menu key open the same menu. | Touch and hold. | Both. | Pointer versus touch. |
 | Problems | The bot speaks in a bubble: full window, floating banner, or inline. | The same bubbles, with sheets for details. | As desktop. | Same pattern; sheets suit touch. |
 | Sheets and dialogs | Centred modal sheets. | Bottom sheets with detents. | Form sheets. | Platform convention. |
 | Type | Allo at fixed sizes from the type table. | Allo with Dynamic Type by the same style names. | Dynamic Type. | iOS text sizing. |
 | Motion | Hover and press feedback, 150 ms. | Touch feedback and haptics. | Both. | Input. |
-| Shortcuts | ⇧⌘H, ⌘[, ⌘], plus the switcher's. | None. | With a keyboard, the desktop set. | Keyboard. |
-| Drag and drop | Files onto the composer. | The share sheet and the attach button. | Both. | Platform convention. |
+| Shortcuts | ⇧⌘H, ⌘1–9, ⌃Tab, ⌃⌘S, ⌘K, ⌘N, ⌘I, ⇧⌘P, ⌘[, ⌘], ⌥⌘↑ and ⌥⌘↓. | None. | With a keyboard, the desktop set. | Keyboard. |
+| Drag and drop | Files onto the composer; pinned Spaces within the rail or the sidebar. | The share sheet and the attach button. | Both. | Platform convention. |
 | The bot's page | The face and name in a column beside every section, on one page: personality, memory, skills, routines, default model. | The same sections in the same order, one column. | The desktop layout. | Width. |
 | Unsaved prose on the way out | Quit, closing the window and Settings' Restart wait for personality and memory to save; if they can't, Botto asks (keep open or don't restart, copy, try again, or go on without saving). Leaving the bot's page saves without waiting; a save that fails keeps its text and shows why when the page opens again. | Saves when the editor closes; iOS can’t refuse to close an app. | As iPhone. | Platform convention. |
 | Settings | A page from the app menu's Settings… (⌘,) that opens even when the engine can't start: the engine and its t3, updates, phone notifications, the phone's tunnel, and About Botto. | A sheet: the connection, appearance, touch, notifications, and About Botto. | As iPhone. | The computer runs the bot and the phone reaches it, so each keeps its own side's settings. About Botto and Open-source licenses read the same. |

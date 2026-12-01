@@ -34,10 +34,12 @@ export interface MenuButtonProps {
   /** Opens upward, for a menu at the bottom of the window such as the composer's model menu. */
   readonly upward?: boolean;
   readonly className?: string;
+  /** -1 keeps the button out of the Tab order, for a list that moves focus with the arrow keys. */
+  readonly tabIndex?: number;
 }
 
 export function MenuButton(props: MenuButtonProps): ReactNode {
-  const { label, text, icon = "more", items, align = "start", upward = false, className } = props;
+  const { label, text, icon = "more", items, align = "start", upward = false, className, tabIndex } = props;
   const [open, setOpen] = useState(false);
   // Which item takes focus on opening: ArrowUp opens on the last.
   const startAt = useRef(0);
@@ -75,6 +77,7 @@ export function MenuButton(props: MenuButtonProps): ReactNode {
         className={cx(text ? "b-chip" : "b-icon-button b-icon-button--plain b-icon-button--small", "b-menu-button")}
         aria-label={text ? undefined : label}
         title={text ? undefined : label}
+        tabIndex={tabIndex}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}

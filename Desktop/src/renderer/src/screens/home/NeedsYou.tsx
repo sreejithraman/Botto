@@ -9,7 +9,8 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import type { Space } from "../../../../contract/model.ts";
 import { Button, NeedsYouCard, Section, useToast } from "../../../../ui/components/index.ts";
-import { spacePlace, spaceTitle, useShell } from "../../../../ui/shell/index.ts";
+import { displayTitle } from "../../../../core/shelf.ts";
+import { spacePlace, useShell } from "../../../../ui/shell/index.ts";
 import { repeatedIds } from "../space/sending.ts";
 import { type NeedsYouItem, shortTime } from "../spaces/order.ts";
 
@@ -75,7 +76,7 @@ export function NeedsYou(props: { readonly items: readonly NeedsYouItem[]; reado
                       {...(repeated.has(item.request.id)
                         ? { withdrawn: `This request shows up more than once, so ${botName} can’t tell which one an answer is for.` }
                         : {})}
-                      where={spaceTitle(item.space)}
+                      where={displayTitle(item.space)}
                       when={shortTime(
                         item.space.pendingRequests.find((summary) => summary.id === item.request.id)?.createdAt ?? item.space.updatedAt,
                         now,
@@ -95,7 +96,7 @@ export function NeedsYou(props: { readonly items: readonly NeedsYouItem[]; reado
                           if (answering.current?.key === key) answering.current = undefined;
                           throw error;
                         }
-                        toast.show(`Answer sent. ${botName}’s on it in ${spaceTitle(item.space)}.`);
+                        toast.show(`Answer sent. ${botName}’s on it in ${displayTitle(item.space)}.`);
                       }}
                       onOpen={open}
                     />
@@ -131,7 +132,7 @@ export function NeedsYou(props: { readonly items: readonly NeedsYouItem[]; reado
                   <div key={keys[index]}>
                     <WaitingCard
                       space={item.space}
-                      title={`${spaceTitle(item.space)} is waiting on you`}
+                      title={`${displayTitle(item.space)} is waiting on you`}
                       detail={item.space.preview}
                       when={shortTime(item.space.updatedAt, now)}
                       onOpen={open}
@@ -196,7 +197,7 @@ function WaitingCard(props: {
   useEffect(() => {
     if (failure && !loading && focusIsFree()) card.current?.querySelector<HTMLElement>(".b-needs__answers button")?.focus();
   }, [failure, loading]);
-  const where = spaceTitle(space);
+  const where = displayTitle(space);
   return (
     <article className="b-needs" aria-labelledby={titleId} ref={card}>
       <p className="b-needs__kicker">

@@ -278,25 +278,6 @@
   gap: var(--space-2);
 }
 
-/* The toolbar item. */
-.pairing-phone {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  height: 30px;
-  padding: 0 var(--space-3);
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--color-ink-secondary);
-  font: 650 14px/1 var(--font-display);
-}
-.pairing-phone:hover,
-.pairing-phone.is-current {
-  background: var(--color-surface);
-  color: var(--color-ink);
-}
-
 @container shell (max-width: 720px) {
   .pairing {
     padding: var(--space-5) var(--space-4) var(--space-10);

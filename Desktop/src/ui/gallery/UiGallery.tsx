@@ -482,6 +482,7 @@ function States(): ReactNode {
 function Composers(): ReactNode {
   const [draft, setDraft] = useState("Also move the dentist to Friday?");
   const [home, setHome] = useState("");
+  const [pill, setPill] = useState("");
   return (
     <Block id="composer" title="Composer frame" note="The conversation fills its slots: attach, the model menu, chips.">
       <div className="gallery__stack">
@@ -512,6 +513,16 @@ function Composers(): ReactNode {
           leading={<IconButton icon="plus" label="Attach a file" />}
           trailing={<MenuButton label="Model" text="Claude Opus" upward align="end" items={[{ id: "opus", label: "Claude Opus", checked: true, onSelect: () => {} }, { id: "gpt", label: "GPT Codex", checked: false, onSelect: () => {} }]} />}
         />
+        <ComposerFrame
+          size="pill"
+          label="Message Pip in a Space"
+          placeholder="Message"
+          value={pill}
+          onChange={setPill}
+          onSubmit={() => setPill("")}
+          leading={<IconButton icon="plus" label="Attach a file" />}
+        />
+        <ComposerFrame size="pill" label="Message Pip, pill while it works" placeholder="Message" value="" onChange={() => {}} onSubmit={() => {}} onStop={() => {}} />
         <ComposerFrame label="Message Pip, while it works" value="" onChange={() => {}} onSubmit={() => {}} onStop={() => {}} />
         <ComposerFrame label="Message Pip, sending" value="Book it." onChange={() => {}} onSubmit={() => {}} sending note="Connecting… your message is kept." />
         <ComposerFrame label="Message Pip, files over it" value="" onChange={() => {}} onSubmit={() => {}} dropping />
@@ -599,13 +610,14 @@ function Window(props: {
   readonly loaded?: boolean;
   /** The narrowest the window goes. */
   readonly narrow?: boolean;
+  readonly sidebarOpen?: boolean;
 }): ReactNode {
   const [history] = useState(() => memoryHistory(props.path));
   return (
     <figure className="gallery__window" id={props.id}>
       <figcaption>{props.title}</figcaption>
       <div className={props.narrow ? "gallery__frame gallery__frame--narrow" : "gallery__frame"}>
-        <AppShell routes={galleryRoutes} service={idleService} state={{ snapshot: props.snapshot, loaded: props.loaded ?? true }} history={history} os="darwin" />
+        <AppShell routes={galleryRoutes} service={idleService} state={{ snapshot: props.snapshot, loaded: props.loaded ?? true }} history={history} os="darwin" sidebarOpen={props.sidebarOpen ?? false} />
       </div>
     </figure>
   );
@@ -615,16 +627,17 @@ function Windows(): ReactNode {
   const offline = { ...snapshot, connection: { state: "disconnected" as const, reason: "The engine stopped." } };
   const failed = { ...offline, engine: { ...snapshot.engine, state: "failed" as const, reason: "Another app is using port 3774." } };
   return (
-    <Block id="windows" title="The window" note="Toolbar, switcher slot, the open Space's face and title, and window-wide states.">
+    <Block id="windows" title="The window" note="The sidebar, as a rail of pinned Spaces or open with Home and every Space; a Space's floating face and name; and window-wide states.">
       <div className="gallery__windows">
-        <Window id="window-home" title="Home" path="/" snapshot={snapshot} />
+        <Window id="window-home" title="Home, with the sidebar as a rail" path="/" snapshot={snapshot} />
+        <Window id="window-sidebar" title="Home, with the sidebar open" path="/" snapshot={snapshot} sidebarOpen />
         <Window id="window-space" title="A Space" path="/space/kitchen" snapshot={snapshot} />
-        <Window id="window-narrow" title="A Space in the narrowest window" path="/space/kitchen" snapshot={snapshot} narrow />
+        <Window id="window-narrow" title="A Space in the narrowest window, the sidebar open" path="/space/kitchen" snapshot={snapshot} narrow sidebarOpen />
         <Window id="window-offline" title="Connection lost" path="/space/kitchen" snapshot={offline} />
         <Window id="window-engine" title="Engine failed" path="/" snapshot={failed} />
         <Window id="window-loading" title="Opening" path="/" snapshot={{ ...snapshot, spaces: [] }} loaded={false} />
       </div>
-      <p className="gallery__note">{spaces.length} sample Spaces; the switcher lists the live ones.</p>
+      <p className="gallery__note">{spaces.length} sample Spaces; the sidebar lists the live ones, pinned first.</p>
     </Block>
   );
 }

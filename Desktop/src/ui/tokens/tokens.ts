@@ -201,6 +201,14 @@ export const motion = {
 export const layout = {
   /** The window toolbar's height. */
   toolbar: 52,
+  /** The sidebar of Home and Spaces, open: a panel floating inset from the window's left edge. */
+  sidebar: 272,
+  /** The same surface as a rail of pinned Spaces. */
+  rail: 56,
+  /** How far the rail floats from the window's left edge. */
+  railInset: 12,
+  /** Room a Space's floating header takes at the top of its content. */
+  spaceHeader: 112,
   /** The widest a conversation column reads. */
   readingColumn: 720,
   /** The widest Home grows. */

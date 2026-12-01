@@ -21,8 +21,10 @@ export interface DesktopPlatform {
   readonly os: DesktopOS;
   /** Whether closing the last window quits the app. */
   readonly quitsWithLastWindow: boolean;
-  /** Extra options for the main window, such as title bar style. */
+  /** Extra options for Botto's windows, such as title bar style. */
   readonly windowOptions: BrowserWindowConstructorOptions;
+  /** What the main window changes from `windowOptions`, such as where the shell puts the window buttons. */
+  readonly mainWindowOptions?: BrowserWindowConstructorOptions;
   /** The menu bar. `command` sends one of the app menu's commands to the window. */
   applicationMenu(appName: string, command: (command: MenuCommand) => void): MenuItemConstructorOptions[];
   /** Opens the system terminal app. */

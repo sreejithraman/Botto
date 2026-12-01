@@ -423,6 +423,55 @@ describe("FakeBottoService", () => {
     expect((await rejection(service.renameSpace("missing", "x"))).code).toBe("notFound");
   });
 
+  it("appends a new pin after existing pins and removes its key on unpin", async () => {
+    const service = new FakeBottoService({ now });
+    const seeded = (await service.snapshot()).spaces.find((space) => space.id === "thread-lisbon");
+    const created = await service.createSpace();
+    await service.setSpacePinned(created.id, true);
+    const pins = (await service.snapshot()).spaces.filter((space) => space.isPinned);
+    expect(pins.map((space) => space.id)).toEqual(["thread-lisbon", created.id]);
+    const first = seeded?.pinOrder;
+    const last = pins.at(-1)?.pinOrder;
+    expect(first !== undefined && last !== undefined && first < last).toBe(true);
+
+    await service.setSpacePinned(created.id, false);
+    const unpinned = (await service.snapshot()).spaces.find((space) => space.id === created.id);
+    expect(unpinned).toMatchObject({ isPinned: false });
+    expect(unpinned).not.toHaveProperty("pinOrder");
+  });
+
+  it("moves a pin before another and publishes the new pin order", async () => {
+    const service = new FakeBottoService({ now });
+    await service.setSpacePinned("thread-garden", true);
+    const events = record(service);
+
+    await service.movePinnedSpace("thread-garden", { before: "thread-lisbon" });
+
+    const pins = (await service.snapshot()).spaces.filter((space) => space.isPinned);
+    expect(pins.map((space) => space.id)).toEqual(["thread-garden", "thread-lisbon"]);
+    const event = events.at(-1);
+    expect(event?.type === "spaces" && event.spaces.filter((space) => space.isPinned)).toEqual(pins);
+  });
+
+  it("moves a pin to the end when before is omitted", async () => {
+    const service = new FakeBottoService({ now });
+    await service.setSpacePinned("thread-garden", true);
+
+    await service.movePinnedSpace("thread-lisbon", {});
+
+    const pins = (await service.snapshot()).spaces.filter((space) => space.isPinned);
+    expect(pins.map((space) => space.id)).toEqual(["thread-garden", "thread-lisbon"]);
+  });
+
+  it("rejects moves involving an unpinned Space", async () => {
+    const service = new FakeBottoService({ now });
+    const events = record(service);
+
+    await expect(service.movePinnedSpace("thread-lisbon", { before: "thread-garden" })).rejects.toThrow(/pinned Space/i);
+    await expect(service.movePinnedSpace("thread-garden", {})).rejects.toThrow(/pinned Space/i);
+    expect(events).toEqual([]);
+  });
+
   it("answers a pending request once", async () => {
     const service = new FakeBottoService({ now });
     const input = {

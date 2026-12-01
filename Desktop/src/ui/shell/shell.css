@@ -1,14 +1,572 @@
-/* The window: toolbar, banner and routed content. */
+/* The window: the sidebar surface, a thin toolbar, banner, a Space's floating header and the routed content. */
 
 .b-shell {
+  /* How far content sits from the window's left edge: past the open sidebar, or, in a narrower window, past the rail. */
+  --shell-inset: 0px;
+  /* The sidebar's morph (W6-D6): about 350 ms, settling like a spring. */
+  --side-time: 350ms;
+  --side-ease: cubic-bezier(0.32, 0.72, 0, 1);
   position: fixed;
   inset: 0;
-  display: grid;
-  grid-template-rows: var(--layout-toolbar) minmax(0, 1fr);
   background: var(--color-paper);
-  container: shell / inline-size;
+}
+.b-shell.has-sidebar {
+  --shell-inset: calc(var(--layout-sidebar) + 2 * var(--layout-rail-inset));
+}
+/* A wide window keeps its centred column and lets the rail float beside it; a narrower one gives the rail its own column. */
+@media (max-width: 1099px) {
+  .b-shell.has-rail {
+    --shell-inset: calc(var(--layout-rail) + 2 * var(--layout-rail-inset));
+  }
 }
 
+/* Anything that moves the window, and the controls inside it that don't. */
+.b-shell__drag,
+.b-toolbar,
+.b-sidebar.is-open .b-sidebar__top {
+  -webkit-app-region: drag;
+  user-select: none;
+}
+.b-toolbar button,
+.b-toolbar input,
+.b-toolbar a,
+.b-toolbar [role="menu"],
+.b-sidebar__toggle {
+  -webkit-app-region: no-drag;
+}
+.b-shell__drag {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--layout-toolbar);
+}
+
+/*
+ * The sidebar: one floating surface. Closed, a rail centred on the window's left
+ * edge; open, the same rounded panel grown to the window's height, inset from
+ * its edges (W6-D8). Its size moves while its corners and shadow stay, the pins
+ * glide into their rows as it goes, and everything inside stays clipped to it.
+ */
+.b-sidebar {
+  --rail-time: var(--side-time);
+  position: absolute;
+  z-index: 30;
+  top: 50%;
+  left: var(--layout-rail-inset);
+  display: flex;
+  flex-direction: column;
+  width: var(--layout-rail);
+  height: auto;
+  max-height: calc(100% - 2 * var(--layout-rail-inset));
+  padding: 6px 0;
+  overflow: clip;
+  border-radius: 28px;
+  /* Continuous corners where Chromium draws them, as W6's reference has. */
+  corner-shape: squircle;
+  background: color-mix(in srgb, var(--color-raised) 86%, transparent);
+  box-shadow: var(--elevation-2);
+  translate: 0 -50%;
+  interpolate-size: allow-keywords;
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  backdrop-filter: blur(18px) saturate(1.2);
+  transition-property: width, height, padding;
+  transition-duration: var(--side-time);
+  transition-timing-function: var(--side-ease);
+}
+.b-sidebar.is-open {
+  width: var(--layout-sidebar);
+  height: calc(100% - 2 * var(--layout-rail-inset));
+  padding: 0 0 10px;
+}
+/* Reduce Motion: nothing grows or moves; the new shape takes the old one's place and fades in, its content with it. */
+@media (prefers-reduced-motion: reduce) {
+  .b-sidebar {
+    transition: none;
+  }
+  .b-reveal,
+  .b-sidebar.is-rail .b-reveal,
+  .b-sidebar.is-open .b-side-row.is-waiting .b-side-row__icon::after {
+    transition-delay: 0s !important;
+  }
+  .b-sidebar.is-rail {
+    animation: b-sidebar-fade-rail 200ms ease !important;
+  }
+  .b-sidebar.is-open {
+    animation: b-sidebar-fade-open 200ms ease !important;
+  }
+}
+@keyframes b-sidebar-fade-rail {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes b-sidebar-fade-open {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The top: the sidebar button, and room for the window buttons once open. */
+.b-sidebar__top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  padding: 0 6px;
+  transition:
+    height var(--side-time) var(--side-ease),
+    padding var(--side-time) var(--side-ease);
+}
+/* Open, the top bar holds the window buttons at its start (darwin.ts) and the sidebar button at its end. */
+.b-sidebar.is-open .b-sidebar__top {
+  justify-content: flex-end;
+  height: 46px;
+  padding: 0 10px;
+}
+.b-sidebar__toggle {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--color-ink-secondary);
+}
+.b-sidebar__toggle:hover {
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+.b-sidebar__toggle-mark {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--color-action);
+  box-shadow: 0 0 0 2px var(--color-raised);
+}
+
+/*
+ * What only the open sidebar shows folds away in the rail. Opening, it makes room
+ * as the pins glide, then fades in once they land; closing, it fades first.
+ */
+.b-reveal {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows var(--side-time) var(--side-ease),
+    opacity 110ms ease-out calc(var(--side-time) - 100ms);
+}
+.b-reveal__inner {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+/* Folded away, it's hidden too, once the fold ends: out of reach of the pointer, keys and assistive tech. */
+.b-sidebar.is-rail .b-reveal {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--side-time) var(--side-ease),
+    opacity 90ms ease-in,
+    visibility 0s linear var(--side-time);
+}
+
+.b-sidebar__nav {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  /* Room for the rail's mark of the open Space, inside the clip. */
+  padding: 0 6px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  transition: padding var(--side-time) var(--side-ease);
+}
+.b-sidebar.is-open .b-sidebar__nav {
+  padding: 0 10px;
+}
+.b-sidebar.is-rail .b-sidebar__nav {
+  scrollbar-width: none;
+}
+.b-sidebar__label {
+  margin: var(--space-3) var(--space-2) var(--space-1);
+  color: var(--color-ink-tertiary);
+  font: var(--type-footnote);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.b-sidebar__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* In the rail, a hairline between the button and the pins. */
+.b-sidebar__pins {
+  border-top: 1px solid transparent;
+  transition:
+    border-color var(--side-time) var(--side-ease),
+    gap var(--side-time) var(--side-ease);
+}
+.b-sidebar.is-rail .b-sidebar__pins {
+  gap: 6px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top-color: var(--color-line-subtle);
+}
+.b-sidebar__drop-end {
+  height: var(--space-2);
+}
+/* Where a dragged pin will land: a line inset like the rows, with its own rounded ends. */
+.b-sidebar__pins > li {
+  position: relative;
+}
+.b-sidebar__pins > li.is-drop-target::after {
+  position: absolute;
+  top: -2.5px;
+  right: 2px;
+  left: 2px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--color-action);
+  content: "";
+  pointer-events: none;
+}
+.b-sidebar__drop-end.is-drop-target::after {
+  top: 0;
+}
+.b-sidebar__empty {
+  margin: var(--space-3) var(--space-2);
+  color: var(--color-ink-secondary);
+  font: var(--type-subheadline);
+}
+.b-sidebar__foot-reveal {
+  flex: none;
+}
+.b-sidebar__foot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  padding: var(--space-2) var(--space-3) 0;
+}
+/* Nothing meets the panel's edge square: the divider is inset like the rows. */
+.b-sidebar__foot::before {
+  position: absolute;
+  top: 0;
+  right: 12px;
+  left: 12px;
+  height: 1px;
+  background: var(--color-line-subtle);
+  content: "";
+}
+.b-sidebar__search {
+  flex: 1;
+  min-width: 0;
+}
+.b-sidebar__search .b-search__input {
+  min-width: 0;
+}
+.b-sidebar__search .b-search {
+  height: 34px;
+  border-radius: var(--radius-pill);
+}
+/* The foot sits at the window's bottom, so find-or-start's results open upward, as wide as the sidebar. */
+.b-sidebar__foot-reveal .b-reveal__inner {
+  overflow: visible;
+}
+.b-sidebar.is-rail .b-sidebar__foot-reveal .b-reveal__inner {
+  overflow: hidden;
+}
+.b-sidebar__search .b-find {
+  position: static;
+}
+.b-sidebar__search .b-find__results {
+  top: auto;
+  right: 0;
+  bottom: calc(100% + var(--space-1));
+  left: 0;
+}
+
+/* Home, with the count of Spaces that need you. */
+.b-side-home {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-large);
+  background: transparent;
+  color: var(--color-ink);
+  font: var(--type-callout);
+  font-weight: 600;
+  text-align: left;
+}
+.b-side-home:hover {
+  background: var(--color-surface);
+}
+.b-side-home.is-current {
+  background: var(--color-surface-strong);
+}
+.b-side-home__name {
+  flex: 1;
+  min-width: 0;
+}
+
+/*
+ * A Space, and "Create a space". In the rail, only its icon, at the rail's size;
+ * open, the icon settles to the row's size and its name, tag and keys ride in beside it.
+ */
+.b-side-row {
+  --icon: 36px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: 44px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--color-ink);
+  font: var(--type-callout);
+  text-align: left;
+  transition:
+    height var(--side-time) var(--side-ease),
+    padding var(--side-time) var(--side-ease),
+    background-color var(--side-time) var(--side-ease);
+}
+.b-sidebar.is-open .b-side-row {
+  --icon: 26px;
+  height: 40px;
+  padding: 0 7px;
+}
+.b-side-row:hover:not(:disabled) {
+  background: var(--color-surface);
+}
+.b-side-row.is-current {
+  background: var(--color-surface-strong);
+}
+/* The rail marks the open Space at its edge. */
+.b-side-row::before {
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: -6px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--color-ink);
+  content: "";
+  opacity: 0;
+  transition: opacity var(--motion-quick) ease;
+}
+.b-sidebar.is-rail .b-side-row.is-current::before {
+  opacity: 1;
+}
+.b-side-row__icon {
+  position: relative;
+  flex: none;
+  width: var(--icon);
+  height: var(--icon);
+  transition:
+    width var(--side-time) var(--side-ease),
+    height var(--side-time) var(--side-ease);
+}
+/* Drawn at the rail's size, scaled to the row's. */
+.b-side-row__icon > :first-child {
+  transform-origin: 0 0;
+  transition: scale var(--side-time) var(--side-ease);
+}
+.b-sidebar.is-open .b-side-row__icon > :first-child {
+  scale: calc(26 / 36);
+}
+.b-side-row--create .b-side-row__icon {
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--color-raised);
+  box-shadow: 0 0 0 1px var(--color-line-subtle);
+}
+/* Waiting on the person: a dot on the rail's icon, a ring around the row's. */
+.b-side-row__needs {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--color-action);
+  box-shadow: 0 0 0 2px var(--color-raised);
+  transition: opacity 70ms ease;
+}
+/* Gone before its icon leaves the rail, so it never trails behind. */
+.b-sidebar.is-open .b-side-row__needs {
+  opacity: 0;
+}
+.b-side-row.is-waiting .b-side-row__icon::after {
+  position: absolute;
+  inset: -3px;
+  border-radius: 11px;
+  box-shadow: 0 0 0 2px var(--color-action);
+  content: "";
+  opacity: 0;
+  transition: opacity 90ms ease-in;
+}
+/* The ring arrives late, with Home and the rest, once its icon has settled. */
+.b-sidebar.is-open .b-side-row.is-waiting .b-side-row__icon::after {
+  transition: opacity 110ms ease-out calc(var(--side-time) - 100ms);
+}
+.b-sidebar.is-open .b-side-row.is-waiting .b-side-row__icon::after {
+  opacity: 1;
+}
+/*
+ * The name and what follows it ride in beside the icon, arriving with it. They
+ * sit after the icon in the row, so as the icon shrinks to the row's size they
+ * stay clear of it rather than sliding in over it.
+ */
+.b-side-row__title,
+.b-side-row__tag,
+.b-side-row .b-dot,
+.b-side-row__key {
+  transition: opacity var(--side-time) var(--side-ease);
+}
+.b-sidebar.is-rail .b-side-row__title,
+.b-sidebar.is-rail .b-side-row__tag,
+.b-sidebar.is-rail .b-side-row .b-dot,
+.b-sidebar.is-rail .b-side-row__key {
+  opacity: 0;
+  transition-duration: var(--motion-quick);
+}
+.b-side-row__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.b-side-row.is-unread .b-side-row__title {
+  font-weight: 650;
+}
+.b-side-row__tag {
+  color: var(--color-ink-tertiary);
+  font: var(--type-subheadline);
+}
+.b-side-row__key {
+  color: var(--color-ink-tertiary);
+  font: var(--type-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.b-sidebar.is-open .b-side-row:not(:hover, :focus-visible) .b-side-row__key {
+  opacity: 0;
+}
+.b-side-row--create {
+  color: var(--color-ink-secondary);
+}
+.b-side-row.is-dragging {
+  opacity: 0.5;
+}
+
+/* The Main Space carries the bot's own menu, behind a More button shown on hover and focus. */
+.b-side-main {
+  position: relative;
+  /* Its menu opens over the rows below. */
+  z-index: 2;
+}
+.b-side-main__more {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  opacity: 0;
+  translate: 0 -50%;
+  transition: opacity var(--motion-quick) ease;
+}
+.b-sidebar.is-rail .b-side-main__more {
+  visibility: hidden;
+}
+.b-sidebar.is-open .b-side-main:is(:hover, :focus-within) .b-side-main__more,
+.b-side-main__more:has([aria-expanded="true"]) {
+  opacity: 1;
+}
+.b-sidebar.is-open .b-side-main:is(:hover, :focus-within) :is(.b-side-row__tag, .b-dot, .b-side-row__key) {
+  opacity: 0;
+}
+
+/* A Space's icon until W6-D5 decides how Spaces get theirs: a coloured tile with a letter. */
+.b-space-icon {
+  display: grid;
+  place-items: center;
+  border-radius: 28%;
+  color: #fff;
+  font-family: var(--font-display);
+  font-weight: 750;
+  line-height: 1;
+}
+
+/* In the rail, a pin's name beside it, outside the surface's clip. */
+.b-rail-tip {
+  position: absolute;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 7px 9px 7px 12px;
+  border-radius: 11px;
+  background: var(--color-ink);
+  box-shadow: var(--elevation-2);
+  color: var(--color-paper);
+  font: var(--type-subheadline);
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  translate: 10px -50%;
+}
+.b-rail-tip__note {
+  opacity: 0.75;
+}
+.b-rail-tip kbd {
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--color-paper) 16%, transparent);
+  font: var(--type-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The content column: toolbar, banner and the routed place. */
+.b-shell__content {
+  /* Screens size themselves to the room left beside the sidebar (`@container shell`), not to the window. */
+  container: shell / inline-size;
+  position: absolute;
+  inset: 0 0 0 var(--shell-inset);
+  display: grid;
+  transition: left var(--side-time) var(--side-ease);
+  grid-template-rows: var(--layout-toolbar) auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+.b-toolbar {
+  grid-row: 1;
+}
+.b-shell__banner {
+  grid-row: 2;
+}
+.b-shell__main {
+  grid-row: 3;
+}
 .b-toolbar {
   position: relative;
   z-index: 20;
@@ -16,85 +574,6 @@
   align-items: center;
   gap: 10px;
   padding: 0 14px 0 var(--space-5);
-  border-bottom: 1px solid var(--color-line-subtle);
-  background: var(--color-paper);
-  /* The toolbar moves the window; its controls don't. */
-  -webkit-app-region: drag;
-  user-select: none;
-}
-.b-toolbar button,
-.b-toolbar input,
-.b-toolbar a,
-.b-toolbar [role="menu"] {
-  -webkit-app-region: no-drag;
-}
-/* macOS draws the window buttons inside the toolbar (hiddenInset). */
-.b-shell--darwin .b-toolbar {
-  padding-left: 86px;
-}
-.b-toolbar--bare {
-  border-bottom-color: transparent;
-  background: transparent;
-}
-
-.b-toolbar__places {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-.b-toolbar__home {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  height: 30px;
-  padding: 0 var(--space-3);
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--color-ink-secondary);
-  font: 650 14px/1 var(--font-display);
-}
-.b-toolbar__home:hover,
-.b-toolbar__home.is-current {
-  background: var(--color-surface);
-  color: var(--color-ink);
-}
-.b-toolbar__switcher .b-chip {
-  background: transparent;
-}
-.b-toolbar__switcher .b-chip:hover,
-.b-toolbar__switcher .b-chip[aria-expanded="true"] {
-  background: var(--color-surface);
-}
-
-/* The open Space, centred in the window. */
-.b-toolbar__room {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  max-width: 38%;
-  min-width: 0;
-  pointer-events: none;
-}
-.b-toolbar__room-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.b-toolbar__title {
-  overflow: hidden;
-  font: var(--type-headline);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.b-toolbar__status {
-  color: var(--color-on-selection);
-  font: var(--type-caption);
-  font-weight: 600;
 }
 .b-toolbar__end {
   display: flex;
@@ -119,8 +598,33 @@
 .b-shell__main:focus {
   outline: none;
 }
-.b-shell__main.has-banner > * {
+.b-shell__main.has-banner:not(.b-shell__main--space) > * {
   padding-top: 64px;
+}
+/*
+ * In a Space the banner joins the flow: it rises into the empty toolbar strip
+ * and pushes the Space's face down by whatever it needs beyond that, however
+ * many lines it wraps to.
+ */
+.b-shell__content.is-space .b-shell__banner {
+  position: relative;
+  z-index: 25;
+  top: auto;
+  left: auto;
+  justify-self: center;
+  transform: none;
+  margin-top: calc(var(--space-2) - var(--layout-toolbar));
+  -webkit-app-region: no-drag;
+}
+/* A Space: its header floats over the content, which fills the rest. */
+.b-shell__main--space {
+  display: flex;
+  flex-direction: column;
+}
+.b-shell__main--space > :not(.b-space-header) {
+  flex: 1 0 auto;
+  /* A column's auto margins would otherwise shrink a centred screen to its content. */
+  width: 100%;
 }
 .b-shell__main--center {
   display: grid;
@@ -129,12 +633,40 @@
   overflow: auto;
 }
 
-/* A narrow window puts the open Space after the switcher instead of centring it. */
-@container shell (max-width: 860px) {
-  .b-toolbar__room {
-    position: static;
-    transform: none;
-    max-width: none;
-    flex: 1;
-  }
+/* A Space's header: the live face, centred, floating over what scrolls beneath. */
+.b-space-header {
+  position: sticky;
+  z-index: 10;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: var(--layout-space-header);
+  /* It takes no room of its own: the content pads its top by --layout-space-header. */
+  margin-bottom: calc(-1 * var(--layout-space-header));
+  padding-top: var(--space-2);
+  pointer-events: none;
+}
+.b-space-header__pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: min(60%, 420px);
+  margin-top: calc(-1 * var(--space-2));
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--color-raised);
+  box-shadow: var(--elevation-1);
+}
+.b-space-header__title {
+  max-width: 100%;
+  overflow: hidden;
+  font: var(--type-headline);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.b-space-header__status {
+  color: var(--color-on-selection);
+  font: var(--type-caption);
+  font-weight: 600;
 }

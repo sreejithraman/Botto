@@ -16,8 +16,8 @@ export interface ComposerFrameProps {
   /** The field's name, such as "Message Pip". Also its placeholder unless one is given. */
   readonly label: string;
   readonly placeholder?: string;
-  /** Home's larger, rounder field. */
-  readonly size?: "regular" | "large";
+  /** Home's larger, rounder field, or a slim pill with the field and buttons on one row (a Space). */
+  readonly size?: "regular" | "large" | "pill";
   /** Above the field: attached file chips, a "Name it" row. */
   readonly top?: ReactNode;
   /** Before the send button, on the left: the attach button. */
@@ -64,6 +64,30 @@ export function ComposerFrame(props: ComposerFrameProps): ReactNode {
   const submit = () => {
     if (!empty && !sending && !disabled && !onStop) onSubmit();
   };
+  const field = (
+    <textarea
+      ref={fieldRef}
+      className="b-composer__field"
+      aria-label={label}
+      aria-describedby={note ? noteId : undefined}
+      placeholder={placeholder}
+      rows={size === "regular" ? 2 : 1}
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          submit();
+        }
+      }}
+    />
+  );
+  const send = onStop ? (
+    <IconButton icon="stop" label="Stop" variant="stop" onClick={onStop} />
+  ) : (
+    <IconButton icon="arrowUp" label="Send" variant="action" busy={sending} disabled={empty || disabled} onClick={submit} />
+  );
   return (
     <div className={cx("b-composer", `b-composer--${size}`, dropping && "is-dropping", className)}>
       {dropping && (
@@ -72,40 +96,24 @@ export function ComposerFrame(props: ComposerFrameProps): ReactNode {
         </div>
       )}
       {top}
-      <textarea
-        ref={fieldRef}
-        className="b-composer__field"
-        aria-label={label}
-        aria-describedby={note ? noteId : undefined}
-        placeholder={placeholder}
-        rows={size === "large" ? 1 : 2}
-        value={value}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            submit();
-          }
-        }}
-      />
-      <div className="b-composer__row">
-        {leading}
-        <span className="b-composer__spacer" />
-        {trailing}
-        {onStop ? (
-          <IconButton icon="stop" label="Stop" variant="stop" onClick={onStop} />
-        ) : (
-          <IconButton
-            icon="arrowUp"
-            label="Send"
-            variant="action"
-            busy={sending}
-            disabled={empty || disabled}
-            onClick={submit}
-          />
-        )}
-      </div>
+      {size === "pill" ? (
+        <div className="b-composer__line">
+          {leading}
+          {field}
+          {trailing}
+          {send}
+        </div>
+      ) : (
+        <>
+          {field}
+          <div className="b-composer__row">
+            {leading}
+            <span className="b-composer__spacer" />
+            {trailing}
+            {send}
+          </div>
+        </>
+      )}
       {note && (
         <p id={noteId} className="b-composer__note">
           {note}

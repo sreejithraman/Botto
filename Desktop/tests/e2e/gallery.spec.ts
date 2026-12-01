@@ -30,7 +30,7 @@ for (const theme of ["light", "dark"] as const) {
       await section.scrollIntoViewIfNeeded();
       await section.screenshot({ path: testInfo.outputPath(`${id}-${theme}.png`), animations: "disabled" });
     }
-    for (const id of ["window-home", "window-space", "window-narrow", "window-offline", "window-engine"]) {
+    for (const id of ["window-home", "window-sidebar", "window-space", "window-narrow", "window-offline", "window-engine"]) {
       await page.locator(`#${id} .gallery__frame`).screenshot({ path: testInfo.outputPath(`${id}-${theme}.png`), animations: "disabled" });
     }
     expect(problems).toEqual([]);
@@ -167,4 +167,13 @@ test("draws its text in the bundled Allo, from the app itself", async ({ page })
   for (const selector of [".b-count", ".b-kbd", ".b-row__trailing"]) {
     expect(await page.locator(selector).first().evaluate((node) => getComputedStyle(node).fontVariantNumeric)).toBe("tabular-nums");
   }
+});
+
+test("keeps the pill composer to one row, its field level with its buttons", async ({ page }) => {
+  await open(page, "light");
+  const pill = page.locator("#composer .b-composer--pill").first();
+  const field = (await pill.locator(".b-composer__field").boundingBox())!;
+  const send = (await pill.getByRole("button").last().boundingBox())!;
+  expect(field.height).toBeLessThanOrEqual(send.height);
+  expect(Math.abs(field.y + field.height / 2 - (send.y + send.height / 2))).toBeLessThanOrEqual(2);
 });

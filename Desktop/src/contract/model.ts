@@ -96,6 +96,8 @@ export interface Space {
   readonly title: string;
   readonly isMain: boolean;
   readonly isPinned: boolean;
+  /** Where a pinned Space sits among pinned Spaces; compare as strings, lowest first (T3's pinOrderKey). */
+  readonly pinOrder?: string;
   readonly isArchived: boolean;
   readonly isUnread: boolean;
   readonly status: BotStatus;

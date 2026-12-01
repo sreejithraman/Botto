@@ -5,15 +5,17 @@
  * own `Space` values, so the window's screens use it too.
  */
 import type { OutputFile, Space } from "../contract/model.ts";
+import { comparePinned } from "../contract/pinOrder.ts";
 
 /** The title T3 gives a thread until its first message names it. */
 export const untitledWireTitle = "New thread";
 
-/** Live Spaces first: the Main Space, then pinned ones, then the most recently active. */
+/** Live Spaces first: the Main Space, then pinned ones in pin order, then the most recently active. */
 export function compareSpaces(lhs: Space, rhs: Space): number {
   if (lhs.isArchived !== rhs.isArchived) return lhs.isArchived ? 1 : -1;
   if (lhs.isMain !== rhs.isMain) return lhs.isMain ? -1 : 1;
   if (lhs.isPinned !== rhs.isPinned) return lhs.isPinned ? -1 : 1;
+  if (lhs.isPinned && rhs.isPinned) return comparePinned(lhs, rhs);
   const left = lhs.updatedAt === undefined ? Number.NEGATIVE_INFINITY : instant(lhs.updatedAt);
   const right = rhs.updatedAt === undefined ? Number.NEGATIVE_INFINITY : instant(rhs.updatedAt);
   if (left !== right) return right - left;
@@ -66,11 +68,12 @@ export interface PlaceOrder {
 }
 
 /**
- * Where Home's cards and the sidebar list each Space. Places keep still:
- * within the pinned and the other Spaces, the order they were made, never
- * activity, so a Space that starts needing you doesn't jump. A Space whose
- * host gave no creation time keeps the service's order, after the dated ones.
- * (`shelf` above orders by activity, as BottoCore's list does.)
+ * Where Home's cards and the sidebar list each Space. Places keep still, never
+ * moving with activity, so a Space that starts needing you doesn't jump:
+ * pinned Spaces in the person's pin order (T3's, `comparePinned`), and the
+ * others in the order they were made. A Space whose host gave no creation
+ * time keeps the service's order, after the dated ones. (`shelf` above orders
+ * the others by activity, as BottoCore's list does.)
  */
 export function placeOrder(spaces: readonly Space[]): PlaceOrder {
   const sorted = shelf(spaces);
@@ -86,7 +89,7 @@ export function placeOrder(spaces: readonly Space[]): PlaceOrder {
     return (served.get(lhs.id) ?? 0) - (served.get(rhs.id) ?? 0);
   };
   return {
-    live: [...(sorted.main ? [sorted.main] : []), ...[...sorted.pinned].sort(made), ...[...sorted.spaces].sort(made)],
+    live: [...(sorted.main ? [sorted.main] : []), ...sorted.pinned, ...[...sorted.spaces].sort(made)],
     archived: sorted.archived,
   };
 }

@@ -25,7 +25,8 @@ import {
   TextArea,
   TextField,
 } from "../../../../ui/components/index.ts";
-import { spaceTitle, useShell } from "../../../../ui/shell/index.ts";
+import { displayTitle } from "../../../../core/shelf.ts";
+import { useShell } from "../../../../ui/shell/index.ts";
 import { asRequest } from "../space/RoutineRuns.tsx";
 import { dayName, everyDay, scheduleWords, weekdays, weekends } from "./words.ts";
 
@@ -91,7 +92,7 @@ export function Routines(props: { readonly connected: boolean }): ReactNode {
 
   const spaceName = (spaceId: string | undefined) => {
     const space = snapshot.spaces.find((candidate) => candidate.id === spaceId);
-    return space && (space.isMain ? "Main Space" : spaceTitle(space));
+    return space && (space.isMain ? "Main Space" : displayTitle(space));
   };
   const nothing = routines !== undefined && routines.length === 0 && workflows.length === 0;
 
@@ -278,7 +279,7 @@ function RoutineForm(props: { readonly spaces: readonly Space[]; readonly botNam
 
   const titleOf = (id: string | undefined) => {
     const space = spaces.find((candidate) => candidate.id === id);
-    return space ? (space.isMain ? "Main Space" : spaceTitle(space)) : "Choose a Space";
+    return space ? (space.isMain ? "Main Space" : displayTitle(space)) : "Choose a Space";
   };
   const schedule = (): RoutineSchedule | undefined => {
     const [hour, minute] = time.split(":").map(Number);
@@ -388,7 +389,7 @@ function RoutineForm(props: { readonly spaces: readonly Space[]; readonly botNam
                 icon="chevronDown"
                 items={live.map((space) => ({
                   id: space.id,
-                  label: space.isMain ? "Main Space" : spaceTitle(space),
+                  label: space.isMain ? "Main Space" : displayTitle(space),
                   checked: space.id === spaceId,
                   onSelect: () => setSpaceId(space.id),
                 }))}

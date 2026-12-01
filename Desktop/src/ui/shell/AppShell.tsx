@@ -1,10 +1,12 @@
 /**
- * Botto's window: the toolbar (Home, the switcher slot, the open Space's face
- * and title, app-wide items), the window-wide states (loading, can't load,
- * engine down, no bot yet, connection lost), and the routed screen.
+ * Botto's window: the sidebar (a floating rail of pinned Spaces that widens
+ * into Home and every Space), the routed screen under a thin toolbar, a
+ * Space's floating header, and the window-wide states (loading, can't load,
+ * engine down, no bot yet, connection lost).
  */
 import {
   createContext,
+  isValidElement,
   type ReactNode,
   useCallback,
   useContext,
@@ -18,20 +20,23 @@ import {
 
 import type { DesktopOS } from "../../contract/bridge.ts";
 import type { Bot, ServiceSnapshot } from "../../contract/model.ts";
-import type { BottoService } from "../../contract/service.ts";
+import { type BottoService, BottoServiceError } from "../../contract/service.ts";
+import { displayTitle } from "../../core/shelf.ts";
 import { activityOf, type BotActivity, type BotLook } from "../avatar/index.ts";
 import { ConnectionBanner, EngineProblem } from "../components/Banners.tsx";
-import { activityWords, BotFace, lookOf } from "../components/BotFace.tsx";
+import { lookOf } from "../components/BotFace.tsx";
+import type { MenuItem } from "../components/Menu.tsx";
 import { cx } from "../components/cx.ts";
-import { Count } from "../components/Marks.tsx";
 import { EmptyState, ErrorState, LoadingState } from "../components/States.tsx";
-import { ToastProvider } from "../components/Toast.tsx";
+import { ToastProvider, useToast } from "../components/Toast.tsx";
 import { Button } from "../components/Button.tsx";
-import { Icon } from "../icons.tsx";
+import type { ShellCommands } from "./commands.ts";
 import type { ShellHistory } from "./history.ts";
-import { home, matchPath, pathOf, type Place, type RouteParams, type ScreenRoute } from "./routes.ts";
-import { neighbourhood, spaceTitle, type SpaceNeighbourhood } from "./spaces.ts";
-import { PlainSwitcher, type SwitcherComponent } from "./switcher.tsx";
+import { home, matchPath, pathOf, type Place, type RouteParams, type ScreenRoute, spacePlace } from "./routes.ts";
+import { neighbourhood, type SpaceNeighbourhood } from "./spaces.ts";
+import { Sidebar, type SidebarComponent } from "./Sidebar.tsx";
+import { SpaceHeader } from "./SpaceHeader.tsx";
+import { usePairedPhone } from "./usePairedPhone.ts";
 
 export interface ShellState {
   readonly snapshot: ServiceSnapshot;
@@ -69,9 +74,13 @@ export interface AppShellProps {
   readonly service: BottoService;
   readonly state: ShellState;
   readonly history: ShellHistory;
-  /** The Space switcher in the toolbar's slot. */
-  readonly switcher?: SwitcherComponent;
-  /** App-wide toolbar items at its end, such as search and the phone. */
+  /** The sidebar of Home and Spaces. */
+  readonly sidebar?: SidebarComponent;
+  /** The find-or-start field in the sidebar's foot (W9). ⌘K focuses its first field. */
+  readonly sidebarSearch?: ReactNode;
+  /** "Create a space" and compose. Without one, a Space is created and opened. */
+  readonly onCreateSpace?: () => void;
+  /** App-wide toolbar items at its end. */
   readonly toolbarEnd?: ReactNode;
   /**
    * First run, when given: it takes the routed screen's place once the window
@@ -84,6 +93,10 @@ export interface AppShellProps {
   readonly openSettings?: () => void;
   /** Reloads the window, for a snapshot that couldn't load. */
   readonly reload?: () => void;
+  /** Commands from outside the content, such as the app menu's New Space. */
+  readonly commands?: ShellCommands;
+  /** Starts with the sidebar open rather than as the rail. */
+  readonly sidebarOpen?: boolean;
 }
 
 export function AppShell(props: AppShellProps): ReactNode {
@@ -95,7 +108,7 @@ export function AppShell(props: AppShellProps): ReactNode {
 }
 
 function ShellFrame(props: AppShellProps): ReactNode {
-  const { routes, service, state, history, switcher: Switcher = PlainSwitcher, toolbarEnd, os } = props;
+  const { routes, service, state, history, sidebar: SidebarView = Sidebar, sidebarSearch, toolbarEnd, os } = props;
   const { snapshot } = state;
   const address = useSyncExternalStore(history.subscribe, history.path);
   // Leaving first run, however it ends, lands on Home: at once, so nothing acts for the
@@ -111,7 +124,15 @@ function ShellFrame(props: AppShellProps): ReactNode {
   }, [leavingFirstRun, history, routes]);
   const path = leavingFirstRun ? pathOf(routes, home) : address;
   const matched = matchPath(routes, path);
-  const go = useCallback((place: Place) => history.push(pathOf(routes, place)), [history, routes]);
+  // Each move counts, even to the place already showing: a pick from a sidebar opened for one closes it.
+  const [moves, setMoves] = useState(0);
+  const go = useCallback(
+    (place: Place) => {
+      history.push(pathOf(routes, place));
+      setMoves((count) => count + 1);
+    },
+    [history, routes],
+  );
 
   // A path nothing matches goes Home.
   useEffect(() => {
@@ -221,26 +242,143 @@ function ShellFrame(props: AppShellProps): ReactNode {
   const firstRunHolds = firstRun && !(standsAlone && !isBlocked);
 
   const title = route ? route.title(params, snapshot) : "Botto";
+  // The window is named for the place it shows; first run and a window-wide state show none.
   useEffect(() => {
-    document.title = firstRunHolds || route?.kind === "home" || !route ? "Botto" : `${title} – Botto`;
-  }, [title, route, firstRunHolds]);
+    document.title = firstRunHolds || isBlocked || route?.kind === "home" || !route ? "Botto" : `${title} – Botto`;
+  }, [title, route, firstRunHolds, isBlocked]);
 
-  // Keyboard: ⇧⌘H goes Home; ⌘[ and ⌘] go back and forward.
+  // The sidebar: the rail, or open. Opened by ⌘K, or for the bot's menu, it is
+  // open for one pick and closes again once a place is picked, even the one
+  // showing, or focus leaves it.
+  const [side, setSide] = useState({ open: props.sidebarOpen ?? false, transient: false, botMenu: false });
+  const openSide = useCallback((options?: { readonly transient?: boolean; readonly withBotMenu?: boolean }) => {
+    setSide((now) => ({
+      open: true,
+      transient: now.open ? now.transient : Boolean(options?.transient),
+      botMenu: Boolean(options?.withBotMenu),
+    }));
+  }, []);
+  const closeSide = useCallback(() => setSide({ open: false, transient: false, botMenu: false }), []);
+  const toggleSide = useCallback(() => (side.open ? closeSide() : openSide()), [side.open, closeSide, openSide]);
+  const findSpace = useCallback(() => {
+    openSide({ transient: true });
+    // Once the foot has unfolded, its field can take focus.
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(".b-sidebar__search input, .b-sidebar__search textarea")?.focus());
+  }, [openSide]);
+  useEffect(() => {
+    if (side.transient) closeSide();
+    // A move closes it: a pick, the same place picked again, or back and forward.
+  }, [path, moves]);
+
+  // Keyboard: ⇧⌘H goes Home; ⌘[ and ⌘] go back and forward; ⌘1–9 open the
+  // Main Space and pinned Spaces, in the rail's order; ⌃Tab and ⌃⇧Tab walk
+  // every Space; ⌃⌘S shows or hides the sidebar; ⌘K opens it to find a Space.
+  const holds = firstRunHolds || isBlocked;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // First run, a window-wide state, and a modal sheet or dialog keep the place behind them still.
+      if (holds || document.querySelector("dialog[open]:modal")) return;
+      const sideKey = os === "darwin" ? event.ctrlKey && event.metaKey && !event.shiftKey : event.ctrlKey && event.shiftKey && !event.metaKey;
+      if (sideKey && !event.altKey && event.code === "KeyS") {
+        toggleSide();
+        event.preventDefault();
+        return;
+      }
+      if (event.ctrlKey && !event.metaKey && !event.altKey && event.key === "Tab") {
+        const { order, index } = spaces;
+        if (order.length === 0) return;
+        const step = event.shiftKey ? -1 : 1;
+        const at = index < 0 ? (step > 0 ? 0 : order.length - 1) : (index + step + order.length) % order.length;
+        go(spacePlace(order[at]!.id));
+        event.preventDefault();
+        return;
+      }
       const command = os === "darwin" ? event.metaKey : event.ctrlKey;
       if (!command || event.altKey) return;
-      // First run, and a modal sheet or dialog, keep the place behind them still.
-      if (firstRunHolds || document.querySelector("dialog[open]:modal")) return;
+      const digit = /^Digit([1-9])$/u.exec(event.code)?.[1];
       if (event.shiftKey && event.key.toLowerCase() === "h") go(home);
       else if (!event.shiftKey && event.key === "[") history.back();
       else if (!event.shiftKey && event.key === "]") history.forward();
+      else if (!event.shiftKey && digit) {
+        const space = spaces.pinned[Number(digit) - 1];
+        if (!space) return;
+        go(spacePlace(space.id));
+      } else if (!event.shiftKey && event.key.toLowerCase() === "k") findSpace();
       else return;
       event.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [go, history, os, firstRunHolds]);
+  }, [go, history, os, holds, spaces, toggleSide, findSpace]);
+
+  // "Create a space" and compose: the app's own flow, or create one and open it.
+  const toast = useToast();
+  const [creating, setCreating] = useState(false);
+  const createSpace =
+    props.onCreateSpace ??
+    (() => {
+      setCreating(true);
+      service
+        .createSpace()
+        .then(
+          (space) => go(spacePlace(space.id)),
+          (error: unknown) =>
+            toast.show(
+              error instanceof BottoServiceError && error.code === "uncertain"
+                ? "A new Space may have been made. Check the sidebar before making another."
+                : "Couldn’t create a Space.",
+            ),
+        )
+        .finally(() => setCreating(false));
+    });
+  // The app menu's New Space (⌘N) does what the sidebar's compose does, while a place shows and none is being made.
+  // One that arrives while the window is still opening (the menu opened it, or it reloaded) waits for the first
+  // place; if the window opens on anything else, such as first run or a problem, it's dropped.
+  const windowOpening = isValidElement(blocking) && blocking.type === LoadingState;
+  const ready = !holds && !creating;
+  const newSpace = useRef({ ready, windowOpening, run: createSpace });
+  newSpace.current = { ready, windowOpening, run: createSpace };
+  const newSpaceWaits = useRef(false);
+  const { commands } = props;
+  useEffect(
+    () =>
+      commands?.listen((command) => {
+        if (command !== "new-space") return;
+        if (newSpace.current.ready) newSpace.current.run();
+        else if (newSpace.current.windowOpening) newSpaceWaits.current = true;
+      }),
+    [commands],
+  );
+  useEffect(() => {
+    if (!newSpaceWaits.current || windowOpening) return;
+    newSpaceWaits.current = false;
+    if (ready) createSpace();
+    // Runs when the window has finished opening; `createSpace` is fresh each render.
+  }, [windowOpening, ready]);
+  const movePinned = (movedId: string, before: string | undefined) =>
+    service.movePinnedSpace(movedId, before === undefined ? {} : { before }).then(
+      () => true,
+      (error: unknown) => {
+        toast.show(
+          error instanceof BottoServiceError && error.code === "uncertain"
+            ? "That move may not have gone through. Check the order before moving it again."
+            : "Couldn’t move that Space.",
+        );
+        return false;
+      },
+    );
+  const settings = routes.find((candidate) => candidate.id === "settings");
+  // Once a phone is paired, the bot menu's pairing item offers another (W31-F2).
+  const pairedPhone = usePairedPhone(service, connected);
+  const botMenuShown = useCallback(() => setSide((now) => (now.botMenu ? { ...now, botMenu: false } : now)), []);
+  // The bot's own menu, on its entry in the sidebar: the places about the bot that screens have registered.
+  const botMenu: MenuItem[] = [
+    { id: "bot", label: `${botName}’s page` },
+    { id: "pair", label: pairedPhone ? "Pair Another Phone…" : "Pair a Phone…" },
+    { id: "settings", label: "Settings…" },
+  ]
+    .filter((entry) => routes.some((candidate) => candidate.id === entry.id))
+    .map((entry) => ({ ...entry, onSelect: () => go({ route: entry.id, params: {} }) }));
 
   // After moving to another place, start keyboard focus in its content.
   const main = useRef<HTMLElement>(null);
@@ -275,9 +413,11 @@ function ShellFrame(props: AppShellProps): ReactNode {
   // A route that stands alone shows whenever no window-wide state covers it.
   const routed = state.loaded && !state.error && (standsAlone ? !blocking : hasContent && !props.setup);
   const atHome = route?.kind === "home";
-  const current = spaces.current;
   const room = route?.kind === "space";
+  // The Space showing, archived ones included: the sidebar lists only live Spaces, but an archived one still opens.
+  const current = room ? snapshot.spaces.find((space) => space.id === spaceId) : undefined;
   const roomActivity = room ? activity(spaceId) : undefined;
+  const roomTitle = current ? displayTitle(current) : title;
   const engineDown = snapshot.engine.state === "stopped" || snapshot.engine.state === "starting";
   // A route that stands alone over a failed engine says so itself, with the fix; reconnecting can't help.
   const showsBanner =
@@ -285,69 +425,66 @@ function ShellFrame(props: AppShellProps): ReactNode {
 
   return (
     <ShellContext.Provider value={shell}>
-      <div className={cx("b-shell", `b-shell--${os}`)}>
-        {blocking ? (
-          <header className="b-toolbar b-toolbar--bare" />
-        ) : (
-          <header className="b-toolbar">
-            <nav className="b-toolbar__places" aria-label="Places">
-              <button
-                type="button"
-                className={cx("b-toolbar__home", atHome && "is-current")}
-                aria-current={atHome ? "page" : undefined}
-                aria-keyshortcuts={os === "darwin" ? "Meta+Shift+H" : "Control+Shift+H"}
-                onClick={() => go(home)}
-              >
-                <Icon name="home" size={15} />
-                <span>Home</span>
-                <Count
-                  value={atHome ? 0 : spaces.needingYou.length}
-                  label={`${spaces.needingYou.length} ${spaces.needingYou.length === 1 ? "Space needs" : "Spaces need"} you`}
-                />
-              </button>
-              <div className="b-toolbar__switcher">
-                <Switcher spaces={spaces} atHome={atHome} go={go} botName={botName} />
-              </div>
-            </nav>
-            {room && (
-              <div className="b-toolbar__room">
-                <BotFace look={look} size={30} {...(roomActivity ? { activity: roomActivity } : {})} />
-                <div className="b-toolbar__room-text">
-                  <h1 className="b-toolbar__title">{current ? spaceTitle(current) : title}</h1>
-                  {roomActivity && activityWords(roomActivity) && (
-                    <span className="b-toolbar__status">{activityWords(roomActivity)}</span>
-                  )}
-                </div>
-              </div>
-            )}
-            <div className="b-toolbar__end">{toolbarEnd}</div>
-          </header>
-        )}
-        {showsBanner && (
-          <div className="b-shell__banner">
-            <Reconnect service={service} look={look} botName={botName} snapshot={snapshot} engineDown={engineDown} />
-          </div>
-        )}
+      <div className={cx("b-shell", `b-shell--${os}`, isBlocked && "b-shell--bare", routed && !isBlocked && (side.open ? "has-sidebar" : "has-rail"))}>
+        <div className="b-shell__drag" aria-hidden="true" />
         {routed && (
-          <main
-            ref={(element) => {
-              routedMain.current = element;
-              if (!blocking) main.current = element;
-            }}
-            tabIndex={-1}
+          <SidebarView
             hidden={isBlocked}
-            inert={isBlocked}
-            className={cx("b-shell__main", "b-scroll", showsBanner && "has-banner")}
-            aria-label={room ? (current ? spaceTitle(current) : title) : title}
-          >
-            {route?.render(params)}
-          </main>
+            open={side.open}
+            onToggle={toggleSide}
+            onOpen={(options) => openSide({ transient: true, ...options })}
+            onClose={closeSide}
+            {...(side.transient ? { onLeave: closeSide } : {})}
+            botMenuRequested={side.botMenu}
+            onBotMenuShown={botMenuShown}
+            spaces={spaces}
+            atHome={atHome}
+            go={go}
+            botName={botName}
+            look={look}
+            activity={activity}
+            os={os}
+            search={sidebarSearch}
+            onCreateSpace={createSpace}
+            creating={creating}
+            {...(settings
+              ? { onSettings: () => go({ route: settings.id, params: {} }), atSettings: route?.id === settings.id }
+              : {})}
+            onMovePinned={movePinned}
+            botMenu={botMenu}
+          />
         )}
-        {blocking && (
-          <main className="b-shell__main b-shell__main--center" aria-label={botName} ref={main} tabIndex={-1}>
-            {blocking}
-          </main>
-        )}
+        <div className={cx("b-shell__content", room && "is-space")}>
+          <header className={cx("b-toolbar", isBlocked && "b-toolbar--bare")}>
+            {!blocking && <div className="b-toolbar__end">{toolbarEnd}</div>}
+          </header>
+          {showsBanner && (
+            <div className="b-shell__banner">
+              <Reconnect service={service} look={look} botName={botName} snapshot={snapshot} engineDown={engineDown} />
+            </div>
+          )}
+          {routed && (
+            <main
+              ref={(element) => {
+                routedMain.current = element;
+                if (!blocking) main.current = element;
+              }}
+              tabIndex={-1}
+              hidden={isBlocked}
+              inert={isBlocked}
+              className={cx("b-shell__main", "b-scroll", room && "b-shell__main--space", showsBanner && "has-banner")}
+              aria-label={room ? roomTitle : title}
+            >
+              {room && current && <SpaceHeader look={look} activity={roomActivity ?? "idle"} title={roomTitle} />}
+              {route?.render(params)}
+            </main>
+          )}
+          {blocking && (
+            <main className="b-shell__main b-shell__main--center" aria-label={botName} ref={main} tabIndex={-1}>
+              {blocking}
+            </main>
+          )}
+        </div>
       </div>
     </ShellContext.Provider>
   );

@@ -55,11 +55,13 @@ export function space(shell: JsonObject, mainSpaceId: string | undefined, previe
   const model = asObject(shell["modelSelection"]);
   const providerInstanceId = nonempty(model?.["instanceId"]) ?? nonempty(model?.["provider"]);
   const modelId = nonempty(model?.["model"]);
+  const pinOrder = nonempty(shell["pinOrderKey"]);
   return {
     id,
     title: nonempty(shell["title"]) ?? "Untitled",
     isMain: id === mainSpaceId,
     isPinned: shell["pinnedAt"] != null,
+    ...(pinOrder !== undefined ? { pinOrder } : {}),
     isArchived: shell["archivedAt"] != null,
     isUnread,
     status,

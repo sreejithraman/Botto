@@ -64,7 +64,7 @@ says how to use it and where desktop and iPhone differ.
 | --- | --- |
 | `tokens` | `tokens.ts`, the one source for colour, type, spacing, radius, elevation and motion. `tokens.css` and `tokens.json` are generated from it: `npm test -- -u` rewrites them. |
 | `components` | Buttons, fields, cards, the Needs-you card, rows and tiles, sheets and dialogs, menus, the toast, the composer frame, the find-or-start field, the bot's face and speech, and the shared problem and state screens. |
-| `shell` | The window: toolbar, routes, the switcher slot, the current Space and its neighbours, and the window-wide states. |
+| `shell` | The window: the sidebar of Home and Spaces, a Space's floating header, routes, the current Space and its neighbours, and the window-wide states. |
 | `gallery` | `ui-gallery.html` in the built app: every token and component, light and dark (`?theme=dark`). |
 | `avatar` | W5's bot avatar. |
 

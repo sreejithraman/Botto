@@ -7,10 +7,10 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { Space } from "../../../../contract/model.ts";
 import { BottoServiceError } from "../../../../contract/service.ts";
-import { needsYou } from "../../../../core/shelf.ts";
+import { displayTitle, needsYou } from "../../../../core/shelf.ts";
 import { BotFace, Button, LinkButton, MenuButton, type MenuEntry, Section, Tag, Tile, useToast } from "../../../../ui/components/index.ts";
 import { Icon } from "../../../../ui/icons.tsx";
-import { spacePlace, spaceTitle, useShell } from "../../../../ui/shell/index.ts";
+import { spacePlace, useShell } from "../../../../ui/shell/index.ts";
 import { shortTime } from "./order.ts";
 import "./spaces.css";
 
@@ -134,7 +134,7 @@ function SpaceCard(props: {
   const toast = useToast();
   const [renaming, setRenaming] = useState(false);
   const card = useRef<HTMLDivElement>(null);
-  const title = spaceTitle(space);
+  const title = displayTitle(space);
   // After renaming, focus returns to the card, unless the person took it somewhere else.
   const refocus = useRef(false);
   useEffect(() => {
@@ -263,7 +263,7 @@ function RenameCard(props: {
   readonly onDone: (name: string | undefined, returnFocus: boolean) => Promise<boolean>;
 }): ReactNode {
   const { space, hero, onDone } = props;
-  const [name, setName] = useState(spaceTitle(space));
+  const [name, setName] = useState(displayTitle(space));
   const [saving, setSaving] = useState(false);
   const [failures, setFailures] = useState(0);
   const field = useRef<HTMLInputElement>(null);
@@ -295,7 +295,7 @@ function RenameCard(props: {
   return (
     <div className={hero ? "b-tile b-tile--hero spaces__rename" : "b-tile spaces__rename"}>
       <label className="spaces__rename-label" htmlFor={`rename-${space.id}`}>
-        Rename {spaceTitle(space)}
+        Rename {displayTitle(space)}
       </label>
       <input
         ref={field}
@@ -343,16 +343,16 @@ function Archived(props: {
           {spaces.map((space) => (
             <li key={space.id}>
               <button type="button" className="spaces__archived-open" onClick={() => go(spacePlace(space.id))}>
-                <b>{spaceTitle(space)}</b>
+                <b>{displayTitle(space)}</b>
                 <span>{space.preview}</span>
               </button>
               <Button
                 size="small"
                 variant="ghost"
-                aria-label={`Restore ${spaceTitle(space)}`}
+                aria-label={`Restore ${displayTitle(space)}`}
                 onClick={() => {
                   onRestoring(space.id, true);
-                  void act(() => service.setSpaceArchived(space.id, false), `${spaceTitle(space)} wasn’t restored.`).then((restored) => {
+                  void act(() => service.setSpaceArchived(space.id, false), `${displayTitle(space)} wasn’t restored.`).then((restored) => {
                     if (!restored) onRestoring(space.id, false);
                   });
                 }}

@@ -1,45 +1,111 @@
 - region "The window":
   - heading "The window" [level=2]
-  - paragraph: Toolbar, switcher slot, the open Space's face and title, and window-wide states.
-  - figure "Home":
-    - text: Home
-    - navigation "Places":
-      - button "Home"
-      - button "Spaces"
+  - paragraph: The sidebar, as a rail of pinned Spaces or open with Home and every Space; a Space's floating face and name; and window-wide states.
+  - figure "Home, with the sidebar as a rail":
+    - text: Home, with the sidebar as a rail
+    - complementary "Sidebar":
+      - button "Show sidebar"
+      - navigation "Spaces":
+        - list "Pinned":
+          - listitem:
+            - button "Pip, Main Space, unread": Pip
+          - listitem:
+            - button "Kitchen renovation, needs you, unread": Kitchen renovation
+      - status
+    - main "Home":
+      - paragraph: Home’s screen (W9) goes here.
+    - status
+  - figure "Home, with the sidebar open":
+    - text: Home, with the sidebar open
+    - complementary "Sidebar":
+      - button "Hide sidebar" [expanded]
+      - navigation "Spaces":
+        - button "Home"
+        - heading "Pinned" [level=2]
+        - list "Pinned":
+          - listitem:
+            - button "Pip, Main Space, unread": Pip
+          - listitem:
+            - button "Kitchen renovation, needs you, unread": Kitchen renovation
+        - heading "Spaces" [level=2]
+        - list "Spaces":
+          - listitem:
+            - button "Japan trip, unread": Japan trip
+          - listitem:
+            - button "Running plan"
+          - listitem:
+            - button "Book club"
+        - button "Create a space"
+      - search:
+        - searchbox "Find a Space"
+      - button "New Space"
+      - status
     - main "Home":
       - paragraph: Home’s screen (W9) goes here.
     - status
   - figure "A Space":
     - text: A Space
-    - navigation "Places":
-      - button "Home 1 Space needs you"
-      - button "Spaces"
-    - heading "Kitchen renovation" [level=1]
-    - text: waiting on you
+    - complementary "Sidebar":
+      - button "Show sidebar"
+      - navigation "Spaces":
+        - list "Pinned":
+          - listitem:
+            - button "Pip, Main Space, unread": Pip
+          - listitem:
+            - button "Kitchen renovation, needs you, unread": Kitchen renovation
+      - status
     - main "Kitchen renovation":
+      - heading "Kitchen renovation" [level=1]
+      - text: waiting on you
       - paragraph: The conversation (W10) goes here.
     - status
-  - figure "A Space in the narrowest window":
-    - text: A Space in the narrowest window
-    - navigation "Places":
-      - button "Home 1 Space needs you"
-      - button "Spaces"
-    - heading "Kitchen renovation" [level=1]
-    - text: waiting on you
+  - figure "A Space in the narrowest window, the sidebar open":
+    - text: A Space in the narrowest window, the sidebar open
+    - complementary "Sidebar":
+      - button "Hide sidebar" [expanded]
+      - navigation "Spaces":
+        - button "Home, 1 Space needs you": Home 1
+        - heading "Pinned" [level=2]
+        - list "Pinned":
+          - listitem:
+            - button "Pip, Main Space, unread": Pip
+          - listitem:
+            - button "Kitchen renovation, needs you, unread": Kitchen renovation
+        - heading "Spaces" [level=2]
+        - list "Spaces":
+          - listitem:
+            - button "Japan trip, unread": Japan trip
+          - listitem:
+            - button "Running plan"
+          - listitem:
+            - button "Book club"
+        - button "Create a space"
+      - search:
+        - searchbox "Find a Space"
+      - button "New Space"
+      - status
     - main "Kitchen renovation":
+      - heading "Kitchen renovation" [level=1]
+      - text: waiting on you
       - paragraph: The conversation (W10) goes here.
     - status
   - figure "Connection lost":
     - text: Connection lost
-    - navigation "Places":
-      - button "Home 1 Space needs you"
-      - button "Spaces"
-    - heading "Kitchen renovation" [level=1]
-    - text: offline
+    - complementary "Sidebar":
+      - button "Show sidebar"
+      - navigation "Spaces":
+        - list "Pinned":
+          - listitem:
+            - button "Pip, Main Space, unread": Pip
+          - listitem:
+            - button "Kitchen renovation, needs you, unread": Kitchen renovation
+      - status
     - status:
       - paragraph: Lost connection to Pip. Your draft is safe.
       - button "Reconnect"
     - main "Kitchen renovation":
+      - heading "Kitchen renovation" [level=1]
+      - text: offline
       - paragraph: The conversation (W10) goes here.
     - status
   - figure "Engine failed":
@@ -56,4 +122,4 @@
     - main "Pip":
       - status: Opening Botto…
     - status
-  - paragraph: 6 sample Spaces; the switcher lists the live ones.
+  - paragraph: 6 sample Spaces; the sidebar lists the live ones, pinned first.

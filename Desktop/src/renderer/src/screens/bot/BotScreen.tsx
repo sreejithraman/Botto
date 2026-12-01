@@ -8,7 +8,7 @@
 import { type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 import { Button, EmptyState, LoadingState } from "../../../../ui/components/index.ts";
-import { type ScreenRoute, useShell } from "../../../../ui/shell/index.ts";
+import { type Place, type ScreenRoute, useShell } from "../../../../ui/shell/index.ts";
 import { service as rendererService } from "../../service.ts";
 import { BotHero } from "./BotHero.tsx";
 import { DefaultModel } from "./DefaultModel.tsx";
@@ -19,6 +19,8 @@ import { ProseEditor } from "./ProseEditor.tsx";
 import { Routines } from "./Routines.tsx";
 import { Skills } from "./Skills.tsx";
 import "./bot.css";
+
+export const botPlace: Place = { route: "bot", params: {} };
 
 export const botRoute: ScreenRoute = {
   id: "bot",

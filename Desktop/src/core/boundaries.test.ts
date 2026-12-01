@@ -17,7 +17,7 @@ describe("the T3 client's boundaries", () => {
   });
 
   test("the shelf reads only the contract, so the window can use its rules", () => {
-    expect(imports("shelf.ts")).toEqual(["../contract/model.ts"]);
+    expect(imports("shelf.ts")).toEqual(["../contract/model.ts", "../contract/pinOrder.ts"]);
   });
 
   test("request rules read only the contract, so the window can use them", () => {

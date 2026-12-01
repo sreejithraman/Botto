@@ -55,6 +55,22 @@ async function otherClient(engine: EngineSandbox): Promise<EngineBottoService> {
   return client;
 }
 
+/** The sidebar's find-or-start field, which ⌘K opens the sidebar at. */
+const findField = (page: Page) => page.getByRole("complementary", { name: "Sidebar" }).getByRole("combobox", { name: "Find or start a Space" });
+const findResults = (page: Page) => page.getByRole("listbox", { name: "Spaces and files" });
+
+/** Chooses an app-menu item by its id, as a click in the menu bar does. */
+const fromAppMenu = (app: ElectronApplication, id: string) => app.evaluate(({ Menu }, id) => Menu.getApplicationMenu()?.getMenuItemById(id)?.click(), id);
+
+/** Chooses an item from the bot's own menu, on the Main Space in the open sidebar. */
+async function fromBotMenu(page: Page, item: string): Promise<void> {
+  const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+  const toggle = sidebar.getByRole("button", { name: /^(Show|Hide) sidebar/u });
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  await sidebar.getByRole("button", { name: /^More for /u }).click();
+  await page.getByRole("menuitem", { name: item }).click();
+}
+
 const tiles = (page: Page) =>
   page.getByRole("main", { name: "Home" }).getByRole("region", { name: "Spaces" }).getByRole("heading", { level: 3 });
 
@@ -71,7 +87,7 @@ async function read(phone: EngineBottoService, id: string) {
 
 const botFile = (engine: EngineSandbox | undefined) => JSON.parse(readFileSync(join(engine!.workspaceRoot, "bot.json"), "utf8"));
 
-/** The bot's page, reached by its address: on main, nothing on Home links to it (pending W26). */
+/** The bot's page, reached by its address (desktop.bot.a1 covers the bot's menu and ⌘I). */
 async function openBotPage(page: Page, name = "Botto"): Promise<void> {
   await connected(page);
   await page.evaluate(() => (window.location.hash = "/bot"));
@@ -233,8 +249,35 @@ test.describe("desktop.spaces", () => {
     }
   });
 
-  test("desktop.spaces.a2: typing a new name starts a Space", async () => {
-    test.skip(true, "Pending (W26): the find-or-start field is mounted by #124's sidebar.");
+  test("desktop.spaces.a2: typing a new name starts a Space", async ({ page, engine }) => {
+    await connected(page);
+    await page.keyboard.press("Meta+K");
+    await expect(findField(page)).toBeFocused();
+    await findField(page).fill("Bike repair");
+    await expect(findResults(page).getByRole("option", { selected: true })).toContainText("Start “Bike repair”");
+    await findField(page).press("Enter");
+    await expect(page.getByRole("heading", { level: 1, name: "Bike repair" })).toBeVisible();
+    const phone = await otherClient(engine!);
+    try {
+      await expect.poll(async () => (await phone.snapshot()).spaces.some((space) => space.title === "Bike repair")).toBe(true);
+    } finally {
+      await phone.disconnect();
+    }
+  });
+
+  test("desktop.spaces.a3: New Space (⌘N) in the app menu starts a Space", async ({ app, page, engine }) => {
+    await connected(page);
+    const phone = await otherClient(engine!);
+    try {
+      const before = (await phone.snapshot()).spaces.length;
+      const accelerator = await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("new-space")?.accelerator);
+      expect(accelerator).toBe("Command+N");
+      await fromAppMenu(app, "new-space");
+      await expect(page.getByRole("heading", { level: 1, name: "New space" })).toBeVisible();
+      await expect.poll(async () => (await phone.snapshot()).spaces.length).toBe(before + 1);
+    } finally {
+      await phone.disconnect();
+    }
   });
 
   test("desktop.spaces.a4: any Space can be renamed, the Main Space included", async ({ page, engine }) => {
@@ -338,7 +381,7 @@ test.describe("desktop.spaces", () => {
       await shoot(page, testInfo, "unread-open-space-read");
 
       // After leaving, news shows unread here and on the engine.
-      await page.getByRole("navigation", { name: "Places" }).getByRole("button", { name: "Home" }).click();
+      await page.keyboard.press("Meta+Shift+H");
       await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
       await sendFromPhone(space.id, "Sent from another client");
       await expect.poll(async () => (await read(phone, space.id))?.isUnread).toBe(true);
@@ -353,8 +396,22 @@ test.describe("desktop.spaces", () => {
     }
   });
 
-  test("desktop.spaces.a9: search finds Spaces and the bot's files", async () => {
-    test.skip(true, "Pending (W26): the find field is mounted by #124's sidebar.");
+  test("desktop.spaces.a9: search finds Spaces and the bot's files", async ({ page, engine }) => {
+    await connected(page);
+    mkdirSync(join(engine!.workspaceRoot, "outputs", "trip"), { recursive: true });
+    writeFileSync(join(engine!.workspaceRoot, "outputs", "trip", "kyoto-plan.md"), "# Kyoto\n");
+    const phone = await otherClient(engine!);
+    try {
+      await phone.createSpace({ title: "Kyoto trip" });
+      await page.keyboard.press("Meta+K");
+      await findField(page).fill("kyoto");
+      await expect(findResults(page).getByRole("option", { name: /Kyoto trip/u })).toBeVisible();
+      await expect(findResults(page).getByRole("group", { name: "Files" }).getByRole("option", { name: /kyoto-plan\.md/u })).toBeVisible({
+        timeout: 30_000,
+      });
+    } finally {
+      await phone.disconnect();
+    }
   });
 });
 
@@ -486,8 +543,16 @@ test.describe("desktop.conversation", () => {
 });
 
 test.describe("desktop.bot", () => {
-  test("desktop.bot.a1: the bot's page can be found from the window", async () => {
-    test.skip(true, "Pending (W26): the bot's menu in #124's sidebar opens the page; on main nothing links to it.");
+  test("desktop.bot.a1: the bot's page can be found from the window, and with ⌘I", async ({ app, page }) => {
+    await connected(page);
+    await fromBotMenu(page, "Botto’s page");
+    await expect(page.getByRole("main", { name: "Botto’s page" })).toBeVisible();
+    await page.keyboard.press("Meta+Shift+H");
+    await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+    const accelerator = await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("bot-page")?.accelerator);
+    expect(accelerator).toBe("Command+I");
+    await fromAppMenu(app, "bot-page");
+    await expect(page.getByRole("main", { name: "Botto’s page" })).toBeVisible();
   });
 
   test("desktop.bot.a2: the name and look change, and stay changed after a relaunch", async ({ page, app, engine }, testInfo) => {
@@ -612,7 +677,6 @@ test.describe("desktop.settings", () => {
   });
 
   test("desktop.settings.a2: Check for Updates is in the app menu as well as Settings", async ({ app, page }) => {
-    test.fail(true, "W16-F7: the app menu has no Check for Updates… item.");
     await connected(page);
     const labels = await app.evaluate(({ Menu }) => {
       const all: string[] = [];
@@ -681,9 +745,22 @@ test.describe("desktop.notifications", () => {
   });
 });
 
+test("desktop.pairing.a2: Pair a Phone… (⇧⌘P) is in the app menu and the bot's menu", async ({ app, page }) => {
+  await connected(page);
+  const pairing = page.getByRole("main", { name: "Pair a phone" });
+  const accelerator = await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("pair-phone")?.accelerator);
+  expect(accelerator).toBe("Shift+Command+P");
+  await fromAppMenu(app, "pair-phone");
+  await expect(pairing).toBeVisible();
+  await page.keyboard.press("Meta+Shift+H");
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  await fromBotMenu(page, "Pair a Phone…");
+  await expect(pairing).toBeVisible();
+});
+
 test("desktop.pairing.a1: a phone pairs with the code the window shows", async ({ page, engine, app }, testInfo) => {
   await connected(page);
-  await page.getByRole("button", { name: "Phone", exact: true }).click();
+  await fromBotMenu(page, "Pair a Phone…");
   const pairing = page.getByRole("main", { name: "Pair a phone" });
   const code = pairing.getByRole("img", { name: "Phone pairing code" });
   await expect(code.or(pairing.getByText("No way in yet"))).toBeVisible({ timeout: 30_000 });
