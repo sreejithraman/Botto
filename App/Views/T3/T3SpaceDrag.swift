@@ -43,17 +43,6 @@ enum T3PinDrop: Equatable {
         if let below = frames.firstIndex(where: { $0.map { y < $0.midY } ?? false }) { return below }
         return frames.lastIndex { $0 != nil }.map { $0 + 1 } ?? frames.count
     }
-
-    /// The pin order once this drop lands, Main aside.
-    func applied(to pins: [String], moving id: String) -> [String] {
-        var order = pins.filter { $0 != id }
-        switch self {
-        case .unpin: return order
-        case .pin(let before), .move(let before):
-            order.insert(id, at: before.flatMap { order.firstIndex(of: $0) } ?? order.endIndex)
-            return order
-        }
-    }
 }
 
 /// The one Space a person is dragging, and where it would land. Botto has a single window, so one drag at a time.
@@ -154,72 +143,19 @@ struct T3DropLine: View {
 
 extension AppStore {
     /// Writes a drop to the host: pins and moves go into T3's shared pin order, so other clients see them.
-    /// Writes take turns, each waiting until the host's pinned order changes, so the next one plans from what it wrote.
+    /// The service takes pin writes in turn, each confirmed before the next plans.
     func applyPinDrop(_ drop: T3PinDrop, to id: String) async throws {
-        try await T3PinWrites.shared.run { [self] in
-            // Read the Space again as it lands: another client may have archived, pinned or unpinned it meanwhile.
-            var pins: [String] { T3ChatShelf.spaces(t3Channels).pinned.map(\.id) }
-            guard let space = t3Channels.first(where: { $0.id == id }), !space.isMain, !space.isArchived else { return }
-            // A neighbour unpinned meanwhile leaves the end of the order.
-            let before: (String?) -> String? = { $0.flatMap { pins.contains($0) ? $0 : nil } }
-            let write: T3PinDrop
-            switch drop {
-            case .pin(let next) where !space.isPinned: write = .pin(before: before(next))
-            case .move(let next) where space.isPinned: write = .move(before: before(next))
-            case .unpin where space.isPinned: write = .unpin
-            default: return
-            }
-            // A move whose neighbour left may now land where the Space already is; the host would see no change.
-            if case .move = write, write.applied(to: pins, moving: id) == pins { return }
-            let expected = write.applied(to: pins, moving: id)
-            switch write {
-            case .pin(let next): try await pinT3Channel(threadID: id, before: next)
-            case .move(let next): try await moveT3PinnedChannel(threadID: id, before: next)
-            case .unpin: try await setT3ChannelPinned(threadID: id, pinned: false)
-            }
-            // The host answers before its new order comes back, and a write can take several commands. The next write
-            // must plan from this one's end, so wait for that: the pin itself lands last, and a move's whole order.
-            var landed: Bool {
-                switch write {
-                case .pin: t3Channels.first { $0.id == id }?.isPinned == true
-                case .unpin: t3Channels.first { $0.id == id }?.isPinned != true
-                case .move: pins == expected
-                }
-            }
-            for _ in 0..<100 {
-                if landed { return }
-                try await Task.sleep(for: .milliseconds(50))
-            }
-            throw T3PinWriteUnconfirmed()
+        // Read the Space again as it lands: another client may have archived, pinned or unpinned it meanwhile.
+        let pins = T3ChatShelf.spaces(t3Channels).pinned.map(\.id)
+        guard let space = t3Channels.first(where: { $0.id == id }), !space.isMain, !space.isArchived else { return }
+        // A neighbour unpinned meanwhile leaves the end of the order.
+        let before: (String?) -> String? = { $0.flatMap { pins.contains($0) ? $0 : nil } }
+        switch drop {
+        case .pin(let next) where !space.isPinned: try await pinT3Channel(threadID: id, before: before(next))
+        case .move(let next) where space.isPinned: try await moveT3PinnedChannel(threadID: id, before: before(next))
+        case .unpin where space.isPinned: try await setT3ChannelPinned(threadID: id, pinned: false)
+        default: return
         }
-    }
-}
-
-/// The host took a pin change but its new order hasn't come back.
-struct T3PinWriteUnconfirmed: LocalizedError {
-    var errorDescription: String? {
-        String(localized: "Your pinned Spaces are taking a while to update. If their order looks wrong, try again.")
-    }
-}
-
-/// Pin writes, one at a time across the app. When one can't confirm its result, those already waiting behind it
-/// stop rather than plan from an order nobody has seen.
-@MainActor final class T3PinWrites {
-    static let shared = T3PinWrites()
-    private var tail: Task<Void, Never>?
-    private var epoch = 0
-
-    func run(_ write: @escaping @MainActor () async throws -> Void) async throws {
-        let previous = tail
-        let queuedIn = epoch
-        let current = Task { @MainActor in
-            await previous?.value
-            guard queuedIn == epoch else { throw T3PinWriteUnconfirmed() }
-            try Task.checkCancellation()
-            do { try await write() } catch let error as T3PinWriteUnconfirmed { epoch += 1; throw error }
-        }
-        tail = Task { _ = await current.result }
-        try await withTaskCancellationHandler { try await current.value } onCancel: { current.cancel() }
     }
 }
 
