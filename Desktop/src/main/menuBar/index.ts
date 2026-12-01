@@ -111,6 +111,8 @@ export async function showMenuBarItem(
   if (connected === undefined) connection(snapshot.connection.state === "connected");
   redraw();
   await drawing;
+  // A look event during the snapshot can draw the face before the engine's state is known.
+  render();
   return () => {
     removed = true;
     unsubscribe();

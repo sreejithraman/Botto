@@ -15,7 +15,7 @@ const samples = 4;
 /**
  * Paints an avatar frame as a one-colour face `points` high at `scale`
  * pixels per point: the body filled, the eyes cut out (or, resting, closed to
- * a line and the face dimmed), fitted edge to edge less a point. Plain
+ * a line and the face dimmed), fitted with a point of margin on each side. Plain
  * TypeScript, so the main process draws it without a page.
  */
 export function paintFace(
@@ -38,13 +38,13 @@ export function paintFace(
   const all = bodies.flatMap((body) => body.polygons.flat());
   if (all.length === 0) throw new Error("The face has no body to paint.");
 
-  // Fit the body into the square, less a point of margin, centred.
+  // Fit the body into the square with a point of margin on each side, centred.
   const xs = all.map(([x]) => x);
   const ys = all.map(([, y]) => y);
   const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   const side = Math.round(options.points * options.scale);
   const grid = side * samples;
-  const fit = ((options.points - 1) * options.scale * samples) / Math.max(right - left, bottom - top, 1e-6);
+  const fit = ((options.points - 2) * options.scale * samples) / Math.max(right - left, bottom - top, 1e-6);
   const view: Matrix = [
     fit, 0, 0, fit,
     (grid - (right - left) * fit) / 2 - left * fit,

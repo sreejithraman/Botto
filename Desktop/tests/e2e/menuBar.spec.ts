@@ -38,7 +38,7 @@ test("Open Botto opens the window again after it was closed", async ({ app, page
   await page.close();
   await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(0);
   // Closing the window left Botto, and its menu bar item, running.
-  expect(await app.evaluate(() => (globalThis as { bottoMenuBar?: MenuBarItem }).bottoMenuBar?.tray.isDestroyed())).toBe(false);
+  await expect.poll(() => app.evaluate(() => (globalThis as { bottoMenuBar?: MenuBarItem }).bottoMenuBar?.tray.isDestroyed())).toBe(false);
   const opened = app.waitForEvent("window");
   await chooseFromMenuBar(app, "open");
   await expect(home(await opened)).toBeVisible();

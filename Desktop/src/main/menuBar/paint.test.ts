@@ -21,15 +21,15 @@ describe("the menu bar face", () => {
     }
   });
 
-  test("fills the square less a point, centred", () => {
+  test("fills the square with a point of margin on each side, centred", () => {
     const { side, alpha } = paintFace(frameOf("bot"), { points: 18, scale: 2, resting: false });
     const painted = [...alpha.keys()].filter((index) => alpha[index]! > 0);
     const columns = painted.map((index) => index % side);
     const rows = painted.map((index) => Math.floor(index / side));
     const width = Math.max(...columns) - Math.min(...columns) + 1;
     const height = Math.max(...rows) - Math.min(...rows) + 1;
-    expect(Math.max(width, height)).toBeGreaterThanOrEqual(side - 2 - 1);
-    expect(Math.max(width, height)).toBeLessThanOrEqual(side - 2 + 1);
+    expect(Math.max(width, height)).toBeGreaterThanOrEqual(side - 4 - 1);
+    expect(Math.max(width, height)).toBeLessThanOrEqual(side - 4 + 1);
     expect(Math.abs(Math.min(...columns) - (side - 1 - Math.max(...columns)))).toBeLessThanOrEqual(1);
   });
 
@@ -47,6 +47,35 @@ describe("the menu bar face", () => {
       expect(resting * 2).toBeGreaterThan(awake);
       expect(Math.max(...paintFace(frame, { points: 18, scale, resting: true }).alpha)).toBeLessThanOrEqual(128);
     }
+  });
+});
+
+describe("paintFace's fill", () => {
+  const identity = [1, 0, 0, 1, 0, 0] as const;
+  // A square with a square inside it, both drawn the same way round.
+  const nested = (evenOdd: boolean) => ({
+    paths: [{ id: "p", d: "M0 0L100 0L100 100L0 100Z M30 30L70 30L70 70L30 70Z", evenOdd, box: { x: 0, y: 0, w: 100, h: 100 } }],
+    root: [...identity] as [number, number, number, number, number, number],
+    shapes: [{ kind: "slice" as const, key: "s", path: "p", matrix: [...identity] as [number, number, number, number, number, number] }],
+  });
+  const centre = (evenOdd: boolean) => {
+    const { side, alpha } = paintFace(nested(evenOdd), { points: 18, scale: 2, resting: false });
+    return alpha[(side / 2) * side + side / 2];
+  };
+
+  test("leaves an even-odd hole open, and fills it by the non-zero rule", () => {
+    expect(centre(true)).toBe(0);
+    expect(centre(false)).toBe(255);
+  });
+
+  test("cuts a path eye and a stroked arc eye out of the body", () => {
+    const frame = nested(false);
+    const solid = total(paintFace(frame, { points: 18, scale: 2, resting: false }).alpha);
+    const withEye = (mark: Parameters<typeof paintFace>[0]["shapes"][number]) =>
+      total(paintFace({ ...frame, shapes: [...frame.shapes, mark] }, { points: 18, scale: 2, resting: false }).alpha);
+    const matrix = [...identity] as [number, number, number, number, number, number];
+    expect(withEye({ kind: "eye", key: "eye-0", matrix, mark: { shape: "path", d: "M40 40L60 40L60 60L40 60Z" } })).toBeLessThan(solid);
+    expect(withEye({ kind: "eye", key: "eye-0", matrix, mark: { shape: "arc", d: "M40 50Q50 40 60 50", strokeWidth: 4 } })).toBeLessThan(solid);
   });
 });
 
