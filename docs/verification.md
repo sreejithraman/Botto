@@ -37,9 +37,11 @@ these checks again. Each row compares Botto Desktop with BottoMac.
   W16-D1, `desktop.engine.a6` is skipped too, naming that decision, and
   `desktop.engine.a7` runs: on `01ec4da6` the suite passes 28 cases and skips
   6, and the `desktop.engine` cases pass again on W42's final head. W26 reran it
-  with #124's sidebar and app menu on 1 December 2026: it passes 32 cases and
-  skips 2, with `desktop.spaces.a2`, `a3` and `a9`, `desktop.bot.a1`,
-  `desktop.pairing.a2` and `desktop.settings.a2` closed. Earlier, on
+  with #124's sidebar and app menu on 1 December 2026, rebased on W42's
+  `1d83280b`: it passes 33 cases and skips 3 (`desktop.engine.a6`,
+  `desktop.conversation.a5` and `desktop.bot.a7`), with `desktop.spaces.a2`,
+  `a3` and `a9`, `desktop.bot.a1`, `desktop.pairing.a2` and
+  `desktop.settings.a2` closed. Earlier, on
   `389c2e99`, `npm run check:live` passed 10 cases and `npm run test:e2e:engine`
   passed 5.
 

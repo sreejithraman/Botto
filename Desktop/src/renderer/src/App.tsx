@@ -26,7 +26,11 @@ const commands = shellCommands();
 // The app menu's commands, heard from the first moment, so one that opened the window isn't missed.
 window.botto.onMenuCommand((command) => {
   // A modal sheet keeps the place behind it still, as the shell's own shortcuts do, so its draft isn't lost.
-  if (document.querySelector("dialog[open]:modal")) return;
+  // Pairing, which the menu bar item offers too, waits for the sheet to close instead.
+  if (modalShows()) {
+    if (command === "pair-phone") openPairing();
+    return;
+  }
   // The newer command wins over a pairing still waiting.
   if (command !== "pair-phone") pairingWaits = false;
   switch (command) {
@@ -65,7 +69,27 @@ let pairingCanShow = false;
 let pairingWaits = false;
 function openPairing(): void {
   if (!pairingCanShow) pairingWaits = true;
-  else if (!requestPairing()) history.push(pathOf(routes, pairPlace));
+  else if (modalShows()) {
+    pairingWaits = true;
+    afterModal();
+  } else if (!requestPairing()) history.push(pathOf(routes, pairPlace));
+}
+function modalShows(): boolean {
+  return document.querySelector("dialog[open]:modal") !== null;
+}
+// Watches, only while pairing waits on one, for the modal sheet to close or go.
+let modalWatch: MutationObserver | undefined;
+function afterModal(): void {
+  if (modalWatch) return;
+  modalWatch = new MutationObserver(() => {
+    if (modalShows()) return;
+    modalWatch?.disconnect();
+    modalWatch = undefined;
+    if (!pairingWaits || !pairingCanShow) return;
+    pairingWaits = false;
+    openPairing();
+  });
+  modalWatch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
 }
 
 /** Botto's window: the design system's shell, first run, the registered screens, and the service. */
@@ -95,6 +119,7 @@ export function App(): ReactNode {
           os={window.botto.os}
           setup={firstRun}
           openSettings={openSettings}
+          openPairing={openPairing}
           commands={commands}
           reload={() => window.location.reload()}
         />

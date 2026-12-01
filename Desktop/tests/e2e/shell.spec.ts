@@ -814,6 +814,15 @@ test("offers to pair another phone once one is paired", async ({ app, page }) =>
   expect(await withFake(app, (fake) => fake.phoneScans())).toBe(true);
   await row(page, "Pip, Main Space").click({ button: "right" });
   await expect(menu.getByRole("menuitem")).toHaveText(["Pip’s page", "Pair Another Phone…", "Settings…"]);
+  // Over the screen saying the phone paired, Pair Another Phone… brings a fresh code, as the app menu does.
+  await expect(page.getByRole("heading", { level: 1, name: "Pip is on your phone now" })).toBeVisible();
+  const pairings = () => withFake(app, (fake) => fake.mutationLog().filter((entry) => entry.method === "pairPhone").length);
+  const before = await pairings();
+  await menu.getByRole("menuitem", { name: "Pair Another Phone…" }).click();
+  await expect(page.getByRole("main", { name: "Pair a phone" }).getByRole("img", { name: "Phone pairing code" })).toBeVisible();
+  expect(await pairings()).toBe(before + 1);
+  // The sidebar, opened for the menu, closes again.
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
 });
 
 test("pairs a phone from the app menu", async ({ app, page }) => {
@@ -846,15 +855,45 @@ test("keeps the place still under a sheet when an app-menu item is chosen", asyn
   await page.getByRole("complementary", { name: "Pip’s name and look" }).getByRole("button", { name: "Change look" }).click();
   const sheet = page.getByRole("dialog", { name: "Pip’s look" });
   await expect(sheet).toBeVisible();
-  for (const id of ["new-space", "settings", "pair-phone", "check-for-updates"]) await choose(id);
+  for (const id of ["new-space", "settings", "check-for-updates"]) await choose(id);
   await page.waitForTimeout(200);
   await expect(sheet).toBeVisible();
   await expect(botPage).toBeVisible();
-  // With the sheet closed, the menu works again.
+  // Pairing, which the menu bar item offers too, waits for the sheet to close.
+  await choose("pair-phone");
+  await page.waitForTimeout(200);
+  await expect(sheet).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
+  await expect(page.getByRole("main", { name: "Pair a phone" })).toBeVisible();
+  // With the sheet closed, the menu works again.
   await choose("new-space");
   await expect(page.getByRole("heading", { level: 1, name: "New space" })).toBeVisible();
+});
+
+test("a Space being made doesn't take the window from a place opened meanwhile", async ({ app, page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  const choose = (id: string) => app.evaluate(({ Menu }, id) => Menu.getApplicationMenu()?.getMenuItemById(id)?.click(), id);
+  await withFake(app, (fake) => {
+    const gate = globalThis as unknown as { releaseCreate?: () => void; held?: Promise<void>; creating?: boolean };
+    gate.held = new Promise((resolve) => (gate.releaseCreate = resolve));
+    const create = fake.createSpace.bind(fake);
+    fake.createSpace = async (options?: { readonly title?: string }) => {
+      gate.creating = true;
+      await gate.held;
+      return create(options);
+    };
+  });
+  await choose("new-space");
+  await expect.poll(() => app.evaluate(() => (globalThis as unknown as { creating?: boolean }).creating)).toBe(true);
+  await choose("pair-phone");
+  const pair = page.getByRole("main", { name: "Pair a phone" });
+  await expect(pair.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
+  await app.evaluate(() => (globalThis as unknown as { releaseCreate: () => void }).releaseCreate());
+  await expect.poll(() => withFake(app, (fake) => fake.mutationLog().filter((entry) => entry.method === "createSpace").length)).toBe(1);
+  // The new Space is made and waits in the sidebar; pairing stays.
+  await page.waitForTimeout(300);
+  await expect(pair).toBeVisible();
 });
 
 test("hears an app-menu command sent while the window is still loading", async ({ app, page }) => {

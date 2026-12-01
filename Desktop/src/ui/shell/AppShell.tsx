@@ -91,6 +91,11 @@ export interface AppShellProps {
   readonly os: DesktopOS;
   /** Opens Settings, which the engine problem offers since Settings holds the engine's fix. */
   readonly openSettings?: () => void;
+  /**
+   * Opens pairing as the app menu does, for the bot's menu: a pairing screen
+   * already showing makes a fresh code. Without one, the bot's menu goes there.
+   */
+  readonly openPairing?: () => void;
   /** Reloads the window, for a snapshot that couldn't load. */
   readonly reload?: () => void;
   /** Commands from outside the content, such as the app menu's New Space. */
@@ -126,9 +131,12 @@ function ShellFrame(props: AppShellProps): ReactNode {
   const matched = matchPath(routes, path);
   // Each move counts, even to the place already showing: a pick from a sidebar opened for one closes it.
   const [moves, setMoves] = useState(0);
+  // The same count, read when a Space being made is ready to open.
+  const movesNow = useRef(0);
   const go = useCallback(
     (place: Place) => {
       history.push(pathOf(routes, place));
+      movesNow.current += 1;
       setMoves((count) => count + 1);
     },
     [history, routes],
@@ -318,10 +326,15 @@ function ShellFrame(props: AppShellProps): ReactNode {
     props.onCreateSpace ??
     (() => {
       setCreating(true);
+      // The new Space opens only if the window is still where it was asked for: a move made meanwhile,
+      // such as pairing from the menu bar, wins, and the Space waits in the sidebar.
+      const from = { path: history.path(), moves: movesNow.current };
       service
         .createSpace()
         .then(
-          (space) => go(spacePlace(space.id)),
+          (space) => {
+            if (history.path() === from.path && movesNow.current === from.moves) go(spacePlace(space.id));
+          },
           (error: unknown) =>
             toast.show(
               error instanceof BottoServiceError && error.code === "uncertain"
@@ -368,6 +381,7 @@ function ShellFrame(props: AppShellProps): ReactNode {
       },
     );
   const settings = routes.find((candidate) => candidate.id === "settings");
+  const { openPairing } = props;
   // Once a phone is paired, the bot menu's pairing item offers another (W31-F2).
   const pairedPhone = usePairedPhone(service, connected);
   const botMenuShown = useCallback(() => setSide((now) => (now.botMenu ? { ...now, botMenu: false } : now)), []);
@@ -378,7 +392,15 @@ function ShellFrame(props: AppShellProps): ReactNode {
     { id: "settings", label: "Settings…" },
   ]
     .filter((entry) => routes.some((candidate) => candidate.id === entry.id))
-    .map((entry) => ({ ...entry, onSelect: () => go({ route: entry.id, params: {} }) }));
+    .map((entry) => ({
+      ...entry,
+      onSelect: () => {
+        if (entry.id !== "pair" || !openPairing) return go({ route: entry.id, params: {} });
+        openPairing();
+        // A pick from a sidebar opened for one closes it, even when pairing makes a fresh code in place.
+        setMoves((count) => count + 1);
+      },
+    }));
 
   // After moving to another place, start keyboard focus in its content.
   const main = useRef<HTMLElement>(null);
