@@ -174,7 +174,11 @@ export function Sidebar(props: SidebarProps): ReactNode {
   pinKeys.current = new Map(spaces.pinned.map((space) => [space.id, space.pinOrder]));
   const shownPins = useRef(pinnedIds);
   shownPins.current = pinnedIds;
-  const pending = useRef(new Set<{ readonly id: string; readonly title: string; readonly pin: boolean; readonly writes: readonly PinWrite[] }>());
+  const pending = useRef(
+    new Set<{ readonly id: string; readonly title: string; readonly pin: boolean; readonly writes: readonly PinWrite[]; readonly from: ReadonlyMap<string, string> }>(),
+  );
+  // A Space's pin as the list shows it: its key, "" for a pin with none, or that it isn't pinned.
+  const pinOf = (keys: ReadonlyMap<string, string | undefined>, id: string) => (keys.has(id) ? (keys.get(id) ?? "") : "\u0000unpinned");
   // Changes said before the window next shows join one announcement, so replies that come together are all said.
   const saying = useRef(false);
   useEffect(() => {
@@ -183,7 +187,13 @@ export function Sidebar(props: SidebarProps): ReactNode {
   const sayChanges = useCallback(() => {
     const said: string[] = [];
     for (const change of pending.current) {
-      if (!change.writes.every((write) => pinKeys.current.has(write.id) && pinKeys.current.get(write.id) === write.orderKey)) continue;
+      const shown = (write: PinWrite) => pinOf(pinKeys.current, write.id) === (write.orderKey ?? "");
+      if (!change.writes.every(shown)) {
+        // A Space whose pin is now neither what it was nor what this wrote was changed again, by a later move here
+        // or another device: this change is past, so it's never said, even if that key comes back.
+        if (change.writes.some((write) => !shown(write) && pinOf(pinKeys.current, write.id) !== change.from.get(write.id))) pending.current.delete(change);
+        continue;
+      }
       pending.current.delete(change);
       const place = `place ${shownPins.current.indexOf(change.id) + 1} of ${shownPins.current.length}`;
       said.push(change.pin ? `${change.title} pinned at ${place}.` : `${change.title} moved to ${place} pinned.`);
@@ -203,9 +213,12 @@ export function Sidebar(props: SidebarProps): ReactNode {
   const track = (space: Space, pin: boolean, written: Promise<readonly PinWrite[] | undefined>) => {
     saying.current = false;
     setMoved("");
+    // Every Space's pin as the list showed it when this was asked.
+    const asked = new Map(pinKeys.current);
     void written.then((writes) => {
       if (!writes?.length) return;
-      const change = { id: space.id, title: rowTitle(space, botName), pin, writes };
+      const from = new Map(writes.map((write) => [write.id, pinOf(asked, write.id)]));
+      const change = { id: space.id, title: rowTitle(space, botName), pin, writes, from };
       pending.current.add(change);
       sayChanges();
       // Overtaken by another device's change before it showed: it's no longer this one's to say.
@@ -291,33 +304,48 @@ export function Sidebar(props: SidebarProps): ReactNode {
       window.removeEventListener("drop", end);
     };
   }, [incoming]);
-  const dropBefore = (before: string | undefined) => ({
-    onDragOver: (event: DragEvent) => {
-      if (!carries(event)) return;
-      event.preventDefault();
-      event.dataTransfer.dropEffect = "move";
-      setDropAt(before ?? "end");
-    },
-    onDrop: (event: DragEvent) => {
-      if (!carries(event)) return;
-      event.preventDefault();
-      const id = event.dataTransfer.getData(spaceDragType) || dragging;
-      setDragging(undefined);
-      setIncoming(false);
-      setDropAt(undefined);
-      const space = spaces.order.find((candidate) => candidate.id === id);
-      if (!space || space.isMain || before === space.id || (before !== undefined && !movable.some((candidate) => candidate.id === before))) return;
-      if (!space.isPinned) {
-        pinAt(space, before);
-        return;
-      }
-      const order = movable.filter((candidate) => candidate.id !== space.id);
-      const at = before === undefined ? order.length : order.findIndex((candidate) => candidate.id === before);
-      // Dropped where it already is: nothing moves, and nothing is said.
-      if (at === movable.indexOf(space)) return;
-      move(space, before);
-    },
-  });
+  // Where a drop over the pins lands, from the pointer: nothing over the Main Space, which stays first; before
+  // the pin the pointer is on, or whose gap above it the pointer is in; else at the end. So the line, which
+  // sits in the gap above its row, and the drop always agree, wherever in the list the pointer is.
+  const landing = (event: DragEvent<HTMLElement>): string | null => {
+    const main = event.currentTarget.querySelector<HTMLElement>(":scope > li[data-main]");
+    if (main && event.clientY < main.getBoundingClientRect().bottom) return null;
+    for (const row of event.currentTarget.querySelectorAll<HTMLElement>(":scope > li[data-pin]")) {
+      const box = row.getBoundingClientRect();
+      if (event.clientY < box.bottom) return row.dataset["pin"]!;
+    }
+    return "end";
+  };
+  const onPinsDragOver = (event: DragEvent<HTMLElement>) => {
+    if (!carries(event)) return;
+    const place = landing(event);
+    setDropAt(place ?? undefined);
+    if (place === null) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+  };
+  const onPinsDrop = (event: DragEvent<HTMLElement>) => {
+    if (!carries(event)) return;
+    const place = landing(event);
+    if (place === null) return;
+    event.preventDefault();
+    const before = place === "end" ? undefined : place;
+    const id = event.dataTransfer.getData(spaceDragType) || dragging;
+    setDragging(undefined);
+    setIncoming(false);
+    setDropAt(undefined);
+    const space = spaces.order.find((candidate) => candidate.id === id);
+    if (!space || space.isMain || space.isArchived || before === space.id) return;
+    if (!space.isPinned) {
+      pinAt(space, before);
+      return;
+    }
+    const order = movable.filter((candidate) => candidate.id !== space.id);
+    const at = before === undefined ? order.length : order.findIndex((candidate) => candidate.id === before);
+    // Dropped where it already is: nothing moves, and nothing is said.
+    if (at === movable.indexOf(space)) return;
+    move(space, before);
+  };
 
   // In the rail, a pin's name shows beside it on hover and focus.
   const showTip = (space: Space) => (event: PointerEvent<HTMLElement> | FocusEvent<HTMLElement>) => {
@@ -361,9 +389,8 @@ export function Sidebar(props: SidebarProps): ReactNode {
       <li
         key={space.id}
         className={cx(botEntry && "b-side-main", carrying && dropAt === space.id && dragging !== space.id && "is-drop-target")}
-        {...(space.isPinned && !space.isMain ? dropBefore(space.id) : {})}
         // The Main Space stays first, so nothing drops before it: over it, no line promises a move.
-        {...(space.isMain ? { onDragOver: () => setDropAt(undefined) } : {})}
+        {...(space.isMain ? { "data-main": "" } : space.isPinned ? { "data-pin": space.id } : {})}
         {...(botEntry
           ? {
               onFocus: () => setInBotEntry(true),
@@ -501,6 +528,8 @@ export function Sidebar(props: SidebarProps): ReactNode {
                 className="b-sidebar__list b-sidebar__pins"
                 aria-labelledby={`${ids}-pinned`}
                 // A Space dragged from elsewhere in the window shows where it would land once it's over the pins.
+                onDragOver={onPinsDragOver}
+                onDrop={onPinsDrop}
                 onDragEnter={(event) => {
                   if (carries(event) && dragging === undefined) setIncoming(true);
                 }}
@@ -515,7 +544,7 @@ export function Sidebar(props: SidebarProps): ReactNode {
                 }}
               >
                 {pinned.map((space) => row(space, !open))}
-                {carrying && <li className={cx("b-sidebar__drop-end", dropAt === "end" && "is-drop-target")} aria-hidden="true" {...dropBefore(undefined)} />}
+                {carrying && <li className={cx("b-sidebar__drop-end", dropAt === "end" && "is-drop-target")} aria-hidden="true" />}
               </ul>
             </>
           )}
