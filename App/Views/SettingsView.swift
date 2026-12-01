@@ -6,6 +6,7 @@ struct SettingsView: View {
     var onConnection: () -> Void
     var onLeaveDemo: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.t3AccessibilityPrefix) private var accessibilityPrefix
     @AppStorage("botto.appearance") private var appearance = "system"
     @Bindable private var haptics = BottoHaptics.shared
     @State private var confirmsForget = false
@@ -119,6 +120,7 @@ struct SettingsView: View {
                                 if let configuration = store.configuration { Task { await store.connect(configuration) } }
                             }
                         }
+                        .accessibilityIdentifier("\(accessibilityPrefix)-leave-demo")
                     } else {
                         Button("Forget this connection", role: .destructive) { confirmsForget = true }
                             .disabled(isForgetting)
