@@ -23,6 +23,17 @@ async function settled(target: Locator, tries = 40): Promise<Buffer> {
   throw new Error("The avatars never held still.");
 }
 
+/** A still's host is mounted before the engine draws its SVG or paints its canvas. */
+async function waitForStills(target: Locator): Promise<void> {
+  await expect(target.locator(".botto-avatar").first()).toBeAttached();
+  await expect(target.locator(".botto-avatar:not([data-still]:has(svg, canvas))")).toHaveCount(0);
+}
+
+async function captureStill(target: Locator): Promise<Buffer> {
+  await waitForStills(target);
+  return target.screenshot({ animations: "disabled" });
+}
+
 interface Difference {
   readonly width: number;
   readonly height: number;
@@ -432,7 +443,7 @@ test.describe("bot avatar", () => {
       await expect(cells).toHaveCount(shapeCount * 4);
       await expect(cells.first()).toHaveAttribute("data-texture", texture);
       await expect(cells.first()).toHaveAttribute("data-finish", "flat");
-      return settled(page.locator("table"));
+      return captureStill(page.locator("table"));
     };
     // Neon recolours every body.
     const neon = await compare(page, await sheet("flat", "light"), await sheet("neon", "light"));
@@ -443,27 +454,47 @@ test.describe("bot avatar", () => {
     expect(sticker.strict / (sticker.width * sticker.height), `sticker differs from flat: ${JSON.stringify(sticker)}`).toBeGreaterThan(0.02);
   });
 
-  /** A shape's row on the sizes page, held until its faces stop changing; only these rows are measured. */
-  async function settledRow(page: Page, name: string): Promise<Locator> {
+  /** Wait for the faces in the row whose rims will be measured. */
+  async function drawnRow(page: Page, name: string): Promise<Locator> {
     const row = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name, exact: true }) });
-    await settled(row);
+    await waitForStills(row);
     return row;
   }
 
-  // One test per texture, each settling only the rows it reads, so each fits its budget on hosted runners.
+  test("captures the drawn rim when the avatar's first frame is slow", async ({ page }) => {
+    await page.addInitScript(() => {
+      const nextFrame = window.requestAnimationFrame.bind(window);
+      let firstFrameAt: number | undefined;
+      window.requestAnimationFrame = (draw) => {
+        const readyAt = (firstFrameAt ??= performance.now() + 2_000);
+        return nextFrame((time) => {
+          const wait = readyAt - performance.now();
+          if (wait > 0) setTimeout(() => draw(performance.now()), wait);
+          else draw(time);
+        });
+      };
+    });
+    await page.goto(`${gallery}?mode=sizes&theme=light&texture=sticker&color=lemon&sizes=22`);
+    const duck = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "Duck", exact: true }) });
+    const cell = duck.getByRole("cell");
+    await expect(cell.locator(".botto-avatar")).toHaveAttribute("data-edge", "");
+    expect(await edgedRows(page, await captureStill(cell))).toBeGreaterThan(0.5);
+  });
+
+  // One test per texture, waiting only for the rows it reads.
   for (const texture of textureIds) {
     test(`white faces keep an edge on light paper at list-row, message and toolbar sizes in ${texture}`, async ({ page }) => {
       await page.goto(`${gallery}?mode=sizes&texture=${texture}&theme=light`);
       await expect(page.locator(".botto-avatar")).toHaveCount(shapeCount * 4);
       for (const name of ["Ghost", "Egg", "Mug"]) {
-        const cells = (await settledRow(page, name)).getByRole("cell");
+        const cells = (await drawnRow(page, name)).getByRole("cell");
         // 22, 28 and 30 px: the last cell is the 72 px tile.
         for (const index of [0, 1, 2]) {
           const cell = cells.nth(index);
           // Neon's dark body stands out by itself and takes no rim.
           if (texture === "neon") await expect(cell.locator(".botto-avatar")).not.toHaveAttribute("data-edge");
           else await expect(cell.locator(".botto-avatar")).toHaveAttribute("data-edge", "");
-          const share = await edgedRows(page, await cell.screenshot());
+          const share = await edgedRows(page, await cell.screenshot({ animations: "disabled" }));
           // Without the rim, only the eyes' rows stand out: about a quarter.
           expect(share, `${name} ${texture} cell ${index}`).toBeGreaterThan(0.5);
         }
@@ -485,7 +516,7 @@ test.describe("bot avatar", () => {
         await expect(page.locator(".botto-avatar")).toHaveCount(shapeCount * sizes.length);
         const results = [];
         for (const name of names) {
-          const cells = (await settledRow(page, name)).getByRole("cell");
+          const cells = (await drawnRow(page, name)).getByRole("cell");
           for (const [index, size] of sizes.entries()) {
             const cell = cells.nth(index);
             const avatar = cell.locator(".botto-avatar");
@@ -493,7 +524,7 @@ test.describe("bot avatar", () => {
             const finish = await avatar.getAttribute("data-finish");
             // Glass shading darkens rows on its own, so faces that draw a material need the higher mark.
             const passMark = finish === "fluffy" || finish === "glass" ? 0.85 : 0.5;
-            const share = await edgedRows(page, await cell.screenshot());
+            const share = await edgedRows(page, await cell.screenshot({ animations: "disabled" }));
             results.push({ name, size, finish, hasWebGL2, share, passMark });
             expect.soft(share, `${color} ${name} ${texture} at ${size} px`).toBeGreaterThan(passMark);
           }
@@ -535,8 +566,8 @@ test.describe("bot avatar", () => {
         await page.goto(`${gallery}?mode=sizes&texture=${texture}&theme=${theme}`);
         await expect(page.locator(".botto-avatar")).toHaveCount(shapeCount * 4);
         const sheet = page.locator("main");
-        await settled(sheet);
-        await sheet.screenshot({ path: testInfo.outputPath(`shapes-${texture}-${theme}.png`) });
+        await waitForStills(sheet);
+        await sheet.screenshot({ animations: "disabled", path: testInfo.outputPath(`shapes-${texture}-${theme}.png`) });
       }
     });
   }
