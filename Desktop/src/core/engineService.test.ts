@@ -332,6 +332,31 @@ describe("the engine service", () => {
     }
   });
 
+  test("keeps a Space icon on reconnect until the host confirms it was removed", async () => {
+    const { engine, service } = await connected(undefined, [10]);
+    const icon = { svg: '<svg><path d="M4 4H20V20H4Z"/></svg>', color: "#386947", origin: "chosen" } as const;
+    const read = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    try {
+      await service.setSpaceIcon("garden", icon);
+      engine.iconFiles.clear();
+      engine.heldIconRead = { started: read.resolve, release: release.promise };
+      engine.sockets.at(-1)!.drop();
+
+      await waitFor(async () => {
+        expect(engine.sockets).toHaveLength(2);
+        expect((await service.snapshot()).connection.state).toBe("connected");
+      });
+      expect((await service.snapshot()).spaces.find((space) => space.id === "garden")?.icon?.color).toBe(icon.color);
+      await read.promise;
+      release.resolve();
+      await waitFor(async () => expect((await service.snapshot()).spaces.find((space) => space.id === "garden")?.icon).toBeUndefined());
+    } finally {
+      release.resolve();
+      await service.disconnect();
+    }
+  });
+
   test("reads the host update channel and refuses malformed writes", async () => {
     let channel: UpdateChannel = "beta";
     const service = new EngineBottoService({

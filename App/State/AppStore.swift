@@ -903,7 +903,10 @@ import BottoCore
         }
         do {
             let info = try await withTaskCancellationHandler {
-                try await connectingService.connect(configuration: candidate)
+                if reconnectsSaved, let t3 = connectingService as? T3BotService {
+                    return try await t3.connect(configuration: candidate, cachedChannels: t3Channels)
+                }
+                return try await connectingService.connect(configuration: candidate)
             } onCancel: {
                 Task { @MainActor [weak self] in self?.cancelConnection(owner: owner) }
             }

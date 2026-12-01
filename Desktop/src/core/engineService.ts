@@ -317,6 +317,7 @@ export class EngineBottoService implements BottoService {
   private openAttempt = 0;
   private lastBot: Bot | undefined;
   private lastSpaces: Space[] = [];
+  private lastSpaceWorkspace: readonly [environmentID: string, projectID: string, root: string] | undefined;
   /** The engine state last heard, so only a change into `running` connects. */
   private engineState: Engine["state"] | undefined;
   /** Credential reads and writes, one at a time, so a superseded attempt can't overwrite a newer pairing. */
@@ -573,6 +574,7 @@ export class EngineBottoService implements BottoService {
     this.wantedSpaceId = undefined;
     this.lastBot = undefined;
     this.lastSpaces = [];
+    this.lastSpaceWorkspace = undefined;
     this.setConnection({ state: "disconnected" });
   }
 
@@ -1118,6 +1120,9 @@ export class EngineBottoService implements BottoService {
         project,
         config,
       );
+      if (isDeepStrictEqual(this.lastSpaceWorkspace, [pairing.environmentID, projectID, workspace])) {
+        for (const space of this.lastSpaces) if (space.icon) session.icons.set(space.id, space.icon);
+      }
       this.session = session;
       rpc.onClose((error) => this.connectionLost(session, error));
       await this.subscribeShell(session);
@@ -1770,7 +1775,7 @@ export class EngineBottoService implements BottoService {
       const changes: [string, SpaceIcon | undefined][] = [];
       for (const id of new Set(ids)) {
         const path = spaceIconPath(id);
-        if (!paths.has(path) && !session.icons.has(id)) continue;
+        if (!directory?.truncated && !paths.has(path) && !session.icons.has(id)) continue;
         try {
           changes.push([id, decodeSpaceIcon(await this.readFile(session, path, true))]);
         } catch {
@@ -1873,6 +1878,7 @@ export class EngineBottoService implements BottoService {
     const conversation = this.conversationOf(session.selection?.synchronized ? session.selection : undefined);
     const selected = session.selection?.synchronized ? session.selection.spaceId : undefined;
     this.lastSpaces = this.spaces(session);
+    this.lastSpaceWorkspace = [session.pairing.environmentID, session.projectID, session.workspace];
     this.lastBot = this.bot(session, this.lastSpaces);
     return {
       engine: this.options.engine?.engine ?? externalEngine,

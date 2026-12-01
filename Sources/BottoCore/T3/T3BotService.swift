@@ -146,12 +146,20 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
     }
 
     public func connect(configuration: ConnectionConfiguration) async throws -> ServerInfo {
+        try await connect(configuration: configuration, cachedChannels: [])
+    }
+
+    /// Seeds icons from the saved channel cache for this fully paired workspace while the host refresh runs.
+    public func connect(configuration: ConnectionConfiguration, cachedChannels: [T3ChannelSummary]) async throws -> ServerInfo {
         disconnect()
-        return try await establish(configuration, attempt: connectionAttempt, reattaching: nil)
+        let icons = cachedChannels.reduce(into: [String: SpaceIcon]()) { icons, channel in
+            if !channel.isMain { icons[channel.id] = channel.icon?.sanitized() }
+        }
+        return try await establish(configuration, attempt: connectionAttempt, reattaching: nil, previousIcons: icons)
     }
 
     private func establish(_ configuration: ConnectionConfiguration, attempt: UUID,
-                           reattaching identity: SessionIdentity?) async throws -> ServerInfo {
+                           reattaching identity: SessionIdentity?, previousIcons: [String: SpaceIcon]) async throws -> ServerInfo {
         guard var paired = configuration.t3, !paired.accessToken.isEmpty else { throw T3ServiceError.missingConnection }
         let primary = try T3PairingExchange.validatedOrigin(configuration.serverURL.absoluteString)
         try checkAttempt(attempt)
@@ -195,6 +203,9 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
             guard let id = project["id"].nonempty, let root = project["workspaceRoot"].nonempty else {
                 throw T3ServiceError.invalidProject
             }
+            let matchesCache = paired.environmentID.utf8.elementsEqual(descriptor.environmentId.utf8)
+                && paired.projectID?.utf8.elementsEqual(id.utf8) == true
+                && paired.workspaceRoot?.utf8.elementsEqual(root.utf8) == true
             var updated = configuration
             updated.serverURL = primary
             updated.reached(origin)
@@ -206,6 +217,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
             updated.t3 = paired
             let connected = Session(rpc: rpc, profile: try ExactID(id), origin: origin, token: token, configuration: updated,
                                     config: config, project: project, workspace: root)
+            if matchesCache { connected.icons = previousIcons }
             session = connected
             connectingRPC = nil
             try await subscribeToShell(connected)
@@ -272,6 +284,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
     private func connectionLost(_ session: Session, error: Error) {
         let configuration = session.configuration
         let identity = session.selectedIdentity
+        let icons = session.icons
         let attempt = connectionAttempt
         resetConnection()
         onEvent?(.disconnected(error.localizedDescription))
@@ -283,7 +296,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
                 } catch { return }
                 guard let self, self.connectionAttempt == attempt else { return }
                 do {
-                    _ = try await self.establish(configuration, attempt: attempt, reattaching: identity)
+                    _ = try await self.establish(configuration, attempt: attempt, reattaching: identity, previousIcons: icons)
                     return
                 } catch {
                     guard self.connectionAttempt == attempt, !Task.isCancelled else { return }
@@ -1308,13 +1321,17 @@ private extension T3BotService {
     }
 
     func listEntries(in session: Session, directory: String = "") async throws -> [JSONValue] {
+        try await entryListing(in: session, directory: directory).entries
+    }
+
+    private func entryListing(in session: Session, directory: String) async throws -> (entries: [JSONValue], truncated: Bool) {
         try check(session)
         let result = try await session.rpc.call("projects.listEntries", payload: .object([
             "cwd": .string(session.workspace), "directoryPath": .string(directory)
         ]))
         try check(session)
         guard let entries = result["entries"].list else { throw T3ServiceError.invalidResponse }
-        return entries
+        return (entries, result["truncated"].flag == true)
     }
 
     private static let spaceIconDirectory = ".botto-space-icons"
@@ -1339,13 +1356,13 @@ private extension T3BotService {
         _ = await session.iconWrite?.result
         let ids = Set(session.shells.keys).union(session.archivedShells.keys).filter { $0 != session.manifest.mainThreadID }
         guard !ids.isEmpty, self.session === session, !Task.isCancelled else { return }
-        let entries = (try? await listEntries(in: session, directory: Self.spaceIconDirectory)) ?? []
-        let paths = Set(entries.compactMap { $0["kind"].text == "file" ? $0["path"].text : nil })
+        let listing = try? await entryListing(in: session, directory: Self.spaceIconDirectory)
+        let paths = Set((listing?.entries ?? []).compactMap { $0["kind"].text == "file" ? $0["path"].text : nil })
         var changes: [(String, SpaceIcon?)] = []
         for id in ids {
             guard self.session === session, !Task.isCancelled, revision == session.iconWriteRevision else { return }
             let path = Self.spaceIconPath(id)
-            guard paths.contains(path) || session.icons[id] != nil else { continue }
+            guard listing?.truncated == true || paths.contains(path) || session.icons[id] != nil else { continue }
             do {
                 let contents = try await readFile(path, in: session, allowMissing: true)
                 let icon = contents.flatMap { text -> SpaceIcon? in
