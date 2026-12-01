@@ -2,7 +2,8 @@ import SwiftUI
 import BottoCore
 
 /// The whole T3 app: one conversation surface, a spaces drawer over it, and Botto's page.
-/// There is no tab bar and no list to land on; launch opens the main space, or one that needs attention.
+/// On iPhone a native tab bar holds the bot and its pinned spaces; tapping one opens it in place.
+/// There is no list to land on; launch opens the main space, or one that needs attention.
 struct T3Workspace: View {
     let store: AppStore
     let presentation: WorkspacePresentation
@@ -11,6 +12,7 @@ struct T3Workspace: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var editing = ComposerEditingHandle()
     @State private var outputs = T3OutputsModel()
     @State private var brainDrafts = T3BrainDrafts()
@@ -23,6 +25,9 @@ struct T3Workspace: View {
     @State private var chatCovered = false
     @State private var openingChat: String?
     @State private var openingError: String?
+    @State private var tabSelection: T3SpaceTab = .main
+    /// The tab tapped last while another space was still opening; it opens next.
+    @State private var nextTab: T3SpaceTab?
     @State private var launched = false
     @State private var pendingBottoDestination: (workspace: ObjectIdentifier, destination: BottoDestination)?
     /// First run holds the window until the bot is set up, through any reconnect in between.
@@ -82,6 +87,7 @@ struct T3Workspace: View {
             pendingBottoDestination = nil
             showsBotto = false
             openedOutput = nil
+            nextTab = nil
             openingChat = nil
             showConversation()
             closeDrawerImmediately()
@@ -104,7 +110,7 @@ struct T3Workspace: View {
             let width = min(geometry.size.width * 0.86, 340)
             let progress = drawerProgress(width: width)
             ZStack(alignment: .leading) {
-                NavigationStack { surface }
+                shell
                     .environment(\.t3Chrome, chrome)
                     .environment(\.composerEditing, editing)
                     .accessibilityHidden(progress > 0)
@@ -136,6 +142,74 @@ struct T3Workspace: View {
                     .accessibilityHidden(true)
             }
         }
+    }
+
+    // MARK: Tabs
+
+    private var usesTabs: Bool { sizeClass == .compact }
+    private var spaceTabs: T3SpaceTabSet { T3SpaceTabSet(store.t3Channels) }
+    /// The tab for what the surface shows: a pinned space's own tab, else the bot's.
+    private var shownTab: T3SpaceTab { showsChat ? spaceTabs.tab(showing: store.selectedT3ChannelID) : .main }
+
+    @ViewBuilder private var shell: some View {
+        if usesTabs {
+            let tabs = spaceTabs
+            T3SpaceTabView(store: store, tabs: tabs, selection: $tabSelection, opening: coveredChannel(tabs),
+                           onSelect: selectTab) {
+                NavigationStack { surface }
+            }
+            .overlay(alignment: .top) {
+                if showsChat, !drawerOpen, let openingError {
+                    InlineNotice(message: openingError) { self.openingError = nil }
+                        .padding(.horizontal, 16).padding(.top, 56)
+                }
+            }
+            .onChange(of: shownTab, initial: true) { _, tab in
+                if openingChat == nil { tabSelection = tab }
+            }
+            .onChange(of: openingChat) { _, id in
+                guard id == nil else { return }
+                if let tab = nextTab {
+                    nextTab = nil
+                    tabSelection = tab
+                    selectTab(tab)
+                } else {
+                    tabSelection = shownTab
+                }
+            }
+            // A pin removed elsewhere takes its tab away, perhaps the selected one or the one waiting to open.
+            .onChange(of: tabs.pins.map(\.id)) { _, _ in
+                let tabs = spaceTabs
+                if let tab = nextTab, tabs.channel(for: tab) == nil { nextTab = nil }
+                if tabs.channel(for: tabSelection) == nil {
+                    tabSelection = nextTab ?? openingChat.map { tabs.tab(showing: $0) } ?? shownTab
+                }
+            }
+        } else {
+            NavigationStack { surface }
+        }
+    }
+
+    /// The space a tab is waiting on, so the surface under that tab is covered until it opens.
+    private func coveredChannel(_ tabs: T3SpaceTabSet) -> T3ChannelSummary? {
+        if let nextTab, let channel = tabs.channel(for: nextTab) { return channel }
+        return openingChat.flatMap { id in store.t3Channels.first { $0.id == id } }
+    }
+
+    /// A tab tap opens its space. The bot's tab, tapped while it holds another space, returns to the main space.
+    /// A tap while a space is still opening waits its turn; the latest one wins.
+    private func selectTab(_ tab: T3SpaceTab) {
+        if let openingChat {
+            // Compare where the tap leads, not the tab: the bot's tab also holds unpinned spaces.
+            nextTab = spaceTabs.channel(for: tab)?.id == openingChat ? nil : tab
+            return
+        }
+        guard let channel = spaceTabs.channel(for: tab) else {
+            tabSelection = shownTab
+            return
+        }
+        if showsChat, store.selectedT3ChannelID == channel.id { return }
+        open(channel)
     }
 
     // MARK: Surface
