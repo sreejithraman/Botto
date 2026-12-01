@@ -10,7 +10,9 @@
  *
  * Keyboard: Tab enters the list at the open place; the arrow keys, Home and
  * End move within it; ⌥⌘↑ and ⌥⌘↓ move a pinned Space. Escape closes the open
- * sidebar. Pinned Spaces can also be dragged.
+ * sidebar. Pinned Spaces can also be dragged, and any other Space dragged into
+ * the rail or the Pinned group, from the sidebar or Home, is pinned where it
+ * lands (W26-F15).
  */
 import {
   type DragEvent,
@@ -28,6 +30,7 @@ import {
 
 import type { DesktopOS } from "../../contract/bridge.ts";
 import type { Space } from "../../contract/model.ts";
+import type { PinWrite } from "../../contract/service.ts";
 import { displayTitle } from "../../core/shelf.ts";
 import type { BotActivity, BotLook } from "../avatar/index.ts";
 import { IconButton } from "../components/Button.tsx";
@@ -74,8 +77,10 @@ export interface SidebarProps {
   readonly atSettings?: boolean;
   /** Covered by a window-wide problem: kept, with its filter, but out of sight and reach. */
   readonly hidden?: boolean;
-  /** Moves a pinned Space before another pinned one, or to the end. Resolves whether it moved. */
-  readonly onMovePinned?: (spaceId: string, before: string | undefined) => Promise<boolean>;
+  /** Moves a pinned Space before another pinned one, or to the end. Resolves with the keys written, or nothing if it failed. */
+  readonly onMovePinned?: (spaceId: string, before: string | undefined) => Promise<readonly PinWrite[] | undefined>;
+  /** Pins a Space before a pinned one, or at the end. Resolves with the keys written, or nothing if it failed. */
+  readonly onPinAt?: (spaceId: string, before: string | undefined) => Promise<readonly PinWrite[] | undefined>;
   /** The bot's own menu, such as its page and Pair a Phone. Opens from its More button, right-click, ⇧F10 or the context-menu key. */
   readonly botMenu?: readonly MenuEntry[];
 }
@@ -108,13 +113,20 @@ function Reveal(props: { readonly open: boolean; readonly className?: string; re
   );
 }
 
+/** What a dragged Space carries, its ID: from the sidebar's rows or Home's cards, into the rail or the Pinned group. */
+export const spaceDragType = "application/x-botto-space";
+
 export function Sidebar(props: SidebarProps): ReactNode {
   const { spaces, atHome, go, botName, look, activity, os, open, onToggle, onOpen, onClose, search, onCreateSpace, creating } = props;
-  const { onSettings, atSettings, onMovePinned, hidden, botMenu, botMenuRequested, onBotMenuShown, onLeave } = props;
+  const { onSettings, atSettings, onMovePinned, onPinAt, hidden, botMenu, botMenuRequested, onBotMenuShown, onLeave } = props;
   const [filter, setFilter] = useState("");
   const [moved, setMoved] = useState("");
+  // A Space dragged from this sidebar, or one coming from elsewhere in the window, such as Home's cards.
   const [dragging, setDragging] = useState<string>();
-  // Where a dragged pin would land: before this Space, or at the end.
+  const draggedPinned = useRef(false);
+  const [incoming, setIncoming] = useState(false);
+  const carrying = dragging !== undefined || incoming;
+  // Where a dragged Space would land among the pins: before this Space, or at the end.
   const [dropAt, setDropAt] = useState<string>();
   // The bot's More button joins the Tab order only beside its row: Tab from the sidebar button reaches the open place first.
   const [inBotEntry, setInBotEntry] = useState(false);
@@ -154,47 +166,57 @@ export function Sidebar(props: SidebarProps): ReactNode {
 
   // Pinned Spaces the person orders: every pinned one but the Main Space, which stays first.
   const movable = spaces.pinned.filter((space) => !space.isMain);
-  // `position` counts among the movable ones; the place said counts as the list shows, Main Space included.
-  // A move is said once it shows: when the moved Space's pin key changes, which only that move's own write
-  // does, the place is read from the order the window then shows. A move that changed nothing writes no key,
-  // so it says nothing, even if another device reorders the pins meanwhile.
+  // A move or pin is said once it shows: once the Spaces show every key it wrote, the place is read from
+  // the order the window then shows, Main Space included. One that wrote nothing changed nothing, so it says
+  // nothing; several that show together are said together.
   const pinnedIds = spaces.pinned.map((space) => space.id);
   const pinKeys = useRef(new Map<string, string | undefined>());
   pinKeys.current = new Map(spaces.pinned.map((space) => [space.id, space.pinOrder]));
   const shownPins = useRef(pinnedIds);
   shownPins.current = pinnedIds;
-  const pendingMoves = useRef(new Map<string, { readonly title: string; readonly key: string | undefined }>());
-  const sayMoves = useCallback(() => {
-    for (const [id, pending] of pendingMoves.current) {
-      if (!pinKeys.current.has(id)) {
-        pendingMoves.current.delete(id);
-        continue;
-      }
-      if (pinKeys.current.get(id) === pending.key) continue;
-      pendingMoves.current.delete(id);
-      setMoved(`${pending.title} moved to place ${shownPins.current.indexOf(id) + 1} of ${shownPins.current.length} pinned.`);
+  const pending = useRef(new Set<{ readonly id: string; readonly title: string; readonly pin: boolean; readonly writes: readonly PinWrite[] }>());
+  // Changes said before the window next shows join one announcement, so replies that come together are all said.
+  const saying = useRef(false);
+  useEffect(() => {
+    saying.current = false;
+  }, [moved]);
+  const sayChanges = useCallback(() => {
+    const said: string[] = [];
+    for (const change of pending.current) {
+      if (!change.writes.every((write) => pinKeys.current.has(write.id) && pinKeys.current.get(write.id) === write.orderKey)) continue;
+      pending.current.delete(change);
+      const place = `place ${shownPins.current.indexOf(change.id) + 1} of ${shownPins.current.length}`;
+      said.push(change.pin ? `${change.title} pinned at ${place}.` : `${change.title} moved to ${place} pinned.`);
     }
+    if (said.length === 0) return;
+    const joins = saying.current;
+    saying.current = true;
+    setMoved((now) => (joins && now ? `${now} ${said.join(" ")}` : said.join(" ")));
   }, []);
   const pinnedKey = spaces.pinned.map((space) => `${space.id}=${space.pinOrder ?? ""}`).join("\n");
   useEffect(() => {
-    sayMoves();
+    sayChanges();
     // The tip sits by its pin's row: once that pin's place changes, it closes.
     setTip((shown) => (shown && shownPins.current.indexOf(shown.id) !== shown.at ? undefined : shown));
-  }, [pinnedKey, sayMoves]);
-  const move = (space: Space, before: string | undefined) => {
-    if (!onMovePinned) return;
+  }, [pinnedKey, sayChanges]);
+  // Said once the service has written it; a failure says so in a toast.
+  const track = (space: Space, pin: boolean, written: Promise<readonly PinWrite[] | undefined>) => {
+    saying.current = false;
     setMoved("");
-    const key = space.pinOrder;
-    // Said once the service has moved it; a failure says so in a toast.
-    void onMovePinned(space.id, before).then((done) => {
-      if (!done) return;
-      pendingMoves.current.set(space.id, { title: rowTitle(space, botName), key });
-      sayMoves();
-      // The new order may still be on its way; past a moment, it's no longer this move's to say.
-      setTimeout(() => {
-        if (pendingMoves.current.get(space.id)?.key === key) pendingMoves.current.delete(space.id);
-      }, 3_000);
+    void written.then((writes) => {
+      if (!writes?.length) return;
+      const change = { id: space.id, title: rowTitle(space, botName), pin, writes };
+      pending.current.add(change);
+      sayChanges();
+      // Overtaken by another device's change before it showed: it's no longer this one's to say.
+      setTimeout(() => pending.current.delete(change), 10_000);
     });
+  };
+  const move = (space: Space, before: string | undefined) => {
+    if (onMovePinned) track(space, false, onMovePinned(space.id, before));
+  };
+  const pinAt = (space: Space, before: string | undefined) => {
+    if (onPinAt) track(space, true, onPinAt(space.id, before));
   };
 
   const onListKey = (event: KeyboardEvent<HTMLElement>) => {
@@ -227,14 +249,16 @@ export function Sidebar(props: SidebarProps): ReactNode {
     rows[target]!.focus();
   };
 
+  // A pinned Space drags to another place among the pins; any other, into them to pin it there.
   const drag = (space: Space) =>
-    onMovePinned && !space.isMain && space.isPinned && !query
+    !space.isMain && !query && (space.isPinned ? onMovePinned : onPinAt)
       ? {
           draggable: true,
           onDragStart: (event: DragEvent) => {
-            event.dataTransfer.setData("application/x-botto-space", space.id);
+            event.dataTransfer.setData(spaceDragType, space.id);
             event.dataTransfer.effectAllowed = "move";
             setTip(undefined);
+            draggedPinned.current = space.isPinned;
             setDragging(space.id);
           },
           onDragEnd: () => {
@@ -243,39 +267,61 @@ export function Sidebar(props: SidebarProps): ReactNode {
           },
         }
       : {};
-  // A pin unpinned elsewhere mid-drag takes its row, and the row's dragend, with it: the drag ends here.
-  const draggedGone = dragging !== undefined && !movable.some((space) => space.id === dragging);
+  // A Space pinned, unpinned or gone elsewhere mid-drag takes its row, and the row's dragend, with it: the
+  // drag ends here.
+  const draggedRow = dragging === undefined ? undefined : spaces.order.find((space) => space.id === dragging);
+  const draggedGone = dragging !== undefined && (!draggedRow || draggedRow.isPinned !== draggedPinned.current);
   useEffect(() => {
     if (!draggedGone) return;
     setDragging(undefined);
     setDropAt(undefined);
   }, [draggedGone]);
-  const dropBefore = (before: string | undefined) =>
-    dragging
-      ? {
-          onDragOver: (event: DragEvent) => {
-            event.preventDefault();
-            event.dataTransfer.dropEffect = "move";
-            setDropAt(before ?? "end");
-          },
-          onDrop: (event: DragEvent) => {
-            event.preventDefault();
-            const space = movable.find((candidate) => candidate.id === dragging);
-            setDragging(undefined);
-            setDropAt(undefined);
-            if (!space || before === space.id || (before !== undefined && !movable.some((candidate) => candidate.id === before))) return;
-            const order = movable.filter((candidate) => candidate.id !== space.id);
-            const at = before === undefined ? order.length : order.findIndex((candidate) => candidate.id === before);
-            // Dropped where it already is: nothing moves, and nothing is said.
-            if (at === movable.indexOf(space)) return;
-            move(space, before);
-          },
-        }
-      : {};
+  const carries = (event: DragEvent) => event.dataTransfer.types.includes(spaceDragType);
+  // A drag from elsewhere that ends anywhere, dropped or not, ends here too.
+  useEffect(() => {
+    if (!incoming) return;
+    const end = () => {
+      setIncoming(false);
+      setDropAt(undefined);
+    };
+    window.addEventListener("dragend", end);
+    window.addEventListener("drop", end);
+    return () => {
+      window.removeEventListener("dragend", end);
+      window.removeEventListener("drop", end);
+    };
+  }, [incoming]);
+  const dropBefore = (before: string | undefined) => ({
+    onDragOver: (event: DragEvent) => {
+      if (!carries(event)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      setDropAt(before ?? "end");
+    },
+    onDrop: (event: DragEvent) => {
+      if (!carries(event)) return;
+      event.preventDefault();
+      const id = event.dataTransfer.getData(spaceDragType) || dragging;
+      setDragging(undefined);
+      setIncoming(false);
+      setDropAt(undefined);
+      const space = spaces.order.find((candidate) => candidate.id === id);
+      if (!space || space.isMain || before === space.id || (before !== undefined && !movable.some((candidate) => candidate.id === before))) return;
+      if (!space.isPinned) {
+        pinAt(space, before);
+        return;
+      }
+      const order = movable.filter((candidate) => candidate.id !== space.id);
+      const at = before === undefined ? order.length : order.findIndex((candidate) => candidate.id === before);
+      // Dropped where it already is: nothing moves, and nothing is said.
+      if (at === movable.indexOf(space)) return;
+      move(space, before);
+    },
+  });
 
   // In the rail, a pin's name shows beside it on hover and focus.
   const showTip = (space: Space) => (event: PointerEvent<HTMLElement> | FocusEvent<HTMLElement>) => {
-    if (open || dragging) return;
+    if (open || carrying) return;
     if (event.type === "focus" && !(event.currentTarget as HTMLElement).matches(":focus-visible")) return;
     // Beside the surface, in the window's own coordinates, since the surface clips what's inside it.
     const box = event.currentTarget.getBoundingClientRect();
@@ -314,10 +360,10 @@ export function Sidebar(props: SidebarProps): ReactNode {
     return (
       <li
         key={space.id}
-        className={cx(botEntry && "b-side-main", dragging && dropAt === space.id && dragging !== space.id && "is-drop-target")}
+        className={cx(botEntry && "b-side-main", carrying && dropAt === space.id && dragging !== space.id && "is-drop-target")}
         {...(space.isPinned && !space.isMain ? dropBefore(space.id) : {})}
         // The Main Space stays first, so nothing drops before it: over it, no line promises a move.
-        {...(space.isMain && dragging ? { onDragOver: () => setDropAt(undefined) } : {})}
+        {...(space.isMain ? { onDragOver: () => setDropAt(undefined) } : {})}
         {...(botEntry
           ? {
               onFocus: () => setInBotEntry(true),
@@ -454,13 +500,22 @@ export function Sidebar(props: SidebarProps): ReactNode {
               <ul
                 className="b-sidebar__list b-sidebar__pins"
                 aria-labelledby={`${ids}-pinned`}
-                // Off the pinned list, a drop would do nothing, so no line promises one.
+                // A Space dragged from elsewhere in the window shows where it would land once it's over the pins.
+                onDragEnter={(event) => {
+                  if (carries(event) && dragging === undefined) setIncoming(true);
+                }}
+                // Off the pinned list, a drop would do nothing, so no line promises one. Chromium names no
+                // element a drag goes to, so the pointer says whether it left the list or only moved within it.
                 onDragLeave={(event) => {
-                  if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDropAt(undefined);
+                  const box = event.currentTarget.getBoundingClientRect();
+                  const { clientX: x, clientY: y } = event;
+                  if (x > box.left && x < box.right && y > box.top && y < box.bottom) return;
+                  setDropAt(undefined);
+                  setIncoming(false);
                 }}
               >
                 {pinned.map((space) => row(space, !open))}
-                {dragging && <li className={cx("b-sidebar__drop-end", dropAt === "end" && "is-drop-target")} aria-hidden="true" {...dropBefore(undefined)} />}
+                {carrying && <li className={cx("b-sidebar__drop-end", dropAt === "end" && "is-drop-target")} aria-hidden="true" {...dropBefore(undefined)} />}
               </ul>
             </>
           )}

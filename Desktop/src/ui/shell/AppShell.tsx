@@ -20,7 +20,7 @@ import {
 
 import type { DesktopOS } from "../../contract/bridge.ts";
 import type { Bot, ServiceSnapshot } from "../../contract/model.ts";
-import { type BottoService, BottoServiceError } from "../../contract/service.ts";
+import { type BottoService, BottoServiceError, type PinWrite } from "../../contract/service.ts";
 import { displayTitle } from "../../core/shelf.ts";
 import { activityOf, type BotActivity, type BotLook } from "../avatar/index.ts";
 import { ConnectionBanner, EngineProblem } from "../components/Banners.tsx";
@@ -404,17 +404,23 @@ function ShellFrame(props: AppShellProps): ReactNode {
     if (ready && asked.current === waitedFrom) createSpace();
     // Runs when the window has finished opening; `createSpace` is fresh each render.
   }, [windowOpening, ready]);
+  // A failure says so in a toast, and resolves with nothing written.
+  const pinWrites = (written: Promise<readonly PinWrite[]>, uncertain: string, failed: string) =>
+    written.catch((error: unknown) => {
+      toast.show(error instanceof BottoServiceError && error.code === "uncertain" ? uncertain : failed);
+      return undefined;
+    });
   const movePinned = (movedId: string, before: string | undefined) =>
-    service.movePinnedSpace(movedId, before === undefined ? {} : { before }).then(
-      () => true,
-      (error: unknown) => {
-        toast.show(
-          error instanceof BottoServiceError && error.code === "uncertain"
-            ? "That move may not have gone through. Check the order before moving it again."
-            : "Couldn’t move that Space.",
-        );
-        return false;
-      },
+    pinWrites(
+      service.movePinnedSpace(movedId, before === undefined ? {} : { before }),
+      "That move may not have gone through. Check the order before moving it again.",
+      "Couldn’t move that Space.",
+    );
+  const pinAt = (spaceId: string, before: string | undefined) =>
+    pinWrites(
+      service.setSpacePinned(spaceId, true, before === undefined ? {} : { before }),
+      "That Space may not have been pinned. Check the sidebar before pinning it again.",
+      "Couldn’t pin that Space.",
     );
   const settings = routes.find((candidate) => candidate.id === "settings");
   const { openPairing } = props;
@@ -509,6 +515,7 @@ function ShellFrame(props: AppShellProps): ReactNode {
               ? { onSettings: () => go({ route: settings.id, params: {} }), atSettings: route?.id === settings.id }
               : {})}
             onMovePinned={movePinned}
+            onPinAt={pinAt}
             botMenu={botMenu}
           />
         )}

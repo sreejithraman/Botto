@@ -1247,15 +1247,27 @@
   min-height: 1lh;
   font: 600 19px/1.35 var(--font-display);
 }
-/* A Space's slim pill: the field and its buttons on one row. */
+/* A Space's slim pill: the field and its buttons on one row. One line tall, its corners are half its height, so
+   it reads as a pill; as the message grows, or files wait above it, the same corners round a taller shape. */
 .b-composer--pill {
   padding: 6px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sheet);
 }
 .b-composer__line {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+}
+/* The buttons stay on the last line as the message grows, each centred on it: a slot the send button's height. */
+.b-composer--pill .b-composer__line {
+  align-items: flex-end;
+}
+.b-composer__slot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 34px;
 }
 .b-composer--pill .b-composer__field {
   flex: 1;

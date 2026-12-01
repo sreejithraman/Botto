@@ -2,7 +2,7 @@ export { AppShell, useShell, type AppShellProps, type Shell, type ShellState } f
 export { shellCommands, type ShellCommand, type ShellCommands } from "./commands.ts";
 export { hashHistory, memoryHistory, type ShellHistory } from "./history.ts";
 export { checkRoutes, home, matchPath, pathOf, spacePlace, type Place, type RouteParams, type ScreenRoute } from "./routes.ts";
-export { Sidebar, type SidebarComponent, type SidebarProps } from "./Sidebar.tsx";
+export { Sidebar, spaceDragType, type SidebarComponent, type SidebarProps } from "./Sidebar.tsx";
 export { SpaceHeader } from "./SpaceHeader.tsx";
 export { usePairedPhone } from "./usePairedPhone.ts";
 export { neighbourhood, spaceGroups, type SpaceGroups, type SpaceNeighbourhood } from "./spaces.ts";

@@ -3,14 +3,14 @@
  * opens its Space; its menu (the ⋯ button, a right-click, or the context-menu
  * key) renames, pins, marks read and archives it. Archived Spaces restore here.
  */
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type DragEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { Space } from "../../../../contract/model.ts";
 import { BottoServiceError } from "../../../../contract/service.ts";
 import { displayTitle, needsYou } from "../../../../core/shelf.ts";
 import { BotFace, Button, LinkButton, MenuButton, type MenuEntry, Section, Tag, Tile, useToast } from "../../../../ui/components/index.ts";
 import { Icon } from "../../../../ui/icons.tsx";
-import { spacePlace, useShell } from "../../../../ui/shell/index.ts";
+import { spaceDragType, spacePlace, useShell } from "../../../../ui/shell/index.ts";
 import { shortTime } from "./order.ts";
 import "./spaces.css";
 
@@ -190,7 +190,7 @@ function SpaceCard(props: {
             id: "pin",
             label: space.isPinned ? "Unpin" : "Pin",
             icon: "pin" as const,
-            onSelect: () => void act(() => service.setSpacePinned(space.id, !space.isPinned), `${title} wasn’t ${space.isPinned ? "unpinned" : "pinned"}.`),
+            onSelect: () => void act(async () => void (await service.setSpacePinned(space.id, !space.isPinned)), `${title} wasn’t ${space.isPinned ? "unpinned" : "pinned"}.`),
           },
         ]),
     ...(space.isUnread
@@ -247,6 +247,15 @@ function SpaceCard(props: {
         }
         menu={<MenuButton label={`Actions for ${title}`} items={items} align="end" />}
         onOpen={() => go(spacePlace(space.id))}
+        // Dragged into the rail or the sidebar's Pinned group, a Space is pinned where it lands (W26-F15).
+        {...(space.isMain
+          ? {}
+          : {
+              onDragStart: (event: DragEvent<HTMLButtonElement>) => {
+                event.dataTransfer.setData(spaceDragType, space.id);
+                event.dataTransfer.effectAllowed = "move";
+              },
+            })}
       />
     </div>
   );

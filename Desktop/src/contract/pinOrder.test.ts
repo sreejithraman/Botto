@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import type { Space } from "./model.ts";
-import { pinOrderForNewPin, pinOrderKeyBetween, planPinnedMove, planPinnedReorder, sortPinned, spreadPinOrderKeys } from "./pinOrder.ts";
+import { pinOrderKeyBetween, planNewPin, planPinnedMove, planPinnedReorder, sortPinned, spreadPinOrderKeys } from "./pinOrder.ts";
 
 const space = (id: string, fields: Partial<Space> = {}): Space => ({
   id,
@@ -91,13 +91,31 @@ describe("planning a move", () => {
     expect(() => planPinnedMove([...spaces, space("loose", { isPinned: false })], "a", "loose")).toThrow(/pinned Space/u);
   });
 
-  test("give a new pin one key after the last keyed pin, the Main Space's included, or none after a corrupt one", () => {
-    expect(pinOrderForNewPin([space("a", { pinOrder: "g" }), space("b", { pinOrder: "m" })], "new")! > "m").toBe(true);
-    expect(pinOrderForNewPin([space("a", { pinOrder: "b" }), space("main", { isMain: true, pinOrder: "z" })], "new")! > "z").toBe(true);
-    expect(pinOrderForNewPin([space("a", { pinOrder: "b" }), space("bad", { pinOrder: "zz-bad" }), space("legacy")], "new")).toBeUndefined();
-    // Older pins without a key keep theirs: the new pin lands after the keyed ones, before them.
-    const spaces = [space("a", { pinOrder: "b" }), space("legacy"), space("new", { pinOrder: pinOrderForNewPin([space("a", { pinOrder: "b" }), space("legacy")], "new")! })];
-    expect(sortPinned(spaces).map((item) => item.id)).toEqual(["a", "new", "legacy"]);
+  // The unpositioned new-pin cases of the shared fixture (Tests/BottoCoreTests/Fixtures/T3/pin-order.json, #156).
+  test("give a new pin one key after every pin, the Main Space's included, or none after a corrupt one", () => {
+    expect(planNewPin([space("a", { pinOrder: "g" }), space("b", { pinOrder: "m" })], "new")).toEqual({ keyFirst: [], orderKey: "t" });
+    expect(planNewPin([space("a", { pinOrder: "g" }), space("b", { pinOrder: "m" })], "b")).toEqual({ keyFirst: [], orderKey: "q" });
+    expect(planNewPin([space("a", { pinOrder: "b" }), space("main", { isMain: true, pinOrder: "z" })], "new").orderKey! > "z").toBe(true);
+    expect(planNewPin([space("a", { pinOrder: "zz-bad" })], "new")).toEqual({ keyFirst: [], orderKey: undefined });
+  });
+
+  test("key older pins without one first, so a new pin goes after every pin, as on the phone", () => {
+    expect(planNewPin([space("keyless")], "new")).toEqual({ keyFirst: [{ id: "keyless", orderKey: "ir" }], orderKey: "rj" });
+    const spaces = [
+      space("main", { isMain: true, pinOrder: "d" }),
+      space("keyed", { pinOrder: "g" }),
+      space("older", { createdAt: "2026-01-01T00:00:00Z" }),
+      space("newer", { createdAt: "2026-02-01T00:00:00Z" }),
+      space("new", { isPinned: false }),
+    ];
+    expect(planNewPin(spaces, "new")).toEqual({
+      keyFirst: [
+        { id: "keyed", orderKey: "ej" },
+        { id: "newer", orderKey: "ir" },
+        { id: "older", orderKey: "nb" },
+      ],
+      orderKey: "rj",
+    });
   });
 
   test("use the Main Space's key as a neighbour, so a move next to it is one write", () => {
@@ -123,8 +141,8 @@ describe("planning a move", () => {
     expect(moved!.orderKey > "g" && moved!.orderKey < "m" && moved!.orderKey !== "j").toBe(true);
     // A new pin after "m" skips "t" when another project holds it.
     const local = [space("a", { pinOrder: "g" }), space("b", { pinOrder: "m" })];
-    expect(pinOrderForNewPin(local, "new")).toBe("t");
-    const clear = pinOrderForNewPin(local, "new", { reservedKeys: ["t"] })!;
+    expect(planNewPin(local, "new").orderKey).toBe("t");
+    const clear = planNewPin(local, "new", undefined, { reservedKeys: ["t"] }).orderKey!;
     expect(clear > "m" && clear !== "t").toBe(true);
   });
 
@@ -143,4 +161,44 @@ test("pinned Spaces sort keyed first by key, then keyless newest first", () => {
     { id: "a", pinOrder: "g" },
   ]);
   expect(sorted.map((item) => item.id)).toEqual(["a", "b", "new", "old"]);
+});
+
+describe("pinning a Space at a place among the pins, as W19's pinChannel(threadID:before:) does", () => {
+  // The positioned new-pin cases of the shared fixture (Tests/BottoCoreTests/Fixtures/T3/pin-order.json, #156).
+  test("takes one key in the gap, keeping the Main Space's key clear", () => {
+    const spaces = [
+      space("main", { isMain: true, pinOrder: "d" }),
+      space("a", { pinOrder: "g" }),
+      space("b", { pinOrder: "m" }),
+      space("new", { isPinned: false }),
+    ];
+    expect(planNewPin(spaces, "new", "a")).toEqual({ keyFirst: [], orderKey: "f" });
+    expect(planNewPin([space("a", { pinOrder: "g" }), space("b", { pinOrder: "m" })], "new", "b")).toEqual({ keyFirst: [], orderKey: "j" });
+  });
+
+  test("keys the section first when a pin has no key", () => {
+    const spaces = [space("a", { pinOrder: "g" }), space("b", { pinOrder: "m" }), space("keyless")];
+    expect(planNewPin(spaces, "new", "b")).toEqual({
+      keyFirst: [
+        { id: "a", orderKey: "ff" },
+        { id: "b", orderKey: "pq" },
+        { id: "keyless", orderKey: "uv" },
+      ],
+      orderKey: "kk",
+    });
+  });
+
+  test("keeps clear of keys held elsewhere", () => {
+    const spaces = [space("a", { pinOrder: "g" }), space("b", { pinOrder: "m" })];
+    const { keyFirst, orderKey } = planNewPin(spaces, "new", "b", { reservedKeys: ["j"] });
+    expect(keyFirst).toEqual([]);
+    expect(orderKey).not.toBe("j");
+    expect(orderKey! > "g" && orderKey! < "m").toBe(true);
+  });
+
+  test("goes only before a live pin other than the Main Space", () => {
+    const spaces = [space("main", { isMain: true, pinOrder: "d" }), space("a", { pinOrder: "g" }), space("gone", { isArchived: true, pinOrder: "k" })];
+    for (const before of ["main", "gone", "missing", "new"]) expect(() => planNewPin(spaces, "new", before)).toThrow();
+    expect(() => planNewPin(spaces, "main", "a")).toThrow();
+  });
 });

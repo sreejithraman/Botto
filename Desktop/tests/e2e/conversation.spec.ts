@@ -265,6 +265,36 @@ test("answers a question in place, and withdraws one whose ID shows twice", asyn
   }
 });
 
+test("writes in a slim pill that grows with the message, its buttons on the last line (W26-F14)", async ({ page }, testInfo) => {
+  const room = await open(page, "Tax documents");
+  const composer = room.locator(".room__composer");
+  await expect(composer).toHaveClass(/b-composer--pill/u);
+  const field = room.getByRole("textbox", { name: "Message Pip" });
+  const controls = [room.getByRole("button", { name: "Attach files" }), field, room.getByRole("button", { name: /^Model: /u }), room.getByRole("button", { name: "Send" })];
+  const middles = async () => Promise.all(controls.map(async (control) => {
+    const box = (await control.boundingBox())!;
+    return box.y + box.height / 2;
+  }));
+  const radius = () => composer.evaluate((element) => Number.parseFloat(getComputedStyle(element).borderTopLeftRadius));
+  // One line: the field and every button share one middle, and the corners round its whole height, a pill.
+  const one = (await composer.boundingBox())!;
+  for (const middle of await middles()) expect(Math.abs(middle - (one.y + one.height / 2))).toBeLessThanOrEqual(1);
+  const corner = await radius();
+  expect(corner).toBeGreaterThanOrEqual(one.height / 2);
+  await shootBoth(page, testInfo, "pill-one-line");
+
+  // Four lines: it grows, the same corners round a taller shape, and the buttons stay on the last line, level.
+  await field.fill("Line one\nLine two\nLine three\nLine four");
+  const four = (await composer.boundingBox())!;
+  expect(four.height).toBeGreaterThan(one.height + 40);
+  expect(await radius()).toBe(corner);
+  expect(corner).toBeLessThan(four.height / 2);
+  const [attach, , model, send] = await middles();
+  for (const middle of [attach!, model!]) expect(Math.abs(middle - send!)).toBeLessThanOrEqual(1);
+  expect(four.y + four.height - send!).toBeCloseTo(one.y + one.height - (one.y + one.height / 2), 0);
+  await shootBoth(page, testInfo, "pill-four-lines");
+});
+
 test("attaches files dropped on the conversation and sends them", async ({ app, page }, testInfo) => {
   const room = await open(page, "Tax documents");
   const transfer = await page.evaluateHandle(() => {

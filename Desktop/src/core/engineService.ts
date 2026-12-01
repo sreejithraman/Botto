@@ -42,7 +42,7 @@ import type {
   WorkflowRoutineProposal,
   WorkflowRoutineQuestion,
 } from "../contract/model.ts";
-import { pinOrderForNewPin, type PinsAside, planPinnedMove } from "../contract/pinOrder.ts";
+import { type PinsAside, planNewPin, planPinnedMove } from "../contract/pinOrder.ts";
 import {
   type BottoEvent,
   type BottoService,
@@ -52,6 +52,7 @@ import {
   type UpdateCheck,
   type UpdateStatus,
   validateUpdateChannel,
+  type PinWrite,
 } from "../contract/service.ts";
 import { type ValidateDefinition, mergeLook, migrateLook, mirrorV1, prepareLook, readLook, rollLook } from "./look.ts";
 import { operationID, stableID } from "./identity.ts";
@@ -168,6 +169,8 @@ export interface EngineServiceOptions {
   readonly reconnectDelaysMs?: readonly number[];
   /** How long a stream may take to send its first snapshot. */
   readonly subscribeTimeoutMs?: number;
+  /** How long a pin or move may take to show in the Spaces before it's uncertain. */
+  readonly pinConfirmTimeoutMs?: number;
   readonly now?: () => Date;
   readonly notifications?: Notifications;
 }
@@ -235,6 +238,10 @@ class Session {
   readonly archived = new Map<string, JsonObject>();
   /** Other projects' pin keys, by thread: T3 sorts every project's pins in one key space. */
   readonly foreignPins = new Map<string, string>();
+  /** Pins and moves take turns, each planned from the pins the last one left (W19's pin-order turn). */
+  pinTurn: Promise<unknown> = Promise.resolve();
+  /** Heard after each change to the Spaces, by a pin or move waiting to see its keys. */
+  readonly spacesHeard = new Set<() => void>();
   readonly previews = new Map<string, string>();
   readonly uploads = new Map<string, { readonly attachment: Attachment; readonly wire: WireAttachment; readonly selection: Selection }>();
   archiveSequence: number | undefined;
@@ -630,24 +637,73 @@ export class EngineBottoService implements BottoService {
     await pending;
   }
 
-  async setSpacePinned(spaceId: string, pinned: boolean): Promise<void> {
+  async setSpacePinned(spaceId: string, pinned: boolean, options: { readonly before?: string } = {}): Promise<readonly PinWrite[]> {
     if (!pinned) {
       await this.spaceCommand(spaceId, { type: "thread.unpin" });
-      return;
+      return [];
     }
-    // T3 keeps a pin's place only when the pin carries a key. A new pin joins the end in one write;
-    // after a corrupt key, it goes without one, as T3's own clients do.
-    const session = this.requireSession();
-    const orderKey = pinOrderForNewPin(this.spaces(session), spaceId, pinsAside(session));
-    await this.spaceCommand(spaceId, { type: "thread.pin", ...(orderKey === undefined ? {} : { orderKey }) });
+    // T3 keeps a pin's place only when the pin carries a key. The pin goes where the phone's would (W19's
+    // pinChannel): older pins without a key are keyed first, then one pin carries its own key, so it never
+    // lands somewhere and moves after. After a corrupt key, it goes without one, as T3's own clients do.
+    return this.changePins((session) => {
+      const space = this.spaces(session).find((candidate) => candidate.id === spaceId);
+      if (space?.isPinned) return [];
+      const { keyFirst, orderKey } = planNewPin(this.spaces(session), spaceId, options.before, pinsAside(session));
+      return [...keyFirst.map((write) => ({ write, pin: false })), { write: { id: spaceId, orderKey }, pin: true }];
+    });
   }
 
-  async movePinnedSpace(spaceId: string, options: { readonly before?: string }): Promise<void> {
+  async movePinnedSpace(spaceId: string, options: { readonly before?: string }): Promise<readonly PinWrite[]> {
     // Usually one key, for the moved Space; T3 rewrites the section only when its neighbours have no usable key.
+    return this.changePins((session) =>
+      planPinnedMove(this.spaces(session), spaceId, options.before, pinsAside(session)).map((write) => ({ write, pin: false })),
+    );
+  }
+
+  /**
+   * One pin or move at a time, planned from the pins the last one left: a plan made before an earlier write
+   * shows would take a key that write took. Each is done once the Spaces show every key it wrote; one that
+   * never shows is uncertain (ADR 0005).
+   */
+  private changePins(plan: (session: Session) => readonly { readonly write: PinWrite; readonly pin: boolean }[]): Promise<readonly PinWrite[]> {
     const session = this.requireSession();
-    for (const { id, orderKey } of planPinnedMove(this.spaces(session), spaceId, options.before, pinsAside(session))) {
-      await this.spaceCommand(id, { type: "thread.pin.reorder", orderKey });
-    }
+    const turn = session.pinTurn.then(async () => {
+      this.checkSession(session);
+      const steps = plan(session);
+      for (const { write, pin } of steps) {
+        const { orderKey } = write;
+        await this.spaceCommand(write.id, pin ? { type: "thread.pin", ...(orderKey === undefined ? {} : { orderKey }) } : { type: "thread.pin.reorder", orderKey: orderKey! });
+      }
+      const writes = steps.map(({ write }) => write);
+      if (writes.length > 0) await this.pinsShow(session, writes);
+      return writes;
+    });
+    session.pinTurn = turn.catch(() => undefined);
+    return turn;
+  }
+
+  private pinsShow(session: Session, writes: readonly PinWrite[]): Promise<void> {
+    const shows = () => {
+      const spaces = new Map(this.spaces(session).map((space) => [space.id, space]));
+      return writes.every((write) => spaces.get(write.id)?.isPinned && spaces.get(write.id)?.pinOrder === write.orderKey);
+    };
+    if (shows()) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const done = () => {
+        clearTimeout(timer);
+        session.spacesHeard.delete(heard);
+      };
+      const heard = () => {
+        if (!shows()) return;
+        done();
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        done();
+        reject(uncertain());
+      }, this.options.pinConfirmTimeoutMs ?? 10_000);
+      session.spacesHeard.add(heard);
+    });
   }
 
   async setSpaceArchived(spaceId: string, archived: boolean): Promise<void> {
@@ -1342,6 +1398,7 @@ export class EngineBottoService implements BottoService {
         return;
     }
     if (!changed) return;
+    for (const heard of session.spacesHeard) heard();
     // A Main Space change or first-run rename can be another Botto's edit to bot.json.
     if (session.ready && !session.manifestRefresh && (!this.currentMain(session) || waitingForSetup)) {
       session.manifestRefresh = true;

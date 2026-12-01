@@ -3,9 +3,9 @@
  * Botto, T3 web and the phone agree. Ported from T3 v0.1.12 (MIT,
  * vendor/t3-contracts/LICENSE): `packages/shared/src/pinOrderKey.ts` and
  * `planPinnedReorder` and `sortPinnedThreadsByOrderKey` in
- * `packages/client-runtime/src/state/threadSort.ts`. One choice is Botto's own:
- * a new pin goes after the keyed pinned Spaces, where T3's clients put it at
- * the top. Either way it's one write, so no other pin's key changes.
+ * `packages/client-runtime/src/state/threadSort.ts`. Where a new pin goes is
+ * Botto's own, shared with the phone (W19's `T3PinOrder.planNewPin`): after
+ * every pin, or before a chosen one, where T3's clients put it at the top.
  *
  * Keys are lowercase digit strings compared as plain strings, smallest first.
  * A key with a leading "0" sorts before every plain key.
@@ -109,6 +109,13 @@ export function planPinnedReorder(input: {
     while (key !== undefined && reserved.has(key)) key = pinOrderKeyBetween(key, afterKey);
     if (key !== undefined) return [{ id: movedId, orderKey: key }];
   }
+  return rewriteSection(orderedIds, keysById);
+}
+
+/** Fresh keys for the whole section, in order, clear of the keys `keysById` holds outside it; Spaces whose key already matches are left out. */
+function rewriteSection(orderedIds: readonly string[], keysById: ReadonlyMap<string, string | undefined>): readonly PinAssignment[] {
+  const shown = new Set(orderedIds);
+  const reserved = new Set([...keysById].flatMap(([id, key]) => (!shown.has(id) && key !== undefined ? [key] : [])));
   const keys = spreadPinOrderKeys(orderedIds.length + reserved.size)
     .filter((key) => !reserved.has(key))
     .slice(0, orderedIds.length);
@@ -180,18 +187,44 @@ export function planPinnedMove(
   return planPinnedReorder({ orderedIds: order, keysById, movedId: spaceId });
 }
 
+export interface NewPinPlan {
+  /** Keys other pins take first, so the new one has a place: the whole section, when a pin has none. */
+  readonly keyFirst: readonly PinAssignment[];
+  /** The new pin's own key; none after a corrupt key, as T3's own clients do. */
+  readonly orderKey: string | undefined;
+}
+
 /**
- * The key for a Space pinned now, after the last keyed pin: one write, so no
- * other pin's key changes, and clear of every key held elsewhere. Pins without
- * a key (older data) still sort after every keyed pin, so a new pin lands just
- * before them. None when the last key is corrupt, as T3's own clients do.
+ * Where a Space pinned now goes, as W19's `T3PinOrder.planNewPin` plans it for
+ * the phone, so both pin it to the same place: just before the live pin
+ * `before`, or after every pin. The Main Space's key, and keys held elsewhere,
+ * are kept clear of. Usually one key, the new pin's own; when a pin other
+ * than the Main Space has no key (older data), the section is keyed first.
+ * Throws when `before` isn't a live pin other than the Main Space, or the
+ * Main Space is the one placed.
  */
-export function pinOrderForNewPin(spaces: readonly Space[], spaceId: string, aside: PinsAside = {}): string | undefined {
-  const taken = new Set(aside.reservedKeys ?? []);
-  const last = sortPinned(spaces.filter((space) => space.isPinned && !space.isArchived && space.id !== spaceId))
-    .flatMap((space) => (space.pinOrder === undefined ? [] : [space.pinOrder]))
-    .at(-1);
-  let key = pinOrderKeyBetween(last, undefined);
-  while (key !== undefined && taken.has(key)) key = pinOrderKeyBetween(key, undefined);
-  return key;
+export function planNewPin(spaces: readonly Space[], spaceId: string, before?: string, aside: PinsAside = {}): NewPinPlan {
+  const pinned = spaces.filter((space) => space.isPinned && !space.isArchived && space.id !== spaceId);
+  const movable = sortPinned(pinned.filter((space) => !space.isMain));
+  const rewrite = movable.some((space) => space.pinOrder === undefined);
+  const order = movable.map((space) => space.id);
+  if (before === undefined) {
+    if (!rewrite) {
+      const taken = new Set(aside.reservedKeys ?? []);
+      const last = pinned.flatMap((space) => (space.pinOrder === undefined ? [] : [space.pinOrder])).sort().at(-1);
+      let key = pinOrderKeyBetween(last, undefined);
+      while (key !== undefined && taken.has(key)) key = pinOrderKeyBetween(key, undefined);
+      return { keyFirst: [], orderKey: key };
+    }
+    order.push(spaceId);
+  } else {
+    if (spaces.some((space) => space.id === spaceId && space.isMain) || !order.includes(before)) {
+      throw new BottoServiceError({ code: "invalid", message: "A Space can only be pinned before another pinned Space." });
+    }
+    order.splice(order.indexOf(before), 0, spaceId);
+  }
+  const keysById = new Map<string, string | undefined>(pinned.map((space) => [space.id, space.pinOrder]));
+  (aside.reservedKeys ?? []).forEach((key, index) => keysById.set(`\u0000reserved:${index}`, key));
+  const plan = rewrite ? rewriteSection(order, keysById) : planPinnedReorder({ orderedIds: order, keysById, movedId: spaceId });
+  return { keyFirst: plan.filter((entry) => entry.id !== spaceId), orderKey: plan.find((entry) => entry.id === spaceId)?.orderKey };
 }

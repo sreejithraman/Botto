@@ -362,6 +362,7 @@ export function SpaceComposer(props: { readonly composer: Composer; readonly onS
     <>
       <ComposerFrame
         className="room__composer"
+        size="pill"
         value={composer.draft}
         onChange={composer.setDraft}
         onSubmit={() => {

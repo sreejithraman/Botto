@@ -58,6 +58,15 @@ export type UpdateCheck =
  * `uncertain` means the host may have applied the change; callers must not
  * replay it automatically (ADR 0005).
  */
+/**
+ * A pin key the service wrote for a Space, so a screen can tell its own change
+ * once the Spaces show it. No key: the Space was pinned without one.
+ */
+export interface PinWrite {
+  readonly id: string;
+  readonly orderKey: string | undefined;
+}
+
 export interface BottoService {
   getUpdateChannel(): Promise<UpdateChannel>;
   setUpdateChannel(channel: UpdateChannel): Promise<void>;
@@ -133,9 +142,19 @@ export interface BottoService {
   createSpace(options?: { readonly title?: string }): Promise<Space>;
   renameSpace(spaceId: string, title: string): Promise<void>;
   setSpaceIcon(spaceId: string, icon: SpaceIcon): Promise<void>;
-  setSpacePinned(spaceId: string, pinned: boolean): Promise<void>;
-  /** Moves a pinned Space to just before another pinned Space, or to the end without `before`. */
-  movePinnedSpace(spaceId: string, options: { readonly before?: string }): Promise<void>;
+  /**
+   * Pins or unpins a Space. A pin goes after every pinned Space, or just before
+   * the pinned Space `before` (as a drop between two pins asks), in one pin.
+   * Returns the pin keys written, the pinned Space's last: none for an unpin, or
+   * for a Space already as asked.
+   */
+  setSpacePinned(spaceId: string, pinned: boolean, options?: { readonly before?: string }): Promise<readonly PinWrite[]>;
+  /**
+   * Moves a pinned Space to just before another pinned Space, or to the end
+   * without `before`. Returns the pin keys written: none when the order already
+   * held, and the whole section's when its pins had no keys.
+   */
+  movePinnedSpace(spaceId: string, options: { readonly before?: string }): Promise<readonly PinWrite[]>;
   setSpaceArchived(spaceId: string, archived: boolean): Promise<void>;
   markSpaceRead(spaceId: string): Promise<void>;
   /** Sets the Space's own model. */

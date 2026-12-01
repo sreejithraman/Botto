@@ -318,6 +318,34 @@ test.describe("desktop.spaces", () => {
     }
   });
 
+  test("desktop.spaces.a5: a Space dragged from Home into the rail is pinned where it lands, in one pin (W26-F15)", async ({ page, engine }) => {
+    await connected(page);
+    const phone = await otherClient(engine!);
+    try {
+      const first = await phone.createSpace({ title: "First pin" });
+      const second = await phone.createSpace({ title: "Second pin" });
+      const dropped = await phone.createSpace({ title: "Dropped pin" });
+      await phone.setSpacePinned(first.id, true);
+      await phone.setSpacePinned(second.id, true);
+      const rail = page.getByRole("navigation", { name: "Spaces" });
+      await expect(rail.getByRole("button", { name: "Second pin", exact: true })).toBeVisible();
+      const keys = async () => new Map((await phone.snapshot()).spaces.map((space) => [space.id, space.pinOrder]));
+      const before = await keys();
+
+      await page.locator(`.spaces__card[data-space-id="${dropped.id}"] .b-tile__open`).dragTo(rail.getByRole("button", { name: "Second pin", exact: true }));
+      await expect.poll(async () => (await read(phone, dropped.id))?.isPinned).toBe(true);
+      // Between the two, by its own key alone: the other pins keep theirs.
+      const after = await keys();
+      expect(after.get(first.id)).toBe(before.get(first.id));
+      expect(after.get(second.id)).toBe(before.get(second.id));
+      const key = after.get(dropped.id)!;
+      expect(key > before.get(first.id)! && key < before.get(second.id)!).toBe(true);
+      await expect(rail.getByRole("list", { name: "Pinned" }).getByRole("button", { name: /pin$/u })).toHaveText([/First pin/u, /Dropped pin/u, /Second pin/u]);
+    } finally {
+      await phone.disconnect();
+    }
+  });
+
   test("desktop.spaces.a6: archive and restore; an open archived Space says so", async ({ page, engine }, testInfo) => {
     await connected(page);
     const phone = await otherClient(engine!);

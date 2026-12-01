@@ -98,10 +98,10 @@ export function ComposerFrame(props: ComposerFrameProps): ReactNode {
       {top}
       {size === "pill" ? (
         <div className="b-composer__line">
-          {leading}
+          {leading && <span className="b-composer__slot">{leading}</span>}
           {field}
-          {trailing}
-          {send}
+          {trailing && <span className="b-composer__slot">{trailing}</span>}
+          <span className="b-composer__slot">{send}</span>
         </div>
       ) : (
         <>
