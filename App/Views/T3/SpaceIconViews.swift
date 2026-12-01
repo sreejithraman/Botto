@@ -499,8 +499,7 @@ struct SpaceIconPicker: View {
 
     private func content(_ channel: T3ChannelSummary) -> some View {
         let shown = saving ?? channel.icon
-        let tile = pendingColor ?? SpaceTileColor.matching(shown?.color)
-            ?? (shown == nil ? SpaceTileColor.derived(spaceID: channel.id) : nil)
+        let color = pendingColor?.hex ?? shown?.color ?? SpaceTileColor.derived(spaceID: channel.id).hex
         let chosen = shown?.origin == .chosen ? shown.flatMap { SpaceIconDrawing.cached($0.svg) } : nil
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -522,11 +521,11 @@ struct SpaceIconPicker: View {
                 }
                 if let error { InlineNotice(message: error) { self.error = nil } }
 
-                colors(selected: tile, current: shown)
+                colors(selected: SpaceTileColor.matching(color), current: shown)
 
                 Text("Pick a glyph").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                     .accessibilityAddTraits(.isHeader)
-                glyphGrid(chosen: chosen, tile: tile ?? .derived(spaceID: channel.id))
+                glyphGrid(chosen: chosen, color: color)
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
         }
@@ -588,14 +587,14 @@ struct SpaceIconPicker: View {
     }
 
     /// The saved glyph is matched by its drawing, so a host that rewrites the SVG text still shows it picked.
-    private func glyphGrid(chosen: SpaceIconDrawing?, tile: SpaceTileColor) -> some View {
+    private func glyphGrid(chosen: SpaceIconDrawing?, color: String) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 44, maximum: 56), spacing: 2)], spacing: 2) {
             ForEach(SpaceGlyphs.all, id: \.id) { glyph in
                 let drawing = SpaceIconDrawing.cached(glyph.svg)
                 let isSelected = chosen != nil && drawing == chosen
                 Button {
                     guard !isSelected else { return }
-                    save(SpaceIcon(svg: glyph.svg, color: tile.hex, origin: .chosen), glyphID: glyph.id)
+                    save(SpaceIcon(svg: glyph.svg, color: color, origin: .chosen), glyphID: glyph.id)
                 } label: {
                     ZStack {
                         if savingGlyphID == glyph.id {
