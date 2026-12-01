@@ -14,6 +14,10 @@ on:
 
 run-name: ${{ inputs.native_test != '' && format('Native diagnostics - {0}', inputs.native_test) || 'iOS checks' }}
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
