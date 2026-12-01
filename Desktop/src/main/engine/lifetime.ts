@@ -1,5 +1,6 @@
 import type { App } from "electron";
 
+import { quitTrace } from "../quitTrace.ts";
 import type { EngineSupervisor } from "./supervisor.ts";
 
 /**
@@ -16,9 +17,11 @@ export function stopEngineWhenAppEnds(
     if (exiting) return;
     exiting = true;
     // app.exit skips will-quit, so this runs once.
+    quitTrace?.("engine.stopping");
     void Promise.allSettled([supervisor.close(), closeNotifications?.()]).then(([engine, notifications]) => {
       if (engine.status === "rejected") console.error("Stopping the engine failed:", engine.reason);
       if (notifications.status === "rejected") console.error("Stopping phone notifications failed.");
+      quitTrace?.("engine.stopped", { engine: engine.status, notifications: notifications.status });
       app.exit(0);
     });
   };

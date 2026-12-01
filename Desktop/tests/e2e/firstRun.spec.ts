@@ -3,7 +3,7 @@
 // recovery (W2-F5), and quitting mid-flow. Each state is shot in light and dark.
 import type { Page, TestInfo } from "@playwright/test";
 
-import { expect, launchBotto, test, withFake } from "./fixtures.ts";
+import { closeBotto, expect, launchBotto, test, withFake } from "./fixtures.ts";
 
 async function shoot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
   // The window scrolls its content; shoot all of it.
@@ -249,7 +249,7 @@ test.describe("on a fresh install", () => {
     // Nothing reached the host: no setup, rename or look.
     expect(await writes(app)).toEqual([]);
     const closed = app.waitForEvent("close");
-    await app.close();
+    await closeBotto(app);
     await closed;
 
     const again = await launchBotto({ service: "fake", fakeSeed: "fresh", engine: undefined, userData: testInfo.outputPath("user-data") });
@@ -260,7 +260,7 @@ test.describe("on a fresh install", () => {
       await expect(window.getByRole("button", { name: "Say hello to Botto" })).toBeVisible();
       await shoot(window, testInfo, "07-relaunched");
     } finally {
-      await again.close();
+      await closeBotto(again);
     }
   });
 });

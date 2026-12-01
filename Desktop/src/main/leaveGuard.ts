@@ -1,6 +1,7 @@
 import type { App, BrowserWindow, IpcMain, WebContents } from "electron";
 
 import { ipcChannels, type LeaveReason } from "../contract/bridge.ts";
+import { quitTrace } from "./quitTrace.ts";
 
 const initialQuitAnswerMs = 2_000;
 
@@ -30,6 +31,13 @@ export function guardLeaving(host: LeaveGuardHost): void {
     const entry = typeof id === "number" ? waiting.get(id) : undefined;
     if (entry?.contents === event.sender) entry.answer(go === true);
   });
+  if (quitTrace) {
+    ipcMain.on(ipcChannels.leaveReceived, (event, id: unknown) => {
+      if (typeof id === "number" && waiting.get(id)?.contents === event.sender) {
+        quitTrace?.("renderer.received", { id, window: event.sender.id });
+      }
+    });
+  }
   // Pages whose preload is listening. A page that's replaced (a reload, a load
   // that failed) isn't, until its new preload says so.
   const ready = new WeakSet<WebContents>();
@@ -51,20 +59,21 @@ export function guardLeaving(host: LeaveGuardHost): void {
     return new Promise((resolve) => {
       const id = nextID++;
       // Nothing is left to save in a page that's gone.
-      const gone = () => answer(true);
+      const gone = () => answer(true, "gone");
       // A page replaced mid-question (a reload, say) drops it: stay open, and ask the new page next time.
       const replaced = (_event: unknown, url: string) => {
         if (initialQuitURL !== undefined && url === initialQuitURL) {
           initialQuitURL = undefined;
           return;
         }
-        answer(false);
+        answer(false, "navigation");
       };
       const failed = (_event: unknown, code: number, _description: string, _url: string, isMainFrame: boolean) => {
-        if (replacesPage(code, isMainFrame)) answer(false);
+        if (replacesPage(code, isMainFrame)) answer(false, "load-failed");
       };
-      const answer = (go: boolean) => {
+      const answer = (go: boolean, source = "renderer") => {
         if (!waiting.delete(id)) return;
+        quitTrace?.("leave.resolved", { id, go, source });
         clearTimeout(deadline);
         contents.removeListener("render-process-gone", gone);
         contents.removeListener("destroyed", gone);
@@ -74,19 +83,21 @@ export function guardLeaving(host: LeaveGuardHost): void {
       };
       // The initial page may never receive the question. No document was
       // available for editing when this startup quit was requested.
-      const deadline = initialQuitURL === undefined ? undefined : setTimeout(() => answer(true), initialQuitAnswerMs);
+      const deadline = initialQuitURL === undefined ? undefined : setTimeout(() => answer(true, "startup-deadline"), initialQuitAnswerMs);
       waiting.set(id, { contents, answer });
       contents.once("render-process-gone", gone);
       contents.once("destroyed", gone);
       contents.on("did-navigate", replaced);
       contents.on("did-fail-load", failed);
-      contents.send(ipcChannels.leaveRequest, id, reason);
+      quitTrace?.("leave.request", { id, reason, window: contents.id, loading: contents.isLoading() });
+      contents.send(ipcChannels.leaveRequest, id, reason, Boolean(quitTrace));
     });
   };
 
   let quitAgreed = false;
   let askingToQuit = false;
   app.on("before-quit", (event) => {
+    quitTrace?.("electron.before-quit", { quitAgreed, askingToQuit });
     if (quitAgreed) return;
     event.preventDefault();
     // A second Quit while the windows are still answering waits for that answer.
@@ -94,6 +105,7 @@ export function guardLeaving(host: LeaveGuardHost): void {
     askingToQuit = true;
     void Promise.all(host.windows().map((window) => ask(window, "quit"))).then((answers) => {
       askingToQuit = false;
+      quitTrace?.("quit.answers", { answers });
       if (!answers.every(Boolean)) return;
       quitAgreed = true;
       app.quit();

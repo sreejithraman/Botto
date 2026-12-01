@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { expect, previewFrom, shellCalls, shootThemes as shoot, stubShell, tabTo, test, withFake } from "./fixtures.ts";
+import { closeBotto, expect, previewFrom, shellCalls, shootThemes as shoot, stubShell, tabTo, test, withFake } from "./fixtures.ts";
 
 test.use({ fakeSeed: "bot" });
 
@@ -251,7 +251,7 @@ test("a file the bot made shows in Finder, opens in its default app, and shares 
   expect(await shellCalls(app)).toEqual([]);
 
   // Quitting takes the share copy with it, and leaves the bot's own file be.
-  await app.close();
+  await closeBotto(app);
   expect(existsSync(shared)).toBe(false);
   expect(existsSync(join(root, "outputs", "lisbon-plan.md"))).toBe(true);
 });

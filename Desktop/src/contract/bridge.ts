@@ -165,6 +165,7 @@ export const ipcChannels = {
   chooseExecutable: "botto:choose-executable",
   openTerminal: "botto:open-terminal",
   leaveReady: "botto:leave-ready",
+  leaveReceived: "botto:leave-received",
   leaveRequest: "botto:leave-request",
   leaveAnswer: "botto:leave-answer",
   /** Main to renderer only: a `MenuCommand`. */

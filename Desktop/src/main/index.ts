@@ -14,6 +14,7 @@ import { exposeBridge } from "./ipc.ts";
 import { guardLeaving } from "./leaveGuard.ts";
 import { createPreviewHost, hostResolverRules } from "./preview.ts";
 import { showMenuBarItem } from "./menuBar/index.ts";
+import { quitTrace } from "./quitTrace.ts";
 import { hardenWebContents } from "./security.ts";
 import { createService, serviceSettings } from "./serviceHost.ts";
 import { fileCopies } from "./share.ts";
@@ -34,6 +35,13 @@ const entryURL = devServer ?? appEntryURL;
 const devOrigin = devServer === undefined ? undefined : new URL(devServer).origin;
 const isAppURL = (url: string): boolean =>
   devOrigin === undefined ? isAppSchemeURL(url) : URL.parse(url)?.origin === devOrigin;
+
+if (quitTrace) {
+  app.on("window-all-closed", () => quitTrace?.("electron.window-all-closed"));
+  app.on("will-quit", () => quitTrace?.("electron.will-quit"));
+  app.on("quit", (_event, code) => quitTrace?.("electron.quit", { code }));
+  process.on("exit", (code) => quitTrace?.("main.exit", { code }));
+}
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
