@@ -88,14 +88,14 @@ struct BotAvatarMaterialTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         // Cold WebKit startup is fixture setup. Cache assertions use the real draw
-        // from the prepared page without the app's fallback deadlines.
+        // from the prepared page with a test-owned draw deadline.
         let page = MaterialStillPage()
         defer { page.close() }
         let web = try await page.load()
         var draws = 0
         let renderer = BotAvatarMaterialRenderer(directory: directory, drawStill: { request in
             draws += 1
-            return await BotAvatarMaterialRenderer.draw(request, in: web)
+            return await page.draw(request, in: web)
         })
         defer { renderer.close() }
         var bodies: [[UInt8]] = []
@@ -188,8 +188,9 @@ struct BotAvatarMaterialTests {
     private var view: WKWebView?
 
     func load() async throws -> WKWebView {
-        let window = try #require(UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows).first(where: \.isKeyWindow))
+        let keyWindow = UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first { $0.isKeyWindow }
+        let window = try #require(keyWindow)
         let web = try #require(BotAvatarMaterialRenderer.makeWebView(live: false, delegate: self))
         view = web
         web.alpha = 0
@@ -197,6 +198,26 @@ struct BotAvatarMaterialTests {
         web.loadHTMLString(BotAvatarMaterialRenderer.page, baseURL: nil)
         for try await _ in loaded.stream { return web }
         throw CancellationError()
+    }
+
+    func draw(_ request: BotAvatarMaterialStill, in web: WKWebView) async -> UIImage? {
+        let result = AsyncStream<UIImage?>.makeStream()
+        // WebKit may keep running a script after cancellation. The stream can finish
+        // independently so a stalled draw still fails the cache test promptly.
+        let draw = Task {
+            result.continuation.yield(await BotAvatarMaterialRenderer.draw(request, in: web))
+            result.continuation.finish()
+        }
+        let deadline = Task {
+            try? await Task.sleep(for: .seconds(30))
+            result.continuation.finish()
+        }
+        defer {
+            deadline.cancel()
+            draw.cancel()
+        }
+        for await image in result.stream { return image }
+        return nil
     }
 
     func close() {
