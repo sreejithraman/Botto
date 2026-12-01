@@ -2,6 +2,8 @@ import type { App, BrowserWindow, IpcMain, WebContents } from "electron";
 
 import { ipcChannels, type LeaveReason } from "../contract/bridge.ts";
 
+const initialQuitAnswerMs = 2_000;
+
 export interface LeaveGuardHost {
   readonly app: App;
   readonly ipcMain: IpcMain;
@@ -31,6 +33,7 @@ export function guardLeaving(host: LeaveGuardHost): void {
   // Pages whose preload is listening. A page that's replaced (a reload, a load
   // that failed) isn't, until its new preload says so.
   const ready = new WeakSet<WebContents>();
+  const awaitingFirstDocument = new WeakSet<WebContents>();
   ipcMain.on(ipcChannels.leaveReady, (event) => ready.add(event.sender));
 
   const asks = (window: BrowserWindow): boolean => {
@@ -42,27 +45,40 @@ export function guardLeaving(host: LeaveGuardHost): void {
   const ask = (window: BrowserWindow, reason: LeaveReason): Promise<boolean> => {
     if (!asks(window)) return Promise.resolve(true);
     const contents = window.webContents;
+    // getURL() can already show the app's entry URL while did-navigate for the
+    // first document is still queued. Its commit does not abandon this quit.
+    let initialQuitURL = reason === "quit" && awaitingFirstDocument.has(contents) ? contents.getURL() : undefined;
     return new Promise((resolve) => {
       const id = nextID++;
       // Nothing is left to save in a page that's gone.
       const gone = () => answer(true);
       // A page replaced mid-question (a reload, say) drops it: stay open, and ask the new page next time.
-      const replaced = () => answer(false);
+      const replaced = (_event: unknown, url: string) => {
+        if (initialQuitURL !== undefined && url === initialQuitURL) {
+          initialQuitURL = undefined;
+          return;
+        }
+        answer(false);
+      };
       const failed = (_event: unknown, code: number, _description: string, _url: string, isMainFrame: boolean) => {
         if (replacesPage(code, isMainFrame)) answer(false);
       };
       const answer = (go: boolean) => {
         if (!waiting.delete(id)) return;
+        clearTimeout(deadline);
         contents.removeListener("render-process-gone", gone);
         contents.removeListener("destroyed", gone);
         contents.removeListener("did-navigate", replaced);
         contents.removeListener("did-fail-load", failed);
         resolve(go);
       };
+      // The initial page may never receive the question. No document was
+      // available for editing when this startup quit was requested.
+      const deadline = initialQuitURL === undefined ? undefined : setTimeout(() => answer(true), initialQuitAnswerMs);
       waiting.set(id, { contents, answer });
       contents.once("render-process-gone", gone);
       contents.once("destroyed", gone);
-      contents.once("did-navigate", replaced);
+      contents.on("did-navigate", replaced);
       contents.on("did-fail-load", failed);
       contents.send(ipcChannels.leaveRequest, id, reason);
     });
@@ -87,9 +103,14 @@ export function guardLeaving(host: LeaveGuardHost): void {
   const closeAgreed = new WeakSet<BrowserWindow>();
   const askingToClose = new WeakSet<BrowserWindow>();
   app.on("browser-window-created", (_event, window) => {
+    const contents = window.webContents;
+    if (contents.getURL() === "") awaitingFirstDocument.add(contents);
     // Only a navigation that replaces the page counts: one the app refuses (security.ts) leaves this page,
     // and its listening preload, in place. A hash change is `did-navigate-in-page`, and changes nothing.
-    window.webContents.on("did-navigate", () => ready.delete(window.webContents));
+    contents.on("did-navigate", () => {
+      awaitingFirstDocument.delete(contents);
+      ready.delete(contents);
+    });
     window.webContents.on("did-fail-load", (_event, code, _description, _url, isMainFrame) => {
       if (replacesPage(code, isMainFrame)) ready.delete(window.webContents);
     });

@@ -19,6 +19,7 @@ function world() {
   const windows: EventEmitter[] = [];
   function makeWindow(url = "botto-app://app/index.html", options: { readonly ready?: boolean } = {}) {
     const contents = Object.assign(new EventEmitter(), {
+      url,
       asked: [] as { id: number; reason: string }[],
       crashed: false,
       send: (channel: string, id: number, reason: string) => {
@@ -26,7 +27,7 @@ function world() {
       },
       isDestroyed: () => false,
       isCrashed: () => contents.crashed,
-      getURL: () => url,
+      getURL: () => contents.url,
     });
     const window = Object.assign(new EventEmitter(), {
       webContents: contents,
@@ -116,6 +117,65 @@ describe("guardLeaving", () => {
     await settle();
     expect(loading.webContents.asked).toEqual([]);
     expect(app.quits).toBe(1);
+  });
+
+  it("quits when the first document commits before the startup leave answer", async () => {
+    const { app, ipcMain, makeWindow } = world();
+    const window = makeWindow("");
+    // Electron can already report the app URL before dispatching did-navigate.
+    window.webContents.url = "botto-app://app/index.html";
+    app.quit();
+    expect(window.webContents.asked).toEqual([{ id: 1, reason: "quit" }]);
+    expect(app.quits).toBe(0);
+    window.webContents.emit("did-navigate", {}, window.webContents.url);
+    ipcMain.emit(ipcChannels.leaveReady, { sender: window.webContents });
+    window.answer(true);
+    await settle();
+    expect(app.quits).toBe(1);
+  });
+
+  it("quits after two seconds if the startup leave request has no answer", async () => {
+    vi.useFakeTimers();
+    try {
+      const { app, ipcMain, makeWindow } = world();
+      const window = makeWindow("");
+      window.webContents.url = "botto-app://app/index.html";
+      app.quit();
+      expect(window.webContents.asked).toEqual([{ id: 1, reason: "quit" }]);
+      window.webContents.emit("did-navigate", {}, window.webContents.url);
+      ipcMain.emit(ipcChannels.leaveReady, { sender: window.webContents });
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(app.quits).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(app.quits).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the app open when the starting page refuses or a real navigation replaces it", async () => {
+    vi.useFakeTimers();
+    try {
+      const { app, ipcMain, makeWindow } = world();
+      const window = makeWindow("");
+      window.webContents.url = "botto-app://app/index.html";
+      app.quit();
+      window.webContents.emit("did-navigate", {}, window.webContents.url);
+      ipcMain.emit(ipcChannels.leaveReady, { sender: window.webContents });
+      window.answer(false);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(app.quits).toBe(0);
+
+      // The page has committed. A reload to the same URL is now a replacement.
+      app.quit();
+      expect(window.webContents.asked).toHaveLength(2);
+      window.webContents.emit("did-navigate", {}, window.webContents.url);
+      window.answer(true);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(app.quits).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stays open when the page is replaced mid-question, then asks the new page", async () => {
