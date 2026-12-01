@@ -150,7 +150,7 @@ export function SpaceIconTile(props: {
   readonly size: number;
   /** A selected Space fills the body of a drawing; a catalog glyph has inner details, so it stays outlined. */
   readonly selected?: boolean;
-  /** Overrides the icon's colour, for a choice not saved yet. */
+  /** Overrides the letter tile's derived colour before a glyph is saved. */
   readonly color?: SpaceTileColor["hex"] | undefined;
 }): ReactNode {
   const { spaceId, title, icon, size, selected = false } = props;
