@@ -2,6 +2,12 @@ import XCTest
 
 /// The iPhone's tab bar: the bot first, then pinned spaces. Tapping a tab opens that space in place.
 final class SpaceTabsUITests: XCTestCase {
+    override func setUpWithError() throws {
+        // A full-width iPad has the rail instead; SpaceRailUITests covers it.
+        let pad = MainActor.assumeIsolated { UIDevice.current.userInterfaceIdiom == .pad }
+        try XCTSkipIf(pad, "Tabs are the iPhone's.")
+    }
+
     @MainActor func testTabsOpenPinnedSpacesInPlaceAndTheBotTabReturnsToMain() {
         let app = launch(["--space-tabs-demo"])
         let bar = app.tabBars.firstMatch

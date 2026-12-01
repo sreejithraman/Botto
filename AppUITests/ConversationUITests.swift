@@ -639,14 +639,29 @@ final class ConversationUITests: XCTestCase {
         composer.typeText("A thought to keep")
         WorkspaceNavigation.openDrawer(in: app)
         let behindDrawer = try app.snapshot()
-        XCTAssertNil(behindDrawer.first { ["chat-composer", "t3-chat-header"].contains($0.identifier) },
-                     "The open drawer must keep the chat behind it out of reach.")
+        // An iPad sidebar 1000 pt or wider sits beside the chat instead of over it, so the chat stays usable.
+        let besideChat = UIDevice.current.userInterfaceIdiom == .pad && app.windows.firstMatch.frame.width >= 1000
+        XCTAssertEqual(behindDrawer.first { ["chat-composer", "t3-chat-header"].contains($0.identifier) } != nil, besideChat,
+                       besideChat ? "A sidebar beside the chat leaves it in reach." : "The open drawer must keep the chat behind it out of reach.")
         XCTAssertNotNil(behindDrawer.first { $0.identifier == "t3-drawer-search" })
         WorkspaceNavigation.openSpace("scout", in: app)
+        waitForHeader("Weekend research", in: app)
         XCTAssertTrue(app.descendants(matching: .any)["chat-composer"].waitForExistence(timeout: 3))
         WorkspaceNavigation.openSpace("milo", in: app)
+        waitForHeader("Main Space", in: app)
         XCTAssertEqual(app.descendants(matching: .any)["chat-composer"].value as? String, "A thought to keep")
     }
+    /// The header names the space the switch was meant to reach; a sidebar beside the chat leaves the old header up meanwhile.
+    @MainActor private func waitForHeader(_ title: String, in app: XCUIApplication,
+                                          file: StaticString = #filePath, line: UInt = #line) {
+        let header = app.buttons["t3-chat-header"]
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { header.exists && header.label.hasPrefix(title) }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: readinessTimeout), .completed,
+                       "Expected \(title), saw \(header.label)", file: file, line: line)
+    }
+
     @MainActor private func captureReadingState(_ app: XCUIApplication, name: String) {
         let pixels = XCTAttachment(screenshot: app.screenshot())
         pixels.name = name

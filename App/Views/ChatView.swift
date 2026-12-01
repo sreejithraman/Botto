@@ -201,13 +201,15 @@ struct ChatView: View {
         .environment(\.composerEditing, editing)
         .toolbar {
             if let t3Chrome {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Spaces", systemImage: "line.3.horizontal") {
-                        guard canPresentToolbar() else { return }
-                        editing.cancel()
-                        t3Chrome.openDrawer()
+                if let openDrawer = t3Chrome.openDrawer {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Spaces", systemImage: "line.3.horizontal") {
+                            guard canPresentToolbar() else { return }
+                            editing.cancel()
+                            openDrawer()
+                        }
+                        .accessibilityIdentifier("\(accessibilityPrefix)-open-drawer")
                     }
-                    .accessibilityIdentifier("\(accessibilityPrefix)-open-drawer")
                 }
                 // In the bar itself, so it shares the buttons' center line.
                 if #available(iOS 26, *) {

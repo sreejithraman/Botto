@@ -1,9 +1,12 @@
 import SwiftUI
 import BottoCore
 
-/// Botto's spaces: the main one first, then pinned and ongoing ones, plus one search over spaces and files.
+/// Botto's spaces: Pinned (the main one first), then the rest, plus one search over spaces and files.
 /// Spaces are lasting places, so they carry plain names and are never grouped or expired by age.
+/// The iPhone shows it as the edge panel; the iPad's rail opens into it as the sidebar.
 struct T3ChatsDrawer: View {
+    enum Style { case panel, sidebar }
+
     let store: AppStore
     let outputs: T3OutputsModel
     let openingChatID: String?
@@ -15,9 +18,14 @@ struct T3ChatsDrawer: View {
     let onBotto: () -> Void
     let onSettings: () -> Void
     let onClose: () -> Void
+    var style: Style = .panel
+    /// The sidebar's Home row: the new-space page, with what happened while you were away.
+    var onHome: (() -> Void)?
+    var homeSelected = false
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.t3AccessibilityPrefix) private var accessibilityPrefix
+    @Environment(\.t3SidebarMorph) private var morph
     @FocusState private var searching: Bool
     @State private var query = ""
     @State private var showsArchived = false
@@ -29,17 +37,11 @@ struct T3ChatsDrawer: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if store.isDemo { DemoBanner() }
-            search.padding(.horizontal, 16).padding(.top, 8)
-            Button { searching = false; onNewSpace() } label: {
-                Label("New space", systemImage: "square.and.pencil")
-                    .font(.body.weight(.semibold)).foregroundStyle(BottoTheme.action)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
+            Group {
+                if store.isDemo { DemoBanner() }
+                top
             }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 20).padding(.vertical, 4)
-            .accessibilityIdentifier("t3-drawer-new-space")
+            .opacity(morph?.restOpacity ?? 1)
             if connectionRequested, !store.isConnected {
                 ConnectionStatusView(store: store).padding(.horizontal, 16).padding(.bottom, 8)
             }
@@ -47,9 +49,9 @@ struct T3ChatsDrawer: View {
                 InlineNotice(message: error) { self.error = nil }.padding(.horizontal, 16).padding(.bottom, 8)
             }
             list
-            footer
+            foot.opacity(morph?.restOpacity ?? 1)
         }
-        .background(BottoTheme.paper)
+        .background(style == .panel ? BottoTheme.paper : .clear)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("t3-spaces-drawer")
         .alert("Rename space", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
@@ -89,27 +91,112 @@ struct T3ChatsDrawer: View {
             }
         }
         .padding(.horizontal, 12).frame(minHeight: 44)
-        .background(BottoTheme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(BottoTheme.surface, in: Capsule())
+    }
+
+    // MARK: Top
+
+    /// The bot's name opens its page. The sidebar adds its hide button and Home.
+    @ViewBuilder private var top: some View {
+        HStack(spacing: 8) {
+            Button { searching = false; onBotto() } label: {
+                Text(store.primaryT3Bot?.name.isEmpty == false ? store.primaryT3Bot!.name : "Botto")
+                    .font(.bottoRounded(style == .panel ? .largeTitle : .title2, weight: .bold))
+                    .foregroundStyle(BottoTheme.ink).lineLimit(1)
+                    .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Open the bot’s page: personality, memory and routines.")
+            .accessibilityIdentifier("t3-drawer-botto")
+            Spacer(minLength: 0)
+            if style == .sidebar {
+                Button("Hide sidebar", systemImage: "sidebar.left") { searching = false; onClose() }
+                    .labelStyle(.iconOnly).font(.title3).foregroundStyle(.secondary)
+                    .frame(width: 52, height: 48).contentShape(Rectangle())
+                    .accessibilityIdentifier("\(accessibilityPrefix)-sidebar-hide")
+            }
+        }
+        .padding(.leading, 20).padding(.trailing, style == .sidebar ? 6 : 16).padding(.top, style == .sidebar ? 6 : 8)
+        if style == .sidebar, let onHome {
+            Button { searching = false; onHome() } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "house").font(.body.weight(.semibold)).frame(width: 34).accessibilityHidden(true)
+                    Text("Home").font(.body.weight(.semibold))
+                    Spacer(minLength: 4)
+                    let waiting = store.t3Channels.count(where: \.needsYou)
+                    if waiting > 0 {
+                        Text(waiting, format: .number).font(.caption.weight(.bold)).foregroundStyle(BottoTheme.onAction)
+                            .padding(.horizontal, 7).frame(minWidth: 20, minHeight: 20)
+                            .background(BottoTheme.action, in: Capsule())
+                            .accessibilityLabel("\(waiting) waiting on you")
+                    }
+                }
+                .foregroundStyle(BottoTheme.ink)
+                .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .background(homeSelected ? BottoTheme.selection : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 8)
+            .accessibilityAddTraits(homeSelected ? .isSelected : [])
+            .disabled(openingChatID != nil)
+            .accessibilityIdentifier("\(accessibilityPrefix)-sidebar-home")
+        }
+    }
+
+    // MARK: Foot
+
+    /// Settings, one search over spaces and files, and a new space.
+    private var foot: some View {
+        HStack(spacing: 8) {
+            Button("Settings", systemImage: "gearshape") { searching = false; onSettings() }
+                .labelStyle(.iconOnly).font(.body).foregroundStyle(.secondary)
+                .frame(width: 44, height: 44).background(BottoTheme.surface, in: Circle()).contentShape(Circle())
+                .accessibilityIdentifier("\(accessibilityPrefix)-drawer-settings")
+            search
+            Button("New space", systemImage: "square.and.pencil") { searching = false; onNewSpace() }
+                .labelStyle(.iconOnly).font(.body).foregroundStyle(BottoTheme.action)
+                .frame(width: 44, height: 44).background(BottoTheme.surface, in: Circle()).contentShape(Circle())
+                .disabled(openingChatID != nil)
+                .accessibilityIdentifier("t3-drawer-new-space")
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .overlay(alignment: .top) { Rectangle().fill(.separator).frame(height: 0.5).padding(.horizontal, 12) }
     }
 
     // MARK: List
 
-    private var list: some View {
-        List {
-            if query.trimmingCharacters(in: .whitespaces).isEmpty {
-                spaces
-            } else {
-                results(T3ChatShelf.search(query, spaces: store.t3Channels, files: outputs.outputs ?? []))
+    @ViewBuilder private var list: some View {
+        if style == .sidebar {
+            // A plain stack: the rail's travelling icons need row positions that List cells don't report reliably.
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) { listContent }
+                    .padding(.horizontal, 8).padding(.bottom, 8)
             }
+            .scrollIndicators(.hidden)
+            .refreshable { await refresh() }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: T3SidebarMorph.space) } action: { morph?.reportViewport($0) }
+        } else {
+            List { listContent }
+                .listStyle(.plain)
+                .listSectionSpacing(0)
+                .scrollContentBackground(.hidden)
+                .environment(\.defaultMinListRowHeight, 44)
+                .refreshable { await refresh() }
         }
-        .listStyle(.plain)
-        .listSectionSpacing(0)
-        .scrollContentBackground(.hidden)
-        .environment(\.defaultMinListRowHeight, 44)
-        .refreshable {
-            await store.refresh()
-            await outputs.load(store)
+    }
+
+    @ViewBuilder private var listContent: some View {
+        if query.trimmingCharacters(in: .whitespaces).isEmpty {
+            spaces
+        } else {
+            results(T3ChatShelf.search(query, spaces: store.t3Channels, files: outputs.outputs ?? []))
         }
+    }
+
+    private func refresh() async {
+        await store.refresh()
+        await outputs.load(store)
     }
 
     @ViewBuilder private var spaces: some View {
@@ -119,9 +206,33 @@ struct T3ChatsDrawer: View {
             Text(emptyText).font(.subheadline).foregroundStyle(.secondary)
                 .padding(.vertical, 24).listRowSeparator(.hidden).listRowBackground(Color.clear)
         }
-        if let main = shelf.main { Section { row(main) } }
-        if !shelf.others.isEmpty {
-            Section { ForEach(shelf.others) { row($0) } } header: { groupHeader(String(localized: "Spaces")) }
+        if shelf.main != nil || !shelf.pinned.isEmpty {
+            Section {
+                if let main = shelf.main { row(main) }
+                ForEach(shelf.pinned) { row($0) }
+            } header: { groupHeader(String(localized: "Pinned")) }
+        }
+        Section {
+            ForEach(shelf.spaces) { row($0) }
+            Button { searching = false; onNewSpace() } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "plus").font(.body.weight(.semibold)).foregroundStyle(.secondary)
+                        .frame(width: 26, height: 26)
+                        .background(BottoTheme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .frame(width: 34).accessibilityHidden(true)
+                    Text("Create a space").font(.body.weight(.medium)).foregroundStyle(BottoTheme.ink)
+                }
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .listRowSeparator(.hidden).listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 1, leading: 8, bottom: 1, trailing: 8))
+            .opacity(morph?.restOpacity ?? 1)
+            .disabled(openingChatID != nil)
+            .accessibilityIdentifier("t3-drawer-create-space")
+        } header: {
+            if !shelf.spaces.isEmpty { groupHeader(String(localized: "Spaces")) }
         }
         if !archived.isEmpty {
             Section {
@@ -188,57 +299,51 @@ struct T3ChatsDrawer: View {
 
     private func groupHeader(_ title: String) -> some View {
         Text(title).font(.footnote.weight(.medium)).foregroundStyle(.tertiary).textCase(nil)
+            .opacity(morph?.restOpacity ?? 1)
+            .padding(style == .sidebar ? EdgeInsets(top: 14, leading: 12, bottom: 4, trailing: 8) : EdgeInsets())
             .listRowInsets(EdgeInsets(top: 12, leading: 20, bottom: 4, trailing: 16))
             .accessibilityAddTraits(.isHeader)
     }
 
+    private var rowHeight: CGFloat { style == .sidebar ? 48 : 44 }
+
     private func row(_ channel: T3ChannelSummary) -> some View {
-        let selected = store.selectedT3ChannelID == channel.id
+        let selected = store.selectedT3ChannelID == channel.id && !homeSelected
         let isMain = channel.isMain && !channel.isArchived
         let busy = openingChatID == channel.id || changing.contains(channel.id)
+        let accessibilityText = dynamicTypeSize.isAccessibilitySize
+        let tracked = (isMain || (channel.isPinned && !channel.isArchived)) && query.isEmpty
+        let travel = tracked ? morph?.rows[channel.id] : nil
         return Button { searching = false; onOpen(channel) } label: {
-            HStack(alignment: isMain ? .center : .top, spacing: 10) {
-                if isMain {
-                    mainFace
-                } else {
-                    // Other Spaces show their icon or first letter, level with the name's first line.
-                    SpaceIconTile(presentation: SpaceIconPresentation(channel), size: 26)
-                        .opacity(channel.isArchived ? 0.55 : 1)
-                        .frame(width: 34, height: 22)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(channel.displayTitle)
-                            .font(isMain ? .bottoRounded(.body, weight: .bold) : .body.weight(channel.isUnread ? .semibold : .medium))
-                            .foregroundStyle(channel.isArchived ? Color.secondary : BottoTheme.ink)
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
-                        if channel.isPinned, !channel.isArchived, !isMain {
-                            Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.tertiary)
-                                .accessibilityLabel("Pinned")
-                        }
-                    }
-                    if let detail = detail(channel) {
-                        Text(detail.text).font(.subheadline.weight(detail.attention ? .medium : .regular))
-                            .foregroundStyle(detail.attention ? BottoTheme.action : .secondary)
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
-                    }
-                }
+            HStack(spacing: 12) {
+                icon(channel, isMain: isMain, tracked: tracked)
+                    .scaleEffect(travel?.iconScale ?? 1)
+                Group {
+                Text(channel.displayTitle)
+                    .font(isMain ? .bottoRounded(.body, weight: .bold) : .body.weight(channel.isUnread ? .semibold : .medium))
+                    .foregroundStyle(channel.isArchived ? Color.secondary : BottoTheme.ink)
+                    .lineLimit(accessibilityText ? 3 : 1)
                 Spacer(minLength: 4)
                 if busy {
-                    ProgressView().controlSize(.small).padding(.top, 2)
-                } else if channel.isUnread, !channel.needsYou {
-                    Circle().fill(BottoTheme.action).frame(width: 8, height: 8).padding(.top, 7)
-                        .accessibilityHidden(true)
-                } else if let date = channel.updatedAt {
-                    Text(T3TimeLabel.compact(date)).font(.caption).foregroundStyle(.tertiary).padding(.top, 3)
-                        .accessibilityLabel(T3TimeLabel.spoken(date))
+                    ProgressView().controlSize(.small)
+                } else if let status = status(channel, isMain: isMain) {
+                    Text(status.text).font(.caption.weight(status.attention ? .semibold : .regular))
+                        .foregroundStyle(status.attention ? BottoTheme.action : .secondary)
+                        .lineLimit(1)
+                } else if channel.isUnread {
+                    Circle().fill(BottoTheme.action).frame(width: 8, height: 8).accessibilityHidden(true)
                 }
+                }
+                .opacity(travel?.labelOpacity ?? 1)
             }
-            .padding(.vertical, 6).padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .background((selected || channel.needsYou) ? BottoTheme.selection : .clear,
-                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(selected ? BottoTheme.selection : .clear).opacity(travel?.labelOpacity ?? 1))
             .contentShape(Rectangle())
+            // On the iPad, a Pinned row glides in from its rail icon as the rail opens.
+            .offset(travel?.offset ?? .zero)
+            .opacity(tracked ? 1 : morph?.restOpacity ?? 1)
         }
         .buttonStyle(.plain)
         .disabled(openingChatID != nil)
@@ -271,24 +376,34 @@ struct T3ChatsDrawer: View {
         .contextMenu { menu(channel) }
     }
 
-    /// Botto's own face marks its main space; the name beside it is whatever the user chose.
-    /// It stays a plain awake face: other spaces' questions belong to their own rows and the footer.
-    private var mainFace: some View {
-        let bot = store.primaryT3Bot
-        return BotAvatar(profile: bot ?? BotProfile(id: "t3-waking", name: ""),
-                         size: 30, presentation: store.link == .offline ? .offline : .idle)
-            .frame(width: 34, height: 34)
-            .accessibilityHidden(true)
+    /// Botto's own face marks its main space; other spaces show their icon or first letter.
+    /// Pinned icons tell the iPad's rail where they rest, so their rows can glide there from the rail.
+    @ViewBuilder private func icon(_ channel: T3ChannelSummary, isMain: Bool, tracked: Bool) -> some View {
+        Group {
+            if isMain {
+                BotAvatar(profile: store.primaryT3Bot ?? BotProfile(id: "t3-waking", name: ""),
+                          size: 30, presentation: store.link == .offline ? .offline : .idle)
+            } else {
+                SpaceIconTile(presentation: SpaceIconPresentation(channel), size: 26)
+                    .opacity(channel.isArchived ? 0.55 : 1)
+            }
+        }
+        .frame(width: 34, height: 34)
+        // An untracked or departed row has nowhere for its pin to land, so its rail tile fades instead.
+        .onGeometryChange(for: CGRect.self) { tracked ? $0.frame(in: T3SidebarMorph.space) : .null } action: { frame in
+            morph?.report(channel.id, frame)
+        }
+        .onDisappear { morph?.report(channel.id, .null) }
+        .accessibilityHidden(true)
     }
 
-    private func detail(_ channel: T3ChannelSummary) -> (text: String, attention: Bool)? {
-        let line = channel.preview.split(whereSeparator: \.isNewline).first.map(String.init)?
-            .trimmingCharacters(in: .whitespaces) ?? ""
-        if channel.needsYou {
-            return (line.isEmpty ? String(localized: "Waiting on you") : String(localized: "Waiting on you: \(line)"), true)
-        }
-        if channel.status == .working, !channel.isArchived { return (String(localized: "Working on it…"), true) }
-        return line.isEmpty ? nil : (line, false)
+    /// The quiet word at a row's end: whether the space waits on you or Botto is at work in it.
+    private func status(_ channel: T3ChannelSummary, isMain: Bool) -> (text: String, attention: Bool)? {
+        if channel.isArchived { return nil }
+        if channel.needsYou { return (String(localized: "Needs you"), true) }
+        if channel.status == .working { return (String(localized: "working…"), true) }
+        if isMain, !channel.isUnread { return (String(localized: "Main"), false) }
+        return nil
     }
 
     private func accessibilityValue(_ channel: T3ChannelSummary, selected: Bool) -> String {
@@ -318,44 +433,6 @@ struct T3ChatsDrawer: View {
             Button(channel.isArchived ? "Unarchive" : "Archive",
                    systemImage: channel.isArchived ? "tray.and.arrow.up" : "archivebox") { toggleArchive(channel) }
         }
-    }
-
-    // MARK: Footer
-
-    private var footer: some View {
-        HStack(spacing: 10) {
-            Button { searching = false; onBotto() } label: {
-                HStack(spacing: 10) {
-                    Group {
-                        if let bot = store.primaryT3Bot {
-                            AppBotAvatar(store: store, bot: bot, size: 38, fitsBody: true)
-                        } else {
-                            BotAvatar(profile: BotProfile(id: "t3-waking", name: ""), size: 38,
-                                      presentation: store.isConnected ? .idle : .offline)
-                        }
-                    }
-                    .frame(width: 42, height: 42, alignment: .bottom)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(store.primaryT3Bot?.name ?? "Botto").font(.bottoRounded(.body, weight: .bold))
-                            .foregroundStyle(BottoTheme.ink)
-                        Text(store.isDemo ? "Personality and memory" : "Personality, memory, routines")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .frame(minHeight: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityHint("Open Botto’s page.")
-            .accessibilityIdentifier("t3-drawer-botto")
-            Button("Settings", systemImage: "gearshape") { searching = false; onSettings() }
-                .labelStyle(.iconOnly).font(.body).foregroundStyle(.secondary)
-                .frame(width: 44, height: 44).contentShape(Rectangle())
-                .accessibilityIdentifier("\(accessibilityPrefix)-drawer-settings")
-        }
-        .padding(.leading, 16).padding(.trailing, 10).padding(.vertical, 10)
-        .overlay(alignment: .top) { Rectangle().fill(.separator).frame(height: 0.5) }
     }
 
     // MARK: Actions

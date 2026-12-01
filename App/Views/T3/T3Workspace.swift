@@ -3,6 +3,7 @@ import BottoCore
 
 /// The whole T3 app: one conversation surface, a spaces drawer over it, and Botto's page.
 /// On iPhone a native tab bar holds the bot and its pinned spaces; tapping one opens it in place.
+/// On iPad a floating rail holds them instead and widens into the sidebar; narrower than 600 pt, the iPad uses tabs.
 /// There is no list to land on; launch opens the main space, or one that needs attention.
 struct T3Workspace: View {
     let store: AppStore
@@ -12,7 +13,6 @@ struct T3Workspace: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var editing = ComposerEditingHandle()
     @State private var outputs = T3OutputsModel()
     @State private var brainDrafts = T3BrainDrafts()
@@ -24,10 +24,15 @@ struct T3Workspace: View {
     @State private var openedOutput: T3OutputFile?
     @State private var chatCovered = false
     @State private var openingChat: String?
+    /// Which open owns `openingChat`: a superseded open, even of the same space, leaves the screen alone.
+    @State private var openRequest: UUID?
     @State private var openingError: String?
     @State private var tabSelection: T3SpaceTab = .main
     /// The tab tapped last while another space was still opening; it opens next.
     @State private var nextTab: T3SpaceTab?
+    /// The iPad's rail is showing, and whether its open sidebar sits beside the content rather than over it.
+    @State private var railShown = false
+    @State private var sidebarPushes = false
     @State private var launched = false
     @State private var pendingBottoDestination: (workspace: ObjectIdentifier, destination: BottoDestination)?
     /// First run holds the window until the bot is set up, through any reconnect in between.
@@ -38,8 +43,10 @@ struct T3Workspace: View {
     private var artifactShown: Bool { presentation.artifact != nil }
     /// Anything above the conversation that should stop its reading, editing and toolbar actions.
     private var conversationCovered: Bool {
-        drawerOpen || drawerDrag != 0 || coveredOutsideDrawer
+        drawerCovers || coveredOutsideDrawer
     }
+    /// A sidebar that sits beside the content leaves it usable.
+    private var drawerCovers: Bool { (drawerOpen || drawerDrag != 0) && !(railShown && sidebarPushes) }
     private var coveredOutsideDrawer: Bool { rootCovered || showsBotto || artifactShown || openedOutput != nil }
     private var chatActionsAvailable: Bool { !conversationCovered && !chatCovered && scenePhase == .active }
     private var showsChat: Bool { !showsFresh && store.selectedBot != nil && store.selectedT3ChannelID != nil }
@@ -88,9 +95,11 @@ struct T3Workspace: View {
             showsBotto = false
             openedOutput = nil
             nextTab = nil
+            openRequest = nil
             openingChat = nil
             showConversation()
-            closeDrawerImmediately()
+            // A sidebar beside the content stays, as it does for any space it opens.
+            if !(railShown && sidebarPushes) { closeDrawerImmediately() }
         }
         .onChange(of: rootCovered) { _, covered in if covered { editing.cancel() } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { editing.cancel() } }
@@ -107,11 +116,75 @@ struct T3Workspace: View {
 
     private var workspace: some View {
         GeometryReader { geometry in
+            let layout = T3ShellLayout(idiom: UIDevice.current.userInterfaceIdiom, width: geometry.size.width)
+            Group {
+                if layout == .tabs { phoneWorkspace(geometry) } else { railWorkspace }
+            }
+            .onChange(of: layout, initial: true) { _, layout in
+                // The rail has no tabs, so a tab waiting to open would otherwise replay on a later open.
+                if layout != .tabs { nextTab = nil }
+                railShown = layout != .tabs
+                sidebarPushes = layout == .rail(pushes: true)
+            }
+        }
+    }
+
+    // MARK: iPad
+
+    private var railWorkspace: some View {
+        T3SpaceRailShell(store: store, open: sidebarBinding, shownID: showsChat ? store.selectedT3ChannelID : nil,
+                         openingID: openingChat, onOpen: openFromRail, onUnpin: unpin) {
+            NavigationStack { surface }
+                .environment(\.t3Chrome, chrome(drawerButton: false))
+                .environment(\.composerEditing, editing)
+                .overlay(alignment: .top) {
+                    if showsChat, !drawerOpen, let openingError {
+                        InlineNotice(message: openingError) { self.openingError = nil }
+                            .padding(.horizontal, 16).padding(.top, 56)
+                    }
+                }
+        } sidebar: {
+            T3ChatsDrawer(store: store, outputs: outputs, openingChatID: openingChat, error: $openingError,
+                          isExposed: drawerOpen && !rootCovered && !showsBotto,
+                          onOpen: open, onNewSpace: startFresh, onOpenFile: openFile,
+                          // The shell animates its own fold, and moves nothing under Reduce Motion.
+                          onBotto: { presentBotto() }, onSettings: openSettings, onClose: { drawerOpen = false },
+                          style: .sidebar, onHome: startFresh, homeSelected: !showsChat)
+        }
+    }
+
+    private var sidebarBinding: Binding<Bool> {
+        Binding(get: { drawerOpen }, set: { open in
+            if open {
+                guard !rootCovered, !showsBotto, !chatCovered else { return }
+                store.retireHeldNotification()
+            }
+            drawerOpen = open
+        })
+    }
+
+    /// A rail pin for the space already showing does nothing, as its tab would; reopening it would cancel imports.
+    private func openFromRail(_ channel: T3ChannelSummary) {
+        if showsChat, store.selectedT3ChannelID == channel.id { return }
+        open(channel)
+    }
+
+    private func unpin(_ channel: T3ChannelSummary) {
+        Task {
+            do { try await store.setT3ChannelPinned(threadID: channel.id, pinned: false) }
+            catch { openingError = error.localizedDescription }
+        }
+    }
+
+    // MARK: iPhone
+
+    private func phoneWorkspace(_ geometry: GeometryProxy) -> some View {
+        Group {
             let width = min(geometry.size.width * 0.86, 340)
             let progress = drawerProgress(width: width)
             ZStack(alignment: .leading) {
                 shell
-                    .environment(\.t3Chrome, chrome)
+                    .environment(\.t3Chrome, chrome(drawerButton: true))
                     .environment(\.composerEditing, editing)
                     .accessibilityHidden(progress > 0)
                 // Dragging the dimmed space closes the drawer; rows keep their own swipe actions.
@@ -146,13 +219,12 @@ struct T3Workspace: View {
 
     // MARK: Tabs
 
-    private var usesTabs: Bool { sizeClass == .compact }
     private var spaceTabs: T3SpaceTabSet { T3SpaceTabSet(store.t3Channels) }
     /// The tab for what the surface shows: a pinned space's own tab, else the bot's.
     private var shownTab: T3SpaceTab { showsChat ? spaceTabs.tab(showing: store.selectedT3ChannelID) : .main }
 
     @ViewBuilder private var shell: some View {
-        if usesTabs {
+        Group {
             let tabs = spaceTabs
             T3SpaceTabView(store: store, tabs: tabs, selection: $tabSelection, opening: coveredChannel(tabs),
                            onSelect: selectTab) {
@@ -185,8 +257,6 @@ struct T3Workspace: View {
                     tabSelection = nextTab ?? openingChat.map { tabs.tab(showing: $0) } ?? shownTab
                 }
             }
-        } else {
-            NavigationStack { surface }
         }
     }
 
@@ -250,8 +320,11 @@ struct T3Workspace: View {
         }
     }
 
-    private var chrome: T3ChromeActions {
-        T3ChromeActions(openDrawer: { setDrawer(open: true) }, newSpace: startFresh, openBotto: { presentBotto() })
+    /// The iPad's rail opens the sidebar itself, so its conversations carry no Spaces button.
+    private func chrome(drawerButton: Bool) -> T3ChromeActions {
+        var openDrawer: (@MainActor () -> Void)?
+        if drawerButton { openDrawer = { setDrawer(open: true) } }
+        return T3ChromeActions(openDrawer: openDrawer, newSpace: startFresh, openBotto: { presentBotto() })
     }
 
     // MARK: Drawer motion
@@ -355,16 +428,19 @@ struct T3Workspace: View {
         store.retireHeldNotification()
         let workspace = store.chats
         store.t3ComposerRequest = nil
+        let request = UUID()
+        openRequest = request
         openingChat = channel.id
         openingError = nil
         Task {
             let opened = await store.openT3Channel(channel)
-            guard openingChat == channel.id else { return }
+            guard openRequest == request, openingChat == channel.id else { return }
+            openRequest = nil
             openingChat = nil
             guard store.chats === workspace else { return }
             if opened {
                 showConversation()
-                setDrawer(open: false)
+                closeCoveringDrawer()
             } else {
                 reportOpenFailure()
             }
@@ -397,10 +473,18 @@ struct T3Workspace: View {
         store.retireHeldNotification()
         editing.cancel()
         store.t3ComposerRequest = nil
+        // While a space opens, navigation waits for it, as the panel's rows do: an abandoned open would still
+        // select and mark read a space nobody saw.
+        guard openingChat == nil else { return }
         launched = true
         openingError = nil
         showsFresh = true
-        setDrawer(open: false)
+        closeCoveringDrawer()
+    }
+
+    /// A panel over the content closes once it has done its job; a sidebar beside it stays.
+    private func closeCoveringDrawer() {
+        if !(railShown && sidebarPushes) { setDrawer(open: false) }
     }
 
     private func presentBotto() {

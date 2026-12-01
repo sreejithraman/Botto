@@ -9,8 +9,9 @@ final class RichChatUITests: XCTestCase {
         WorkspaceNavigation.openDrawer(in: app)
         let row = WorkspaceNavigation.space("canvas", in: app)
         XCTAssertTrue(row.waitForExistence(timeout: 5))
+        // A row reads as its name and status, as Desktop's sidebar does; a rich cached reply never leaks into it.
         let label = row.label
-        XCTAssertTrue(label.contains("Before the dashboard, here is the plan"), "Unexpected space label: \(label)")
+        XCTAssertTrue(label.hasPrefix("Project update"), "Unexpected space label: \(label)")
         XCTAssertLessThanOrEqual(label.count, 220)
         XCTAssertFalse(label.contains("window.reviews"))
         XCTAssertFalse(label.contains("<!doctype"))
