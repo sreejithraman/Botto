@@ -6,6 +6,7 @@ import type { ElectronApplication, Locator, Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
 import type { Space, SpaceIcon } from "../../src/contract/model.ts";
+import type { FakeBottoService } from "../../src/fake/fakeService.ts";
 import { expect, shootThemes, test, withFake } from "./fixtures.ts";
 
 const catalog = JSON.parse(
@@ -146,4 +147,38 @@ test("shows each Space's icon or letter, and changes it with a colour and a glyp
   await expect(picker(page).getByText("Tax documents")).toBeVisible();
   await picker(page).getByRole("button", { name: "Close" }).click();
   await expect(picker(page)).toBeHidden();
+});
+
+test("a pending save in one Space does not carry into another Space's picker", async ({ app, page }) => {
+  const pending = await app.evaluateHandle(() => {
+    const fake = (globalThis as typeof globalThis & { bottoFake: FakeBottoService }).bottoFake;
+    const save = fake.setSpaceIcon.bind(fake);
+    const started = Promise.withResolvers<void>();
+    const released = Promise.withResolvers<void>();
+    fake.setSpaceIcon = async (id, icon) => {
+      fake.setSpaceIcon = save;
+      started.resolve();
+      await released.promise;
+      await save(id, icon);
+    };
+    return { started: started.promise, release: () => released.resolve() };
+  });
+  try {
+    await row(page, "Lisbon trip").click();
+    await header(page).getByRole("button", { name: "Change icon for Lisbon trip" }).click();
+    await picker(page).getByRole("button", { name: "House" }).click();
+    await pending.evaluate(({ started }) => started);
+    await picker(page).getByRole("button", { name: "Done" }).click();
+    await page.keyboard.press("Meta+Shift+H");
+    await page.getByRole("button", { name: "Actions for Tax documents" }).click();
+    await page.getByRole("menuitem", { name: "Change icon…" }).click();
+
+    await expect(picker(page).locator(".b-icon-picker__preview").locator(".b-space-icon")).toHaveText("T");
+    await picker(page).getByRole("button", { name: "Chef hat" }).click();
+    await expect.poll(() => withFake(app, async (fake) =>
+      (await fake.snapshot()).spaces.find(({ id }) => id === "thread-taxes")?.icon?.origin)).toBe("chosen");
+  } finally {
+    await pending.evaluate(({ release }) => release());
+    await pending.dispose();
+  }
 });
