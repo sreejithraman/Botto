@@ -1107,6 +1107,27 @@ describe("the engine service", () => {
     await service.disconnect();
   });
 
+  test("leaves no two pins with one key when a pin's keying is cut short", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: "ff" }),
+      engine.shell("garden", "Garden plan", { pinnedAt, pinOrderKey: "kk" }),
+      engine.shell("taxes", "Taxes", { pinnedAt }),
+      engine.shell("notes", "Notes"),
+    ];
+    const { service } = await connected(engine);
+    // The section is keyed first; T3 takes the first key, then refuses the second.
+    engine.answers.push({ value: { sequence: 90 } }, { fail: { _tag: "OrchestrationV2DispatchCommandError", message: "Busy." } });
+    await expect(service.setSpacePinned("notes", true, { before: "lisbon" })).rejects.toMatchObject({ code: "uncertain" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const keys = engine.shells.flatMap((shell) => (shell["pinnedAt"] != null && shell["pinOrderKey"] != null ? [String(shell["pinOrderKey"])] : []));
+    expect(engine.commands.filter((command) => command["type"] === "thread.pin.reorder")).toHaveLength(2);
+    expect(new Set(keys).size).toBe(keys.length);
+    await service.disconnect();
+  });
+
   test("pins again a Space just unpinned, once the unpin shows", async () => {
     const engine = new ScriptedEngine();
     const pinnedAt = "2026-11-24T12:00:00Z";

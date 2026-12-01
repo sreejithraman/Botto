@@ -112,17 +112,37 @@ export function planPinnedReorder(input: {
   return rewriteSection(orderedIds, keysById);
 }
 
-/** Fresh keys for the whole section, in order, clear of the keys `keysById` holds outside it; Spaces whose key already matches are left out. */
+/**
+ * Fresh keys for the whole section, in order, clear of the keys `keysById` holds outside it; Spaces whose key
+ * already matches are left out. The writes come in an order where each takes a key no other pin holds then, so
+ * one cut short leaves no two pins sharing a key. The new keys keep the pins' order, so a pin taking another's
+ * key never needs that one to take its own first: there's always such an order.
+ */
 function rewriteSection(orderedIds: readonly string[], keysById: ReadonlyMap<string, string | undefined>): readonly PinAssignment[] {
   const shown = new Set(orderedIds);
   const reserved = new Set([...keysById].flatMap(([id, key]) => (!shown.has(id) && key !== undefined ? [key] : [])));
   const keys = spreadPinOrderKeys(orderedIds.length + reserved.size)
     .filter((key) => !reserved.has(key))
     .slice(0, orderedIds.length);
-  return orderedIds.flatMap((id, index) => {
+  const writes = orderedIds.flatMap((id, index) => {
     const key = keys[index]!;
     return keysById.get(id) === key ? [] : [{ id, orderKey: key }];
   });
+  const holder = new Map(orderedIds.flatMap((id) => {
+    const key = keysById.get(id);
+    return key === undefined ? [] : [[key, id] as const];
+  }));
+  const ordered: PinAssignment[] = [];
+  const left = [...writes];
+  while (left.length > 0) {
+    const free = left.findIndex((write) => (holder.get(write.orderKey) ?? write.id) === write.id);
+    const [next] = left.splice(Math.max(free, 0), 1);
+    const was = keysById.get(next!.id);
+    if (was !== undefined && holder.get(was) === next!.id) holder.delete(was);
+    holder.set(next!.orderKey, next!.id);
+    ordered.push(next!);
+  }
+  return ordered;
 }
 
 type Pinnable = Pick<Space, "id" | "pinOrder" | "createdAt">;

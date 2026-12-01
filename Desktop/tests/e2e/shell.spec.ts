@@ -766,6 +766,29 @@ test("says the last of four moves of one Space asked while earlier ones were on 
   await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 3 of 4 pinned.");
 });
 
+test("pins the first Space dragged into the rail when no pin shows, as while the Main Space is missing", async ({ app, page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  // Lisbon trip unpinned, and the Main Space missing: the rail has no pins.
+  await withFake(app, async (fake) => {
+    await fake.setSpacePinned("thread-lisbon", false);
+    fake.reserveMainSpace();
+  });
+  await expect(sidebar(page).getByRole("list", { name: "Pinned" })).toHaveCount(0);
+  const card = page.locator('.spaces__card[data-space-id="thread-taxes"] .b-tile__open');
+  await card.hover();
+  const from = (await card.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2 - 12, from.y + from.height / 2, { steps: 3 });
+  const end = page.locator(".b-sidebar__drop-end");
+  await expect(end).toHaveCount(1);
+  const slot = (await end.boundingBox())!;
+  await page.mouse.move(slot.x + slot.width / 2, slot.y + slot.height / 2, { steps: 6 });
+  await page.mouse.move(slot.x + slot.width / 2 + 1, slot.y + slot.height / 2, { steps: 1 });
+  await expect(end).toHaveClass(/is-drop-target/u);
+  await page.mouse.up();
+  await expect(sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u })).toHaveText([/Tax documents/u]);
+});
+
 test("ends a drag from Home when its Space is archived elsewhere mid-drag", async ({ app, page }) => {
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
   const card = page.locator('.spaces__card[data-space-id="thread-taxes"] .b-tile__open');

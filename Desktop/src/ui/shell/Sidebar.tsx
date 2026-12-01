@@ -524,7 +524,8 @@ export function Sidebar(props: SidebarProps): ReactNode {
             </button>
           </Reveal>
 
-          {pinned.length > 0 && (
+          {/* Without any pin, such as while the Main Space is missing, a carried Space still has the rail to land in. */}
+          {(pinned.length > 0 || (carrying && !query)) && (
             <>
               <Reveal open={open}>
                 <h2 className="b-sidebar__label" id={`${ids}-pinned`}>

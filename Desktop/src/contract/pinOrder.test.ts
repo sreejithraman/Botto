@@ -205,6 +205,19 @@ describe("pinning a Space at a place among the pins, as W19's pinChannel(threadI
     expect(moved!.orderKey).not.toBe("j");
   });
 
+  test("keys the section in an order that, cut short anywhere, leaves no two pins with one key", () => {
+    const spaces = [space("a", { pinOrder: "ff" }), space("b", { pinOrder: "kk" }), space("keyless")];
+    for (const before of ["a", "b", "keyless", undefined]) {
+      const { keyFirst, orderKey } = planNewPin(spaces, "new", before);
+      const writes = [...keyFirst, { id: "new", orderKey: orderKey! }];
+      for (let done = 0; done <= writes.length; done += 1) {
+        const keys = new Map(spaces.flatMap((pin) => (pin.pinOrder === undefined ? [] : [[pin.id, pin.pinOrder] as const])));
+        for (const write of writes.slice(0, done)) keys.set(write.id, write.orderKey);
+        expect(new Set(keys.values()).size).toBe(keys.size);
+      }
+    }
+  });
+
   test("goes only before a live pin other than the Main Space", () => {
     const spaces = [space("main", { isMain: true, pinOrder: "d" }), space("a", { pinOrder: "g" }), space("gone", { isArchived: true, pinOrder: "k" })];
     for (const before of ["main", "gone", "missing", "new"]) expect(() => planNewPin(spaces, "new", before)).toThrow();
