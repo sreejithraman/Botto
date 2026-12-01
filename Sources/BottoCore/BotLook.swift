@@ -83,11 +83,16 @@ nonisolated public struct BotLook: Codable, Equatable, Sendable {
         guard size < rule.below, isHex(hex), contrast(hex, rule.ground) < rule.contrast else { return nil }
         return mix(hex, rule.mix, rule.amount)
     }
-    /// Per-channel sRGB byte interpolation, `a + (b − a)·t`, rounded, as the catalog defines `mix`.
-    /// Both colours are `#rrggbb`.
+    /// Interpolates sRGB bytes, clamps to 0…255, and rounds half away from zero.
+    /// Trims both `#rrggbb` colours and returns `a` unchanged if either is invalid.
     public static func mix(_ a: String, _ b: String, _ t: Double) -> String {
-        let x = channels(a), y = channels(b)
-        return "#" + zip(x, y).map { String(format: "%02x", Int(min(255, max(0, $0 + ($1 - $0) * t)).rounded(.toNearestOrAwayFromZero))) }.joined()
+        let start = a.trimmingCharacters(in: .whitespacesAndNewlines)
+        let end = b.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isHex(start), isHex(end) else { return a }
+        return "#" + zip(channels(start), channels(end)).map { x, y in
+            let channel = min(255, max(0, x + (y - x) * t))
+            return String(format: "%02x", Int(channel.rounded(.toNearestOrAwayFromZero)))
+        }.joined()
     }
     private static func channels(_ hex: String) -> [Double] {
         let rgb = UInt32(hex.dropFirst(), radix: 16) ?? 0

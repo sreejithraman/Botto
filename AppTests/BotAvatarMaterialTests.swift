@@ -45,7 +45,7 @@ struct BotAvatarMaterialTests {
 
     @Test func neonMixesPerChannelAndUnknownTexturesDrawFlat() {
         // mix(#8b5cf6, #0b0d14, 0.8): 139 + (11 − 139)·0.8 = 36.6 → 0x25, and so on.
-        #expect(BotAvatarFinish.mix("#8b5cf6", "#0b0d14", 0.8) == "#251d41")
+        #expect(BotLook.mix("#8b5cf6", "#0b0d14", 0.8) == "#251d41")
         #expect(BotAvatarFinish(texture: .neon, color: "#8b5cf6").body == "#251d41")
         #expect(BotAvatarFinish(texture: .flat, color: "#8b5cf6").body == "#8b5cf6")
         var look = testLook(shape: "bot")

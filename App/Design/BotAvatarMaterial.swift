@@ -43,25 +43,14 @@ struct BotAvatarFinish: Equatable {
     init(texture: BotAvatarTexture, color: String) {
         switch texture {
         case .neon:
-            body = Self.mix(color, Self.neonBody, Self.neonBodyAmount)
-            eyes = Color(botHex: Self.mix(color, "#ffffff", Self.neonEyeAmount))
+            body = BotLook.mix(color, Self.neonBody, Self.neonBodyAmount)
+            eyes = Color(botHex: BotLook.mix(color, "#ffffff", Self.neonEyeAmount))
         case .sticker:
             body = color
             outline = true
         default:
             body = color
         }
-    }
-
-    /// Per-channel sRGB byte interpolation, `a + (b − a)·t`, rounded, as the catalog defines `mix`.
-    static func mix(_ a: String, _ b: String, _ t: Double) -> String {
-        func channels(_ hex: String) -> [Double]? {
-            let value = hex.trimmingCharacters(in: .whitespaces)
-            guard value.count == 7, value.first == "#", let rgb = UInt32(value.dropFirst(), radix: 16) else { return nil }
-            return [Double((rgb >> 16) & 0xff), Double((rgb >> 8) & 0xff), Double(rgb & 0xff)]
-        }
-        guard let x = channels(a), let y = channels(b) else { return a }
-        return "#" + zip(x, y).map { String(format: "%02x", Int(($0 + ($1 - $0) * t).rounded())) }.joined()
     }
 }
 
