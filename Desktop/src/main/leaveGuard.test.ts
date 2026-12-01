@@ -19,6 +19,7 @@ function world() {
   const windows: EventEmitter[] = [];
   function makeWindow(url = "botto-app://app/index.html", options: { readonly ready?: boolean } = {}) {
     const contents = Object.assign(new EventEmitter(), {
+      url,
       asked: [] as { id: number; reason: string }[],
       crashed: false,
       send: (channel: string, id: number, reason: string) => {
@@ -26,7 +27,7 @@ function world() {
       },
       isDestroyed: () => false,
       isCrashed: () => contents.crashed,
-      getURL: () => url,
+      getURL: () => contents.url,
     });
     const window = Object.assign(new EventEmitter(), {
       webContents: contents,
@@ -60,6 +61,7 @@ function world() {
 }
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const entryURL = "botto-app://app/index.html";
 
 describe("guardLeaving", () => {
   it("holds Quit until every Botto window agrees, then quits once", async () => {
@@ -116,6 +118,109 @@ describe("guardLeaving", () => {
     await settle();
     expect(loading.webContents.asked).toEqual([]);
     expect(app.quits).toBe(1);
+  });
+
+  it("quits when the first document commits before the startup leave answer", async () => {
+    const { app, ipcMain, makeWindow } = world();
+    const window = makeWindow("");
+    // Electron can already report the app URL before dispatching did-navigate.
+    window.webContents.url = entryURL;
+    app.quit();
+    expect(window.webContents.asked).toEqual([{ id: 1, reason: "quit" }]);
+    expect(app.quits).toBe(0);
+    window.webContents.emit("did-navigate", {}, window.webContents.url);
+    ipcMain.emit(ipcChannels.leaveReady, { sender: window.webContents });
+    window.answer(true);
+    await settle();
+    expect(app.quits).toBe(1);
+  });
+
+  it("quits after two seconds if the startup leave request has no answer", async () => {
+    vi.useFakeTimers();
+    try {
+      const { app, ipcMain, makeWindow } = world();
+      const window = makeWindow("");
+      window.webContents.url = entryURL;
+      app.quit();
+      expect(window.webContents.asked).toEqual([{ id: 1, reason: "quit" }]);
+      window.webContents.emit("did-navigate", {}, window.webContents.url);
+      ipcMain.emit(ipcChannels.leaveReady, { sender: window.webContents });
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(app.quits).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(app.quits).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the app open when the first document refuses before the startup deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const { app, ipcMain, makeWindow } = world();
+      const window = makeWindow("");
+      window.webContents.url = entryURL;
+      app.quit();
+      window.webContents.emit("did-navigate", {}, window.webContents.url);
+      ipcMain.emit(ipcChannels.leaveReady, { sender: window.webContents });
+      window.answer(false);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(app.quits).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lets an established document keep Quit waiting beyond the startup deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const { app, ipcMain, makeWindow } = world();
+      const window = makeWindow("");
+      window.webContents.url = entryURL;
+      window.webContents.emit("did-navigate", {}, window.webContents.url);
+      ipcMain.emit(ipcChannels.leaveReady, { sender: window.webContents });
+      app.quit();
+      expect(window.webContents.asked).toEqual([{ id: 1, reason: "quit" }]);
+      await vi.advanceTimersByTimeAsync(2_001);
+      expect(app.quits).toBe(0);
+      window.answer(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(app.quits).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["a different first document", ["botto-app://app/other.html"]],
+    ["a second commit to the same URL", [entryURL, entryURL]],
+  ] as const)("cancels the pending startup Quit on %s", async (_scenario, urls) => {
+    const { app, ipcMain, makeWindow } = world();
+    const window = makeWindow("");
+    window.webContents.url = entryURL;
+    app.quit();
+    expect(window.webContents.asked).toEqual([{ id: 1, reason: "quit" }]);
+    for (const url of urls) {
+      window.webContents.url = url;
+      window.webContents.emit("did-navigate", {}, url);
+      ipcMain.emit(ipcChannels.leaveReady, { sender: window.webContents });
+    }
+    window.answer(true);
+    await settle();
+    expect(app.quits).toBe(0);
+  });
+
+  it("keeps the first commit's cancellation for a window close", async () => {
+    const { ipcMain, makeWindow } = world();
+    const window = makeWindow("");
+    window.webContents.url = entryURL;
+    window.close();
+    expect(window.webContents.asked).toEqual([{ id: 1, reason: "close" }]);
+    window.webContents.emit("did-navigate", {}, window.webContents.url);
+    ipcMain.emit(ipcChannels.leaveReady, { sender: window.webContents });
+    window.answer(true);
+    await settle();
+    expect(window.closes).toBe(0);
   });
 
   it("stays open when the page is replaced mid-question, then asks the new page", async () => {
