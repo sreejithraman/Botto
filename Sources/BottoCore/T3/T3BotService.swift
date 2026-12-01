@@ -6,6 +6,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
     case mainSpaceRecoveryRequired
     case invalidPath, proseChanged
     case protectedMainSpace, invalidSpaceIcon
+    case pinOrderUnconfirmed
 
     public var errorDescription: String? {
         switch self {
@@ -26,6 +27,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
         case .proseChanged: "This file changed elsewhere. Copy your edits before reloading it from the host."
         case .protectedMainSpace: "The main space stays. You can rename it instead."
         case .invalidSpaceIcon: "Choose a valid Space icon."
+        case .pinOrderUnconfirmed: "Your pinned Spaces are taking a while to update. If their order looks wrong, try again."
         }
     }
 }
@@ -74,6 +76,9 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
         var manifestTail: Task<Void, Error>?
         /// Autosaved brain files write in order; an edit superseded while it waits is skipped.
         var fileWrites: [String: (token: UUID, tail: Task<Void, Error>)] = [:]
+        var pinOrderMutationInProgress = false
+        var queuedPinOrderMutations: [(id: UUID, turn: CheckedContinuation<Void, Error>)] = []
+        var pinOrderConfirmation: (writes: [String: PinOrderWrite], signal: AsyncThrowingStream<Void, Error>.Continuation)?
         var selection: Selection?
         var selectedIdentity: SessionIdentity?
         var openAttempt = UUID()
@@ -122,10 +127,35 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
         let identity: SessionIdentity
     }
 
+    fileprivate struct PinOrderWrite {
+        enum Command: String {
+            case pin = "thread.pin"
+            case unpin = "thread.unpin"
+            case reorder = "thread.pin.reorder"
+        }
+
+        let command: Command
+        let threadID: String
+        let orderKey: String?
+
+        func matches(_ channel: T3ChannelSummary) -> Bool {
+            switch command {
+            case .pin: channel.isPinned && (orderKey == nil || channel.pinOrder == orderKey)
+            case .unpin: !channel.isPinned
+            case .reorder: channel.pinOrder == orderKey
+            }
+        }
+
+        static func reorders(_ assignments: [T3PinOrder.Assignment]) -> [Self] {
+            assignments.map { Self(command: .reorder, threadID: $0.id, orderKey: $0.orderKey) }
+        }
+    }
+
     private let http: T3PairingExchange
     private let webSocket: WebSocketFactory
     private let validateAvatar: @Sendable (BotAvatarGeometry) async throws -> BotAvatarGeometry
     private let reconnectDelays: [Duration]
+    private let pinOrderConfirmationTimeout: Duration
     private var connectionAttempt = UUID()
     private var connectingRPC: T3RPCClient?
     private var reconnectTask: Task<Void, Never>?
@@ -136,6 +166,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
     public init(transport: @escaping T3PairingExchange.HTTPTransport = T3PairingExchange.directHTTP,
                 webSocket: @escaping WebSocketFactory = { T3URLSessionWebSocketTransport(request: $0) },
                 reconnectDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(4), .seconds(8), .seconds(16), .seconds(30)],
+                pinOrderConfirmationTimeout: Duration = .seconds(5),
                 validateAvatar: @escaping @Sendable (BotAvatarGeometry) async throws -> BotAvatarGeometry = {
                     try await BotAvatarEngine.shared.validate($0)
                 }) {
@@ -143,6 +174,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
         self.validateAvatar = validateAvatar
         self.webSocket = webSocket
         self.reconnectDelays = reconnectDelays
+        self.pinOrderConfirmationTimeout = pinOrderConfirmationTimeout
     }
 
     public func connect(configuration: ConnectionConfiguration) async throws -> ServerInfo {
@@ -272,6 +304,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
             session.archiveRefresh?.cancel()
             session.iconRefresh?.cancel()
             session.selection?.task?.cancel()
+            session.pinOrderConfirmation?.signal.finish(throwing: T3ServiceError.disconnected)
             let rpc = session.rpc
             Task { await rpc.close() }
         }
@@ -764,24 +797,28 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
         if pinned {
             try await pinChannel(threadID: threadID, before: nil)
         } else {
-            try await channelCommand("thread.unpin", threadID: threadID, in: requireSession())
+            try await performPinOrderMutation(in: requireSession()) {
+                [PinOrderWrite(command: .unpin, threadID: threadID, orderKey: nil)]
+            }
         }
     }
 
     public func pinChannel(threadID: String, before: String?) async throws {
         let session = try requireSession()
-        // An unavailable Space must fail before assigning keys to existing pins.
-        try validate(T3ProjectionMapper.identity(profile: session.profile, threadID: threadID), in: session)
-        let plan = try T3PinOrder.planNewPin(currentT3Channels, pinning: threadID, before: before)
-        try await writePinOrder(plan.keyFirst, in: session)
-        let fields = plan.orderKey.map { ["orderKey": JSONValue.string($0)] } ?? [:]
-        try await channelCommand("thread.pin", threadID: threadID, in: session, fields: fields)
+        try await performPinOrderMutation(in: session) {
+            // An unavailable Space must fail before assigning keys to existing pins.
+            try validate(T3ProjectionMapper.identity(profile: session.profile, threadID: threadID), in: session)
+            let plan = try T3PinOrder.planNewPin(currentT3Channels, pinning: threadID, before: before)
+            return PinOrderWrite.reorders(plan.keyFirst) + [
+                PinOrderWrite(command: .pin, threadID: threadID, orderKey: plan.orderKey)
+            ]
+        }
     }
 
     public func movePinnedChannel(threadID: String, before: String?) async throws {
-        let session = try requireSession()
-        let assignments = try T3PinOrder.planMove(currentT3Channels, moving: threadID, before: before)
-        try await writePinOrder(assignments, in: session)
+        try await performPinOrderMutation(in: requireSession()) {
+            PinOrderWrite.reorders(try T3PinOrder.planMove(currentT3Channels, moving: threadID, before: before))
+        }
     }
 
     public func archiveChannel(threadID: String, archived: Bool) async throws {
@@ -1497,6 +1534,10 @@ private extension T3BotService {
     func publishDirectory(_ session: Session) {
         guard self.session === session, let result = try? directory(session) else { return }
         currentT3Channels = result.channels
+        if let confirmation = session.pinOrderConfirmation, confirmsPinOrder(confirmation.writes) {
+            confirmation.signal.yield(())
+            confirmation.signal.finish()
+        }
         onEvent?(.botsChanged)
         guard self.session === session else { return }
         onEvent?(.activityBatch([ProfileActivityUpdate(profile: session.profile, observations: result.directory.activity)]))
@@ -1541,7 +1582,7 @@ private extension T3BotService {
                 if session.ready { self.connectionLost(session, error: error) }
             }
         }
-        try await Self.waitForSubscription(ready)
+        try await Self.waitForProjection(ready)
     }
 
     func pushScope(_ session: Session) -> T3PushScope {
@@ -1703,7 +1744,7 @@ private extension T3BotService {
                 if session.ready, selection.isSynchronized { self.connectionLost(session, error: error) }
             }
         }
-        try await Self.waitForSubscription(ready)
+        try await Self.waitForProjection(ready)
     }
 
     func applyThread(_ item: JSONValue, to selection: Selection) throws -> Bool {
@@ -1728,14 +1769,14 @@ private extension T3BotService {
         }
     }
 
-    static func waitForSubscription(_ stream: AsyncThrowingStream<Void, Error>) async throws {
+    static func waitForProjection(_ stream: AsyncThrowingStream<Void, Error>, timeout: Duration = .seconds(30)) async throws {
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask {
                 var iterator = stream.makeAsyncIterator()
                 guard try await iterator.next() != nil else { throw T3RPCError.closed }
             }
             group.addTask {
-                try await Task.sleep(for: .seconds(30))
+                try await Task.sleep(for: timeout)
                 throw T3RPCError.timeout
             }
             defer { group.cancelAll() }
@@ -1772,11 +1813,75 @@ private extension T3BotService {
         return CreatedSession(operationID: operationID, summary: summary)
     }
 
-    func writePinOrder(_ assignments: [T3PinOrder.Assignment], in session: Session) async throws {
-        for assignment in assignments {
-            try await channelCommand("thread.pin.reorder", threadID: assignment.id, in: session,
-                                     fields: ["orderKey": .string(assignment.orderKey)])
+    func performPinOrderMutation(in session: Session, plan: () throws -> [PinOrderWrite]) async throws {
+        try await takePinOrderTurn(in: session)
+        defer {
+            if session.queuedPinOrderMutations.isEmpty {
+                session.pinOrderMutationInProgress = false
+            } else {
+                session.queuedPinOrderMutations.removeFirst().turn.resume()
+            }
         }
+
+        try check(session)
+        let writes = try plan()
+        guard !writes.isEmpty else { return }
+        var acknowledged = false
+        do {
+            for write in writes {
+                let fields = write.orderKey.map { ["orderKey": JSONValue.string($0)] } ?? [:]
+                try await channelCommand(write.command.rawValue, threadID: write.threadID, in: session, fields: fields)
+                acknowledged = true
+            }
+
+            let expected = Dictionary(uniqueKeysWithValues: writes.map { ($0.threadID, $0) })
+            try check(session)
+            if !confirmsPinOrder(expected) {
+                let (updates, signal) = AsyncThrowingStream<Void, Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
+                session.pinOrderConfirmation = (expected, signal)
+                defer { session.pinOrderConfirmation = nil }
+                try await Self.waitForProjection(updates, timeout: pinOrderConfirmationTimeout)
+                try check(session)
+            }
+        } catch {
+            // A lost first reply can still mean the host applied the command.
+            if acknowledged || (error as? ConversationServiceError) == .uncertain {
+                let queued = session.queuedPinOrderMutations
+                session.queuedPinOrderMutations.removeAll()
+                for entry in queued { entry.turn.resume(throwing: T3ServiceError.pinOrderUnconfirmed) }
+                if acknowledged || Task.isCancelled { throw T3ServiceError.pinOrderUnconfirmed }
+            }
+            throw error
+        }
+    }
+
+    func takePinOrderTurn(in session: Session) async throws {
+        try Task.checkCancellation()
+        guard session.pinOrderMutationInProgress else {
+            session.pinOrderMutationInProgress = true
+            return
+        }
+        let id = UUID()
+        do {
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { turn in
+                    session.queuedPinOrderMutations.append((id, turn))
+                }
+            } onCancel: {
+                Task { @MainActor in
+                    if let index = session.queuedPinOrderMutations.firstIndex(where: { $0.id == id }) {
+                        session.queuedPinOrderMutations.remove(at: index).turn.resume(throwing: CancellationError())
+                    }
+                }
+            }
+        } catch {
+            try Task.checkCancellation()
+            throw error
+        }
+    }
+
+    func confirmsPinOrder(_ writes: [String: PinOrderWrite]) -> Bool {
+        currentT3Channels.count { writes[$0.id]?.matches($0) == true } == writes.count
     }
 
     func channelCommand(_ command: String, threadID: String, in session: Session, fields: [String: JSONValue] = [:]) async throws {
