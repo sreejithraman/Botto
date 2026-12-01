@@ -23,4 +23,13 @@ describe("the app's commands for the shell", () => {
     expect(first).toEqual(["new-space"]);
     expect(second).toEqual([]);
   });
+
+  test("keep only a New Space, not a notice that pairing opened", () => {
+    const commands = shellCommands();
+    commands.send("new-space");
+    commands.send("pairing");
+    const heard: string[] = [];
+    commands.listen((command) => heard.push(command));
+    expect(heard).toEqual(["new-space"]);
+  });
 });

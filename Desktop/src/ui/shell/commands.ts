@@ -1,5 +1,9 @@
-/** What the app can ask of the shell from outside the window's content, such as the app menu's New Space. */
-export type ShellCommand = "new-space";
+/**
+ * What the app tells the shell from outside the window's content: the app
+ * menu's New Space, or pairing opening, which a Space still being made then
+ * leaves alone.
+ */
+export type ShellCommand = "new-space" | "pairing";
 
 export interface ShellCommands {
   /** Hears each command; returns a function that stops hearing. */
@@ -7,7 +11,7 @@ export interface ShellCommands {
 }
 
 /**
- * A line from the app to the shell. A command sent before the shell listens
+ * A line from the app to the shell. A New Space sent before the shell listens
  * waits for it, so one that opened the window isn't lost.
  */
 export function shellCommands(): ShellCommands & { send(command: ShellCommand): void } {
@@ -15,7 +19,7 @@ export function shellCommands(): ShellCommands & { send(command: ShellCommand): 
   let waiting: ShellCommand | undefined;
   return {
     send(command) {
-      if (listeners.size === 0) waiting = command;
+      if (listeners.size === 0 && command === "new-space") waiting = command;
       for (const listener of listeners) listener(command);
     },
     listen(listener) {

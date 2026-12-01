@@ -871,29 +871,115 @@ test("keeps the place still under a sheet when an app-menu item is chosen", asyn
   await expect(page.getByRole("heading", { level: 1, name: "New space" })).toBeVisible();
 });
 
-test("a Space being made doesn't take the window from a place opened meanwhile", async ({ app, page }) => {
-  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
-  const choose = (id: string) => app.evaluate(({ Menu }, id) => Menu.getApplicationMenu()?.getMenuItemById(id)?.click(), id);
+/**
+ * Holds the reply to each Space being made, which the fake has already made, as a slow engine
+ * would. `release` lets the reply through; `heard` waits for the window to have heard it.
+ */
+async function holdCreateReplies(
+  app: ElectronApplication,
+  page: Page,
+): Promise<{ release: () => Promise<void>; heard: () => Promise<void> }> {
   await withFake(app, (fake) => {
-    const gate = globalThis as unknown as { releaseCreate?: () => void; held?: Promise<void>; creating?: boolean };
+    const gate = globalThis as unknown as { releaseCreate?: () => void; held?: Promise<void> };
     gate.held = new Promise((resolve) => (gate.releaseCreate = resolve));
     const create = fake.createSpace.bind(fake);
     fake.createSpace = async (options?: { readonly title?: string }) => {
-      gate.creating = true;
+      const space = await create(options);
       await gate.held;
-      return create(options);
+      return space;
     };
   });
-  await choose("new-space");
-  await expect.poll(() => app.evaluate(() => (globalThis as unknown as { creating?: boolean }).creating)).toBe(true);
-  await choose("pair-phone");
-  const pair = page.getByRole("main", { name: "Pair a phone" });
-  await expect(pair.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
-  await app.evaluate(() => (globalThis as unknown as { releaseCreate: () => void }).releaseCreate());
-  await expect.poll(() => withFake(app, (fake) => fake.mutationLog().filter((entry) => entry.method === "createSpace").length)).toBe(1);
-  // The new Space is made and waits in the sidebar; pairing stays.
-  await page.waitForTimeout(300);
-  await expect(pair).toBeVisible();
+  // The foot's compose, folded into the rail or not, is off while a Space is being made.
+  const compose = page.locator(".b-sidebar__foot").getByRole("button", { name: "New Space", includeHidden: true });
+  return {
+    release: async () => {
+      await expect.poll(() => withFake(app, (fake) => fake.mutationLog().filter((entry) => entry.method === "createSpace").length)).toBe(1);
+      await app.evaluate(() => (globalThis as unknown as { releaseCreate: () => void }).releaseCreate());
+    },
+    heard: () => expect(compose).toBeEnabled(),
+  };
+}
+const chooseFromAppMenu = (app: ElectronApplication, id: string) =>
+  app.evaluate(({ Menu }, id) => Menu.getApplicationMenu()?.getMenuItemById(id)?.click(), id);
+
+test.describe("a Space being made leaves the window alone when something came first", () => {
+  test("pairing opened meanwhile", async ({ app, page }) => {
+    await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+    const { release, heard } = await holdCreateReplies(app, page);
+    await chooseFromAppMenu(app, "new-space");
+    await chooseFromAppMenu(app, "pair-phone");
+    const pair = page.getByRole("main", { name: "Pair a phone" });
+    await expect(pair.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
+    await release();
+    await heard();
+    await expect(pair).toBeVisible();
+    // The new Space waits in the sidebar.
+    await showSidebar(page);
+    await expect(sidebar(page).getByRole("list", { name: "Spaces" }).getByRole("button", { name: "New space", exact: true })).toBeVisible();
+  });
+
+  test("a fresh code where pairing shows", async ({ app, page }) => {
+    await chooseFromAppMenu(app, "pair-phone");
+    await expect(page.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
+    expect(await withFake(app, (fake) => fake.phoneScans())).toBe(true);
+    await expect(page.getByRole("heading", { level: 1, name: "Pip is on your phone now" })).toBeVisible();
+    const { release, heard } = await holdCreateReplies(app, page);
+    await chooseFromAppMenu(app, "new-space");
+    await chooseFromAppMenu(app, "pair-phone");
+    const code = page.getByRole("main", { name: "Pair a phone" }).getByRole("img", { name: "Phone pairing code" });
+    await expect(code).toBeVisible();
+    await release();
+    await heard();
+    await expect(code).toBeVisible();
+  });
+
+  test("Back and Forward", async ({ app, page }) => {
+    await row(page, "Lisbon trip").click();
+    const lisbon = page.getByRole("main", { name: "Lisbon trip" });
+    await expect(lisbon).toBeVisible();
+    const { release, heard } = await holdCreateReplies(app, page);
+    await chooseFromAppMenu(app, "new-space");
+    await page.keyboard.press("Meta+BracketLeft");
+    await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+    await page.keyboard.press("Meta+BracketRight");
+    await expect(lisbon).toBeVisible();
+    await release();
+    await heard();
+    await expect(lisbon).toBeVisible();
+  });
+
+  test("a sheet that's open when the Space is ready", async ({ app, page }) => {
+    await chooseFromAppMenu(app, "bot-page");
+    const botPage = page.getByRole("main", { name: "Pip’s page" });
+    await expect(botPage).toBeVisible();
+    const { release, heard } = await holdCreateReplies(app, page);
+    await chooseFromAppMenu(app, "new-space");
+    await page.getByRole("complementary", { name: "Pip’s name and look" }).getByRole("button", { name: "Change look" }).click();
+    const sheet = page.getByRole("dialog", { name: "Pip’s look" });
+    await expect(sheet).toBeVisible();
+    await release();
+    await heard();
+    await expect(sheet).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(botPage).toBeVisible();
+  });
+
+  test("a window-wide problem", async ({ app, page }) => {
+    await row(page, "Lisbon trip").click();
+    await expect(page.getByRole("main", { name: "Lisbon trip" })).toBeVisible();
+    const { release, heard } = await holdCreateReplies(app, page);
+    await chooseFromAppMenu(app, "new-space");
+    await withFake(app, (fake) => fake.setEngine("failed", "T3 exited with status 1."));
+    const problem = page.getByRole("alert");
+    await expect(problem.getByRole("heading", { level: 1, name: "Pip couldn’t start" })).toBeVisible();
+    await release();
+    // The sidebar is gone under the problem: the reply comes over at once, so a moment is enough.
+    await page.waitForTimeout(500);
+    await problem.getByRole("button", { name: "Try again" }).click();
+    await heard();
+    await expect(page.getByRole("main", { name: "Lisbon trip" })).toBeVisible();
+  });
 });
 
 test("hears an app-menu command sent while the window is still loading", async ({ app, page }) => {

@@ -131,12 +131,14 @@ function ShellFrame(props: AppShellProps): ReactNode {
   const matched = matchPath(routes, path);
   // Each move counts, even to the place already showing: a pick from a sidebar opened for one closes it.
   const [moves, setMoves] = useState(0);
-  // The same count, read when a Space being made is ready to open.
-  const movesNow = useRef(0);
+  // Everything the person has asked the window for since: each move, Back and Forward, and pairing.
+  // A Space being made opens only if it's still the latest.
+  const asked = useRef(0);
+  useEffect(() => history.subscribe(() => (asked.current += 1)), [history]);
   const go = useCallback(
     (place: Place) => {
       history.push(pathOf(routes, place));
-      movesNow.current += 1;
+      asked.current += 1;
       setMoves((count) => count + 1);
     },
     [history, routes],
@@ -326,14 +328,15 @@ function ShellFrame(props: AppShellProps): ReactNode {
     props.onCreateSpace ??
     (() => {
       setCreating(true);
-      // The new Space opens only if the window is still where it was asked for: a move made meanwhile,
-      // such as pairing from the menu bar, wins, and the Space waits in the sidebar.
-      const from = { path: history.path(), moves: movesNow.current };
+      // The new Space opens only if nothing was asked for meanwhile, such as pairing from the menu bar or
+      // Back, and nothing holds the window: a sheet's draft or a window-wide problem. Otherwise it waits in the sidebar.
+      const from = asked.current;
       service
         .createSpace()
         .then(
           (space) => {
-            if (history.path() === from.path && movesNow.current === from.moves) go(spacePlace(space.id));
+            if (asked.current !== from || holdsNow.current || document.querySelector("dialog[open]:modal")) return;
+            go(spacePlace(space.id));
           },
           (error: unknown) =>
             toast.show(
@@ -349,6 +352,8 @@ function ShellFrame(props: AppShellProps): ReactNode {
   // place; if the window opens on anything else, such as first run or a problem, it's dropped.
   const windowOpening = isValidElement(blocking) && blocking.type === LoadingState;
   const ready = !holds && !creating;
+  const holdsNow = useRef(holds);
+  holdsNow.current = holds;
   const newSpace = useRef({ ready, windowOpening, run: createSpace });
   newSpace.current = { ready, windowOpening, run: createSpace };
   const newSpaceWaits = useRef(false);
@@ -356,6 +361,7 @@ function ShellFrame(props: AppShellProps): ReactNode {
   useEffect(
     () =>
       commands?.listen((command) => {
+        if (command === "pairing") asked.current += 1;
         if (command !== "new-space") return;
         if (newSpace.current.ready) newSpace.current.run();
         else if (newSpace.current.windowOpening) newSpaceWaits.current = true;

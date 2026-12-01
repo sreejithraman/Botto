@@ -72,7 +72,11 @@ function openPairing(): void {
   else if (modalShows()) {
     pairingWaits = true;
     afterModal();
-  } else if (!requestPairing()) history.push(pathOf(routes, pairPlace));
+  } else {
+    // Pairing is the latest ask, even when a fresh code comes where pairing shows.
+    commands.send("pairing");
+    if (!requestPairing()) history.push(pathOf(routes, pairPlace));
+  }
 }
 function modalShows(): boolean {
   return document.querySelector("dialog[open]:modal") !== null;
