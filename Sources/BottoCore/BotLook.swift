@@ -57,7 +57,11 @@ nonisolated public struct BotLook: Codable, Equatable, Sendable {
         let signature: String
         let legacy: Legacy
         let random: RandomWeights
+        let smallEdge: SmallEdge
         struct RandomWeights: Decodable, Sendable { let textureWeights: [String: Int] }
+        struct SmallEdge: Decodable, Sendable {
+            let below: Double, ground: String, contrast: Double, mix: String, amount: Double
+        }
         struct Legacy: Decodable, Sendable { let shapes: [String: String] }
     }
     static let catalogURL = Bundle.module.url(forResource: "BottoAvatarCatalog", withExtension: "json")!
@@ -70,6 +74,34 @@ nonisolated public struct BotLook: Codable, Equatable, Sendable {
     public static let signature = entriesByID[data.signature]!
     public static let textures = ["flat", "fluffy", "glass", "sticker", "neon"]
     public static let fallback = BotLook(shape: signature.id, definition: signature.definition, color: "#7a7a7a")
+    /// W37-D1: a small face whose body is nearly as light as Botto's paper gets a rim one device
+    /// pixel wide (catalog `smallEdge`). `body` is the colour the texture paints (Neon's dark mix,
+    /// not the bot's colour); `size` is in points. Returns the rim's colour, or nil when none is needed.
+    public static func smallEdge(body: String, size: Double) -> String? {
+        let rule = data.smallEdge
+        let hex = body.lowercased()
+        guard size < rule.below, isHex(hex), contrast(hex, rule.ground) < rule.contrast else { return nil }
+        return mix(hex, rule.mix, rule.amount)
+    }
+    /// Per-channel sRGB byte interpolation, `a + (b − a)·t`, rounded, as the catalog defines `mix`.
+    /// Both colours are `#rrggbb`.
+    public static func mix(_ a: String, _ b: String, _ t: Double) -> String {
+        let x = channels(a), y = channels(b)
+        return "#" + zip(x, y).map { String(format: "%02x", Int(min(255, max(0, $0 + ($1 - $0) * t)).rounded(.toNearestOrAwayFromZero))) }.joined()
+    }
+    private static func channels(_ hex: String) -> [Double] {
+        let rgb = UInt32(hex.dropFirst(), radix: 16) ?? 0
+        return [Double((rgb >> 16) & 0xff), Double((rgb >> 8) & 0xff), Double(rgb & 0xff)]
+    }
+    /// WCAG 2 contrast ratio between two `#rrggbb` colours.
+    private static func contrast(_ a: String, _ b: String) -> Double {
+        func luminance(_ hex: String) -> Double {
+            let c = channels(hex).map { $0 / 255 }.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+            return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+        }
+        let (x, y) = (luminance(a), luminance(b))
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
     public struct Resolved: Equatable, Sendable {
         public let definition: BotAvatarGeometry
         public let color: String

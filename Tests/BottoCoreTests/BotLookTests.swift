@@ -14,6 +14,20 @@ struct BotLookTests {
         #expect(digest == (try fixtures()["catalogSha256"].text))
     }
 
+    @Test func sharedSmallEdgeCases() throws {
+        for row in try fixtures()["smallEdge"].list! {
+            let edge = BotLook.smallEdge(body: row["body"].text!, size: row["size"].number!)
+            #expect(edge == row["expect"].text, Comment(rawValue: row["name"].text!))
+        }
+    }
+
+    @Test func whiteAndLemonKeepAnEdgeAtEverySmallSize() {
+        for size in [22.0, 32, 34, 38, 40, 44] {
+            let edged = BotLook.palette.filter { BotLook.smallEdge(body: $0.hex, size: size) != nil }.map(\.id)
+            #expect(edged == ["white", "lemon"], "\(size) pt")
+        }
+    }
+
     @Test func sharedMigrationCases() async throws {
         for row in try fixtures()["migrate"].list! {
             let avatar = try row["avatar"].fields.map { _ in try JSONDecoder().decode(BotAppearance.self, from: JSONEncoder().encode(row["avatar"])) }

@@ -23,3 +23,15 @@
   --u: var(--avatar-unit);
   filter: drop-shadow(0 0 calc(0.8 * var(--u)) var(--avatar-color)) drop-shadow(0 0 calc(2.5 * var(--u)) var(--avatar-color));
 }
+
+/*
+ * Small light faces (catalog `smallEdge`, W37-D1): a rim one device pixel wide
+ * around the engine's drawing, so it sits inside Sticker's white edge and
+ * Neon's glow, which the host's own filter adds.
+ */
+.botto-avatar[data-edge] > * {
+  --h: var(--avatar-hairline);
+  filter:
+    drop-shadow(var(--h) 0 0 var(--avatar-edge)) drop-shadow(calc(-1 * var(--h)) 0 0 var(--avatar-edge))
+    drop-shadow(0 var(--h) 0 var(--avatar-edge)) drop-shadow(0 calc(-1 * var(--h)) 0 var(--avatar-edge));
+}

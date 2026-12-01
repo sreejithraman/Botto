@@ -66,6 +66,17 @@ struct BotAvatarFinish: Equatable {
 }
 
 extension View {
+    /// A small light face's rim (`BotLook.smallEdge`) around a drawn image: four unblurred copies
+    /// one device pixel out, as desktop draws it.
+    @ViewBuilder func botAvatarEdge(_ edge: Color?, hairline: CGFloat) -> some View {
+        if let edge {
+            shadow(color: edge, radius: 0, x: hairline, y: 0).shadow(color: edge, radius: 0, x: -hairline, y: 0)
+                .shadow(color: edge, radius: 0, x: 0, y: hairline).shadow(color: edge, radius: 0, x: 0, y: -hairline)
+        } else {
+            self
+        }
+    }
+
     /// Sticker's soft shadow and neon's glow, drawn around the whole face.
     @ViewBuilder func botAvatarFinish(_ texture: BotAvatarTexture, color: String, size: CGFloat) -> some View {
         let u = size * BotAvatarFinish.unit

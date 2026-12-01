@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { validateAvatar } from "open-bot-avatar";
 import { expect, test } from "vitest";
-import { catalogShape, decodeRecipe, encodeRecipe, mergeLook, migrateLook, mirrorV1, prepareLook, readLook, resolveLook, rollLook, signature, swatch } from "./look.ts";
+import { catalogShape, decodeRecipe, encodeRecipe, mergeLook, migrateLook, mirrorV1, palette, prepareLook, readLook, resolveLook, rollLook, signature, smallEdge, swatch } from "./look.ts";
 
 const root = join(import.meta.dirname, "../../..");
 const read = (path: string) => readFileSync(join(root, path));
@@ -12,6 +12,7 @@ const fixture = JSON.parse(read("Tests/BottoCoreTests/Fixtures/look-v2-fixtures.
   migrate: { name: string; avatar: unknown; expect: Record<string, unknown> }[];
   resolve: { name: string; look: unknown; expect: Record<string, unknown> }[];
   mirror: { name: string; look: unknown; expect: Record<string, unknown> }[];
+  smallEdge: { name: string; body: string; size: number; expect: string | null }[];
 };
 function validate(value: unknown) {
   const result = validateAvatar(value);
@@ -50,6 +51,17 @@ test.each(fixture.mirror)("$name", (row) => {
   expect(mirror).toMatchObject(fields);
   if (keepOtherAvatarKeys) expect(mergeLook({ avatar: { expression: "happy" } }, look, mirror).avatar)
     .toEqual({ expression: "happy", ...mirror });
+});
+
+test.each(fixture.smallEdge)("small edge: $name", (row) => {
+  expect(smallEdge(row.body, row.size) ?? null).toBe(row.expect);
+});
+
+test("White and Lemon keep an edge at every list, message and toolbar size, and no other colour gets one", () => {
+  for (const size of [22, 26, 28, 30, 34, 40, 48]) {
+    const edged = palette.filter((colour) => smallEdge(colour.hex, size)).map((colour) => colour.id);
+    expect(edged, `${size}px`).toEqual(["white", "lemon"]);
+  }
 });
 
 function seededRandom() {

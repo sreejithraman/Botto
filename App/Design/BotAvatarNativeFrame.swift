@@ -110,6 +110,9 @@ struct BotAvatarCanvas: View {
     var eyeColor: Color? = nil
     /// Sticker's white die-cut edge around the silhouette and any state mark.
     var outline = false
+    /// A small light face's rim, one device pixel wide, inside any die-cut edge (`BotLook.smallEdge`).
+    var edge: Color? = nil
+    @Environment(\.displayScale) private var displayScale
 
     private var bodyHex: String {
         let literal = color.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -154,13 +157,18 @@ struct BotAvatarCanvas: View {
                        eyes: Bool, cutsBody: Bool = false) {
         context.scaleBy(x: size.width / 100, y: size.height / 100)
         context.concatenate(frame.root.native)
-        if outline, !cutsBody {
-            // Stroked under the fill, so only the outer half shows: one edge unit (2.5 viewBox units).
-            for case .slice(_, let identifier, let matrix) in frame.shapes {
-                guard let (path, _) = slice(identifier) else { continue }
-                var painter = context
-                painter.concatenate(matrix.native)
-                painter.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+        if !cutsBody {
+            // Stroked under the fill, so only the outer half shows. Sticker's edge is one edge unit
+            // (2.5 viewBox units); the rim inside it is one device pixel.
+            let hairline = 2 * 100 / (max(size.width, 1) * max(displayScale, 1))
+            for (ink, width) in [(outline ? Color.white : nil, 5.0), (edge, hairline)] {
+                guard let ink else { continue }
+                for case .slice(_, let identifier, let matrix) in frame.shapes {
+                    guard let (path, _) = slice(identifier) else { continue }
+                    var painter = context
+                    painter.concatenate(matrix.native)
+                    painter.stroke(path, with: .color(ink), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+                }
             }
         }
         for shape in frame.shapes {

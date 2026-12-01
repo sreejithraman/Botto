@@ -81,6 +81,44 @@ async function compare(page: Page, a: Buffer, b: Buffer, reach = 2, tolerance = 
   );
 }
 
+/**
+ * How much of a face's silhouette is outlined against Botto's light paper:
+ * of the rows that show the face at all, the share holding a pixel at 2:1 or
+ * more against the paper. Eyes alone reach about a quarter of the rows; an
+ * edge reaches nearly every row (Sticker's shadow leaves a few without).
+ */
+async function edgedRows(page: Page, png: Buffer): Promise<number> {
+  return page.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    const { data, width, height } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    const paper = [0xfb, 0xf9, 0xf4];
+    const luminance = (rgb: readonly number[]) => {
+      const [r, g, b] = rgb.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const ground = luminance(paper);
+    let rows = 0;
+    let edged = 0;
+    for (let y = 0; y < height; y++) {
+      let shown = false;
+      let strong = false;
+      for (let x = 0; x < width; x++) {
+        const rgb = [data[4 * (y * width + x)]!, data[4 * (y * width + x) + 1]!, data[4 * (y * width + x) + 2]!];
+        if (rgb.some((v, i) => Math.abs(v - paper[i]!) > 6)) shown = true;
+        const l = luminance(rgb);
+        if ((Math.max(l, ground) + 0.05) / (Math.min(l, ground) + 0.05) >= 2) strong = true;
+      }
+      if (shown) rows++;
+      if (strong) edged++;
+    }
+    return rows === 0 ? 0 : edged / rows;
+  }, png.toString("base64"));
+}
+
 /** Writes evidence into the test's output folder and attaches it to the report. */
 async function keep(testInfo: TestInfo, name: string, body: Buffer | string): Promise<void> {
   const path = testInfo.outputPath(name);
@@ -403,6 +441,27 @@ test.describe("bot avatar", () => {
     // Sticker changes only edges and depth; its white edge shows on dark paper.
     const sticker = await compare(page, await sheet("flat", "dark"), await sheet("sticker", "dark"));
     expect(sticker.strict / (sticker.width * sticker.height), `sticker differs from flat: ${JSON.stringify(sticker)}`).toBeGreaterThan(0.02);
+  });
+
+  test("white faces keep an edge on light paper at list-row, message and toolbar sizes, in every texture", async ({ page }) => {
+    for (const texture of textureIds) {
+      await page.goto(`${gallery}?mode=sizes&texture=${texture}&theme=light`);
+      await expect(page.locator(".botto-avatar")).toHaveCount(shapeCount * 4);
+      await settled(page.locator("table"));
+      for (const name of ["Ghost", "Egg", "Mug"]) {
+        const cells = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name, exact: true }) }).getByRole("cell");
+        // 22, 28 and 30 px: the last cell is the 72 px tile.
+        for (const index of [0, 1, 2]) {
+          const cell = cells.nth(index);
+          // Neon's dark body stands out by itself and takes no rim.
+          if (texture === "neon") await expect(cell.locator(".botto-avatar")).not.toHaveAttribute("data-edge");
+          else await expect(cell.locator(".botto-avatar")).toHaveAttribute("data-edge", "");
+          const share = await edgedRows(page, await cell.screenshot());
+          // Without the rim, only the eyes' rows stand out: about a quarter.
+          expect(share, `${name} ${texture} cell ${index}`).toBeGreaterThan(0.5);
+        }
+      }
+    }
   });
 
   for (const texture of textureIds) {

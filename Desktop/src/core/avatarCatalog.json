@@ -155,6 +155,14 @@
       "note": "Dark body, eyes lit in the colour, glowing edge."
     }
   ],
+  "smallEdge": {
+    "note": "W37-D1. A face drawn smaller than `below` (CSS pixels or points) whose body is lighter than `contrast`:1 against Botto’s light paper (`ground`, WCAG contrast) gets a rim one device pixel wide outside its silhouette, in the body colour mixed toward `mix` by `amount` (per-channel sRGB bytes, as textures mix). The body is what the texture paints, so Neon’s dark body never gets one. Sticker’s white edge goes outside the rim.",
+    "below": 64,
+    "ground": "#fbf9f4",
+    "contrast": 1.6,
+    "mix": "#1a1e22",
+    "amount": 0.45
+  },
   "random": {
     "note": "See docs/look-v2.md “Random roll”. Order matters: looks, each look’s colors and textureWeights are read in file order. Append new looks at the end; never reorder or remove.",
     "textureWeights": {
