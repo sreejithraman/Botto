@@ -232,3 +232,38 @@ shortcuts stay quiet while a sheet or dialog is open.
 
 Everything else is the same: the words (GLOSSARY.md), the flow, the colours,
 the components, the bot's face and its Activity cues.
+
+## Named divergences from BottoMac
+
+Botto Desktop does everything BottoMac does, as the
+[parity checklist](../agents/verification/features/desktop.md) checks, except
+where it differs on purpose. Each difference is named here with its reason
+(program decision W16-D1).
+
+| BottoMac | Botto Desktop | Checklist |
+| --- | --- | --- |
+| Put Botto to Sleep and Wake Botto, in the Engine menu. | Neither. The engine runs while Botto runs and stops on Quit. If it stops on its own, the window says so and offers Try again. Restart and the server log are in Settings. | `desktop.engine.a6` |
+| A menu bar item with the engine items: Sleep or Wake, Restart Engine, Pair Phone…, View Server Log, Open Botto and Quit. | A menu bar item without the engine items: the bot's status, with Start or Try Again when the engine is down, then Open Botto, Pair a Phone… (Pair Another Phone… once one is paired) and Quit Botto. | `desktop.engine.a7` |
+
+**Why.** Sleep and the engine items ask the person to look after the engine,
+and the redesign sets out to end that. Its spec names the problem: "The user
+has to think about an 'engine' that sleeps and wakes." Its first user story
+asks for the opposite: "As a Mac user, I want Botto to be ready when I open it,
+without managing an engine, so that I can just start talking." The menu bar
+item stays because it's how the person gets back to Botto without the Dock:
+closing the window leaves Botto running.
+
+### The menu bar item
+
+- **The face** is the bot's own, in one colour as a template image, so macOS
+  tints it for a light or dark menu bar. Like every face under 44 px it draws
+  flat. It's awake, eyes open, while the engine runs. Starting, stopped or
+  failed, it rests: eyes closed and dimmed.
+- **The status** names the bot. For a bot called Pip: "Pip is running", "Pip
+  is starting…", "Pip isn’t running" or "Pip couldn’t start". The fix is the window's own: Start
+  when stopped, Try Again when it failed. When something holds the engine's
+  port, there's no fix in the menu, because Open Botto shows the window's
+  explanation.
+- **Pair a Phone…** opens pairing in the window, through the same allowlisted
+  command the app menu uses for Settings…. **Quit Botto** quits as ⌘Q does, so waiting personality and memory
+  text saves first.

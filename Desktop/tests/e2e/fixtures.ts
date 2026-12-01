@@ -1,9 +1,11 @@
 import { _electron as electron, type ElectronApplication, expect, type Locator, type Page, test as base, type TestInfo } from "@playwright/test";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { FakeBottoService } from "../../src/fake/fakeService.ts";
+import type { MenuBarItem } from "../../src/main/menuBar/index.ts";
 import { EngineBottoService } from "../../src/core/engineService.ts";
 import { rollLook } from "../../src/core/look.ts";
 import { supervisedAccess } from "../../src/main/engine/service.ts";
@@ -203,3 +205,53 @@ export async function stubShell(app: ElectronApplication): Promise<void> {
 /** What the stubbed shell was given since the last read. */
 export const shellCalls = (app: ElectronApplication): Promise<ShellCall[]> =>
   app.evaluate(() => ((globalThis as { shellCalls?: ShellCall[] }).shellCalls ?? []).splice(0));
+
+/** The menu bar item's menu as macOS shows it: labels, with "—" for a separator. Undefined until it's up. */
+export function menuBarLabels(app: ElectronApplication): Promise<string[] | undefined> {
+  return app.evaluate(() =>
+    (globalThis as { bottoMenuBar?: MenuBarItem }).bottoMenuBar?.menu().items.map((entry) => (entry.type === "separator" ? "—" : entry.label)),
+  );
+}
+
+/** Chooses the item `id` from the menu bar item's menu, as clicking it would. */
+export async function chooseFromMenuBar(app: ElectronApplication, id: string): Promise<void> {
+  await app.evaluate((_electron, itemId) => {
+    const item = (globalThis as { bottoMenuBar?: MenuBarItem }).bottoMenuBar?.menu().getMenuItemById(itemId);
+    if (!item?.enabled) throw new Error(`The menu bar item has no ${itemId} to choose.`);
+    item.click();
+  }, id);
+}
+
+/**
+ * Pictures of the menu bar item into `folder`: its face as the template images
+ * macOS tints (`<name>-face-awake.png`, `<name>-face-resting.png`), and its
+ * real menu, opened over the window in light and dark (`<name>-light.png`,
+ * `<name>-dark.png`). The menu is native, so this needs macOS's screencapture
+ * and Screen Recording access.
+ */
+export async function shootMenuBar(app: ElectronApplication, folder: string, name: string): Promise<void> {
+  mkdirSync(folder, { recursive: true });
+  const faces = await app.evaluate(() => {
+    const faces = (globalThis as { bottoMenuBar?: MenuBarItem }).bottoMenuBar!.faces();
+    return { awake: faces.awake.toPNG({ scaleFactor: 2 }).toString("base64"), resting: faces.resting.toPNG({ scaleFactor: 2 }).toString("base64") };
+  });
+  writeFileSync(join(folder, `${name}-face-awake.png`), Buffer.from(faces.awake, "base64"));
+  writeFileSync(join(folder, `${name}-face-resting.png`), Buffer.from(faces.resting, "base64"));
+  for (const theme of ["light", "dark"] as const) {
+    const at = await app.evaluate(async ({ BrowserWindow, nativeTheme }, mode) => {
+      nativeTheme.themeSource = mode;
+      const window = BrowserWindow.getAllWindows()[0]!;
+      window.focus();
+      await new Promise((settle) => setTimeout(settle, 600));
+      const menu = (globalThis as { bottoMenuBar?: MenuBarItem }).bottoMenuBar!.menu();
+      // Popping up holds the main process until the menu closes, so it waits its turn.
+      setTimeout(() => menu.popup({ window, x: 24, y: 24 }), 100);
+      setTimeout(() => menu.closePopup(window), 3_000);
+      return window.getContentBounds();
+    }, theme);
+    await new Promise((settle) => setTimeout(settle, 1_800));
+    execFileSync("screencapture", ["-x", "-R", `${at.x + 8},${at.y + 8},260,200`, join(folder, `${name}-${theme}.png`)]);
+    await new Promise((settle) => setTimeout(settle, 1_600));
+  }
+  await app.evaluate(({ nativeTheme }) => (nativeTheme.themeSource = "system"));
+}

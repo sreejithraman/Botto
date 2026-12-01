@@ -27,7 +27,8 @@ Playwright empties that folder at the start of each run.
 In `parity.spec.ts`, a recorded gap is `test.fail` and names its follow-up. The
 suite passes while the gap is open. Once the gap is closed, that test fails,
 which is the cue to update the record. A row that waits on unlanded work is
-skipped and names it.
+skipped and names it. So is a row Botto Desktop leaves out on purpose, which
+names its decision.
 
 The engine runs on a free loopback port with a temporary data folder, through a
 wrapper that hides every provider CLI. It never touches `~/.botto`, port 3774
@@ -39,7 +40,8 @@ maintainer's provider sign-in.
 
 Record each assertion as `passed`, `failed`, `blocked` or `untested`, with the
 target (fake, engine or packaged), revision and evidence. `pending (W#)` means
-the work that adds it hasn't landed yet. A fake-only pass covers the screen but
+the work that adds it hasn't landed yet. `not carried over (decision)` means
+Botto Desktop leaves it out on purpose. A fake-only pass covers the screen but
 doesn't prove the engine path.
 
 ## Checklist
@@ -54,7 +56,11 @@ BottoMac: `MacBottoApp.swift`, `LocalT3ServerManager.swift`, `MacRootView.swift`
 - `a4` A running engine the window can't reach offers Reconnect and Pair Again.
 - `a5` A restarted engine reconnects, and the same Spaces come back.
 - `a6` The person can put Botto to sleep and wake it (BottoMac's Engine menu).
-- `a7` A menu bar item shows whether Botto is awake and carries the engine items, Open Botto and Quit.
+  Not carried over (W16-D1): the engine runs while Botto runs
+  ([named divergences](../../../design/README.md#named-divergences-from-bottomac)).
+- `a7` A menu bar item shows whether Botto is running and carries Open Botto, Pair a Phone… and Quit
+  Botto. Without Sleep, Restart or the server log (W16-D1, option C); its face rests while the engine is down,
+  and the menu offers the window's own fix.
 - `a8` The server log can be read and copied.
 - `a9` A custom `t3` executable is honoured.
 - `a10` Quit and SIGTERM stop the engine's whole process group, and leave a separately started engine running (`scripts/check-botto-mac-sigterm.py`'s cases).
@@ -157,4 +163,4 @@ BottoMac: `MacBottoDelegate.applicationShouldTerminate`.
 
 - `a1` Quitting saves waiting personality and memory text first.
 - `a2` If the text can't save, quitting is refused with Keep Botto Open or Quit Without Saving.
-- `a3` Putting Botto to sleep or restarting the engine saves waiting text first.
+- `a3` Restarting the engine saves waiting text first. (BottoMac's Sleep does too; Sleep isn't carried over, W16-D1.)

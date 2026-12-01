@@ -2,7 +2,8 @@
 // on a disposable real engine. Each test is titled with its assertion ID. A gap
 // the checklist records is `test.fail` with its follow-up ID, so the suite passes
 // while the gap is open and fails once it closes, as a prompt to update the
-// record. Something that lands with a pending PR is skipped and names it.
+// record. Something that lands with a pending PR is skipped and names it, and so
+// is a row left out on purpose, which names its decision.
 //
 // Run with `npm run test:e2e:parity`. Set BOTTO_PARITY_SHOTS to a folder to keep
 // the screenshots. The engine has no provider, so nothing here runs a model turn.
@@ -13,8 +14,9 @@ import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/t
 
 import { EngineBottoService } from "../../src/core/engineService.ts";
 import { routePairingURL } from "../../src/main/engine/pairing.ts";
+import type { MenuBarItem } from "../../src/main/menuBar/index.ts";
 import { type EngineSandbox, MemoryCredentials } from "../engine/disposableEngine.ts";
-import { expect as baseExpect, launchBotto, test } from "./fixtures.ts";
+import { expect as baseExpect, chooseFromMenuBar, launchBotto, menuBarLabels, shootMenuBar, test } from "./fixtures.ts";
 import { readQRCode } from "./qr.ts";
 
 test.skip(process.env["BOTTO_E2E_ENGINE"] !== "1", "Set BOTTO_E2E_ENGINE=1 (npm run test:e2e:parity) to run against a real engine.");
@@ -138,6 +140,28 @@ test.describe("desktop.engine", () => {
     } finally {
       await phone.disconnect();
     }
+  });
+
+  // Left out on purpose: the engine runs while Botto runs (docs/design/README.md, "Named divergences from BottoMac").
+  test("desktop.engine.a6: the person can put Botto to sleep and wake it", async () => {
+    test.skip(true, "Not carried over (W16-D1): the engine runs while Botto runs and stops on Quit.");
+  });
+
+  test("desktop.engine.a7: a menu bar item shows whether Botto is running, with Open Botto, pairing and Quit", async ({ app, page }) => {
+    test.skip(process.platform !== "darwin", "The menu bar item is macOS's.");
+    // BottoMac's menu bar extra without Sleep (W16-D1, option C): Restart and the log stay in Settings.
+    await connected(page);
+    await expect.poll(() => menuBarLabels(app)).toEqual(["Botto is running", "—", "Open Botto", "Pair a Phone…", "—", "Quit Botto"]);
+    const folder = process.env["BOTTO_PARITY_SHOTS"];
+    if (folder) await shootMenuBar(app, folder, "menu-bar");
+    // Stopped, the face rests and the menu offers the window's own Start.
+    expect(await page.evaluate(() => window.botto.call("stopEngine", []))).toEqual({ ok: true });
+    await expect.poll(() => menuBarLabels(app), { timeout: 30_000 }).toEqual(["Botto isn’t running", "Start", "—", "Open Botto", "Pair a Phone…", "—", "Quit Botto"]);
+    expect(await app.evaluate(() => (globalThis as { bottoMenuBar?: MenuBarItem }).bottoMenuBar?.face())).toBe("resting");
+    if (folder) await shootMenuBar(app, folder, "menu-bar-stopped");
+    await chooseFromMenuBar(app, "start");
+    await connected(page);
+    await expect.poll(async () => (await menuBarLabels(app))?.[0], { timeout: 30_000 }).toBe("Botto is running");
   });
 
   test("desktop.engine.a11: closing the window leaves Botto running, and it opens again", async ({ app, page }) => {

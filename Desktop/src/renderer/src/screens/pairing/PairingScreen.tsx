@@ -37,6 +37,18 @@ type Stage =
     }
   | { readonly kind: "paired" };
 
+const pairingRequests = new Set<() => void>();
+
+/**
+ * A menu's Pair a Phone…: true when this screen is showing and took it,
+ * making a fresh code if it has no working one. False when the window
+ * should open the screen instead.
+ */
+export function requestPairing(): boolean {
+  pairingRequests.forEach((request) => request());
+  return pairingRequests.size > 0;
+}
+
 /** "Mac" on a Mac; "computer" elsewhere. */
 const computer = () => (window.botto.os === "darwin" ? "Mac" : "computer");
 
@@ -85,6 +97,21 @@ function PairingScreen(): ReactNode {
     };
   }, [make]);
 
+  // Pair a Phone… from a menu while this screen shows: a fresh code when there's no working one to
+  // scan (a phone just paired, the code expired, or asking failed), as the screen's own buttons give.
+  const needsFresh = useRef(false);
+  // What the screen's own Fresh link and Try again pass on, so the tunnel's draft and routes stay.
+  const lastPairing = useRef<PhonePairing>(undefined);
+  useEffect(() => {
+    const again = () => {
+      if (!needsFresh.current) return;
+      focusAfter.current = "#pairing-title";
+      make(lastPairing.current);
+    };
+    pairingRequests.add(again);
+    return () => void pairingRequests.delete(again);
+  }, [make]);
+
   // A phone used a code from this screen.
   useEffect(
     () =>
@@ -108,6 +135,8 @@ function PairingScreen(): ReactNode {
   const link = stage.kind === "ready" ? stage.pairing.link : undefined;
   const left = useSecondsLeft(link?.expiresAt);
   const working = link !== undefined && left !== 0;
+  needsFresh.current = stage.kind === "paired" || stage.kind === "failed" || (stage.kind === "ready" && !working);
+  lastPairing.current = stage.kind === "ready" ? stage.pairing : stage.kind === "paired" ? undefined : stage.last;
   const paired = stage.kind === "paired";
   useEffect(() => {
     if (paired) heading.current?.focus();
