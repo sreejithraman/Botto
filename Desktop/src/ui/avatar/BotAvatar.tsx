@@ -6,7 +6,7 @@ import type { BotLook } from "../../contract/model.ts";
 import { avatarLook, reactionPlays, type BotActivity } from "./activity.ts";
 import { mixColor, resolveLook, smallEdge, textureInfo } from "./catalog.ts";
 import { engineMaterials } from "./materials.ts";
-import { usePrefersReducedMotion, useTexture } from "./texture.ts";
+import { usePixelRatio, usePrefersReducedMotion, useTexture } from "./texture.ts";
 import "./avatar.css";
 
 export interface BotAvatarProps {
@@ -56,6 +56,7 @@ export function BotAvatar(props: BotAvatarProps): ReactNode {
   const texture = textureInfo(resolved.texture);
   const fixed = still || shown.still;
   const systemReduced = usePrefersReducedMotion();
+  const pixelRatio = usePixelRatio();
   const finish = useTexture(texture.engine.material, size, !fixed && !(reducedMotion === true || (reducedMotion === "system" && systemReduced)), host);
   const body = texture.host?.body ? mixColor(resolved.color, texture.host.body.mix, texture.host.body.amount) : resolved.color;
   const options: AvatarOptions = {
@@ -114,7 +115,7 @@ export function BotAvatar(props: BotAvatarProps): ReactNode {
           height: size,
           "--avatar-unit": `${Math.max(1, size * 0.025)}px`,
           "--avatar-color": resolved.color,
-          ...(edge ? { "--avatar-edge": edge, "--avatar-hairline": `${1 / (window.devicePixelRatio || 1)}px` } : {}),
+          ...(edge ? { "--avatar-edge": edge, "--avatar-hairline": `${1 / pixelRatio}px` } : {}),
         } as CSSProperties
       }
       data-look={resolved.definition.id}

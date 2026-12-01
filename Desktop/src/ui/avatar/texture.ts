@@ -119,3 +119,35 @@ function subscribeReducedMotion(listener: () => void): () => void {
 export function usePrefersReducedMotion(): boolean {
   return useSyncExternalStore(subscribeReducedMotion, () => matchMedia(reduceQuery).matches);
 }
+
+const pixelRatioListeners = new Set<() => void>();
+const currentPixelRatio = () => window.devicePixelRatio || 1;
+let pixelRatioQuery: MediaQueryList | undefined;
+
+function watchPixelRatio(): void {
+  pixelRatioQuery?.removeEventListener("change", pixelRatioChanged);
+  pixelRatioQuery = matchMedia(`(resolution: ${currentPixelRatio()}dppx)`);
+  pixelRatioQuery.addEventListener("change", pixelRatioChanged);
+}
+
+function pixelRatioChanged(): void {
+  watchPixelRatio();
+  for (const listener of pixelRatioListeners) listener();
+}
+
+function subscribePixelRatio(listener: () => void): () => void {
+  pixelRatioListeners.add(listener);
+  if (pixelRatioListeners.size === 1) watchPixelRatio();
+  return () => {
+    pixelRatioListeners.delete(listener);
+    if (pixelRatioListeners.size === 0) {
+      pixelRatioQuery?.removeEventListener("change", pixelRatioChanged);
+      pixelRatioQuery = undefined;
+    }
+  };
+}
+
+/** The window's device pixels per CSS pixel, live across display changes. */
+export function usePixelRatio(): number {
+  return useSyncExternalStore(subscribePixelRatio, currentPixelRatio);
+}

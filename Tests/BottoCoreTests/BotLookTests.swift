@@ -21,6 +21,18 @@ struct BotLookTests {
         }
     }
 
+    @Test func mixesHexColors() {
+        #expect(BotLook.mix("#8b5cf6", "#0b0d14", 0.8) == "#251d41")
+        #expect(BotLook.mix("  #8B5CF6\t", "\n#0B0D14 ", 0.8) == "#251d41")
+        for invalid in ["white", "#fff", "#12345", "#+12345"] {
+            #expect(BotLook.mix(invalid, "#000000", 0.5) == invalid)
+            #expect(BotLook.mix(" #ABCDEF ", invalid, 0.5) == " #ABCDEF ")
+        }
+        #expect(BotLook.mix("#8040c0", "#c08040", -2) == "#0000ff")
+        #expect(BotLook.mix("#8040c0", "#c08040", 2) == "#ffc000")
+        #expect(BotLook.mix("#00017f", "#010080", 0.5) == "#010180")
+    }
+
     @Test func whiteAndLemonKeepAnEdgeAtEverySmallSize() {
         for size in [22.0, 32, 34, 38, 40, 44] {
             let edged = BotLook.palette.filter { BotLook.smallEdge(body: $0.hex, size: size) != nil }.map(\.id)

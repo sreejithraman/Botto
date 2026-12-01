@@ -12,7 +12,7 @@ import { glass } from "open-bot-avatar/materials/glass";
 import type { BotLook, TextureId } from "../../../contract/model.ts";
 import { avatarLook, botActivities, type BotActivity } from "../activity.ts";
 import { BotAvatar } from "../BotAvatar.tsx";
-import { type CatalogShape, type MaterialName, shapes, textureIds } from "../catalog.ts";
+import { type CatalogShape, type MaterialName, shapes, swatch, textureIds } from "../catalog.ts";
 
 const params = new URLSearchParams(location.search);
 const number = (name: string, fallback: number) => {
@@ -271,7 +271,9 @@ function shapeNamed(id: string | null): CatalogShape {
  * on Botto's paper in `theme=light` (default) or `theme=dark`.
  */
 function Sizes(): ReactNode {
-  const sizes = [22, 28, 30, 72] as const;
+  const requestedSizes = params.get("sizes")?.split(",").map(Number).filter((px) => Number.isFinite(px) && px > 0);
+  const sizes = requestedSizes?.length ? [...new Set(requestedSizes)] : [22, 28, 30, 72];
+  const color = swatch(params.get("color") ?? "")?.hex;
   return (
     <main className="gallery-sizes" data-theme={params.get("theme") === "dark" ? "dark" : "light"}>
       <h1>Every shape at screen sizes · {texture}</h1>
@@ -292,7 +294,7 @@ function Sizes(): ReactNode {
               <th scope="row">{shape.name}</th>
               {sizes.map((px) => (
                 <td key={px}>
-                  <BotAvatar look={lookFor(shape)} size={px} still />
+                  <BotAvatar look={lookFor(shape, texture, color)} size={px} still />
                 </td>
               ))}
             </tr>

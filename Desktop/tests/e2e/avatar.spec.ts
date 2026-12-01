@@ -464,6 +464,65 @@ test.describe("bot avatar", () => {
     }
   });
 
+  for (const { color, names, sizes, textures } of [
+    { color: "white", names: ["Ghost", "Egg", "Mug"], sizes: [48, 60], textures: ["fluffy", "glass"] },
+    { color: "lemon", names: ["Duck", "Star", "Cloud"], sizes: [22, 30, 48], textures: ["flat", "sticker", "fluffy", "glass"] },
+  ]) {
+    test(`${color} rims stand out on light paper at ${sizes.join(", ")} px`, async ({ page }, testInfo) => {
+      test.setTimeout(60_000);
+      const results = [];
+      for (const texture of textures) {
+        const params = new URLSearchParams({ mode: "sizes", theme: "light", sizes: sizes.join(","), texture });
+        if (color === "lemon") params.set("color", color);
+        await page.goto(`${gallery}?${params}`);
+        const hasWebGL2 = await webgl2(page);
+        await expect(page.locator(".botto-avatar")).toHaveCount(shapeCount * sizes.length);
+        await settled(page.locator("table"));
+        for (const name of names) {
+          const cells = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name, exact: true }) }).getByRole("cell");
+          for (const [index, size] of sizes.entries()) {
+            const cell = cells.nth(index);
+            const avatar = cell.locator(".botto-avatar");
+            await expect(avatar).toHaveAttribute("data-edge", "");
+            const finish = await avatar.getAttribute("data-finish");
+            // Glass shading darkens rows on its own. Without WebGL2 the engine paints flat even when the policy requests a material.
+            const passMark = hasWebGL2 && (finish === "fluffy" || finish === "glass") ? 0.85 : 0.5;
+            const share = await edgedRows(page, await cell.screenshot());
+            results.push({ texture, name, size, finish, hasWebGL2, share, passMark });
+            expect.soft(share, `${color} ${name} ${texture} at ${size} px`).toBeGreaterThan(passMark);
+          }
+        }
+      }
+      await keep(testInfo, `${color}-rim-shares.json`, JSON.stringify(results, null, 2));
+    });
+  }
+
+  test("keeps the rim one device pixel wide when the window scale changes", async ({ page }) => {
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+      // Chromium delivers the resolution media-query change when the viewport updates.
+      const setScale = (deviceScaleFactor: number) =>
+        cdp.send("Emulation.setDeviceMetricsOverride", {
+          ...viewport, width: viewport.width + deviceScaleFactor - 1, deviceScaleFactor, mobile: false,
+        });
+      await setScale(1);
+      await page.goto(`${gallery}?mode=sizes&texture=flat&theme=light`);
+      const cells = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "Ghost", exact: true }) }).getByRole("cell");
+      const avatar = cells.first().locator(".botto-avatar");
+      await expect(avatar).toHaveAttribute("data-edge", "");
+      const hairline = () => avatar.evaluate((element) => (element as HTMLElement).style.getPropertyValue("--avatar-hairline"));
+      await expect.poll(hairline).toBe("1px");
+      for (const [scale, width] of [[2, "0.5px"], [1, "1px"]] as const) {
+        await setScale(scale);
+        await expect.poll(() => page.evaluate(() => devicePixelRatio)).toBe(scale);
+        await expect.poll(hairline, { message: `hairline at DPR ${scale}` }).toBe(width);
+      }
+    } finally {
+      await cdp.detach();
+    }
+  });
+
   for (const texture of textureIds) {
     test(`draws every shape at list-row, message and toolbar sizes in ${texture}`, async ({ page }, testInfo) => {
       for (const theme of ["light", "dark"] as const) {
