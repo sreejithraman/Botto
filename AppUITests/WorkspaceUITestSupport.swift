@@ -176,9 +176,13 @@ import Vision
                            file: StaticString = #filePath, line: UInt = #line) {
         let search = app.textFields["\(accessibilityPrefix)-drawer-search"]
         if search.exists && search.isHittable { return }
-        let open = app.buttons["\(accessibilityPrefix)-open-drawer"]
-        XCTAssertTrue(open.waitForExistence(timeout: readinessTimeout), file: file, line: line)
-        open.tap()
+        // A phone opens the panel from the toolbar; an iPad opens the sidebar from its rail.
+        let panel = app.buttons["\(accessibilityPrefix)-open-drawer"], rail = app.buttons["\(accessibilityPrefix)-rail-show-sidebar"]
+        let either = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { panel.exists || rail.exists }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [either], timeout: readinessTimeout), .completed, file: file, line: line)
+        (panel.exists ? panel : rail).tap()
         XCTAssertTrue(search.waitForExistence(timeout: readinessTimeout), file: file, line: line)
     }
 
@@ -189,14 +193,18 @@ import Vision
     static func openSpace(_ id: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         openDrawer(in: app, file: file, line: line)
         let row = space(id, in: app)
-        let search = app.textFields["t3-drawer-search"]
-        if !row.isHittable {
-            for _ in 0..<5 where !row.isHittable {
-                search.swipeUp()
-            }
+        let list = app.descendants(matching: .any)["t3-spaces-drawer"]
+        for _ in 0..<5 where !row.isHittable {
+            list.swipeUp()
         }
         XCTAssertTrue(row.waitForExistence(timeout: readinessTimeout) && row.isHittable, file: file, line: line)
         row.tap()
+        // A phone's panel closes; an iPad sidebar beside the chat stays, with the old header still showing until
+        // the switch lands, so wait for the row to be the selected one there.
+        let switched = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { !row.exists || !row.isHittable || row.isSelected }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [switched], timeout: readinessTimeout), .completed, file: file, line: line)
         let header = app.buttons["t3-chat-header"]
         XCTAssertTrue(header.waitForExistence(timeout: readinessTimeout), file: file, line: line)
     }

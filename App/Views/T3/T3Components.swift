@@ -81,7 +81,8 @@ struct BottoSectionHeader: View {
 
 /// Actions the T3 shell lends its space: the spaces drawer, the new-space page, and Botto's page.
 struct T3ChromeActions {
-    let openDrawer: @MainActor () -> Void
+    /// Nil where the iPad's rail opens the sidebar instead.
+    let openDrawer: (@MainActor () -> Void)?
     let newSpace: @MainActor () -> Void
     let openBotto: @MainActor () -> Void
 }

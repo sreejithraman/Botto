@@ -1726,6 +1726,8 @@ import UIKit
     /// the closed drawer at x = -372 along with elements marked accessibilityHidden. This reads the hosted
     /// tree the app exposes to assistive technology instead. It doesn't model how VoiceOver arbitrates modal views.
     @Test func accessibilityExposesOnlyTheVisibleSideOfTheDrawer() async throws {
+        // A full-width iPad has the rail and sidebar instead; SpaceRailUITests covers what they expose.
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return }
         let configuration = t3Configuration()
         defer { LocalHistory.remove(for: configuration.id) }
         let store = AppStore(service: T3WorkspaceService(), persistence: MemoryConnectionStorage(saved: configuration).persistence)

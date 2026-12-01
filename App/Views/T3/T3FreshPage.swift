@@ -64,9 +64,11 @@ struct T3FreshPage: View {
         .background(BottoTheme.paper)
         .accessibilityIdentifier("t3-fresh-page")
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button("Spaces", systemImage: "line.3.horizontal") { focused = nil; chrome?.openDrawer() }
-                    .accessibilityIdentifier("\(accessibilityPrefix)-open-drawer")
+            if let openDrawer = chrome?.openDrawer {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Spaces", systemImage: "line.3.horizontal") { focused = nil; openDrawer() }
+                        .accessibilityIdentifier("\(accessibilityPrefix)-open-drawer")
+                }
             }
         }
         .onChange(of: form.message) { _, value in if !value.isEmpty { onDraft() } }
