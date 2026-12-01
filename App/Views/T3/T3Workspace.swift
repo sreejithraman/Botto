@@ -171,6 +171,8 @@ struct T3Workspace: View {
 
     private func applyPinDrop(_ id: String, _ drop: T3PinDrop) {
         BottoHaptics.shared.play(.selection)
+        // A new try replaces an earlier pin notice.
+        if openingError == T3PinWriteUnconfirmed().errorDescription { openingError = nil }
         Task {
             do { try await store.applyPinDrop(drop, to: id) }
             catch { openingError = error.localizedDescription }
@@ -178,10 +180,7 @@ struct T3Workspace: View {
     }
 
     private func unpin(_ channel: T3ChannelSummary) {
-        Task {
-            do { try await store.applyPinDrop(.unpin, to: channel.id) }
-            catch { openingError = error.localizedDescription }
-        }
+        applyPinDrop(channel.id, .unpin)
     }
 
     // MARK: iPhone

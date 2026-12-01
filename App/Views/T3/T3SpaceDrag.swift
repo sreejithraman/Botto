@@ -157,7 +157,6 @@ extension AppStore {
     /// Writes take turns, each waiting until the host's pinned order changes, so the next one plans from what it wrote.
     func applyPinDrop(_ drop: T3PinDrop, to id: String) async throws {
         try await T3PinWrites.shared.run { [self] in
-            try Task.checkCancellation()
             // Read the Space again as it lands: another client may have archived, pinned or unpinned it meanwhile.
             var pins: [String] { T3ChatShelf.spaces(t3Channels).pinned.map(\.id) }
             guard let space = t3Channels.first(where: { $0.id == id }), !space.isMain, !space.isArchived else { return }
@@ -172,17 +171,23 @@ extension AppStore {
             }
             // A move whose neighbour left may now land where the Space already is; the host would see no change.
             if case .move = write, write.applied(to: pins, moving: id) == pins { return }
-            // The pinned set as the host last sent it: Spaces, keys and order.
-            var snapshot: [String] { T3ChatShelf.spaces(t3Channels).pinned.map { "\($0.id) \($0.pinOrder ?? "-")" } }
-            let prior = snapshot
+            let expected = write.applied(to: pins, moving: id)
             switch write {
             case .pin(let next): try await pinT3Channel(threadID: id, before: next)
             case .move(let next): try await moveT3PinnedChannel(threadID: id, before: next)
             case .unpin: try await setT3ChannelPinned(threadID: id, pinned: false)
             }
-            // The host answers before its new order comes back. The next write must plan from that order, so wait for it.
+            // The host answers before its new order comes back, and a write can take several commands. The next write
+            // must plan from this one's end, so wait for that: the pin itself lands last, and a move's whole order.
+            var landed: Bool {
+                switch write {
+                case .pin: t3Channels.first { $0.id == id }?.isPinned == true
+                case .unpin: t3Channels.first { $0.id == id }?.isPinned != true
+                case .move: pins == expected
+                }
+            }
             for _ in 0..<100 {
-                guard snapshot == prior else { return }
+                if landed { return }
                 try await Task.sleep(for: .milliseconds(50))
             }
             throw T3PinWriteUnconfirmed()
@@ -192,22 +197,29 @@ extension AppStore {
 
 /// The host took a pin change but its new order hasn't come back.
 struct T3PinWriteUnconfirmed: LocalizedError {
-    var errorDescription: String? { String(localized: "Your pinned Spaces haven’t updated yet. Check their order and try again.") }
+    var errorDescription: String? {
+        String(localized: "Your pinned Spaces are taking a while to update. If their order looks wrong, try again.")
+    }
 }
 
-/// Pin writes, one at a time across the app.
+/// Pin writes, one at a time across the app. When one can't confirm its result, those already waiting behind it
+/// stop rather than plan from an order nobody has seen.
 @MainActor final class T3PinWrites {
     static let shared = T3PinWrites()
     private var tail: Task<Void, Never>?
+    private var epoch = 0
 
     func run(_ write: @escaping @MainActor () async throws -> Void) async throws {
         let previous = tail
+        let queuedIn = epoch
         let current = Task { @MainActor in
             await previous?.value
-            try await write()
+            guard queuedIn == epoch else { throw T3PinWriteUnconfirmed() }
+            try Task.checkCancellation()
+            do { try await write() } catch let error as T3PinWriteUnconfirmed { epoch += 1; throw error }
         }
         tail = Task { _ = await current.result }
-        try await current.value
+        try await withTaskCancellationHandler { try await current.value } onCancel: { current.cancel() }
     }
 }
 

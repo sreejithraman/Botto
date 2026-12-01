@@ -337,6 +337,7 @@ struct T3ChatsDrawer: View {
         let accessibilityText = dynamicTypeSize.isAccessibilitySize
         let tracked = (isMain || (channel.isPinned && !channel.isArchived)) && query.isEmpty
         let travel = tracked ? morph?.rows[channel.id] : nil
+        let measured = style == .sidebar && !channel.isArchived && query.isEmpty
         return Button { searching = false; onOpen(channel) } label: {
             HStack(spacing: 12) {
                 icon(channel, isMain: isMain, tracked: tracked)
@@ -371,7 +372,8 @@ struct T3ChatsDrawer: View {
         .buttonStyle(.plain)
         .disabled(openingChatID != nil)
         .opacity(drag.isTargeting(channel.id) ? 0.38 : 1)
-        .onGeometryChange(for: CGRect.self) { style == .sidebar && tracked ? $0.frame(in: T3SpaceDropFrames.space) : .null } action: {
+        // Pinned rows place a drop's gap; live Spaces rows show where Spaces is when Create a space is out of view.
+        .onGeometryChange(for: CGRect.self) { measured ? $0.frame(in: T3SpaceDropFrames.space) : .null } action: {
             dropFrames.rows[channel.id] = $0
         }
         // A lazy list unloads rows it scrolls away; their last places would mislead a drop.
@@ -514,7 +516,7 @@ struct T3ChatsDrawer: View {
         // Spaces ends with Create a space. With it out of view, an open Archived group may be what shows instead.
         if let end = dropFrames.frame(T3SpaceDropFrames.spacesEnd) {
             if point.y > end.maxY + 4 { return nil }
-        } else if showsArchived {
+        } else if showsArchived, !shelf.spaces.contains(where: { dropFrames.frame($0.id).map { point.y <= $0.maxY + 4 } ?? false }) {
             return nil
         }
         return dragged.isPinned ? .init(place: .spaces) : nil
