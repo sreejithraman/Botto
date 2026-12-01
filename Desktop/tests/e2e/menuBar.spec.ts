@@ -59,6 +59,24 @@ test("Pair a Phone… opens pairing, and offers another phone once one is paired
   expect(await withFake(app, (fake) => fake.phoneScans())).toBe(true);
 });
 
+test("Pair a Phone… over an expired code brings a fresh one, and leaves a working one alone", async ({ app, page }) => {
+  await expect(home(page)).toBeVisible();
+  await withFake(app, (fake) => fake.setPairingLifetime(1_500));
+  await chooseFromMenuBar(app, "pair-phone");
+  await expect(page.getByText("This code expired.")).toBeVisible({ timeout: 4_000 });
+  await withFake(app, (fake) => fake.setPairingLifetime(5 * 60_000));
+  await chooseFromMenuBar(app, "pair-phone");
+  const code = page.getByRole("img", { name: "Phone pairing code" });
+  await expect(code).toBeVisible();
+  const timer = page.getByRole("timer");
+  await expect(timer).toHaveText(/^Expires in [45]:\d\d · works once$/u);
+  // A working code stays: choosing again doesn't replace it.
+  const before = await withFake(app, (fake) => fake.mutationLog().filter((entry) => entry.method === "pairPhone").length);
+  await chooseFromMenuBar(app, "pair-phone");
+  await expect(code).toBeVisible();
+  expect(await withFake(app, (fake) => fake.mutationLog().filter((entry) => entry.method === "pairPhone").length)).toBe(before);
+});
+
 test.describe("Pair a Phone… during first run", () => {
   test.use({ fakeSeed: "fresh" });
 
@@ -98,14 +116,16 @@ test.describe("Quit Botto", () => {
     await page.keyboard.type("- Planning a trip to Porto in May.");
     // Quit before the pause ends: the edit saves on the way out, and nothing is asked.
     const closed = app.waitForEvent("close");
-    // The text hasn't saved by itself yet, so only Quit can save it. The app may be gone before the call returns.
-    void app
-      .evaluate((_electron, text) => {
-        const fake = (globalThis as unknown as { bottoFake: { brain: { memoryMarkdown: string } } }).bottoFake;
-        if (fake.brain.memoryMarkdown === text) throw new Error("The edit saved before Quit; this test proves nothing.");
-        (globalThis as { bottoMenuBar?: MenuBarItem }).bottoMenuBar!.menu().getMenuItemById("quit")!.click();
-      }, "- Planning a trip to Porto in May.")
-      .catch(() => undefined);
+    // Quit while the text hasn't saved by itself yet, so only Quit can save it.
+    const chosen = await app.evaluate((_electron, text) => {
+      const fake = (globalThis as unknown as { bottoFake: { brain: { memoryMarkdown: string } } }).bottoFake;
+      if (fake.brain.memoryMarkdown === text) return "saved before Quit";
+      const quit = (globalThis as { bottoMenuBar?: MenuBarItem }).bottoMenuBar!.menu().getMenuItemById("quit")!;
+      // After this call returns, so the app can go.
+      setTimeout(() => quit.click(), 0);
+      return "quit";
+    }, "- Planning a trip to Porto in May.");
+    expect(chosen).toBe("quit");
     await closed;
     const { readFileSync } = await import("node:fs");
     expect(readFileSync(record, "utf8")).toBe("- Planning a trip to Porto in May.");

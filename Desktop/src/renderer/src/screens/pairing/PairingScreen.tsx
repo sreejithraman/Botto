@@ -41,7 +41,7 @@ const pairingRequests = new Set<() => void>();
 
 /**
  * A menu's Pair a Phone…: true when this screen is showing and took it,
- * making a fresh code if a phone has just paired. False when the window
+ * making a fresh code if it has no working one. False when the window
  * should open the screen instead.
  */
 export function requestPairing(): boolean {
@@ -97,12 +97,12 @@ function PairingScreen(): ReactNode {
     };
   }, [make]);
 
-  // Pair a Phone… from a menu while a phone has just paired here: a fresh code, as Pair another phone gives.
-  const pairedNow = useRef(false);
-  pairedNow.current = stage.kind === "paired";
+  // Pair a Phone… from a menu while this screen shows: a fresh code when there's no working one to
+  // scan (a phone just paired, the code expired, or asking failed), as the screen's own buttons give.
+  const needsFresh = useRef(false);
   useEffect(() => {
     const again = () => {
-      if (!pairedNow.current) return;
+      if (!needsFresh.current) return;
       focusAfter.current = "#pairing-title";
       make();
     };
@@ -133,6 +133,7 @@ function PairingScreen(): ReactNode {
   const link = stage.kind === "ready" ? stage.pairing.link : undefined;
   const left = useSecondsLeft(link?.expiresAt);
   const working = link !== undefined && left !== 0;
+  needsFresh.current = stage.kind === "paired" || stage.kind === "failed" || (stage.kind === "ready" && !working);
   const paired = stage.kind === "paired";
   useEffect(() => {
     if (paired) heading.current?.focus();
