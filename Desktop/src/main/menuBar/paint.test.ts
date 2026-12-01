@@ -1,4 +1,4 @@
-import { avatarFrame } from "open-bot-avatar";
+import { avatarFrame, type EyeMark } from "open-bot-avatar";
 import { describe, expect, test } from "vitest";
 
 import { shapes } from "../../core/look.ts";
@@ -68,15 +68,14 @@ describe("paintFace's fill", () => {
     expect(centre(false)).toBe(255);
   });
 
-  test("cuts a path eye and a stroked arc eye out of the body", () => {
-    // The arc is a straight line, so only its stroke can cut anything.
+  test("cuts a path eye out of the body, and refuses an arc eye rather than draw it wrong", () => {
     const frame = nested(false);
     const solid = total(paintFace(frame, { points: 18, scale: 2, resting: false }).alpha);
-    const withEye = (mark: Parameters<typeof paintFace>[0]["shapes"][number]) =>
-      total(paintFace({ ...frame, shapes: [...frame.shapes, mark] }, { points: 18, scale: 2, resting: false }).alpha);
     const matrix = [...identity] as [number, number, number, number, number, number];
-    expect(withEye({ kind: "eye", key: "eye-0", matrix, mark: { shape: "path", d: "M40 40L60 40L60 60L40 60Z" } })).toBeLessThan(solid);
-    expect(withEye({ kind: "eye", key: "eye-0", matrix, mark: { shape: "arc", d: "M40 50L60 50", strokeWidth: 4 } })).toBeLessThan(solid);
+    const withEye = (mark: EyeMark) =>
+      paintFace({ ...frame, shapes: [...frame.shapes, { kind: "eye", key: "eye-0", matrix, mark }] }, { points: 18, scale: 2, resting: false });
+    expect(total(withEye({ shape: "path", d: "M40 40L60 40L60 60L40 60Z" }).alpha)).toBeLessThan(solid);
+    expect(() => withEye({ shape: "arc", d: "M30 50L70 50", strokeWidth: 10 })).toThrow(/no arc eyes/u);
   });
 });
 

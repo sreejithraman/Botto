@@ -91,20 +91,8 @@ function eyeShape(mark: EyeMark, resting: boolean, thinnest: number): Polygon[] 
     return [roundedRect(x, y, width, height, height / 2)];
   }
   if (mark.shape === "path") return flattenPath(mark.d);
-  // A stroked arc with round caps: discs along it, close enough to overlap.
-  const radius = mark.strokeWidth / 2;
-  const discs: Polygon[] = [];
-  for (const line of flattenPath(mark.d, { open: true })) {
-    line.forEach(([x, y], index) => {
-      const [nx, ny] = line[index + 1] ?? [x, y];
-      const steps = Math.max(1, Math.ceil(Math.hypot(nx - x, ny - y) / (radius / 2)));
-      for (let step = 0; step < steps; step += 1) {
-        const [cx, cy] = [x + ((nx - x) * step) / steps, y + ((ny - y) * step) / steps];
-        discs.push(roundedRect(cx - radius, cy - radius, 2 * radius, 2 * radius, radius));
-      }
-    });
-  }
-  return discs;
+  // Only a happy face strokes its eyes as arcs, and the menu bar face is never happy.
+  throw new Error("The menu bar face draws no arc eyes.");
 }
 
 function roundedRect(x: number, y: number, width: number, height: number, radius: number): Polygon {
@@ -157,10 +145,9 @@ function fill(mask: Uint8Array, grid: number, polygons: readonly Polygon[], even
 /**
  * The outlines of an SVG path as closed polygons. Open Bot Avatar writes
  * absolute M, L, H, V, C, Q, A and Z; relative forms are read too. Anything
- * else throws, so a face never draws wrong without saying so. With `open`,
- * lines too short to enclose anything are kept, for strokes.
+ * else throws, so a face never draws wrong without saying so.
  */
-export function flattenPath(d: string, options?: { readonly open?: boolean }): Point[][] {
+export function flattenPath(d: string): Point[][] {
   const tokens = d.match(/[a-zA-Z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/gu) ?? [];
   const polygons: Point[][] = [];
   let current: Point[] = [];
@@ -175,7 +162,7 @@ export function flattenPath(d: string, options?: { readonly open?: boolean }): P
     return value;
   };
   const close = () => {
-    if (current.length > (options?.open ? 0 : 2)) polygons.push(current);
+    if (current.length > 2) polygons.push(current);
     current = [];
   };
   const to = (point: Point) => {
