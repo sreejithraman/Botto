@@ -252,7 +252,7 @@ class Session {
    * Pin keys of Spaces that just left the active list, kept clear of until the archive says whether they went
    * there, where T3 keeps a pin's key for a restore.
    */
-  readonly leavingPins = new Map<string, string>();
+  readonly leavingPins = new Map<string, { readonly key: string }>();
   /** Heard after each change to the Spaces, by a pin or move waiting to see its keys. */
   readonly spacesHeard = new Set<() => void>();
   /** Settles the pin or move waiting to see its keys when the connection ends. */
@@ -1401,6 +1401,7 @@ export class EngineBottoService implements BottoService {
           session.foreignPins.clear();
           for (const row of objects(snapshot?.threads)) noteForeignPin(session, row);
           if (session.archiveSequence === undefined) index(session, session.archived, snapshot?.archivedThreads);
+          for (const row of objects(snapshot?.archivedThreads)) noteForeignPin(session, row);
           changed = true;
         }
         if (project) {
@@ -1439,18 +1440,23 @@ export class EngineBottoService implements BottoService {
       case "thread.removed": {
         const id = text(item.threadId);
         if (!id) return;
-        session.foreignPins.delete(id);
         if (item.location === "archive") {
+          session.foreignPins.delete(id);
           changed = session.archived.delete(id);
         } else {
+          // An active removal can be a move into the archive, which T3 lists separately, keeping a pin's key for a
+          // restore. Another project's key stays held as it was; this project's is held until the archive read
+          // started now answers, unless a later removal has taken its place.
           const leaving = session.shells.get(id);
           changed = session.shells.delete(id);
-          // An active removal can be a move into the archive, which T3 lists separately.
           if (session.ready) {
             const key = leaving?.["pinnedAt"] == null ? undefined : text(leaving["pinOrderKey"]);
-            if (key) session.leavingPins.set(id, key);
+            const held = key === undefined ? undefined : { key };
+            if (held) session.leavingPins.set(id, held);
             void this.refreshArchive(session).then(
-              () => session.leavingPins.delete(id),
+              () => {
+                if (held && session.leavingPins.get(id) === held) session.leavingPins.delete(id);
+              },
               () => {},
             );
           }
@@ -1498,6 +1504,7 @@ export class EngineBottoService implements BottoService {
     if (sequence < (session.archiveSequence ?? 0)) return;
     session.archiveSequence = sequence;
     index(session, session.archived, snapshot["threads"]);
+    for (const row of objects(snapshot["threads"])) noteForeignPin(session, row);
     this.retireUnlistedSpace(session);
     if (session.ready) this.sync();
   }
@@ -2285,12 +2292,12 @@ function stale(): BottoServiceError {
   return failure("invalid", "Open this Space again to continue.");
 }
 
-/** Keeps another project's pin key, so Botto's keys stay clear of it. */
+/** Keeps another project's pin key, archived or not, since T3 keeps it for a restore: Botto's keys stay clear of it. */
 function noteForeignPin(session: Session, row: JsonObject): void {
   const id = text(row["id"]);
   if (!id || row["projectId"] === session.projectID) return;
   const key = text(row["pinOrderKey"]);
-  if (row["pinnedAt"] != null && row["archivedAt"] == null && key) session.foreignPins.set(id, key);
+  if (row["pinnedAt"] != null && key) session.foreignPins.set(id, key);
   else session.foreignPins.delete(id);
 }
 
@@ -2302,7 +2309,7 @@ interface PinStep {
 }
 
 function pinsAside(session: Session, unshown: readonly string[]): PinsAside {
-  return { reservedKeys: [...session.foreignPins.values(), ...session.leavingPins.values(), ...unshown] };
+  return { reservedKeys: [...session.foreignPins.values(), ...[...session.leavingPins.values()].map(({ key }) => key), ...unshown] };
 }
 
 function index(session: Session, target: Map<string, JsonObject>, rows: unknown): void {

@@ -61,8 +61,9 @@ class ScriptedEngine {
   echoDelayMs = 0;
   /** Ends the connection just after the next pin's reply, before the client can wait to see it. */
   closeAfterPinReply = false;
-  /** Holds each archive read this long before answering. */
+  /** Holds each archive read this long before answering, or the next read by the first of `archiveDelays`. */
   archiveDelayMs = 0;
+  archiveDelays: number[] = [];
   private sequence = 10;
 
   http(): Http {
@@ -164,9 +165,10 @@ class ScriptedEngine {
           this.failNextArchiveRead = false;
           return socket.push({ _tag: "Exit", requestId: id, exit: { _tag: "Failure", cause: [{ _tag: "Die", defect: "archive unavailable" }] } });
         }
-        if (this.archiveDelayMs > 0) {
+        const delay = this.archiveDelays.shift() ?? this.archiveDelayMs;
+        if (delay > 0) {
           const threads = this.archivedShells;
-          setTimeout(() => success({ snapshotSequence: 1, threads }), this.archiveDelayMs);
+          setTimeout(() => success({ snapshotSequence: 1, threads }), delay);
           return;
         }
         return success({ snapshotSequence: 1, threads: this.archivedShells });
@@ -998,6 +1000,52 @@ describe("the engine service", () => {
     engine.archivedShells = [engine.shell("garden", "Garden plan", { pinnedAt, pinOrderKey: "j", archivedAt: "2026-11-25T12:00:00Z" })];
     engine.pushShell({ kind: "thread.removed", threadId: "garden", location: "active" });
     await waitFor(async () => expect((await service.snapshot()).spaces.find((space) => space.id === "garden")).toBeUndefined());
+    const [pin] = (await service.setSpacePinned("notes", true, { before: "taxes" })).slice(-1);
+    expect(pin!.orderKey).not.toBe("j");
+    await service.disconnect();
+  });
+
+  test("keeps clear of another project's pin key once it's archived", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: "g" }),
+      engine.shell("taxes", "Taxes", { pinnedAt, pinOrderKey: "m" }),
+      engine.shell("notes", "Notes"),
+      engine.shell("elsewhere", "Elsewhere", { pinnedAt, pinOrderKey: "j", projectId: "another-project" }),
+    ];
+    const { service } = await connected(engine);
+    // Another project's pin is archived: it leaves the active list, and the archive lists it.
+    engine.archivedShells = [engine.shell("elsewhere", "Elsewhere", { pinnedAt, pinOrderKey: "j", projectId: "another-project", archivedAt: "2026-11-25T12:00:00Z" })];
+    engine.pushShell({ kind: "thread.removed", threadId: "elsewhere", location: "active" });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const [pin] = (await service.setSpacePinned("notes", true, { before: "taxes" })).slice(-1);
+    expect(pin!.orderKey).not.toBe("j");
+    await service.disconnect();
+  });
+
+  test("keeps a pin's key clear when an earlier archive read answers while a later one is out", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: "g" }),
+      engine.shell("garden", "Garden plan", { pinnedAt, pinOrderKey: "j" }),
+      engine.shell("taxes", "Taxes", { pinnedAt, pinOrderKey: "m" }),
+      engine.shell("notes", "Notes"),
+    ];
+    const { service } = await connected(engine);
+    const gone = async () => waitFor(async () => expect((await service.snapshot()).spaces.find((space) => space.id === "garden")).toBeUndefined());
+    // Archived, restored and archived again: the first read answers quickly, from before; the second is slow.
+    engine.archiveDelays = [50, 2_000];
+    engine.pushShell({ kind: "thread.removed", threadId: "garden", location: "active" });
+    await gone();
+    engine.pushShell({ kind: "thread.updated", thread: engine.shell("garden", "Garden plan", { pinnedAt, pinOrderKey: "j" }) });
+    await waitFor(async () => expect((await service.snapshot()).spaces.find((space) => space.id === "garden")).toBeDefined());
+    engine.pushShell({ kind: "thread.removed", threadId: "garden", location: "active" });
+    await gone();
+    await new Promise((resolve) => setTimeout(resolve, 150));
     const [pin] = (await service.setSpacePinned("notes", true, { before: "taxes" })).slice(-1);
     expect(pin!.orderKey).not.toBe("j");
     await service.disconnect();
