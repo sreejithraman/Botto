@@ -33,6 +33,8 @@ export interface EngineSandbox {
   readonly workspaceRoot: string;
   /** Starts `t3` in the clean environment; the supervisor's executable override. */
   readonly wrapper: string;
+  /** Picks a different free port after a startup collision. */
+  reallocatePort(): Promise<void>;
   /** Mints a one-time pairing URL with `t3 pair`, for another client. */
   pair(): Promise<string>;
   /**
@@ -98,8 +100,7 @@ export function enginePin(): { readonly ref: string; readonly commit: string } {
 export async function engineSandbox(logLabel?: string): Promise<EngineSandbox> {
   const t3 = stagedEngine();
   const baseDir = mkdtempSync(join(tmpdir(), "botto-desktop-t3-"));
-  const port = await freePort();
-  const origin = `http://127.0.0.1:${port}`;
+  let port = await freePort();
   // T3 reads PATH from a login shell. Keep provider CLIs out of it, as check-t3-live.py does.
   const path = "/usr/bin:/bin:/usr/sbin:/sbin";
   const engineLogs = process.env["BOTTO_TEST_ENGINE_LOGS"];
@@ -134,14 +135,16 @@ export async function engineSandbox(logLabel?: string): Promise<EngineSandbox> {
     const reason = status === undefined ? "timed out" : status === 0 ? "printed no pairing URL" : `exited with status ${status}`;
     throw new Error([`Disposable t3 pair ${reason}.`, ...log.lines].join("\n"));
   };
-  return {
-    port,
-    origin,
+  const sandbox: EngineSandbox = {
+    get port() { return port; },
+    get origin() { return `http://127.0.0.1:${port}`; },
     baseDir,
     workspaceRoot: join(baseDir, "workspace"),
     wrapper,
+    reallocatePort: async () => { port = await freePort(); },
     pair,
     setDefaultModel: async () => {
+      const { origin } = sandbox;
       const http = new Http();
       const token = await http.exchange(origin, pairingCode(await pair()) ?? "", "Botto test setup");
       const rpc = new RpcClient(await openSocket(origin, await http.socketTicket(origin, token)));
@@ -161,6 +164,7 @@ export async function engineSandbox(logLabel?: string): Promise<EngineSandbox> {
       }
     },
   };
+  return sandbox;
 }
 
 /** Save only disposable engine logs, before dropping the sandbox and its credentials. */
@@ -193,27 +197,41 @@ const testPlatform: EnginePlatform = { runsBundledEngine: false, searchDirectori
 /** Starts the engine under the supervisor, on a new sandbox unless given one. */
 export async function startDisposableEngine(given?: EngineSandbox): Promise<DisposableEngine> {
   const sandbox = given ?? (await engineSandbox());
-  const supervisor = new EngineSupervisor({
-    port: sandbox.port,
-    baseDirectory: sandbox.baseDir,
-    platform: testPlatform,
-    resources: sandbox.baseDir,
-    settings: memoryEngineSettings(sandbox.wrapper),
-    env: { PATH: "/usr/bin:/bin" },
-    home: sandbox.baseDir,
-  });
-  const stop = async () => {
-    await supervisor.close();
-    if (!given) sandbox.remove();
-  };
   try {
-    await supervisor.start();
-    await running(supervisor);
+    for (let attempt = 1; ; attempt++) {
+      const supervisor = new EngineSupervisor({
+        port: sandbox.port,
+        baseDirectory: sandbox.baseDir,
+        platform: testPlatform,
+        resources: sandbox.baseDir,
+        settings: memoryEngineSettings(sandbox.wrapper),
+        env: { PATH: "/usr/bin:/bin" },
+        home: sandbox.baseDir,
+      });
+      try {
+        await supervisor.start();
+        await running(supervisor);
+        return {
+          ...sandbox,
+          supervisor,
+          stop: async () => {
+            await supervisor.close();
+            if (!given) sandbox.remove();
+          },
+        };
+      } catch (error) {
+        const occupied = supervisor.engine.portHolder !== undefined;
+        await supervisor.close();
+        // The port can also be taken between the supervisor's probe and T3's bind.
+        const bindFailed = supervisor.log.some((line) => line.includes("listen EADDRINUSE"));
+        if (attempt === 3 || !(occupied || bindFailed)) throw error;
+        await sandbox.reallocatePort();
+      }
+    }
   } catch (error) {
-    await stop();
+    if (!given) sandbox.remove();
     throw error;
   }
-  return { ...sandbox, supervisor, stop };
 }
 
 async function running(supervisor: EngineSupervisor, timeoutMs = 40_000): Promise<void> {
