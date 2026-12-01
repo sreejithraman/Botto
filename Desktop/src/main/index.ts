@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { ipcChannels, type MenuCommand } from "../contract/bridge.ts";
 import { currentPlatform } from "../platform/index.ts";
+import { afterLoading } from "./afterLoading.ts";
 import { appEntryURL, isAppSchemeURL, registerAppScheme, serveApp } from "./appProtocol.ts";
 import { engineLocation } from "./engine/config.ts";
 import { stopEngineWhenAppEnds } from "./engine/lifetime.ts";
@@ -109,11 +110,9 @@ async function start(): Promise<void> {
     if (window.isDestroyed()) window = createMainWindow(platform, entryURL);
     // A window still loading hears nothing until its renderer runs, so the command waits for it.
     const target = window;
-    const send = () => {
+    afterLoading(target.webContents, () => {
       if (!target.isDestroyed()) target.webContents.send(ipcChannels.menuCommand, name);
-    };
-    if (target.webContents.isLoading()) target.webContents.once("did-finish-load", send);
-    else send();
+    });
     if (target.isMinimized()) target.restore();
     target.focus();
   };

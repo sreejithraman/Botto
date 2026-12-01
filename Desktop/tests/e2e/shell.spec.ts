@@ -1284,6 +1284,17 @@ test.describe("a Space being made leaves the window alone when something came fi
   });
 });
 
+test("hears an app-menu command chosen as the window finishes loading, before it stops", async ({ app, page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  // Chromium says the page finished loading a moment before it stops loading: Settings is chosen in between.
+  await app.evaluate(({ BrowserWindow, Menu }) => {
+    const window = BrowserWindow.getAllWindows().find((candidate) => candidate.webContents.getURL().startsWith("botto-app:"))!;
+    window.webContents.once("did-finish-load", () => Menu.getApplicationMenu()?.getMenuItemById("settings")?.click());
+    window.webContents.reload();
+  });
+  await expect(page.getByRole("main", { name: "Settings" })).toBeVisible();
+});
+
 test("hears an app-menu command sent while the window is still loading", async ({ app, page }) => {
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
   // Reload, then choose the item at once, before the new page's script runs.
