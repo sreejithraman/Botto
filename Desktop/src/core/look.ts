@@ -55,6 +55,41 @@ export interface TextureHost {
   readonly glowUnit?: number;
 }
 
+/**
+ * W37-D1: a small face whose body is nearly as light as Botto's paper gets a
+ * rim one device pixel wide (catalog `smallEdge`). `body` is the colour the
+ * texture paints (Neon's dark mix, not the bot's colour); `size` is in CSS
+ * pixels. Returns the rim's colour, or undefined when the face needs none.
+ */
+export function smallEdge(body: string, size: number): string | undefined {
+  const rule = data.smallEdge;
+  if (size >= rule.below || !validHex(body) || contrast(body, rule.ground) >= rule.contrast) return undefined;
+  return mixColor(body.toLowerCase(), rule.mix, rule.amount);
+}
+
+/** Per-channel sRGB byte interpolation, `a + (b − a)·t`, rounded (look-v2.md, Textures). */
+export function mixColor(a: string, b: string, t: number): string {
+  const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const from = channels(a);
+  const to = channels(b);
+  return `#${from
+    .map((value, i) => Math.round(Math.max(0, Math.min(255, value + (to[i]! - value) * t))).toString(16).padStart(2, "0"))
+    .join("")}`;
+}
+
+/** WCAG 2 contrast ratio between two `#rrggbb` colours. */
+function contrast(a: string, b: string): number {
+  const luminance = (hex: string) => {
+    const [r, g, bl] = [1, 3, 5].map((i) => {
+      const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl!;
+  };
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light! + 0.05) / (dark! + 0.05);
+}
+
 /** The 26 shapes, in catalog order. */
 export const shapes: readonly CatalogShape[] = data.looks as CatalogShape[];
 /** The 14 colours, in catalog order. */

@@ -4,7 +4,7 @@ import { mountAvatar, type AvatarOptions, type MountedAvatar } from "open-bot-av
 
 import type { BotLook } from "../../contract/model.ts";
 import { avatarLook, reactionPlays, type BotActivity } from "./activity.ts";
-import { mixColor, resolveLook, textureInfo } from "./catalog.ts";
+import { mixColor, resolveLook, smallEdge, textureInfo } from "./catalog.ts";
 import { engineMaterials } from "./materials.ts";
 import { usePrefersReducedMotion, useTexture } from "./texture.ts";
 import "./avatar.css";
@@ -38,8 +38,9 @@ export interface BotAvatarProps {
  * Textures (look-v2.md, Textures): Flat, Fluffy and Glass are the engine's own
  * materials. Sticker draws flat with no depth, and `avatar.css` adds its white
  * edge and soft shadow. Neon darkens the body and lights the eyes in the
- * bot's colour, and `avatar.css` adds the glow. The constants are the
- * catalog's.
+ * bot's colour, and `avatar.css` adds the glow. A small face nearly as light
+ * as the paper gets a hairline rim (`smallEdge`, W37-D1), drawn by
+ * `avatar.css` inside any texture's own edge. The constants are the catalog's.
  */
 export function BotAvatar(props: BotAvatarProps): ReactNode {
   const { look, activity = "idle", size = 56, still = false, reducedMotion = "system", label = "" } = props;
@@ -56,9 +57,10 @@ export function BotAvatar(props: BotAvatarProps): ReactNode {
   const fixed = still || shown.still;
   const systemReduced = usePrefersReducedMotion();
   const finish = useTexture(texture.engine.material, size, !fixed && !(reducedMotion === true || (reducedMotion === "system" && systemReduced)), host);
+  const body = texture.host?.body ? mixColor(resolved.color, texture.host.body.mix, texture.host.body.amount) : resolved.color;
   const options: AvatarOptions = {
     definition: resolved.definition,
-    color: texture.host?.body ? mixColor(resolved.color, texture.host.body.mix, texture.host.body.amount) : resolved.color,
+    color: body,
     // Always given, so an update from another texture resets them.
     eyeColor: texture.host?.eyes ? mixColor(resolved.color, texture.host.eyes.mix, texture.host.eyes.amount) : DEFAULT_EYE_COLOR,
     depth: texture.engine.depth ?? DEFAULT_DEPTH,
@@ -70,6 +72,8 @@ export function BotAvatar(props: BotAvatarProps): ReactNode {
     reducedMotion,
     label,
   };
+
+  const edge = smallEdge(body, size);
 
   useLayoutEffect(() => {
     const element = host.current;
@@ -104,9 +108,18 @@ export function BotAvatar(props: BotAvatarProps): ReactNode {
     <div
       ref={host}
       className={props.className ? `botto-avatar ${props.className}` : "botto-avatar"}
-      style={{ width: size, height: size, "--avatar-unit": `${Math.max(1, size * 0.025)}px`, "--avatar-color": resolved.color } as CSSProperties}
+      style={
+        {
+          width: size,
+          height: size,
+          "--avatar-unit": `${Math.max(1, size * 0.025)}px`,
+          "--avatar-color": resolved.color,
+          ...(edge ? { "--avatar-edge": edge, "--avatar-hairline": `${1 / (window.devicePixelRatio || 1)}px` } : {}),
+        } as CSSProperties
+      }
       data-look={resolved.definition.id}
       data-texture={resolved.texture}
+      data-edge={edge ? "" : undefined}
       data-finish={finish}
       data-state={shown.state}
       data-mood={options.mood}

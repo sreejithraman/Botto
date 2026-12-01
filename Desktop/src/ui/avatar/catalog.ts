@@ -12,11 +12,13 @@ import { resolveLook as resolveShared, type ResolvedLook, textures, type Texture
 export {
   catalogShape,
   chooseLook,
+  mixColor,
   palette,
   placeholderLook,
   rollLook,
   shapes,
   signature,
+  smallEdge,
   swatch,
   textureIds,
   textures,
@@ -51,16 +53,6 @@ const textureById = new Map(textures.map((texture) => [texture.id, texture]));
 export function textureInfo(id: TextureId): TextureInfo {
   // The catalog holds every TextureId.
   return textureById.get(id) as TextureInfo;
-}
-
-/** Per-channel sRGB byte interpolation, `a + (b − a)·t`, rounded (look-v2.md, Textures). */
-export function mixColor(a: string, b: string, t: number): string {
-  const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  const from = channels(a);
-  const to = channels(b);
-  return `#${from
-    .map((value, i) => Math.round(Math.max(0, Math.min(255, value + (to[i]! - value) * t))).toString(16).padStart(2, "0"))
-    .join("")}`;
 }
 
 /** The engine's own finishes; Sticker and Neon draw on `flat`. */

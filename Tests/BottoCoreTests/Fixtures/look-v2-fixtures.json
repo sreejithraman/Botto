@@ -1,7 +1,7 @@
 {
   "format": "botto-look-v2-fixtures",
   "version": 1,
-  "catalogSha256": "ef1b85147c83c33d383e8606e1de3ed5ce098f3743beef3540a09c89e7596c46",
+  "catalogSha256": "ddaf89a738d468ff659053a3c3c84bf947c17563e5af2e5b70d002c1caa0381a",
   "note": "Based on prototypes/avatar-v2/scripts/fixtures.ts and src/look.ts (W20), with beta.1 round-trip and alpha-color cases. `migrate[].expect.random` means no deliberate look: the client rolls a random look once and saves it with origin \"random\". `resolve` uses the shipped textures only. Roll cases are properties, not fixed values.",
   "migrate": [
     {
@@ -2810,5 +2810,61 @@
       "texture": "fluffy",
       "origin": "random"
     }
-  }
+  },
+  "smallEdge": [
+    {
+      "name": "White, list row",
+      "body": "#f4f4f4",
+      "size": 22,
+      "expect": "#929496"
+    },
+    {
+      "name": "White, just under the limit",
+      "body": "#f4f4f4",
+      "size": 63,
+      "expect": "#929496"
+    },
+    {
+      "name": "White at the limit draws no rim",
+      "body": "#f4f4f4",
+      "size": 64,
+      "expect": null
+    },
+    {
+      "name": "Lemon, toolbar",
+      "body": "#f5d02a",
+      "size": 30,
+      "expect": "#928026"
+    },
+    {
+      "name": "Uppercase hex",
+      "body": "#F4F4F4",
+      "size": 28,
+      "expect": "#929496"
+    },
+    {
+      "name": "Lime is dark enough",
+      "body": "#8fcf2e",
+      "size": 22,
+      "expect": null
+    },
+    {
+      "name": "Gray is dark enough",
+      "body": "#7a7a7a",
+      "size": 22,
+      "expect": null
+    },
+    {
+      "name": "Neon's dark body",
+      "body": "#3a3b41",
+      "size": 22,
+      "expect": null
+    },
+    {
+      "name": "Not a hex colour",
+      "body": "white",
+      "size": 22,
+      "expect": null
+    }
+  ]
 }

@@ -137,13 +137,15 @@ struct BotAvatarMotion: View {
     @ViewBuilder private func face(asset: BotAvatarNativeAsset, frame: BotAvatarRenderFrame) -> some View {
         let color = look.displayColor
         if texture.isMaterial {
+            let edge = BotLook.smallEdge(body: color, size: size).flatMap { Color(botHex: $0) }
             ZStack {
                 if !(live && liveReady) {
                     if let materialStill {
                         Image(uiImage: materialStill).resizable().interpolation(.high)
+                            .botAvatarEdge(edge, hairline: 1 / max(displayScale, 1))
                     } else {
                         // Until the still arrives, or if the material can't be drawn, the face is flat.
-                        BotAvatarCanvas(asset: asset, frame: frame, color: color)
+                        BotAvatarCanvas(asset: asset, frame: frame, color: color, edge: edge)
                     }
                 }
                 if live {
@@ -159,7 +161,8 @@ struct BotAvatarMotion: View {
             }
         } else {
             let finish = BotAvatarFinish(texture: texture, color: color)
-            BotAvatarCanvas(asset: asset, frame: frame, color: finish.body, eyeColor: finish.eyes, outline: finish.outline)
+            BotAvatarCanvas(asset: asset, frame: frame, color: finish.body, eyeColor: finish.eyes, outline: finish.outline,
+                            edge: BotLook.smallEdge(body: finish.body, size: size).flatMap { Color(botHex: $0) })
                 .botAvatarFinish(texture, color: color, size: size)
         }
     }
