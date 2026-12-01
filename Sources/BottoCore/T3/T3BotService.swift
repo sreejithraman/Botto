@@ -1372,7 +1372,7 @@ private extension T3BotService {
             events.append(.spaceIconChanged(profile: session.profile, threadID: id, icon: icon))
         }
         guard !events.isEmpty else { return }
-        publishDirectory(session)
+        if let result = try? directory(session) { currentT3Channels = result.channels }
         for event in events {
             guard self.session === session else { return }
             onEvent?(event)

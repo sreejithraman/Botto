@@ -69,7 +69,6 @@ public enum SpaceIconSVG {
     private nonisolated static let number = #"-?(?:[0-9]+\.?[0-9]*|\.[0-9]+)"#
     private nonisolated static let coordinate = try! NSRegularExpression(pattern: "^\(number)$")
     private nonisolated static let coordinates = try! NSRegularExpression(pattern: number)
-    private nonisolated static let points = try! NSRegularExpression(pattern: "^(?:\(number)[ ,]+\(number)[ ,]*)+$")
     private nonisolated static let pathData = try! NSRegularExpression(pattern: #"^[MmLlHhVvCcSsQqTtAaZz0-9., \t\r\n-]+$"#)
 
     public nonisolated static func sanitize(_ svg: String) -> String? { decode(svg)?.svg }
@@ -137,18 +136,26 @@ public enum SpaceIconSVG {
         if key == "fill" { return value == "none" || value == "currentColor" }
         if key == "stroke" { return value == "none" }
         guard allowed.contains(key) else { return false }
-        let pattern: NSRegularExpression
-        switch key {
-        case "d": pattern = pathData
-        case "points": pattern = points
-        default: pattern = coordinate
+        if key == "points" {
+            guard value.first != ",", value.last != "," else { return false }
+            let tokens = value.split { $0 == " " || $0 == "," }
+            return tokens.count >= 4 && tokens.count.isMultiple(of: 2) && tokens.allSatisfy { token in
+                let number = String(token)
+                let range = NSRange(number.startIndex..., in: number)
+                return coordinate.firstMatch(in: number, range: range)?.range == range && boundedCoordinate(number)
+            }
         }
+        let pattern = key == "d" ? pathData : coordinate
         let range = NSRange(value.startIndex..., in: value)
         guard pattern.firstMatch(in: value, range: range)?.range == range else { return false }
         let text = value as NSString
         return coordinates.matches(in: value, range: range).allSatisfy { match in
-            guard let coordinate = Double(text.substring(with: match.range)) else { return false }
-            return abs(coordinate) <= 1024
+            boundedCoordinate(text.substring(with: match.range))
         }
+    }
+
+    private nonisolated static func boundedCoordinate(_ token: String) -> Bool {
+        guard let coordinate = Double(token) else { return false }
+        return abs(coordinate) <= 1024
     }
 }

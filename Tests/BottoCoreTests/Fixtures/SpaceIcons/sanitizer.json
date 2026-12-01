@@ -185,6 +185,14 @@
     {
       "name": "unbounded path coordinate",
       "svg": "<svg><path d=\"M0 0L100000000 1\"/></svg>"
+    },
+    {
+      "name": "polyline with an unpaired coordinate",
+      "svg": "<svg><polyline points=\"1 23 4\"/></svg>"
+    },
+    {
+      "name": "polyline with a single point",
+      "svg": "<svg><polyline points=\"1,2\"/></svg>"
     }
   ]
 }
