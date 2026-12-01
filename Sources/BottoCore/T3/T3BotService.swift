@@ -1854,7 +1854,10 @@ private extension T3BotService {
         }
 
         try check(session)
-        let writes = try plan()
+        let channels = Dictionary(uniqueKeysWithValues: currentT3Channels.map { ($0.id, $0) })
+        let writes = try plan().filter { write in
+            channels[write.threadID].map(write.matches) != true
+        }
         var acknowledgedSequence: Int?
         do {
             for write in writes {
@@ -1871,7 +1874,12 @@ private extension T3BotService {
                 let (updates, signal) = AsyncThrowingStream<Void, Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
                 session.pinOrderConfirmation = (expected, acknowledgedSequence, signal)
                 defer { session.pinOrderConfirmation = nil }
-                try await Self.waitForProjection(updates, timeout: pinOrderConfirmationTimeout)
+                do {
+                    try await Self.waitForProjection(updates, timeout: pinOrderConfirmationTimeout)
+                } catch T3RPCError.timeout {
+                    // T3 can acknowledge an unchanged write without emitting a shell update.
+                    guard matchesPinOrder(expected) else { throw T3RPCError.timeout }
+                }
                 try check(session)
             }
         } catch {
@@ -1921,6 +1929,10 @@ private extension T3BotService {
 
     func confirmsPinOrder(_ writes: [String: PinOrderWrite], at sequence: Int, in session: Session) -> Bool {
         guard let shellSequence = session.shellSequence, shellSequence >= sequence else { return false }
+        return matchesPinOrder(writes)
+    }
+
+    func matchesPinOrder(_ writes: [String: PinOrderWrite]) -> Bool {
         return currentT3Channels.count { writes[$0.id]?.matches($0) == true } == writes.count
     }
 
