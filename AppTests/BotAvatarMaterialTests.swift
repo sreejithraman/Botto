@@ -84,10 +84,19 @@ struct BotAvatarMaterialTests {
         #expect(slots.claim(ids[2]))
     }
 
-    @Test(canvasReadback) func materialStillsRenderOnceAndComeFromTheCache() async throws {
+    @Test(canvasReadback, .timeLimit(.minutes(2))) func materialStillsRenderOnceAndComeFromTheCache() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let renderer = BotAvatarMaterialRenderer(directory: directory)
+        // Cold WebKit startup is fixture setup. Cache assertions use the real draw
+        // from the prepared page without the app's fallback deadlines.
+        let page = MaterialStillPage()
+        defer { page.close() }
+        let web = try await page.load()
+        var draws = 0
+        let renderer = BotAvatarMaterialRenderer(directory: directory, drawStill: { request in
+            draws += 1
+            return await BotAvatarMaterialRenderer.draw(request, in: web)
+        })
         defer { renderer.close() }
         var bodies: [[UInt8]] = []
         for texture in [BotAvatarTexture.fluffy, .glass] {
@@ -107,6 +116,8 @@ struct BotAvatarMaterialTests {
             #expect(Set(stride(from: 0, to: body.count, by: 4).map { Array(body[$0..<$0 + 4]) }).count > 40,
                     "\(texture): the body is shaded, not a flat fill")
             bodies.append(body)
+            #expect(await renderer.still(request) === image, "A repeated request reuses the in-memory image")
+            #expect(draws == bodies.count, "Each material is drawn exactly once")
             #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent("\(request.key).png").path))
             let fresh = BotAvatarMaterialRenderer(directory: directory)
             #expect(fresh.cached(request) != nil, "A still drawn once is read from disk")
@@ -169,4 +180,49 @@ struct BotAvatarMaterialTests {
     private func alpha(of image: CGImage, x: Int, y: Int) throws -> UInt8 {
         try bytes(of: image)[(y * image.width + x) * 4 + 3]
     }
+}
+
+/// Owns one attached, bundled material page and waits for navigation to finish.
+@MainActor private final class MaterialStillPage: NSObject, WKNavigationDelegate {
+    private let loaded = AsyncThrowingStream<Void, Error>.makeStream()
+    private var view: WKWebView?
+
+    func load() async throws -> WKWebView {
+        let window = try #require(UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first(where: \.isKeyWindow))
+        let web = try #require(BotAvatarMaterialRenderer.makeWebView(live: false, delegate: self))
+        view = web
+        web.alpha = 0
+        window.insertSubview(web, at: 0)
+        web.loadHTMLString(BotAvatarMaterialRenderer.page, baseURL: nil)
+        for try await _ in loaded.stream { return web }
+        throw CancellationError()
+    }
+
+    func close() {
+        loaded.continuation.finish()
+        view?.navigationDelegate = nil
+        view?.stopLoading()
+        view?.removeFromSuperview()
+        view = nil
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        loaded.continuation.yield(())
+        loaded.continuation.finish()
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        loaded.continuation.finish(throwing: error)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        loaded.continuation.finish(throwing: error)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        loaded.continuation.finish(throwing: LoadError.contentProcessTerminated)
+    }
+
+    private enum LoadError: Error { case contentProcessTerminated }
 }

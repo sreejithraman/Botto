@@ -120,6 +120,7 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
 
     private let memory = NSCache<NSString, UIImage>()
     private let directory: URL?
+    private let drawStill: (@MainActor (BotAvatarMaterialStill) async -> UIImage?)?
     private var pending: [String: Task<UIImage?, Never>] = [:]
     /// Each waiting face, by still: a queued still nobody waits for any more is skipped.
     private var waiting: [String: Set<UUID>] = [:]
@@ -131,8 +132,10 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
     private var navigated = false
 
     init(directory: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("AvatarStills", isDirectory: true)) {
+            .appendingPathComponent("AvatarStills", isDirectory: true),
+         drawStill: (@MainActor (BotAvatarMaterialStill) async -> UIImage?)? = nil) {
         self.directory = directory
+        self.drawStill = drawStill
         memory.countLimit = 256
         super.init()
     }
@@ -200,17 +203,13 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
     }
 
     private func render(_ request: BotAvatarMaterialStill) async -> UIImage? {
+        if let drawStill { return await drawStill(request) }
         guard let web = await renderer() else { return nil }
         // WebKit doesn't stop a script for a cancelled task, so whichever finishes first answers.
-        let base64: String? = await withCheckedContinuation { continuation in
+        return await withCheckedContinuation { continuation in
             let answer = FirstAnswer(continuation)
             Task { @MainActor in
-                let value = try? await web.callAsyncJavaScript("""
-                    const value = JSON.parse(JSON.stringify(input));
-                    value.definition = JSON.parse(value.definition);
-                    return await BottoAvatarMaterial.render(value);
-                    """, arguments: ["input": request.input], in: nil, contentWorld: Self.world)
-                answer.give(value as? String)
+                answer.give(await Self.draw(request, in: web))
             }
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: Self.timeout)
@@ -220,16 +219,25 @@ struct BotAvatarMaterialStill: Equatable, Sendable {
                 }
             }
         }
-        guard let base64, let data = Data(base64Encoded: base64) else { return nil }
+    }
+
+    /// Draws a still after the bundled material page has loaded.
+    static func draw(_ request: BotAvatarMaterialStill, in web: WKWebView) async -> UIImage? {
+        let value = try? await web.callAsyncJavaScript("""
+            const value = JSON.parse(JSON.stringify(input));
+            value.definition = JSON.parse(value.definition);
+            return await BottoAvatarMaterial.render(value);
+            """, arguments: ["input": request.input], in: nil, contentWorld: Self.world)
+        guard let base64 = value as? String, let data = Data(base64Encoded: base64) else { return nil }
         return UIImage(data: data, scale: request.scale)
     }
 
     /// Resumes once, with the first value given.
     @MainActor private final class FirstAnswer {
-        private var continuation: CheckedContinuation<String?, Never>?
-        init(_ continuation: CheckedContinuation<String?, Never>) { self.continuation = continuation }
+        private var continuation: CheckedContinuation<UIImage?, Never>?
+        init(_ continuation: CheckedContinuation<UIImage?, Never>) { self.continuation = continuation }
         /// True when this value was the answer.
-        @discardableResult func give(_ value: String?) -> Bool {
+        @discardableResult func give(_ value: UIImage?) -> Bool {
             guard let continuation else { return false }
             self.continuation = nil
             continuation.resume(returning: value)
