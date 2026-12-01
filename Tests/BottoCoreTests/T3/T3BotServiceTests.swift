@@ -360,6 +360,50 @@ import Testing
         #expect(draft == loaded + "\nMy new note.")
     }
 
+    @Test func savesAChosenSpaceIconAndPublishesItToAConnectedClient() async throws {
+        let host = T3ServiceHost(existing: true)
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        let configuration = try existingConfiguration()
+        _ = try await service.connect(configuration: configuration)
+        let id = try await service.createChat(title: "Garden").summary.identity.stored.text
+        let icon = SpaceIcon(svg: #"<svg><path d="M4 4H20V20H4Z"/></svg>"#, color: "#386947", origin: .chosen)
+        #expect(service.currentT3Channels.first { $0.id == id }?.icon == nil)
+        await #expect(throws: T3ServiceError.protectedMainSpace) {
+            try await service.setChannelIcon(threadID: "existing-general", icon: icon)
+        }
+        await #expect(throws: T3ServiceError.invalidSpaceIcon) {
+            try await service.setChannelIcon(threadID: id, icon: .init(svg: "<svg><script/></svg>", color: icon.color, origin: .chosen))
+        }
+        var reported: SpaceIcon?
+        service.onEvent = { event in
+            if case .spaceIconChanged(_, let threadID, let value) = event, threadID == id { reported = value }
+        }
+        try await service.setChannelIcon(threadID: id, icon: icon)
+        let expected = try #require(icon.sanitized())
+        #expect(reported == expected)
+        #expect(service.currentT3Channels.first { $0.id == id }?.icon == expected)
+
+        let path = try #require(await host.writtenFiles.first { $0.hasPrefix(".botto-space-icons/") })
+        let record = try #require(await host.state.files[path])
+        await host.write(path, record + "trailing bytes")
+        let freshHost = T3ServiceHost(existing: true)
+        await freshHost.restore(host.state)
+        let freshService = T3BotService(transport: { try await freshHost.http($0) }, webSocket: { _ in freshHost })
+        defer { freshService.disconnect() }
+        let (events, continuation) = AsyncStream<BotServiceEvent>.makeStream()
+        defer { continuation.finish() }
+        freshService.onEvent = { continuation.yield($0) }
+        _ = try await freshService.connect(configuration: configuration)
+        for await event in events {
+            if case .spaceIconChanged(_, let threadID, let restored) = event, threadID == id {
+                #expect(restored == expected)
+                break
+            }
+        }
+        #expect(freshService.currentT3Channels.first { $0.id == id }?.icon == expected)
+    }
+
     @Test func modelChangeMergesWithProfileEditsAndClearsSavedEffectiveChoice() async throws {
         let host = T3ServiceHost(existing: true)
         var saved = try existingConfiguration()
@@ -2058,6 +2102,7 @@ private actor T3ServiceHost: T3WebSocketTransport {
             case "outputs": entries = [("outputs/report.txt", "file"), ("outputs/nested", "directory"),
                                          ("outputs/Meeting 10:30.md", "file"), ("outputs/unknown.bin", "file")]
             case "outputs/nested": entries = [("outputs/nested/guide.PDF", "file")]
+            case ".botto-space-icons": entries = files.keys.filter { $0.hasPrefix(directory + "/") }.map { ($0, "file") }
             default: throw T3ServiceError.invalidPath
             }
             reply = .object(["entries": .array(entries.map { .object(["path": .string($0.0), "kind": .string($0.1)]) }),

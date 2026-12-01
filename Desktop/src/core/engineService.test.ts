@@ -30,6 +30,8 @@ class ScriptedEngine {
   providers: JsonObject[] = [];
   configuredModel = "opus";
   holdConfigReply: Promise<void> | undefined;
+  readonly iconFiles = new Map<string, string>();
+  heldIconRead: { started(): void; release: Promise<void> } | undefined;
   manifest: string | undefined = `{"displayName":"Pip","mainThreadID":"main"}`;
   /** Thread projections by thread ID; an empty one otherwise. */
   readonly projections = new Map<string, JsonObject>();
@@ -146,11 +148,29 @@ class ScriptedEngine {
         return success(
           Object.fromEntries((payload["threadIds"] as string[]).filter((thread) => !this.missingThreads.has(thread)).map((thread) => [thread, { projectId }])),
         );
-      case "projects.readFile":
+      case "projects.listEntries":
+        return success({ entries: [...this.iconFiles.keys()].map((path) => ({ path, kind: "file" })) });
+      case "projects.readFile": {
+        const path = String(payload["relativePath"]);
+        if (path.startsWith(".botto-space-icons/")) {
+          const contents = this.iconFiles.get(path);
+          const reply = { exists: contents !== undefined, contents };
+          if (this.heldIconRead) {
+            const { started, release } = this.heldIconRead;
+            started();
+            void release.then(() => success(reply));
+            return;
+          }
+          return success(reply);
+        }
         return success(this.manifest === undefined ? { exists: false } : { exists: true, contents: this.manifest });
-      case "projects.writeFile":
-        this.manifest = String(payload["contents"]);
+      }
+      case "projects.writeFile": {
+        const path = String(payload["relativePath"]);
+        if (path.startsWith(".botto-space-icons/")) this.iconFiles.set(path, String(payload["contents"]));
+        else this.manifest = String(payload["contents"]);
         return success({ relativePath: payload["relativePath"] });
+      }
       case "orchestration.subscribeThread":
         if (this.failingThreads.has(String(payload["threadId"]))) {
           return socket.push({ _tag: "Exit", requestId: id, exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: { _tag: "ThreadNotFound", message: "gone" } }] } });
@@ -286,6 +306,32 @@ async function connected(engine = new ScriptedEngine(), reconnectDelaysMs: numbe
 }
 
 describe("the engine service", () => {
+  test("an older icon refresh cannot undo a choice made while the read was pending", async () => {
+    const engine = new ScriptedEngine();
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const old = { svg: '<svg><path d="M4 4H20V20H4Z"/></svg>', color: "#386947", origin: "chosen" } as const;
+    engine.iconFiles.set(`.botto-space-icons/${stableID("garden")}.json`, JSON.stringify(old));
+    engine.heldIconRead = { started: started.resolve, release: release.promise };
+    const { service, events } = await connected(engine);
+    try {
+      await started.promise;
+      const chosen = { ...old, color: "#85558F" };
+      await service.setSpaceIcon("garden", chosen);
+      release.resolve();
+      await new Promise<void>((done) => setImmediate(done));
+      expect((await service.snapshot()).spaces.find((space) => space.id === "garden")?.icon).toMatchObject({
+        color: chosen.color, origin: "chosen", svg: expect.stringContaining('viewBox="0 0 24 24"'),
+      });
+      expect(events.filter((event) => event.type === "spaceIconChanged")).toEqual([
+        { type: "spaceIconChanged", spaceId: "garden", icon: expect.objectContaining({ color: chosen.color }) },
+      ]);
+    } finally {
+      release.resolve();
+      await service.disconnect();
+    }
+  });
+
   test("reads the host update channel and refuses malformed writes", async () => {
     let channel: UpdateChannel = "beta";
     const service = new EngineBottoService({

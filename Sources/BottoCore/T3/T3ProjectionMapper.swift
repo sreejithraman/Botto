@@ -16,7 +16,7 @@ enum T3ProjectionMapper {
     }
 
     static func directory(_ shells: [JSONValue], profile: ExactID, observedAt: Date, mainThreadID: String? = nil,
-                          previews: [String: ConversationPreview] = [:])
+                          previews: [String: ConversationPreview] = [:], icons: [String: SpaceIcon] = [:])
         throws -> (directory: ConversationDirectory, channels: [T3ChannelSummary]) {
         let channels = shells.compactMap { shell -> T3ChannelSummary? in
             guard let id = shell["id"].nonempty else { return nil }
@@ -34,7 +34,7 @@ enum T3ProjectionMapper {
                                     isUnread: latestMessageAt.map { $0 > visitedAt } ?? false,
                                     status: status(shell), preview: previewText, updatedAt: updatedAt,
                                     providerInstanceID: model["instanceId"].nonempty ?? model["provider"].nonempty,
-                                    model: model["model"].nonempty, hasMessages: latestMessageAt != nil)
+                                    model: model["model"].nonempty, hasMessages: latestMessageAt != nil, icon: icons[id])
         }.sorted(by: listOrder)
         let entries = try channels.map { channel -> SessionSummary in
             SessionSummary(identity: try identity(profile: profile, threadID: channel.id), title: channel.displayTitle,

@@ -184,6 +184,38 @@ describe.runIf(live)("Botto's engine service against a disposable pinned T3", { 
     log(`sent with an upload into an untitled Space, which T3 titled; downloaded ${downloaded.data.byteLength} bytes back; set its model`);
   });
 
+  test("a chosen Space icon persists and reaches another connected client", async () => {
+    const { id } = await service.createSpace({ title: "Garden" });
+    const icon = { svg: '<svg><path d="M4 4H20V20H4Z"/></svg>', color: "#386947", origin: "chosen" } as const;
+    const peer = new EngineBottoService({
+      access: supervisedAccess(engine.supervisor), engine: supervisedEngine(engine.supervisor),
+      credentials: new MemoryCredentials(), workspaceRoot: engine.workspaceRoot,
+    });
+    const peerEvents: BottoEvent[] = [];
+    peer.subscribe((event) => peerEvents.push(event));
+    await peer.connect();
+    try {
+      expect((await peer.snapshot()).spaces.find((space) => space.id === id)?.icon).toBeUndefined();
+      await expect(service.setSpaceIcon(id, { ...icon, svg: "<svg><script/></svg>" })).rejects.toMatchObject({ code: "invalid" });
+      const main = (await service.snapshot()).spaces.find((space) => space.isMain);
+      expect(main).toBeDefined();
+      await expect(service.setSpaceIcon(main!.id, icon)).rejects.toMatchObject({ code: "invalid" });
+      await service.setSpaceIcon(id, icon);
+      await eventually(() => expect(peerEvents).toContainEqual(expect.objectContaining({
+        type: "spaceIconChanged", spaceId: id, icon: expect.objectContaining({ color: icon.color, origin: "chosen" }),
+      })), 12_000);
+      await peer.disconnect();
+      await peer.connect();
+      await eventually(async () => {
+        const saved = (await peer.snapshot()).spaces.find((space) => space.id === id)?.icon;
+        expect(saved).toMatchObject({ color: icon.color, origin: "chosen" });
+        expect(saved?.svg).toContain('viewBox="0 0 24 24"');
+      }, 12_000);
+    } finally {
+      await peer.disconnect();
+    }
+  });
+
   test("refuses conversation actions once another Space is selected (ADR 0003)", async () => {
     const snapshot = await service.snapshot();
     const previous = snapshot.selectedSpaceId ?? "";

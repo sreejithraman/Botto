@@ -237,6 +237,7 @@ public enum BotServiceEvent: Sendable {
     case activity(profile: ExactID, observations: [SessionIdentity: ObservedActivity])
     case activityBatch([ProfileActivityUpdate])
     case conversationDirectoryChanged(profile: ExactID)
+    case spaceIconChanged(profile: ExactID, threadID: String, icon: SpaceIcon?)
     case configuration(ConnectionConfiguration), connected(ServerInfo)
 }
 /// One host connection and one selected live attachment. Mutations require service-owned access.
@@ -276,6 +277,7 @@ public enum MessageDelivery: Equatable, Sendable {
     /// Creates a space. A title is kept as given; without one, T3 names the space from its first message.
     func createChat(title: String?) async throws -> CreatedSession
     func renameChannel(threadID: String, title: String) async throws
+    func setChannelIcon(threadID: String, icon: SpaceIcon) async throws
     func setChannelPinned(threadID: String, pinned: Bool) async throws
     func archiveChannel(threadID: String, archived: Bool) async throws
     func markChannelVisited(threadID: String) async throws
@@ -293,6 +295,8 @@ public enum MessageDelivery: Equatable, Sendable {
 }
 
 public extension BotService {
+    func setChannelIcon(threadID: String, icon: SpaceIcon) async throws { throw T3ServiceError.unsupported }
+
     func send(text: String, attachments: [ChatAttachment], access: ConversationAccess,
               operationID: UUID) async throws -> MutationReceipt {
         try await send(text: text, attachments: attachments, delivery: .queue, access: access, operationID: operationID)

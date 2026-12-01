@@ -25,6 +25,7 @@ import type {
   RoutineSchedule,
   ServiceSnapshot,
   Space,
+  SpaceIcon,
   WorkflowRoutine,
   WorkflowRoutineActivity,
   WorkflowRoutineProposal,
@@ -44,6 +45,7 @@ import {
 } from "../contract/service.ts";
 import { validateAvatar } from "open-bot-avatar";
 import { hasSameWireRevision } from "../core/requests.ts";
+import { readSpaceIcon } from "../core/spaceIcon.ts";
 import { type AvatarMirror, mergeLook, migrateLook, mirrorV1, prepareLook, readLook, rollLook } from "../core/look.ts";
 import { pairingLinkCode, pairingOrigin, phonePairingLink, phonePairingRoutes } from "../main/engine/pairing.ts";
 import { type FakeSeed, type FakeSeedName, fakeSeeds } from "./seed.ts";
@@ -729,6 +731,18 @@ export class FakeBottoService implements BottoService, FakeControls {
     const trimmed = title.trim();
     if (!trimmed) throw invalid("A Space needs a name.");
     this.updateSpace(spaceId, { title: trimmed });
+  }
+
+  async setSpaceIcon(spaceId: string, icon: SpaceIcon): Promise<void> {
+    this.begin("setSpaceIcon");
+    this.listed(spaceId);
+    const clean = readSpaceIcon(icon);
+    if (!clean || clean.origin !== "chosen") throw invalid("Choose a valid Space icon.");
+    const space = this.space(spaceId);
+    if (space.isMain) throw invalid("The Main Space uses the bot's face.");
+    if (JSON.stringify(space.icon) === JSON.stringify(clean)) return;
+    this.updateSpace(spaceId, { icon: clean });
+    for (const listener of this.listeners) listener({ type: "spaceIconChanged", spaceId, icon: clean });
   }
 
   async setSpacePinned(spaceId: string, pinned: boolean): Promise<void> {

@@ -89,11 +89,19 @@ export interface Bot {
   readonly mainSpaceId?: string;
 }
 
+export interface SpaceIcon {
+  readonly svg: string;
+  readonly color: string;
+  readonly origin: "auto" | "chosen";
+  readonly prompt?: string;
+}
+
 /** `T3ChannelSummary`: one Space in the directory. The ID is the T3 thread ID (ADR 0015). */
 export interface Space {
   readonly id: string;
   /** The wire title. T3 uses "New thread" until the first message names it. */
   readonly title: string;
+  readonly icon?: SpaceIcon;
   readonly isMain: boolean;
   readonly isPinned: boolean;
   readonly isArchived: boolean;

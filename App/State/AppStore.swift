@@ -626,6 +626,12 @@ import BottoCore
         try await withT3Service { try await $0.setChannelPinned(threadID: threadID, pinned: pinned) }
     }
 
+    /// Saves a Space's icon on the host. Main keeps the bot's face, so it has none.
+    func setT3ChannelIcon(threadID: String, icon: SpaceIcon) async throws {
+        guard t3Channels.first(where: { $0.id == threadID })?.isMain != true else { throw T3ServiceError.protectedMainSpace }
+        try await withT3Service { try await $0.setChannelIcon(threadID: threadID, icon: icon) }
+    }
+
     func archiveT3Channel(threadID: String, archived: Bool) async throws {
         try await withT3Service { try await $0.archiveChannel(threadID: threadID, archived: archived) }
     }
@@ -1616,6 +1622,8 @@ import BottoCore
         case .botsChanged:
             publishT3Channels()
             refreshFromBotInvalidation()
+        case .spaceIconChanged:
+            publishT3Channels()
         case .configuration(let updated):
             if connection.candidate != nil {
                 connection.updateCandidate(updated)
