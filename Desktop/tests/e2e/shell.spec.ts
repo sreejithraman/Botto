@@ -502,16 +502,18 @@ test("pins a Space dragged into the Pinned group where it lands, in one pin (W26
 
 test("pins a Space dragged from Home into the rail, before a pin or at the end", async ({ app, page }) => {
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  // Exercise the path where the second card's drag handle is near the bottom of the viewport.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(720, 480));
+  await page.waitForFunction(() => window.innerWidth === 720 && window.innerHeight === 480);
   await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
   const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
   const card = (id: string) => page.locator(`.spaces__card[data-space-id="${id}"] .b-tile__open`);
   await card("thread-taxes").dragTo(row(page, "Lisbon trip"));
   await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u]);
   expect((await pinnedIds(app)).filter((id) => id !== "thread-main")).toEqual(["thread-taxes", "thread-lisbon"]);
-  // Past the last pin, the rail offers its end.
-  const from = (await card("thread-garden").boundingBox())!;
+  // Hover scrolls the drag handle into view and puts the pointer on it.
+  await card("thread-garden").hover();
   const last = (await row(page, "Lisbon trip").boundingBox())!;
-  await page.mouse.move(from.x + 40, from.y + 30);
   await page.mouse.down();
   await page.mouse.move(last.x + last.width / 2, last.y + last.height / 2, { steps: 8 });
   const end = page.locator(".b-sidebar__drop-end");
