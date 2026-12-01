@@ -110,7 +110,10 @@ test.describe("Pair a Phone… during first run", () => {
     await page.keyboard.press("Enter");
     await page.getByRole("button", { name: "Not now" }).click();
     await expect(home(page)).toBeVisible();
-    await expect(page).not.toHaveTitle("Pair a phone – Botto");
+    // A waiting pairing would open in the effect after Home first shows, so let effects run first.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 300)))));
+    await expect(home(page)).toBeVisible();
+    expect(await page.title()).not.toBe("Pair a phone – Botto");
   });
 });
 
