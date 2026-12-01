@@ -204,10 +204,17 @@ export function Sidebar(props: SidebarProps): ReactNode {
     for (const change of pending.current) {
       // Each Space it wrote may change once, to what it wrote. One that changed otherwise, or again, was changed
       // by a later move here or another device: this change is past, so it's never said, even if its key comes back.
-      const since = (write: PinWrite) => (pinChanges.current.get(write.id) ?? 0) - (change.asked.get(write.id) ?? 0);
-      const shown = (write: PinWrite) => pinOf(pinKeys.current, write.id) === (write.orderKey ?? "") && since(write) <= 1;
+      const since = (id: string) => (pinChanges.current.get(id) ?? 0) - (change.asked.get(id) ?? 0);
+      const shown = (write: PinWrite) => pinOf(pinKeys.current, write.id) === (write.orderKey ?? "") && since(write.id) <= 1;
+      // A move that kept the moved Space's own key, rewriting only others', is said only while that Space stays
+      // pinned as it was.
+      const kept = !change.writes.some((write) => write.id === change.id);
+      if (kept && (since(change.id) > 0 || !pinKeys.current.has(change.id))) {
+        pending.current.delete(change);
+        continue;
+      }
       if (!change.writes.every(shown)) {
-        if (change.writes.some((write) => !shown(write) && since(write) > 0)) pending.current.delete(change);
+        if (change.writes.some((write) => !shown(write) && since(write.id) > 0)) pending.current.delete(change);
         continue;
       }
       pending.current.delete(change);
@@ -225,13 +232,26 @@ export function Sidebar(props: SidebarProps): ReactNode {
     // The tip sits by its pin's row: once that pin's place changes, it closes.
     setTip((shown) => (shown && shownPins.current.indexOf(shown.id) !== shown.at ? undefined : shown));
   }, [pinnedKey, sayChanges]);
+  // Asks still waiting on the service, oldest first, each with how often each Space's pin had changed, and
+  // each Space's pin, when it was asked.
+  const asking = useRef<{ readonly asked: Map<string, number>; readonly keys: ReadonlyMap<string, string | undefined> }[]>([]);
   // Said once the service has written it; a failure says so in a toast.
   const track = (space: Space, pin: boolean, written: Promise<readonly PinWrite[] | undefined>) => {
     saying.current = false;
     setMoved("");
-    // How often each Space's pin had changed when this was asked.
-    const asked = new Map(pinChanges.current);
+    const ask = { asked: new Map(pinChanges.current), keys: pinKeys.current };
+    asking.current.push(ask);
     void written.then((writes) => {
+      const { asked } = ask;
+      // The service takes asks in turn, so one asked after this one counts this one's changes from before they
+      // showed: each write this one made that wasn't showing then is one change of this window's, not another's.
+      const at = asking.current.indexOf(ask);
+      asking.current.splice(at, 1);
+      for (const later of asking.current.slice(at)) {
+        for (const write of writes ?? []) {
+          if (pinOf(later.keys, write.id) !== (write.orderKey ?? "")) later.asked.set(write.id, (later.asked.get(write.id) ?? 0) + 1);
+        }
+      }
       if (!writes?.length) return;
       const change = { id: space.id, title: rowTitle(space, botName), pin, writes, asked };
       pending.current.add(change);
@@ -306,13 +326,22 @@ export function Sidebar(props: SidebarProps): ReactNode {
     setDropAt(undefined);
   }, [draggedGone]);
   const carries = (event: DragEvent) => event.dataTransfer.types.includes(spaceDragType);
+  // The Space carried, and whether it was pinned when picked up: a drop is for that, and does nothing if another
+  // device pinned or unpinned it meanwhile, so a reorder never pins again a Space unpinned elsewhere.
+  const carried = useRef<{ readonly id: string; readonly pinned: boolean }>(undefined);
+  const order = useRef(spaces.order);
+  order.current = spaces.order;
   // A Space picked up anywhere in the window, such as a Home card, is carried from then on, so the pins offer
   // their end before the pointer reaches them. A drag that ends anywhere, dropped or not, ends here too.
   useEffect(() => {
     const start = (event: globalThis.DragEvent) => {
-      if (event.dataTransfer?.types.includes(spaceDragType)) setIncoming(true);
+      const id = event.dataTransfer?.getData(spaceDragType);
+      if (!id) return;
+      carried.current = { id, pinned: order.current.find((space) => space.id === id)?.isPinned ?? false };
+      setIncoming(true);
     };
     const end = () => {
+      carried.current = undefined;
       setIncoming(false);
       setDropAt(undefined);
     };
@@ -352,11 +381,13 @@ export function Sidebar(props: SidebarProps): ReactNode {
     event.preventDefault();
     const before = place === "end" ? undefined : place;
     const id = event.dataTransfer.getData(spaceDragType) || dragging;
+    const source = carried.current;
     setDragging(undefined);
     setIncoming(false);
     setDropAt(undefined);
     const space = spaces.order.find((candidate) => candidate.id === id);
     if (!space || space.isMain || space.isArchived || before === space.id) return;
+    if (source?.id !== space.id || source.pinned !== space.isPinned) return;
     if (!space.isPinned) {
       pinAt(space, before);
       return;

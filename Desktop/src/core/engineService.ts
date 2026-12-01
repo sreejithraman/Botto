@@ -243,10 +243,11 @@ class Session {
   /** Moves past each pin or move that may have gone through unseen: the ones queued behind it are refused. */
   pinEra = 0;
   /**
-   * Pin keys sent that T3 may have taken unseen, each with its Space's pin as it was before: no later pin or
-   * move takes one until that Space's pin shows a change, so two Spaces never end up with one key.
+   * Pin keys sent that T3 may have taken but the Spaces haven't shown: no later pin or move takes one until its
+   * own Space shows it, so two Spaces never end up with one key. One never shown is kept clear of until the
+   * connection ends; the next connection plans from what T3 says then.
    */
-  readonly unshownPins = new Set<{ readonly id: string; readonly key: string; readonly was: string }>();
+  readonly unshownPins = new Set<{ readonly id: string; readonly key: string }>();
   /** Heard after each change to the Spaces, by a pin or move waiting to see its keys. */
   readonly spacesHeard = new Set<() => void>();
   /** Settles the pin or move waiting to see its keys when the connection ends. */
@@ -684,13 +685,12 @@ export class EngineBottoService implements BottoService {
       }
       const spaces = this.spaces(session);
       const steps = plan(spaces, pinsAside(session, this.unshownPinKeys(session, spaces)));
-      const was = new Map(spaces.map((space) => [space.id, pinState(space)]));
       let sent = false;
       try {
         for (const { write, kind } of steps) {
           const { orderKey } = write;
           // Taken before it's sent: once sent, T3 may take it even if no good reply comes.
-          const held = orderKey === undefined ? undefined : { id: write.id, key: orderKey, was: was.get(write.id) ?? pinState(undefined) };
+          const held = orderKey === undefined ? undefined : { id: write.id, key: orderKey };
           if (held) session.unshownPins.add(held);
           try {
             await this.spaceCommand(
@@ -723,12 +723,15 @@ export class EngineBottoService implements BottoService {
     return turn;
   }
 
-  /** Keys sent that may be taken: each until its Space's pin, as the Spaces show it, changes from what it was. */
+  /**
+   * Keys sent that may be taken: each until its own Space shows it. A later key for the same Space, or any other
+   * change to it, says nothing of whether this write still lands, since T3 may apply it after.
+   */
   private unshownPinKeys(session: Session, spaces: readonly Space[]): string[] {
     const byId = new Map(spaces.map((space) => [space.id, space]));
     for (const held of session.unshownPins) {
       const space = byId.get(held.id);
-      if (space && pinState(space) !== held.was) session.unshownPins.delete(held);
+      if (space?.isPinned && space.pinOrder === held.key) session.unshownPins.delete(held);
     }
     return [...session.unshownPins].map(({ key }) => key);
   }
@@ -2283,11 +2286,6 @@ function noteForeignPin(session: Session, row: JsonObject): void {
 interface PinStep {
   readonly write: PinWrite;
   readonly kind: "pin" | "reorder" | "unpin";
-}
-
-/** A Space's pin as the Spaces show it, to tell when it changes. */
-function pinState(space: Space | undefined): string {
-  return space?.isPinned ? `pinned:${space.pinOrder ?? ""}` : "unpinned";
 }
 
 function pinsAside(session: Session, unshown: readonly string[]): PinsAside {

@@ -949,6 +949,32 @@ describe("the engine service", () => {
     await service.disconnect();
   });
 
+  test("keeps a newer key for a Space clear even after an older one for it shows", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [
+      engine.shell("main", "Pip"),
+      engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: "b" }),
+      engine.shell("garden", "Garden plan", { pinnedAt, pinOrderKey: "g" }),
+      engine.shell("taxes", "Taxes", { pinnedAt, pinOrderKey: "m" }),
+      engine.shell("notes", "Notes"),
+    ];
+    const { service } = await connected(engine, undefined, undefined, { pinConfirmTimeoutMs: 40 });
+    engine.echoPins = false;
+    // Two moves of Lisbon trip that T3 takes, neither shown in time.
+    await expect(service.movePinnedSpace("lisbon", { before: "taxes" })).rejects.toMatchObject({ code: "uncertain" });
+    await expect(service.movePinnedSpace("lisbon", { before: "taxes" })).rejects.toMatchObject({ code: "uncertain" });
+    const [older, newer] = engine.commands.filter((command) => command["type"] === "thread.pin.reorder").map((command) => String(command["orderKey"]));
+    expect(older).not.toBe(newer);
+    // The older one shows late; the newer may still land.
+    engine.pushShell({ kind: "thread.updated", thread: engine.shell("lisbon", "Lisbon trip", { pinnedAt, pinOrderKey: older! }) });
+    await waitFor(async () => expect((await service.snapshot()).spaces.find((space) => space.id === "lisbon")?.pinOrder).toBe(older));
+    engine.echoPins = true;
+    const [pin] = (await service.setSpacePinned("notes", true, { before: "taxes" })).slice(-1);
+    expect([older, newer]).not.toContain(pin!.orderKey);
+    await service.disconnect();
+  });
+
   test("pins again a Space just unpinned, once the unpin shows", async () => {
     const engine = new ScriptedEngine();
     const pinnedAt = "2026-11-24T12:00:00Z";
