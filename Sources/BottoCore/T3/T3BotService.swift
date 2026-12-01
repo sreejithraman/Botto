@@ -734,7 +734,8 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
     }
 
     public func renameChannel(threadID: String, title: String) async throws {
-        try await channelCommand("thread.metadata.update", threadID: threadID, fields: ["title": .string(Self.name(title))])
+        try await channelCommand("thread.metadata.update", threadID: threadID, in: requireSession(),
+                                 fields: ["title": .string(Self.name(title))])
     }
 
     public func setChannelIcon(threadID: String, icon: SpaceIcon) async throws {
@@ -760,13 +761,29 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
     }
 
     public func setChannelPinned(threadID: String, pinned: Bool) async throws {
-        try await channelCommand(pinned ? "thread.pin" : "thread.unpin", threadID: threadID)
+        let session = try requireSession()
+        guard pinned else {
+            try await channelCommand("thread.unpin", threadID: threadID, in: session)
+            return
+        }
+        // An unavailable Space must fail before assigning keys to existing pins.
+        try validate(T3ProjectionMapper.identity(profile: session.profile, threadID: threadID), in: session)
+        let plan = T3PinOrder.planNewPin(currentT3Channels, pinning: threadID)
+        try await writePinOrder(plan.keyFirst, in: session)
+        let fields = plan.orderKey.map { ["orderKey": JSONValue.string($0)] } ?? [:]
+        try await channelCommand("thread.pin", threadID: threadID, in: session, fields: fields)
+    }
+
+    public func movePinnedChannel(threadID: String, before: String?) async throws {
+        let session = try requireSession()
+        let assignments = try T3PinOrder.planMove(currentT3Channels, moving: threadID, before: before)
+        try await writePinOrder(assignments, in: session)
     }
 
     public func archiveChannel(threadID: String, archived: Bool) async throws {
         let session = try requireSession()
         guard !archived || threadID != session.manifest.mainThreadID else { throw T3ServiceError.protectedMainSpace }
-        try await channelCommand(archived ? "thread.archive" : "thread.unarchive", threadID: threadID)
+        try await channelCommand(archived ? "thread.archive" : "thread.unarchive", threadID: threadID, in: session)
         try? await refreshArchive(session)
     }
 
@@ -779,7 +796,8 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
     public func setChannelModel(threadID: String, providerInstanceID: String, model: String) async throws {
         let selection = Self.modelSelection(provider: providerInstanceID, model: model)
         guard selection != .null else { throw T3ServiceError.missingModel }
-        try await channelCommand("thread.model-selection.set", threadID: threadID, fields: ["modelSelection": selection])
+        try await channelCommand("thread.model-selection.set", threadID: threadID, in: requireSession(),
+                                 fields: ["modelSelection": selection])
     }
 
     public func openChat(_ target: SessionTarget) async throws -> OpenedConversation {
@@ -1750,8 +1768,14 @@ private extension T3BotService {
         return CreatedSession(operationID: operationID, summary: summary)
     }
 
-    func channelCommand(_ command: String, threadID: String, fields: [String: JSONValue] = [:]) async throws {
-        let session = try requireSession()
+    func writePinOrder(_ assignments: [T3PinOrder.Assignment], in session: Session) async throws {
+        for assignment in assignments {
+            try await channelCommand("thread.pin.reorder", threadID: assignment.id, in: session,
+                                     fields: ["orderKey": .string(assignment.orderKey)])
+        }
+    }
+
+    func channelCommand(_ command: String, threadID: String, in session: Session, fields: [String: JSONValue] = [:]) async throws {
         let identity = try T3ProjectionMapper.identity(profile: session.profile, threadID: threadID)
         try validate(identity, in: session)
         _ = try await dispatch(command, identity: identity, operationID: UUID(), in: session, fields: fields)

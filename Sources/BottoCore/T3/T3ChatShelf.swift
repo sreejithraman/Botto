@@ -19,11 +19,13 @@ public enum T3ChatShelf {
     }
 
     public static func spaces(_ channels: [T3ChannelSummary]) -> Spaces {
-        let ordered = channels.sorted(by: T3ProjectionMapper.listOrder)
-        let main = ordered.first { $0.isMain && !$0.isArchived }
-        let others = ordered.filter { !$0.isArchived && $0.id != main?.id }
-        return Spaces(main: main, pinned: others.filter(\.isPinned), spaces: others.filter { !$0.isPinned },
-                      archived: ordered.filter(\.isArchived))
+        let live = channels.filter { !$0.isArchived }
+        let main = live.filter(\.isMain).min(by: T3ProjectionMapper.listOrder)
+        let others = live.filter { $0.id != main?.id }
+        return Spaces(main: main,
+                      pinned: T3PinOrder.sortPinned(others.filter(\.isPinned)),
+                      spaces: others.filter { !$0.isPinned }.sorted(by: T3ProjectionMapper.listOrder),
+                      archived: channels.filter(\.isArchived).sorted(by: T3ProjectionMapper.listOrder))
     }
 
     /// Where launch lands: a space waiting on you, else one Botto is busy in, else the main space,

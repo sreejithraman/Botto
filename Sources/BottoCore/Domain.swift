@@ -279,6 +279,7 @@ public enum MessageDelivery: Equatable, Sendable {
     func renameChannel(threadID: String, title: String) async throws
     func setChannelIcon(threadID: String, icon: SpaceIcon) async throws
     func setChannelPinned(threadID: String, pinned: Bool) async throws
+    func movePinnedChannel(threadID: String, before: String?) async throws
     func archiveChannel(threadID: String, archived: Bool) async throws
     func markChannelVisited(threadID: String) async throws
     func setChannelModel(threadID: String, providerInstanceID: String, model: String) async throws
@@ -296,6 +297,7 @@ public enum MessageDelivery: Equatable, Sendable {
 
 public extension BotService {
     func setChannelIcon(threadID: String, icon: SpaceIcon) async throws { throw T3ServiceError.unsupported }
+    func movePinnedChannel(threadID: String, before: String?) async throws { throw T3ServiceError.unsupported }
 
     func send(text: String, attachments: [ChatAttachment], access: ConversationAccess,
               operationID: UUID) async throws -> MutationReceipt {

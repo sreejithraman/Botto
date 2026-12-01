@@ -109,11 +109,14 @@ public struct T3ChannelSummary: Identifiable, Codable, Equatable, Sendable {
     public let icon: SpaceIcon?
     public let isMain: Bool
     public let isPinned: Bool
+    public let pinOrder: String?
     public let isArchived: Bool
     public let isUnread: Bool
     public let status: BotStatus
     public let preview: String
     public let updatedAt: Date?
+    /// Creation time from the host, when available.
+    public let createdAt: Date?
     /// The space's own model, from the host's thread row when it reports one.
     public let providerInstanceID: String?
     public let model: String?
@@ -122,23 +125,30 @@ public struct T3ChannelSummary: Identifiable, Codable, Equatable, Sendable {
 
     public init(id: String, title: String, isMain: Bool = false, isPinned: Bool, isArchived: Bool, isUnread: Bool, status: BotStatus,
                 preview: String, updatedAt: Date?, providerInstanceID: String? = nil, model: String? = nil, hasMessages: Bool = false,
-                icon: SpaceIcon? = nil) {
+                icon: SpaceIcon? = nil, pinOrder: String? = nil, createdAt: Date? = nil) {
         self.id = id
         self.title = title
         self.icon = isMain ? nil : icon
         self.isMain = isMain
         self.isPinned = isPinned
+        self.pinOrder = pinOrder
         self.isArchived = isArchived
         self.isUnread = isUnread
         self.status = status
         self.preview = preview
         self.updatedAt = updatedAt
+        self.createdAt = createdAt
         self.providerInstanceID = providerInstanceID
         self.model = model
         self.hasMessages = hasMessages || !preview.isEmpty || status != .idle || isUnread
     }
 
-    /// Older caches carry no `isMain` or `hasMessages`.
+    private enum CodingKeys: String, CodingKey {
+        case id, title, icon, isMain, isPinned, pinOrder, isArchived, isUnread, status, preview, updatedAt
+        case createdAt, providerInstanceID, model, hasMessages
+    }
+
+    /// Older caches may omit `isMain`, `hasMessages`, `pinOrder`, and `createdAt`.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(id: try container.decode(String.self, forKey: .id),
@@ -153,7 +163,9 @@ public struct T3ChannelSummary: Identifiable, Codable, Equatable, Sendable {
                   providerInstanceID: try container.decodeIfPresent(String.self, forKey: .providerInstanceID),
                   model: try container.decodeIfPresent(String.self, forKey: .model),
                   hasMessages: try container.decodeIfPresent(Bool.self, forKey: .hasMessages) ?? false,
-                  icon: (try? container.decodeIfPresent(SpaceIcon.self, forKey: .icon))?.sanitized())
+                  icon: (try? container.decodeIfPresent(SpaceIcon.self, forKey: .icon))?.sanitized(),
+                  pinOrder: try container.decodeIfPresent(String.self, forKey: .pinOrder),
+                  createdAt: try container.decodeIfPresent(Date.self, forKey: .createdAt))
     }
 
     /// A plain title: no `#`, and a friendly name while T3 has not titled the space yet.
@@ -171,7 +183,8 @@ public struct T3ChannelSummary: Identifiable, Codable, Equatable, Sendable {
     public func replacingPreview(_ preview: String) -> T3ChannelSummary {
         T3ChannelSummary(id: id, title: title, isMain: isMain, isPinned: isPinned, isArchived: isArchived, isUnread: isUnread,
                          status: status, preview: preview, updatedAt: updatedAt,
-                         providerInstanceID: providerInstanceID, model: model, hasMessages: hasMessages, icon: icon)
+                         providerInstanceID: providerInstanceID, model: model, hasMessages: hasMessages, icon: icon,
+                         pinOrder: pinOrder, createdAt: createdAt)
     }
 }
 

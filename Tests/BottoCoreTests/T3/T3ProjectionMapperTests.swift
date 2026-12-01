@@ -56,6 +56,30 @@ import Testing
         #expect(withFallback.channels.first?.isUnread == true)
     }
 
+    @Test func projectionReadsShellKeysAndOrdersPinsWithinEachSection() throws {
+        let shells = try t3JSON("""
+        [
+          {"id":"old","pinnedAt":"2026-11-24T00:00:00Z","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-11-24T00:00:00Z"},
+          {"id":"b","pinnedAt":"2026-02-01T00:00:00Z","pinOrderKey":"m","updatedAt":"2026-11-24T00:00:00Z"},
+          {"id":"new","pinnedAt":"2026-11-24T00:00:00Z","createdAt":"2026-06-01T00:00:00Z","updatedAt":"2026-06-01T00:00:00Z"},
+          {"id":"a","pinnedAt":"2026-02-01T00:00:00Z","pinOrderKey":"g"},
+          {"id":"main","pinnedAt":"2026-02-01T00:00:00Z","pinOrderKey":"t"},
+          {"id":"archive-b","pinnedAt":"2026-02-01T00:00:00Z","archivedAt":"2026-03-01T00:00:00Z","pinOrderKey":"0c","updatedAt":"2026-11-24T00:00:00Z"},
+          {"id":"archive-a","pinnedAt":"2026-02-01T00:00:00Z","archivedAt":"2026-03-01T00:00:00Z","pinOrderKey":"0b"}
+        ]
+        """)
+        let mapped = try T3ProjectionMapper.directory(shells.list ?? [], profile: ExactID("project"),
+                                                       observedAt: .distantPast, mainThreadID: "main")
+        let expected = ["main", "a", "b", "new", "old", "archive-a", "archive-b"]
+        #expect(mapped.channels.map(\.id) == expected)
+        #expect(mapped.directory.summaries.map(\.identity.stored.text) == expected)
+        #expect(mapped.channels.map(\.pinOrder) == ["t", "g", "m", nil, nil, "0b", "0c"])
+
+        let pin = try #require(mapped.channels.first { $0.id == "a" }).replacingPreview("Pinned note")
+        let saved = try JSONEncoder().encode(pin)
+        #expect(try JSONDecoder().decode(T3ChannelSummary.self, from: saved).pinOrder == "g")
+    }
+
     /// T3 sends no message text with a space, and opening one marks it read.
     @Test func aSpaceRemembersItWasTalkedIn() throws {
         let shells = try t3JSON("""
@@ -93,6 +117,7 @@ import Testing
         #expect(channel.isMain)
         #expect(channel.replacingPreview("Hi").isMain)
         #expect(channel.model == nil)
+        #expect(channel.pinOrder == nil)
         #expect(!channel.hasMessages)
         // Caches from before main spaces carry no isMain.
         let older = Data(##"{"id":"b","title":"New thread","isPinned":false,"isArchived":false,"isUnread":false,"status":"idle","preview":""}"##.utf8)
