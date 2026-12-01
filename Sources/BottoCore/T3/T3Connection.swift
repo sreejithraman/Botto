@@ -106,6 +106,7 @@ public struct T3ChannelSummary: Identifiable, Codable, Equatable, Sendable {
 
     public let id: String
     public let title: String
+    public let icon: SpaceIcon?
     public let isMain: Bool
     public let isPinned: Bool
     public let isArchived: Bool
@@ -120,9 +121,11 @@ public struct T3ChannelSummary: Identifiable, Codable, Equatable, Sendable {
     public let hasMessages: Bool
 
     public init(id: String, title: String, isMain: Bool = false, isPinned: Bool, isArchived: Bool, isUnread: Bool, status: BotStatus,
-                preview: String, updatedAt: Date?, providerInstanceID: String? = nil, model: String? = nil, hasMessages: Bool = false) {
+                preview: String, updatedAt: Date?, providerInstanceID: String? = nil, model: String? = nil, hasMessages: Bool = false,
+                icon: SpaceIcon? = nil) {
         self.id = id
         self.title = title
+        self.icon = isMain ? nil : icon
         self.isMain = isMain
         self.isPinned = isPinned
         self.isArchived = isArchived
@@ -149,7 +152,8 @@ public struct T3ChannelSummary: Identifiable, Codable, Equatable, Sendable {
                   updatedAt: try container.decodeIfPresent(Date.self, forKey: .updatedAt),
                   providerInstanceID: try container.decodeIfPresent(String.self, forKey: .providerInstanceID),
                   model: try container.decodeIfPresent(String.self, forKey: .model),
-                  hasMessages: try container.decodeIfPresent(Bool.self, forKey: .hasMessages) ?? false)
+                  hasMessages: try container.decodeIfPresent(Bool.self, forKey: .hasMessages) ?? false,
+                  icon: (try? container.decodeIfPresent(SpaceIcon.self, forKey: .icon))?.sanitized())
     }
 
     /// A plain title: no `#`, and a friendly name while T3 has not titled the space yet.
@@ -167,7 +171,7 @@ public struct T3ChannelSummary: Identifiable, Codable, Equatable, Sendable {
     public func replacingPreview(_ preview: String) -> T3ChannelSummary {
         T3ChannelSummary(id: id, title: title, isMain: isMain, isPinned: isPinned, isArchived: isArchived, isUnread: isUnread,
                          status: status, preview: preview, updatedAt: updatedAt,
-                         providerInstanceID: providerInstanceID, model: model, hasMessages: hasMessages)
+                         providerInstanceID: providerInstanceID, model: model, hasMessages: hasMessages, icon: icon)
     }
 }
 

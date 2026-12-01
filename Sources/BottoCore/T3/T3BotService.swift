@@ -5,7 +5,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
     case missingModel, missingChannel, mainSpaceSynchronizing, invalidName, unsupported
     case mainSpaceRecoveryRequired
     case invalidPath, proseChanged
-    case protectedMainSpace
+    case protectedMainSpace, invalidSpaceIcon
 
     public var errorDescription: String? {
         switch self {
@@ -25,6 +25,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
         case .invalidPath: "Choose a file inside the bot project."
         case .proseChanged: "This file changed elsewhere. Copy your edits before reloading it from the host."
         case .protectedMainSpace: "The main space stays. You can rename it instead."
+        case .invalidSpaceIcon: "Choose a valid Space icon."
         }
     }
 }
@@ -77,6 +78,10 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
         var selectedIdentity: SessionIdentity?
         var openAttempt = UUID()
         var previews: [String: ConversationPreview] = [:]
+        var icons: [String: SpaceIcon] = [:]
+        var iconRefresh: Task<Void, Never>?
+        var iconWrite: Task<Void, Error>?
+        var iconWriteRevision = 0
         var attachments: [UUID: StagedAttachment] = [:]
 
         init(rpc: T3RPCClient, profile: ExactID, origin: URL, token: String, configuration: ConnectionConfiguration,
@@ -229,6 +234,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
             try check(connected)
             publishDirectory(connected)
             try check(connected)
+            watchSpaceIcons(in: connected)
             if let selection = connected.selection { publishConversation(selection, in: connected) }
             try check(connected)
             return info
@@ -252,6 +258,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
             session.shellTask?.cancel()
             session.pushTasks.values.forEach { $0.cancel() }
             session.archiveRefresh?.cancel()
+            session.iconRefresh?.cancel()
             session.selection?.task?.cancel()
             let rpc = session.rpc
             Task { await rpc.close() }
@@ -715,6 +722,28 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
 
     public func renameChannel(threadID: String, title: String) async throws {
         try await channelCommand("thread.metadata.update", threadID: threadID, fields: ["title": .string(Self.name(title))])
+    }
+
+    public func setChannelIcon(threadID: String, icon: SpaceIcon) async throws {
+        let session = try requireSession()
+        guard let icon = icon.sanitized(), icon.origin == .chosen else { throw T3ServiceError.invalidSpaceIcon }
+        let identity = try T3ProjectionMapper.identity(profile: session.profile, threadID: threadID)
+        // The first line is the complete record, even if an overlapping host write leaves trailing bytes.
+        let contents = String(decoding: try JSONEncoder().encode(icon), as: UTF8.self) + "\n"
+        let previous = session.iconWrite
+        session.iconWriteRevision += 1
+        let revision = session.iconWriteRevision
+        let write = Task { [weak self] in
+            _ = await previous?.result
+            guard let self else { throw T3ServiceError.disconnected }
+            try self.validate(identity, in: session)
+            guard threadID != session.manifest.mainThreadID else { throw T3ServiceError.protectedMainSpace }
+            try await self.writeFile(Self.spaceIconPath(threadID), contents: contents, in: session)
+            self.publishSpaceIcons([(threadID, icon)], in: session)
+        }
+        session.iconWrite = write
+        defer { if session.iconWriteRevision == revision { session.iconWrite = nil } }
+        try await write.value
     }
 
     public func setChannelPinned(threadID: String, pinned: Bool) async throws {
@@ -1288,6 +1317,68 @@ private extension T3BotService {
         return entries
     }
 
+    private static let spaceIconDirectory = ".botto-space-icons"
+
+    private static func spaceIconPath(_ id: String) -> String {
+        "\(spaceIconDirectory)/\(T3ProjectionMapper.stableUUID(id).uuidString).json"
+    }
+
+    private func watchSpaceIcons(in session: Session) {
+        session.iconRefresh = Task { [weak self, weak session] in
+            while !Task.isCancelled {
+                if let self, let session { await self.refreshSpaceIcons(in: session) }
+                else { return }
+                do { try await Task.sleep(for: .seconds(5)) }
+                catch { return }
+            }
+        }
+    }
+
+    private func refreshSpaceIcons(in session: Session) async {
+        let revision = session.iconWriteRevision
+        _ = await session.iconWrite?.result
+        let ids = Set(session.shells.keys).union(session.archivedShells.keys).filter { $0 != session.manifest.mainThreadID }
+        guard !ids.isEmpty, self.session === session, !Task.isCancelled else { return }
+        let entries = (try? await listEntries(in: session, directory: Self.spaceIconDirectory)) ?? []
+        let paths = Set(entries.compactMap { $0["kind"].text == "file" ? $0["path"].text : nil })
+        var changes: [(String, SpaceIcon?)] = []
+        for id in ids {
+            guard self.session === session, !Task.isCancelled, revision == session.iconWriteRevision else { return }
+            let path = Self.spaceIconPath(id)
+            guard paths.contains(path) || session.icons[id] != nil else { continue }
+            do {
+                let contents = try await readFile(path, in: session, allowMissing: true)
+                let icon = contents.flatMap { text -> SpaceIcon? in
+                    let end = text.firstIndex(of: "\n") ?? text.endIndex
+                    let line = text[..<end]
+                    guard line.utf16.count <= 8192 else { return nil }
+                    return (try? JSONDecoder().decode(SpaceIcon.self, from: Data(line.utf8)))?.sanitized()
+                }
+                changes.append((id, icon))
+            } catch {
+                // A failed read cannot establish that an icon disappeared.
+            }
+        }
+        guard revision == session.iconWriteRevision else { return }
+        publishSpaceIcons(changes, in: session)
+    }
+
+    private func publishSpaceIcons(_ changes: [(String, SpaceIcon?)], in session: Session) {
+        guard self.session === session, session.ready else { return }
+        var events: [BotServiceEvent] = []
+        for (id, icon) in changes where id != session.manifest.mainThreadID && session.icons[id] != icon {
+            guard session.shells[id] != nil || session.archivedShells[id] != nil else { continue }
+            session.icons[id] = icon
+            events.append(.spaceIconChanged(profile: session.profile, threadID: id, icon: icon))
+        }
+        guard !events.isEmpty else { return }
+        publishDirectory(session)
+        for event in events {
+            guard self.session === session else { return }
+            onEvent?(event)
+        }
+    }
+
     static func modelSelection(provider: String?, model: String?) -> JSONValue {
         guard let provider = provider.nonempty, let model = model.nonempty else { return .null }
         return .object(["instanceId": .string(provider), "model": .string(model)])
@@ -1348,7 +1439,7 @@ private extension T3BotService {
 
     func directory(_ session: Session) throws -> (directory: ConversationDirectory, channels: [T3ChannelSummary]) {
         try T3ProjectionMapper.directory(botShells(session), profile: session.profile, observedAt: Date(),
-                                         mainThreadID: session.manifest.mainThreadID, previews: session.previews)
+                                         mainThreadID: session.manifest.mainThreadID, previews: session.previews, icons: session.icons)
     }
 
     func recordPreview(from messages: [ChatMessage], for threadID: String, in session: Session) {

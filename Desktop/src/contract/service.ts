@@ -20,6 +20,7 @@ import type {
   RoutineSchedule,
   ServiceSnapshot,
   Space,
+  SpaceIcon,
   WorkflowRoutine,
   WorkflowRoutineActivity,
   WorkflowRoutineProposal,
@@ -131,6 +132,7 @@ export interface BottoService {
   /** Creates a Space. Without a title, T3 names it from the first message. */
   createSpace(options?: { readonly title?: string }): Promise<Space>;
   renameSpace(spaceId: string, title: string): Promise<void>;
+  setSpaceIcon(spaceId: string, icon: SpaceIcon): Promise<void>;
   setSpacePinned(spaceId: string, pinned: boolean): Promise<void>;
   /** Moves a pinned Space to just before another pinned Space, or to the end without `before`. */
   movePinnedSpace(spaceId: string, options: { readonly before?: string }): Promise<void>;
@@ -267,6 +269,7 @@ export type BottoEvent =
   | { readonly type: "connection"; readonly connection: Connection }
   | { readonly type: "bot"; readonly bot: Bot | null }
   | { readonly type: "spaces"; readonly spaces: readonly Space[] }
+  | { readonly type: "spaceIconChanged"; readonly spaceId: string; readonly icon: SpaceIcon | null }
   | { readonly type: "selection"; readonly spaceId: string | null }
   /** The selected Space's conversation changed. */
   | { readonly type: "conversation"; readonly conversation: Conversation }
@@ -361,6 +364,7 @@ export const bottoServiceMethods = Object.keys({
   selectSpace: true,
   createSpace: true,
   renameSpace: true,
+  setSpaceIcon: true,
   setSpacePinned: true,
   movePinnedSpace: true,
   setSpaceArchived: true,

@@ -23,6 +23,8 @@ export function applyEvent(snapshot: ServiceSnapshot, event: BottoEvent): Servic
     }
     case "spaces":
       return { ...snapshot, spaces: event.spaces };
+    case "spaceIconChanged":
+      return snapshot;
     case "selection": {
       const { selectedSpaceId: _previous, conversation, ...rest } = snapshot;
       if (event.spaceId === null) return rest;
