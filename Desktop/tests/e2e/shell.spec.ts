@@ -902,6 +902,29 @@ async function holdCreateReplies(
 const chooseFromAppMenu = (app: ElectronApplication, id: string) =>
   app.evaluate(({ Menu }, id) => Menu.getApplicationMenu()?.getMenuItemById(id)?.click(), id);
 
+/** Holds the window's first snapshot after a reload until the returned function lets it through. */
+async function holdSnapshot(app: ElectronApplication): Promise<() => Promise<void>> {
+  await withFake(app, (fake) => {
+    const gate = globalThis as unknown as { releaseSnapshot?: () => void; held?: Promise<void> };
+    gate.held = new Promise((resolve) => (gate.releaseSnapshot = resolve));
+    const snapshot = fake.snapshot.bind(fake);
+    fake.snapshot = async () => {
+      await gate.held;
+      return snapshot();
+    };
+  });
+  return () => app.evaluate(() => (globalThis as unknown as { releaseSnapshot: () => void }).releaseSnapshot());
+}
+/** Reloads the window, then chooses app-menu items at once, before the new page's script runs. */
+const reloadAndChoose = (app: ElectronApplication, ids: readonly string[]) =>
+  app.evaluate(({ BrowserWindow, Menu }, ids) => {
+    const window = BrowserWindow.getAllWindows().find((candidate) => candidate.webContents.getURL().startsWith("botto-app:"));
+    window?.webContents.reload();
+    for (const id of ids) Menu.getApplicationMenu()?.getMenuItemById(id)?.click();
+  }, ids);
+const spacesMade = (app: ElectronApplication) =>
+  withFake(app, (fake) => fake.mutationLog().filter((entry) => entry.method === "createSpace").length);
+
 test.describe("a Space being made leaves the window alone when something came first", () => {
   test("pairing opened meanwhile", async ({ app, page }) => {
     await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
@@ -965,31 +988,32 @@ test.describe("a Space being made leaves the window alone when something came fi
   test("a command after a New Space that waited for the window to open", async ({ app, page }) => {
     await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
     // The window's first snapshot waits, so both commands come while it's still opening.
-    await withFake(app, (fake) => {
-      const gate = globalThis as unknown as { releaseSnapshot?: () => void; held?: Promise<void> };
-      gate.held = new Promise((resolve) => (gate.releaseSnapshot = resolve));
-      const snapshot = fake.snapshot.bind(fake);
-      fake.snapshot = async () => {
-        await gate.held;
-        return snapshot();
-      };
-    });
-    await app.evaluate(({ BrowserWindow, Menu }) => {
-      const window = BrowserWindow.getAllWindows().find((candidate) => candidate.webContents.getURL().startsWith("botto-app:"));
-      window?.webContents.reload();
-      Menu.getApplicationMenu()?.getMenuItemById("new-space")?.click();
-      Menu.getApplicationMenu()?.getMenuItemById("settings")?.click();
-    });
+    const release = await holdSnapshot(app);
+    await reloadAndChoose(app, ["new-space", "settings"]);
     // Settings was heard: the address is there while the window still waits for its snapshot.
     await expect.poll(() => new URL(page.url()).hash).toBe("#/settings");
     await expect(page.getByRole("main", { name: "Settings" })).toBeHidden();
-    await app.evaluate(() => (globalThis as unknown as { releaseSnapshot: () => void }).releaseSnapshot());
+    await release();
     const settings = page.getByRole("main", { name: "Settings" });
     await expect(settings).toBeVisible();
     await page.waitForTimeout(500);
     // The New Space was dropped, not made.
-    expect(await withFake(app, (fake) => fake.mutationLog().filter((entry) => entry.method === "createSpace").length)).toBe(0);
+    expect(await spacesMade(app)).toBe(0);
     await expect(settings).toBeVisible();
+  });
+
+  test("pairing after a New Space that waited for the window to open", async ({ app, page }) => {
+    await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+    const release = await holdSnapshot(app);
+    await reloadAndChoose(app, ["new-space", "pair-phone"]);
+    await expect(page.getByRole("main", { name: "Pair a phone" })).toBeHidden();
+    await release();
+    const pair = page.getByRole("main", { name: "Pair a phone" });
+    await expect(pair.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
+    await page.waitForTimeout(500);
+    // Pairing, though it waited for the window too, came after: the New Space was dropped, not made.
+    expect(await spacesMade(app)).toBe(0);
+    await expect(pair).toBeVisible();
   });
 
   test("Back and Forward", async ({ app, page }) => {

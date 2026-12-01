@@ -28,12 +28,14 @@ window.botto.onMenuCommand((command) => {
   // A modal sheet keeps the place behind it still, as the shell's own shortcuts do, so its draft isn't lost.
   // Pairing, which the menu bar item offers too, waits for the sheet to close instead.
   if (modalShows()) {
-    if (command === "pair-phone") openPairing();
+    if (command !== "pair-phone") return;
+    commands.send("asked");
+    openPairing();
     return;
   }
-  // The newer command wins over a pairing still waiting, and over a Space still being made. Pairing tells the shell when it opens.
+  // The newer command wins over a pairing still waiting, and over a Space still being made, even when pairing waits too.
   if (command !== "pair-phone") pairingWaits = false;
-  if (command !== "pair-phone" && command !== "new-space") commands.send("asked");
+  if (command !== "new-space") commands.send("asked");
   switch (command) {
     case "settings":
       openSettings();
