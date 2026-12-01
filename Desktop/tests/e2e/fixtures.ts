@@ -2,6 +2,7 @@ import { _electron as electron, type ElectronApplication, expect, type Locator, 
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import type { FakeBottoService } from "../../src/fake/fakeService.ts";
@@ -69,6 +70,22 @@ export const test = base.extend<BottoFixtures>({
     try {
       await use(app);
     } finally {
+      if (process.env["CI"] && app.process().exitCode === null && app.process().signalCode === null) {
+        // Capture what Node can see before Playwright sends Quit and detaches its debugger.
+        const state = await Promise.race([
+          app.evaluate(({ BrowserWindow }) => ({
+            pid: process.pid,
+            resources: process.getActiveResourcesInfo(),
+            windows: BrowserWindow.getAllWindows().map(({ webContents }) => ({
+              id: webContents.id,
+              loading: webContents.isLoading(),
+              crashed: webContents.isCrashed(),
+            })),
+          })),
+          delay(1_000, { unavailable: "main process did not respond within one second" }, { ref: false }),
+        ]).catch((error: unknown) => ({ unavailable: String(error) }));
+        console.info("[electron close]", JSON.stringify({ test: testInfo.title, ...state }));
+      }
       await app.close();
     }
   },
