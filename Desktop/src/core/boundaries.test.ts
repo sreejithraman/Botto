@@ -36,6 +36,7 @@ describe("the T3 client's boundaries", () => {
     expect(imports("spaceIcon.ts")).toEqual([
       "../contract/model.ts",
       "../contract/oneOffModelCall.ts",
+      "../contract/service.ts",
       "./spaceIconStyle.json",
     ]);
   });

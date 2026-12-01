@@ -33,6 +33,7 @@ class ScriptedEngine {
   holdConfigReply: Promise<void> | undefined;
   readonly iconFiles = new Map<string, string>();
   heldIconRead: { started(): void; release: Promise<void> } | undefined;
+  dropIconWriteReply = false;
   manifest: string | undefined = `{"displayName":"Pip","mainThreadID":"main"}`;
   /** Thread projections by thread ID; an empty one otherwise. */
   readonly projections = new Map<string, JsonObject>();
@@ -199,8 +200,10 @@ class ScriptedEngine {
       }
       case "projects.writeFile": {
         const path = String(payload["relativePath"]);
-        if (path.startsWith(".botto-space-icons/")) this.iconFiles.set(path, String(payload["contents"]));
-        else this.manifest = String(payload["contents"]);
+        if (path.startsWith(".botto-space-icons/")) {
+          this.iconFiles.set(path, String(payload["contents"]));
+          if (this.dropIconWriteReply) return socket.drop();
+        } else this.manifest = String(payload["contents"]);
         return success({ relativePath: payload["relativePath"] });
       }
       case "orchestration.subscribeThread":
@@ -462,6 +465,28 @@ describe("the engine service", () => {
       expect(prompts[0]).toContain("Kitchen garden");
       expect(prompts[1]).toContain("a watering can");
       await expect(service.redrawSpaceIcon("main")).rejects.toMatchObject({ code: "invalid" });
+    } finally {
+      await service.disconnect();
+    }
+  });
+
+  test("a lost icon save acknowledgement makes Redraw uncertain", async () => {
+    const engine = new ScriptedEngine();
+    const { service } = await connected(engine, [], undefined, {
+      oneOffModelCalls: {
+        sweep: async () => {},
+        run: async (_context, request) => {
+          const value = request.output.decode({ svg: '<svg><circle cx="12" cy="12" r="8"/></svg>' });
+          if (value === undefined) throw new Error("Invalid output fixture");
+          return value;
+        },
+      },
+    });
+    try {
+      engine.dropIconWriteReply = true;
+      await expect(service.redrawSpaceIcon("garden", "a circle")).rejects.toMatchObject({ code: "uncertain" });
+      expect(JSON.parse(engine.iconFiles.get(`.botto-space-icons/${stableID("garden")}.json`)!))
+        .toMatchObject({ origin: "auto", prompt: "a circle" });
     } finally {
       await service.disconnect();
     }

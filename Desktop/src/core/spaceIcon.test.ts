@@ -35,4 +35,10 @@ describe("Space icon SVG", () => {
     expect(read).toMatchObject({ color: icon.color, origin: icon.origin });
     expect(read).not.toHaveProperty("prompt");
   });
+
+  test("reads a formatted first-letter choice and ignores bytes after its first line", () => {
+    expect(decodeSpaceIcon('  {"letter": true}\r\ntrailing bytes')).toBeNull();
+    expect(decodeSpaceIcon('{"letter":false}')).toBeUndefined();
+    expect(decodeSpaceIcon('{"letter":true,"svg":"extra"}')).toBeUndefined();
+  });
 });

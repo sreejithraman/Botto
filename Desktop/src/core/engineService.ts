@@ -58,7 +58,7 @@ import {
 import { type ValidateDefinition, mergeLook, migrateLook, mirrorV1, prepareLook, readLook, rollLook } from "./look.ts";
 import { operationID, stableID } from "./identity.ts";
 import { hasSameWireRevision } from "./requests.ts";
-import { decodeSpaceIcon, defaultSpaceIconColor, firstLetterIconChoice, readSpaceIcon, spaceIconPrompt } from "./spaceIcon.ts";
+import { decodeSpaceIcon, derivedTileColor, firstLetterIconChoice, normalizeSpaceIconDescription, readSpaceIcon, spaceIconPrompt } from "./spaceIcon.ts";
 import { T3OneOffModelCalls } from "./oneOffModelCall.ts";
 import {
   defaultManifest,
@@ -666,9 +666,7 @@ export class EngineBottoService implements BottoService {
 
   async redrawSpaceIcon(spaceId: string, description?: string): Promise<void> {
     const session = this.requireSession();
-    const words = description?.trim();
-    if (words && words.length > 1000) throw failure("invalid", "Describe the icon in fewer than 1000 characters.");
-    await this.drawSpaceIcon(session, spaceId, undefined, words || undefined);
+    await this.drawSpaceIcon(session, spaceId, undefined, normalizeSpaceIconDescription(description));
   }
 
   async setSpacePinned(spaceId: string, pinned: boolean, options: { readonly before?: string } = {}): Promise<readonly PinWrite[]> {
@@ -1976,7 +1974,7 @@ export class EngineBottoService implements BottoService {
         ...host, parentThreadId: id, ...(model ? { model } : {}),
       }, spaceIconPrompt(title, firstMessage, description));
       const clean = readSpaceIcon({
-        svg, color: choice?.color ?? session.icons.get(id)?.color ?? defaultSpaceIconColor(id),
+        svg, color: choice?.color ?? session.icons.get(id)?.color ?? derivedTileColor(id).hex,
         origin: "auto", prompt: description,
       });
       if (!clean) throw failure("invalid", "The drawing could not be used as a Space icon.");
@@ -1997,6 +1995,7 @@ export class EngineBottoService implements BottoService {
         }
       });
     } catch (error) {
+      if (BottoServiceError.is(error, "uncertain")) throw error;
       this.checkSession(session);
       if (error instanceof OneOffModelCallError && error.code === "providerUnavailable") {
         throw failure("unavailable", error.message);

@@ -10,6 +10,7 @@ export class OneOffModelCallError extends Error {
       malformed: "The model returned an unexpected result.",
       providerUnavailable: "The configured model is unavailable.",
     }[code]);
+    this.name = "OneOffModelCallError";
   }
 }
 
