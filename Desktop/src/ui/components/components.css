@@ -1368,3 +1368,105 @@
   color: var(--color-ink-tertiary);
   font: var(--type-caption);
 }
+
+/* Change icon (W6-D9): a Space's tile colour and glyph, saved as each is picked. */
+.b-sheet.b-icon-picker {
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100vh - 128px);
+  margin-top: 96px;
+}
+.b-icon-picker__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.b-icon-picker__preview {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.b-icon-picker__about {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.b-icon-picker__name {
+  overflow: hidden;
+  font: var(--type-headline);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.b-icon-picker__status {
+  color: var(--color-ink-secondary);
+  font: var(--type-subheadline);
+}
+.b-icon-picker__error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border-radius: var(--radius-medium);
+  background: color-mix(in srgb, var(--color-error) 12%, transparent);
+  color: var(--color-error);
+  font: var(--type-subheadline);
+}
+.b-icon-picker__colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--color-line-subtle);
+}
+.b-icon-picker__color {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--tile);
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+}
+.b-icon-picker__color.is-selected {
+  box-shadow:
+    inset 0 0 0 3px var(--color-raised),
+    0 0 0 2px var(--tile);
+}
+.b-icon-picker__label {
+  margin-bottom: calc(-1 * var(--space-2));
+  color: var(--color-ink-secondary);
+  font: var(--type-footnote);
+}
+.b-icon-picker__glyphs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  gap: 2px;
+}
+.b-icon-picker__glyph {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-ink-secondary);
+  cursor: pointer;
+}
+.b-icon-picker__glyph:hover {
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+.b-icon-picker__glyph.is-selected {
+  background: var(--color-selection);
+  box-shadow: inset 0 0 0 1.5px var(--color-selection-line);
+  color: var(--color-on-selection);
+}
+.b-icon-picker [aria-disabled="true"] {
+  cursor: progress;
+}
+.b-icon-picker__gone {
+  color: var(--color-ink-secondary);
+}

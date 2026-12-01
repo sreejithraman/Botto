@@ -129,7 +129,7 @@ function SpaceCard(props: {
   readonly onRestoring: (restoring: boolean) => void;
 }): ReactNode {
   const { space, now, onArchiving, onRestoring } = props;
-  const { service, go, look, botName, activity } = useShell();
+  const { service, go, look, botName, activity, changeSpaceIcon } = useShell();
   const act = useSpaceAction();
   const toast = useToast();
   const [renaming, setRenaming] = useState(false);
@@ -183,6 +183,7 @@ function SpaceCard(props: {
   const items: MenuEntry[] = [
     { id: "open", label: "Open", onSelect: () => go(spacePlace(space.id)) },
     { id: "rename", label: "Rename…", onSelect: () => setRenaming(true) },
+    ...(space.isMain ? [] : [{ id: "icon", label: "Change icon…", onSelect: () => changeSpaceIcon(space.id) }]),
     ...(space.isMain
       ? []
       : [

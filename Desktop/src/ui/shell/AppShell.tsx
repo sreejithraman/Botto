@@ -30,6 +30,7 @@ import { cx } from "../components/cx.ts";
 import { EmptyState, ErrorState, LoadingState } from "../components/States.tsx";
 import { ToastProvider, useToast } from "../components/Toast.tsx";
 import { Button } from "../components/Button.tsx";
+import { SpaceIconPicker } from "../components/SpaceIconPicker.tsx";
 import type { ShellCommands } from "./commands.ts";
 import type { ShellHistory } from "./history.ts";
 import { home, matchPath, pathOf, type Place, type RouteParams, type ScreenRoute, spacePlace } from "./routes.ts";
@@ -59,6 +60,8 @@ export interface Shell {
   readonly activity: (spaceId?: string) => BotActivity;
   /** Why the open Space couldn't be opened, if it couldn't, and a way to try again. */
   readonly opening: { readonly failure: string | undefined; readonly retry: () => void };
+  /** Opens Change icon for a Space other than Main. */
+  readonly changeSpaceIcon: (spaceId: string) => void;
 }
 
 const ShellContext = createContext<Shell | undefined>(undefined);
@@ -258,6 +261,11 @@ function ShellFrame(props: AppShellProps): ReactNode {
     [snapshot],
   );
 
+  // Change icon: one Space's picker at a time, over whatever place shows.
+  const [iconSpaceId, setIconSpaceId] = useState<string>();
+  const changeSpaceIcon = useCallback((id: string) => setIconSpaceId(id), []);
+  const closeIconPicker = useCallback(() => setIconSpaceId(undefined), []);
+
   const shell: Shell = {
     service,
     snapshot,
@@ -270,6 +278,7 @@ function ShellFrame(props: AppShellProps): ReactNode {
     go,
     activity,
     opening,
+    changeSpaceIcon,
   };
 
   const standsAlone = route?.standsAlone === true;
@@ -533,7 +542,15 @@ function ShellFrame(props: AppShellProps): ReactNode {
               className={cx("b-shell__main", "b-scroll", room && "b-shell__main--space", showsBanner && "has-banner")}
               aria-label={room ? roomTitle : title}
             >
-              {room && current && <SpaceHeader look={look} activity={roomActivity ?? "idle"} title={roomTitle} />}
+              {room && current && (
+                <SpaceHeader
+                  look={look}
+                  activity={roomActivity ?? "idle"}
+                  title={roomTitle}
+                  space={current}
+                  onChangeIcon={() => changeSpaceIcon(current.id)}
+                />
+              )}
               {route?.render(params)}
             </main>
           )}
@@ -544,6 +561,13 @@ function ShellFrame(props: AppShellProps): ReactNode {
           )}
         </div>
       </div>
+      <SpaceIconPicker
+        service={service}
+        space={snapshot.spaces.find((candidate) => candidate.id === iconSpaceId)}
+        open={iconSpaceId !== undefined && !isBlocked}
+        onClose={closeIconPicker}
+        botName={botName}
+      />
     </ShellContext.Provider>
   );
 }

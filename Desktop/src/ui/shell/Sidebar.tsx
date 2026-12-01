@@ -351,7 +351,8 @@ export function Sidebar(props: SidebarProps): ReactNode {
           {...drag(space)}
         >
           <span className="b-side-row__icon">
-            <SpaceIcon space={space} look={look} activity={activity(space.id)} size={36} />
+            {/* The rail fills the open Space's drawing; the open sidebar marks its row instead. */}
+            <SpaceIcon space={space} look={look} activity={activity(space.id)} size={36} selected={current && inRail} />
             {space.status === "waiting" && <span className="b-side-row__needs" aria-hidden="true" />}
           </span>
           <span className="b-side-row__title">{rowTitle(space, botName)}</span>
