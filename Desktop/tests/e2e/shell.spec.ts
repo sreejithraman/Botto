@@ -713,6 +713,58 @@ test("pins nothing when a pin being dragged is unpinned elsewhere before the dro
   expect(await pinnedIds(app)).not.toContain("thread-taxes");
 });
 
+test("says the last of four moves of one Space asked while earlier ones were on their way", async ({ app, page }) => {
+  await withFake(app, async (fake) => {
+    await fake.setSpacePinned("thread-taxes", true, { before: "thread-lisbon" });
+    await fake.setSpacePinned("thread-garden", true);
+  });
+  await showSidebar(page);
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
+  await withFake(app, (fake) => {
+    const gate = globalThis as unknown as { releaseMoves?: () => void; held?: Promise<void> };
+    gate.held = new Promise((resolve) => (gate.releaseMoves = resolve));
+    const move = fake.movePinnedSpace.bind(fake);
+    let turn: Promise<unknown> = Promise.resolve();
+    fake.movePinnedSpace = (spaceId: string, options: { readonly before?: string }) => {
+      const mine = turn.then(async () => {
+        await gate.held;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        return move(spaceId, options);
+      });
+      turn = mine.catch(() => undefined);
+      return mine;
+    };
+  });
+  await row(page, "Lisbon trip").focus();
+  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await app.evaluate(() => (globalThis as unknown as { releaseMoves: () => void }).releaseMoves());
+  // Once the first shows, Lisbon trip at the end, one more: up, before Garden plan.
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Garden plan/u, /Lisbon trip/u]);
+  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u], { timeout: 8_000 });
+  await page.waitForTimeout(1_200);
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
+  await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 3 of 4 pinned.");
+});
+
+test("ends a drag from Home when its Space is archived elsewhere mid-drag", async ({ app, page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  const card = page.locator('.spaces__card[data-space-id="thread-taxes"] .b-tile__open');
+  await card.hover();
+  const from = (await card.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2 - 12, from.y + from.height / 2, { steps: 3 });
+  const end = page.locator(".b-sidebar__drop-end");
+  await expect(end).toHaveCount(1);
+  await withFake(app, (fake) => fake.setSpaceArchived("thread-taxes", true));
+  await expect(end).toHaveCount(0);
+  await page.mouse.up();
+  await expect(end).toHaveCount(0);
+});
+
 test("says moves whose replies come together, every one", async ({ app, page }) => {
   await withFake(app, async (fake) => {
     await fake.setSpacePinned("thread-taxes", true);

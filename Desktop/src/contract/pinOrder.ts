@@ -183,8 +183,14 @@ export function planPinnedMove(
   order.splice(before === undefined ? order.length : order.indexOf(before), 0, spaceId);
   if (order.every((id, index) => id === current[index])) return [];
   const keysById = new Map<string, string | undefined>(pinned.map((space) => [space.id, space.pinOrder]));
-  (aside.reservedKeys ?? []).forEach((key, index) => keysById.set(`\u0000reserved:${index}`, key));
+  heldKeys(spaces, aside).forEach((key, index) => keysById.set(`\u0000reserved:${index}`, key));
   return planPinnedReorder({ orderedIds: order, keysById, movedId: spaceId });
+}
+
+/** Keys to keep clear of: those held elsewhere, and archived pins', which T3 keeps for a restore. */
+function heldKeys(spaces: readonly Space[], aside: PinsAside): readonly string[] {
+  const archived = spaces.flatMap((space) => (space.isPinned && space.isArchived && space.pinOrder !== undefined ? [space.pinOrder] : []));
+  return [...(aside.reservedKeys ?? []), ...archived];
 }
 
 export interface NewPinPlan {
@@ -210,7 +216,7 @@ export function planNewPin(spaces: readonly Space[], spaceId: string, before?: s
   const order = movable.map((space) => space.id);
   if (before === undefined) {
     if (!rewrite) {
-      const taken = new Set(aside.reservedKeys ?? []);
+      const taken = new Set(heldKeys(spaces, aside));
       const last = pinned.flatMap((space) => (space.pinOrder === undefined ? [] : [space.pinOrder])).sort().at(-1);
       let key = pinOrderKeyBetween(last, undefined);
       while (key !== undefined && taken.has(key)) key = pinOrderKeyBetween(key, undefined);
@@ -224,7 +230,7 @@ export function planNewPin(spaces: readonly Space[], spaceId: string, before?: s
     order.splice(order.indexOf(before), 0, spaceId);
   }
   const keysById = new Map<string, string | undefined>(pinned.map((space) => [space.id, space.pinOrder]));
-  (aside.reservedKeys ?? []).forEach((key, index) => keysById.set(`\u0000reserved:${index}`, key));
+  heldKeys(spaces, aside).forEach((key, index) => keysById.set(`\u0000reserved:${index}`, key));
   const plan = rewrite ? rewriteSection(order, keysById) : planPinnedReorder({ orderedIds: order, keysById, movedId: spaceId });
   return { keyFirst: plan.filter((entry) => entry.id !== spaceId), orderKey: plan.find((entry) => entry.id === spaceId)?.orderKey };
 }

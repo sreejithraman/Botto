@@ -236,8 +236,10 @@ Safari-style switching on iPhone).
   with one `thread.pin` carrying its key. Either way, older pins without a key
   are keyed first. Dragging a pinned Space, or ⌥⌘↑ and ⌥⌘↓ on its row, moves
   it with `movePinnedSpace`. That usually writes one key; when a neighbour
-  has none, the section is rewritten. Each move or pin is announced once the
-  sidebar shows the keys it wrote. The
+  has none, the section is rewritten. Keys that archived pins keep for a
+  restore are kept clear of. Each move, and each pin made by dragging, is
+  announced once the service has written it and the Spaces show its keys; one
+  that a later change has overtaken by then is never announced. The
   other Spaces come in the order they were made (`Space.createdAt`), so a new
   one appears at the end. Any whose host gives no creation time follow, in
   the service's order.

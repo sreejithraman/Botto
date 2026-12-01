@@ -21,7 +21,6 @@ import {
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
-  useCallback,
   useEffect,
   useId,
   useRef,
@@ -78,9 +77,9 @@ export interface SidebarProps {
   /** Covered by a window-wide problem: kept, with its filter, but out of sight and reach. */
   readonly hidden?: boolean;
   /** Moves a pinned Space before another pinned one, or to the end. Resolves with the keys written, or nothing if it failed. */
-  readonly onMovePinned?: (spaceId: string, before: string | undefined) => Promise<readonly PinWrite[] | undefined>;
+  readonly onMovePinned?: (spaceId: string, before: string | undefined) => Promise<PinsWritten | undefined>;
   /** Pins a Space before a pinned one, or at the end. Resolves with the keys written, or nothing if it failed. */
-  readonly onPinAt?: (spaceId: string, before: string | undefined) => Promise<readonly PinWrite[] | undefined>;
+  readonly onPinAt?: (spaceId: string, before: string | undefined) => Promise<PinsWritten | undefined>;
   /** The bot's own menu, such as its page and Pair a Phone. Opens from its More button, right-click, ⇧F10 or the context-menu key. */
   readonly botMenu?: readonly MenuEntry[];
 }
@@ -115,6 +114,12 @@ function Reveal(props: { readonly open: boolean; readonly className?: string; re
 
 /** What a dragged Space carries, its ID: from the sidebar's rows or Home's cards, into the rail or the Pinned group. */
 export const spaceDragType = "application/x-botto-space";
+
+/** The pin keys a pin or move wrote, and the pinned Spaces in order as the service shows them once it answers. */
+export interface PinsWritten {
+  readonly writes: readonly PinWrite[];
+  readonly pinned: readonly Space[];
+}
 
 export function Sidebar(props: SidebarProps): ReactNode {
   const { spaces, atHome, go, botName, look, activity, os, open, onToggle, onOpen, onClose, search, onCreateSpace, creating } = props;
@@ -166,98 +171,38 @@ export function Sidebar(props: SidebarProps): ReactNode {
 
   // Pinned Spaces the person orders: every pinned one but the Main Space, which stays first.
   const movable = spaces.pinned.filter((space) => !space.isMain);
-  // A move or pin is said once it shows: once the Spaces show every key it wrote, the place is read from
-  // the order the window then shows, Main Space included. One that wrote nothing changed nothing, so it says
-  // nothing; several that show together are said together.
+  // A move or pin is said once the service has written it and its Spaces show every key it wrote, from the
+  // order they then show, Main Space included. The service answers only once they do, so if they don't then,
+  // a later move or another device has changed them since: it's past, and never said. One that wrote nothing
+  // changed nothing, so it says nothing; several answered together are said together.
   const pinnedIds = spaces.pinned.map((space) => space.id);
-  const pinKeys = useRef(new Map<string, string | undefined>());
-  pinKeys.current = new Map(spaces.pinned.map((space) => [space.id, space.pinOrder]));
   const shownPins = useRef(pinnedIds);
   shownPins.current = pinnedIds;
-  // A Space's pin as the list shows it: its key, "" for a pin with none, or that it isn't pinned.
-  const pinOf = (keys: ReadonlyMap<string, string | undefined>, id: string) => (keys.has(id) ? (keys.get(id) ?? "") : "\u0000unpinned");
-  // How many times each Space's pin has changed as the list showed it, counted from the list's first showing.
-  const pinChanges = useRef(new Map<string, number>());
-  const lastPinKeys = useRef(pinKeys.current);
-  if (lastPinKeys.current !== pinKeys.current) {
-    for (const id of new Set([...lastPinKeys.current.keys(), ...pinKeys.current.keys()])) {
-      if (pinOf(lastPinKeys.current, id) !== pinOf(pinKeys.current, id)) pinChanges.current.set(id, (pinChanges.current.get(id) ?? 0) + 1);
-    }
-    lastPinKeys.current = pinKeys.current;
-  }
-  const pending = useRef(
-    new Set<{
-      readonly id: string;
-      readonly title: string;
-      readonly pin: boolean;
-      readonly writes: readonly PinWrite[];
-      readonly asked: ReadonlyMap<string, number>;
-    }>(),
-  );
   // Changes said before the window next shows join one announcement, so replies that come together are all said.
   const saying = useRef(false);
   useEffect(() => {
     saying.current = false;
   }, [moved]);
-  const sayChanges = useCallback(() => {
-    const said: string[] = [];
-    for (const change of pending.current) {
-      // Each Space it wrote may change once, to what it wrote. One that changed otherwise, or again, was changed
-      // by a later move here or another device: this change is past, so it's never said, even if its key comes back.
-      const since = (id: string) => (pinChanges.current.get(id) ?? 0) - (change.asked.get(id) ?? 0);
-      const shown = (write: PinWrite) => pinOf(pinKeys.current, write.id) === (write.orderKey ?? "") && since(write.id) <= 1;
-      // A move that kept the moved Space's own key, rewriting only others', is said only while that Space stays
-      // pinned as it was.
-      const kept = !change.writes.some((write) => write.id === change.id);
-      if (kept && (since(change.id) > 0 || !pinKeys.current.has(change.id))) {
-        pending.current.delete(change);
-        continue;
-      }
-      if (!change.writes.every(shown)) {
-        if (change.writes.some((write) => !shown(write) && since(write.id) > 0)) pending.current.delete(change);
-        continue;
-      }
-      pending.current.delete(change);
-      const place = `place ${shownPins.current.indexOf(change.id) + 1} of ${shownPins.current.length}`;
-      said.push(change.pin ? `${change.title} pinned at ${place}.` : `${change.title} moved to ${place} pinned.`);
-    }
-    if (said.length === 0) return;
-    const joins = saying.current;
-    saying.current = true;
-    setMoved((now) => (joins && now ? `${now} ${said.join(" ")}` : said.join(" ")));
-  }, []);
   const pinnedKey = spaces.pinned.map((space) => `${space.id}=${space.pinOrder ?? ""}`).join("\n");
   useEffect(() => {
-    sayChanges();
     // The tip sits by its pin's row: once that pin's place changes, it closes.
     setTip((shown) => (shown && shownPins.current.indexOf(shown.id) !== shown.at ? undefined : shown));
-  }, [pinnedKey, sayChanges]);
-  // Asks still waiting on the service, oldest first, each with how often each Space's pin had changed, and
-  // each Space's pin, when it was asked.
-  const asking = useRef<{ readonly asked: Map<string, number>; readonly keys: ReadonlyMap<string, string | undefined> }[]>([]);
+  }, [pinnedKey]);
   // Said once the service has written it; a failure says so in a toast.
-  const track = (space: Space, pin: boolean, written: Promise<readonly PinWrite[] | undefined>) => {
+  const track = (space: Space, pin: boolean, written: Promise<PinsWritten | undefined>) => {
     saying.current = false;
     setMoved("");
-    const ask = { asked: new Map(pinChanges.current), keys: pinKeys.current };
-    asking.current.push(ask);
-    void written.then((writes) => {
-      const { asked } = ask;
-      // The service takes asks in turn, so one asked after this one counts this one's changes from before they
-      // showed: each write this one made that wasn't showing then is one change of this window's, not another's.
-      const at = asking.current.indexOf(ask);
-      asking.current.splice(at, 1);
-      for (const later of asking.current.slice(at)) {
-        for (const write of writes ?? []) {
-          if (pinOf(later.keys, write.id) !== (write.orderKey ?? "")) later.asked.set(write.id, (later.asked.get(write.id) ?? 0) + 1);
-        }
-      }
-      if (!writes?.length) return;
-      const change = { id: space.id, title: rowTitle(space, botName), pin, writes, asked };
-      pending.current.add(change);
-      sayChanges();
-      // Overtaken by another device's change before it showed: it's no longer this one's to say.
-      setTimeout(() => pending.current.delete(change), 10_000);
+    void written.then((answer) => {
+      if (!answer?.writes.length) return;
+      const keys = new Map(answer.pinned.map((shown) => [shown.id, shown.pinOrder ?? ""]));
+      const shows = answer.writes.every((write) => keys.get(write.id) === (write.orderKey ?? ""));
+      const at = answer.pinned.findIndex((shown) => shown.id === space.id);
+      if (!shows || at < 0) return;
+      const place = `place ${at + 1} of ${answer.pinned.length}`;
+      const said = pin ? `${rowTitle(space, botName)} pinned at ${place}.` : `${rowTitle(space, botName)} moved to ${place} pinned.`;
+      const joins = saying.current;
+      saying.current = true;
+      setMoved((now) => (joins && now ? `${now} ${said}` : said));
     });
   };
   const move = (space: Space, before: string | undefined) => {
@@ -315,22 +260,28 @@ export function Sidebar(props: SidebarProps): ReactNode {
           },
         }
       : {};
-  // A Space pinned, unpinned or gone elsewhere mid-drag takes its row, and the row's dragend, with it: the
-  // drag ends here.
-  const draggedRow = dragging === undefined ? undefined : spaces.order.find((space) => space.id === dragging);
-  const draggedGone = dragging !== undefined && (!draggedRow || draggedRow.isPinned !== draggedPinned.current);
-  useEffect(() => {
-    if (!draggedGone) return;
-    setDragging(undefined);
-    setIncoming(false);
-    setDropAt(undefined);
-  }, [draggedGone]);
-  const carries = (event: DragEvent) => event.dataTransfer.types.includes(spaceDragType);
   // The Space carried, and whether it was pinned when picked up: a drop is for that, and does nothing if another
   // device pinned or unpinned it meanwhile, so a reorder never pins again a Space unpinned elsewhere.
   const carried = useRef<{ readonly id: string; readonly pinned: boolean }>(undefined);
   const order = useRef(spaces.order);
   order.current = spaces.order;
+  // A Space pinned, unpinned, archived or gone elsewhere mid-drag takes its row or card, and the dragend Chromium
+  // sends there, with it: the drag ends here, wherever it began.
+  const changed = (id: string, pinned: boolean) => {
+    const now = spaces.order.find((space) => space.id === id);
+    return !now || now.isArchived || now.isPinned !== pinned;
+  };
+  const draggedGone =
+    (dragging !== undefined && changed(dragging, draggedPinned.current)) ||
+    (incoming && carried.current !== undefined && changed(carried.current.id, carried.current.pinned));
+  useEffect(() => {
+    if (!draggedGone) return;
+    carried.current = undefined;
+    setDragging(undefined);
+    setIncoming(false);
+    setDropAt(undefined);
+  }, [draggedGone]);
+  const carries = (event: DragEvent) => event.dataTransfer.types.includes(spaceDragType);
   // A Space picked up anywhere in the window, such as a Home card, is carried from then on, so the pins offer
   // their end before the pointer reaches them. A drag that ends anywhere, dropped or not, ends here too.
   useEffect(() => {

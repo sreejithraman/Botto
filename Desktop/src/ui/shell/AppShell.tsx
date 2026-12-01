@@ -33,8 +33,8 @@ import { Button } from "../components/Button.tsx";
 import type { ShellCommands } from "./commands.ts";
 import type { ShellHistory } from "./history.ts";
 import { home, matchPath, pathOf, type Place, type RouteParams, type ScreenRoute, spacePlace } from "./routes.ts";
-import { neighbourhood, type SpaceNeighbourhood } from "./spaces.ts";
-import { Sidebar, type SidebarComponent } from "./Sidebar.tsx";
+import { neighbourhood, spaceGroups, type SpaceNeighbourhood } from "./spaces.ts";
+import { type PinsWritten, Sidebar, type SidebarComponent } from "./Sidebar.tsx";
 import { SpaceHeader } from "./SpaceHeader.tsx";
 import { usePairedPhone } from "./usePairedPhone.ts";
 
@@ -405,11 +405,18 @@ function ShellFrame(props: AppShellProps): ReactNode {
     // Runs when the window has finished opening; `createSpace` is fresh each render.
   }, [windowOpening, ready]);
   // A failure says so in a toast, and resolves with nothing written.
-  const pinWrites = (written: Promise<readonly PinWrite[]>, uncertain: string, failed: string) =>
-    written.catch((error: unknown) => {
-      toast.show(error instanceof BottoServiceError && error.code === "uncertain" ? uncertain : failed);
-      return undefined;
-    });
+  // With the pins as the service shows them once it answers, which is once they show its keys, unless a later
+  // change has moved them on since.
+  const pinWrites = (written: Promise<readonly PinWrite[]>, uncertain: string, failed: string): Promise<PinsWritten | undefined> =>
+    written.then(
+      async (writes) => ({ writes, pinned: writes.length === 0 ? [] : spaceGroups((await service.snapshot()).spaces).pinned }),
+      (error: unknown) => {
+        toast.show(error instanceof BottoServiceError && error.code === "uncertain" ? uncertain : failed);
+        return undefined;
+      },
+    )
+    // Written, but the pins couldn't be read back: nothing is said.
+    .catch(() => undefined);
   const movePinned = (movedId: string, before: string | undefined) =>
     pinWrites(
       service.movePinnedSpace(movedId, before === undefined ? {} : { before }),

@@ -196,6 +196,15 @@ describe("pinning a Space at a place among the pins, as W19's pinChannel(threadI
     expect(orderKey! > "g" && orderKey! < "m").toBe(true);
   });
 
+  test("keeps clear of an archived pin's key, which T3 keeps for a restore", () => {
+    const spaces = [space("a", { pinOrder: "g" }), space("b", { pinOrder: "m" }), space("gone", { isArchived: true, pinOrder: "j" })];
+    const { orderKey } = planNewPin(spaces, "new", "b");
+    expect(orderKey).not.toBe("j");
+    expect(orderKey! > "g" && orderKey! < "m").toBe(true);
+    const [moved] = planPinnedMove([...spaces, space("c", { pinOrder: "t" })], "c", "b");
+    expect(moved!.orderKey).not.toBe("j");
+  });
+
   test("goes only before a live pin other than the Main Space", () => {
     const spaces = [space("main", { isMain: true, pinOrder: "d" }), space("a", { pinOrder: "g" }), space("gone", { isArchived: true, pinOrder: "k" })];
     for (const before of ["main", "gone", "missing", "new"]) expect(() => planNewPin(spaces, "new", before)).toThrow();
