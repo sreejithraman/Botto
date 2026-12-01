@@ -89,4 +89,104 @@ import Testing
         }
         print("T3 live smoke completed: pairing, connection, bot bootstrap, and brain file read/write.")
     }
+
+    @Test(.enabled("Requires two disposable T3 pairing URLs and a workspace root") {
+        let environment = ProcessInfo.processInfo.environment
+        return environment["BOTTO_TEST_T3_PIN_WRITER_PAIRING_URL"]?.isEmpty == false &&
+            environment["BOTTO_TEST_T3_PIN_READER_PAIRING_URL"]?.isEmpty == false &&
+            environment["BOTTO_TEST_T3_WORKSPACE_ROOT"]?.isEmpty == false
+    }) func pinnedSpaceOrderRoundTripsBetweenLiveClients() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        let writerURL = try #require(environment["BOTTO_TEST_T3_PIN_WRITER_PAIRING_URL"])
+        let readerURL = try #require(environment["BOTTO_TEST_T3_PIN_READER_PAIRING_URL"])
+        let root = try #require(environment["BOTTO_TEST_T3_WORKSPACE_ROOT"])
+        let workspace = root + "-pin-order"
+        let projectID = UUID().uuidString
+        let writerPairing = try await pair(writerURL, label: "Botto Pin Order Writer")
+        try await createPinOrderProject(id: projectID, workspace: workspace, pairing: writerPairing)
+        var writerConfiguration = writerPairing.configuration
+        writerConfiguration.t3?.projectID = projectID
+        writerConfiguration.t3?.workspaceRoot = workspace
+        let writer = T3BotService()
+        defer { writer.disconnect() }
+        _ = try await writer.connect(configuration: writerConfiguration)
+        // Space creation needs model metadata. This fixture never starts a provider or sends a turn.
+        try await writer.setDefaultModel(T3ModelOption(id: "codex:gpt-5.2", providerInstanceID: "codex",
+                                                       providerName: "Codex", modelID: "gpt-5.2", label: "GPT-5.2"))
+
+        var originalPins: [String] = []
+        for title in ["First pin", "Second pin", "Third pin"] {
+            let space = try await writer.createChat(title: title)
+            let id = space.summary.identity.stored.text
+            try await writer.setChannelPinned(threadID: id, pinned: true)
+            originalPins.append(id)
+            try await waitForPins(originalPins, on: writer)
+        }
+        let first = originalPins[0]
+        let second = originalPins[1]
+        let third = originalPins[2]
+        try await writer.movePinnedChannel(threadID: third, before: first)
+        try await waitForPins([third, first, second], on: writer)
+
+        let space = try await writer.createChat(title: "Inserted pin")
+        let inserted = space.summary.identity.stored.text
+        // Pinned straight into the middle, as a drop between two pins does.
+        try await writer.pinChannel(threadID: inserted, before: first)
+        let intendedOrder = [third, inserted, first, second]
+        try await waitForPins(intendedOrder, on: writer)
+
+        let readerPairing = try await pair(readerURL, label: "Botto Pin Order Reader")
+        var readerConfiguration = readerPairing.configuration
+        readerConfiguration.t3?.projectID = projectID
+        readerConfiguration.t3?.workspaceRoot = workspace
+        let reader = T3BotService()
+        defer { reader.disconnect() }
+        _ = try await reader.connect(configuration: readerConfiguration)
+        let readBack = pinnedSpaces(in: reader)
+        try #require(readBack.map(\.id) == intendedOrder)
+        try #require(readBack.allSatisfy { $0.pinOrder != nil })
+
+        try await writer.setChannelPinned(threadID: first, pinned: false)
+        let remainingOrder = [third, inserted, second]
+        try await waitForPins(remainingOrder, on: writer)
+        _ = try await reader.connect(configuration: readerConfiguration)
+        try #require(pinnedSpaces(in: reader).map(\.id) == remainingOrder)
+        try #require(reader.currentT3Channels.first { $0.id == first }?.isPinned == false)
+        print("T3 live pin order read back: \(readBack.map(\.id).joined(separator: ", "))")
+        print("T3 live unpin read back after reconnect: \(first)")
+    }
+
+    private func pair(_ url: String, label: String) async throws -> T3PairingResult {
+        let input = try T3PairingExchange.parse(url)
+        return try await T3PairingExchange().exchangePairingCredential(
+            origin: input.origin, credential: input.credential, clientLabel: label
+        )
+    }
+
+    private func createPinOrderProject(id: String, workspace: String, pairing: T3PairingResult) async throws {
+        let origin = pairing.configuration.serverURL
+        let token = pairing.accessToken
+        let ticket = try await T3PairingExchange().mintWebSocketTicket(origin: origin, accessToken: token)
+        let request = try T3RPCClient.socketRequest(origin: origin, ticket: ticket.ticket, accessToken: token)
+        let rpc = T3RPCClient(transport: T3URLSessionWebSocketTransport(request: request))
+        defer { Task { await rpc.close() } }
+        _ = try await rpc.call("projects.mutate", payload: .object([
+            "type": .string("project.create"), "commandId": .string(UUID().uuidString), "projectId": .string(id),
+            "title": .string("Pin order smoke"), "workspaceRoot": .string(workspace),
+            "createWorkspaceRootIfMissing": .bool(true)
+        ]))
+    }
+
+    private func pinnedSpaces(in service: T3BotService) -> [T3ChannelSummary] {
+        service.currentT3Channels.filter { $0.isPinned && !$0.isMain && !$0.isArchived }
+    }
+
+    private func waitForPins(_ expected: [String], on service: T3BotService) async throws {
+        // Mutation replies and the writer's shell updates arrive separately.
+        let deadline = ContinuousClock.now + .seconds(5)
+        while pinnedSpaces(in: service).map(\.id) != expected, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try #require(pinnedSpaces(in: service).map(\.id) == expected, "Writer did not receive the expected pin order")
+    }
 }

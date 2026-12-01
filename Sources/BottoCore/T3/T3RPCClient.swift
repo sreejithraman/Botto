@@ -62,6 +62,10 @@ actor T3RPCClient {
     typealias Stream = AsyncThrowingStream<JSONValue, Error>
     static let orchestrationProtocol = "2"
 
+    enum RequestCancellation: Error {
+        case beforeSend
+    }
+
     private struct Pending {
         let continuation: Stream.Continuation
         let isStream: Bool
@@ -112,8 +116,10 @@ actor T3RPCClient {
         return request
     }
 
-    func call(_ method: String, payload: JSONValue = .object([:]), firstStreamValue: Bool = false) async throws -> JSONValue {
-        let (id, stream) = try await request(method, payload: payload, isStream: firstStreamValue, timed: true)
+    func call(_ method: String, payload: JSONValue = .object([:]), firstStreamValue: Bool = false,
+              reportCancellationBeforeSend: Bool = false) async throws -> JSONValue {
+        let (id, stream) = try await request(method, payload: payload, isStream: firstStreamValue, timed: true,
+                                             reportCancellationBeforeSend: reportCancellationBeforeSend)
         var iterator = stream.makeAsyncIterator()
         if let result = try await iterator.next() {
             if firstStreamValue { interrupt(id) }
@@ -129,9 +135,12 @@ actor T3RPCClient {
 
     func close() async { await terminate(with: .closed) }
 
-    private func request(_ method: String, payload: JSONValue, isStream: Bool,
-                         timed: Bool) async throws -> (id: String, stream: Stream) {
-        try Task.checkCancellation()
+    private func request(_ method: String, payload: JSONValue, isStream: Bool, timed: Bool,
+                         reportCancellationBeforeSend: Bool = false) async throws -> (id: String, stream: Stream) {
+        if Task.isCancelled {
+            if reportCancellationBeforeSend { throw RequestCancellation.beforeSend }
+            throw CancellationError()
+        }
         if let failure { throw failure }
         start()
         nextID += 1

@@ -34,6 +34,8 @@ struct T3ChatsDrawer: View {
     @State private var renameText = ""
     @State private var changingIcon: String?
     @State private var connectionRequested = false
+    @State private var dropFrames = T3SpaceDropFrames()
+    private let drag = T3SpaceDrag.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -176,6 +178,11 @@ struct T3ChatsDrawer: View {
             .scrollIndicators(.hidden)
             .refreshable { await refresh() }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: T3SidebarMorph.space) } action: { morph?.reportViewport($0) }
+            // Drop into Pinned to pin or reorder; drop a pin into Spaces to unpin it.
+            .coordinateSpace(T3SpaceDropFrames.space)
+            .overlay(alignment: .topLeading) { dropMarks }
+            .onDrop(of: [.bottoSpace], delegate: T3SpaceDropDelegate(
+                drag: drag, isEnabled: isExposed && query.isEmpty, target: dropTarget, perform: drop))
         } else {
             List { listContent }
                 .listStyle(.plain)
@@ -209,7 +216,14 @@ struct T3ChatsDrawer: View {
         if shelf.main != nil || !shelf.pinned.isEmpty {
             Section {
                 if let main = shelf.main { row(main) }
-                ForEach(shelf.pinned) { row($0) }
+                let pins = shelf.pinned.map(\.id)
+                ForEach(shelf.pinned) { row($0, pins: pins) }
+                    // The iPhone panel reorders pins in place, as any list does; the iPad sidebar takes drops instead.
+                    .onMove(perform: style == .panel ? { source, destination in
+                        guard let from = source.first,
+                              let move = T3PinDrop.move(from: from, to: destination, among: pins) else { return }
+                        apply(move, to: pins[from])
+                    } : nil)
             } header: { groupHeader(String(localized: "Pinned")) }
         }
         Section {
@@ -231,6 +245,10 @@ struct T3ChatsDrawer: View {
             .opacity(morph?.restOpacity ?? 1)
             .disabled(openingChatID != nil)
             .accessibilityIdentifier("t3-drawer-create-space")
+            .onGeometryChange(for: CGRect.self) { style == .sidebar ? $0.frame(in: T3SpaceDropFrames.space) : .null } action: {
+                dropFrames.rows[T3SpaceDropFrames.spacesEnd] = $0
+            }
+            .onDisappear { dropFrames.rows[T3SpaceDropFrames.spacesEnd] = nil }
         } header: {
             if !shelf.spaces.isEmpty { groupHeader(String(localized: "Spaces")) }
         }
@@ -252,6 +270,10 @@ struct T3ChatsDrawer: View {
                 .listRowSeparator(.hidden).listRowBackground(Color.clear)
                 .accessibilityValue(showsArchived ? "Shown" : "Hidden")
                 .accessibilityIdentifier("t3-archived-toggle")
+                .onGeometryChange(for: CGRect.self) { style == .sidebar ? $0.frame(in: T3SpaceDropFrames.space) : .null } action: {
+                    dropFrames.rows[T3SpaceDropFrames.archived] = $0
+                }
+                .onDisappear { dropFrames.rows[T3SpaceDropFrames.archived] = nil }
                 if showsArchived { ForEach(archived) { row($0) } }
             }
         }
@@ -307,13 +329,15 @@ struct T3ChatsDrawer: View {
 
     private var rowHeight: CGFloat { style == .sidebar ? 48 : 44 }
 
-    private func row(_ channel: T3ChannelSummary) -> some View {
+    /// `pins` orders the Pinned rows, Main aside, so a pin can step up or down; other rows pass none.
+    private func row(_ channel: T3ChannelSummary, pins: [String] = []) -> some View {
         let selected = store.selectedT3ChannelID == channel.id && !homeSelected
         let isMain = channel.isMain && !channel.isArchived
         let busy = openingChatID == channel.id || changing.contains(channel.id)
         let accessibilityText = dynamicTypeSize.isAccessibilitySize
         let tracked = (isMain || (channel.isPinned && !channel.isArchived)) && query.isEmpty
         let travel = tracked ? morph?.rows[channel.id] : nil
+        let measured = style == .sidebar && !channel.isArchived && query.isEmpty
         return Button { searching = false; onOpen(channel) } label: {
             HStack(spacing: 12) {
                 icon(channel, isMain: isMain, tracked: tracked)
@@ -347,6 +371,23 @@ struct T3ChatsDrawer: View {
         }
         .buttonStyle(.plain)
         .disabled(openingChatID != nil)
+        .opacity(drag.isTargeting(channel.id) ? 0.38 : 1)
+        // Pinned rows place a drop's gap; live Spaces rows show where Spaces is when Create a space is out of view.
+        .onGeometryChange(for: CGRect.self) { measured ? $0.frame(in: T3SpaceDropFrames.space) : .null } action: {
+            dropFrames.rows[channel.id] = $0
+        }
+        // A lazy list unloads rows it scrolls away; their last places would mislead a drop.
+        .onDisappear { dropFrames.rows[channel.id] = nil }
+        .modifier(SidebarDrag(enabled: style == .sidebar && !isMain && !channel.isArchived && query.isEmpty,
+                              channel: channel, drag: drag))
+        .accessibilityActions {
+            if let up = T3PinDrop.step(channel.id, by: -1, among: pins) {
+                Button("Move up") { apply(up, to: channel.id) }
+            }
+            if let down = T3PinDrop.step(channel.id, by: 1, among: pins) {
+                Button("Move down") { apply(down, to: channel.id) }
+            }
+        }
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets(top: 1, leading: 8, bottom: 1, trailing: 8))
@@ -373,7 +414,7 @@ struct T3ChatsDrawer: View {
                 Button("Rename", systemImage: "pencil") { beginRename(channel) }.tint(.indigo)
             }
         }
-        .contextMenu { menu(channel) }
+        .modifier(SpaceMenu(lifts: style == .sidebar && !isMain, channel: channel) { menu(channel) })
     }
 
     /// Botto's own face marks its main space; other spaces show their icon or first letter.
@@ -451,7 +492,75 @@ struct T3ChatsDrawer: View {
     }
 
     private func togglePin(_ channel: T3ChannelSummary) {
-        change(channel) { try await store.setT3ChannelPinned(threadID: channel.id, pinned: !channel.isPinned) }
+        change(channel) { try await store.applyPinDrop(channel.isPinned ? .unpin : .pin(before: nil), to: channel.id) }
+    }
+
+    private func apply(_ drop: T3PinDrop, to id: String) {
+        guard let channel = store.t3Channels.first(where: { $0.id == id }) else { return }
+        BottoHaptics.shared.play(.selection)
+        change(channel) { try await store.applyPinDrop(drop, to: id) }
+    }
+
+    // MARK: Drop
+
+    /// Where a dragged Space lands at a point in the sidebar's list: a gap in Pinned, or Spaces to unpin.
+    private func dropTarget(_ point: CGPoint) -> T3SpaceDrag.Target? {
+        guard let id = drag.id, let dragged = store.t3Channels.first(where: { $0.id == id }),
+              !dragged.isMain, !dragged.isArchived else { return nil }
+        let shelf = T3ChatShelf.spaces(store.t3Channels)
+        let others = shelf.pinned.map(\.id).filter { $0 != id }
+        let pinned = ((shelf.main.map { [$0.id] } ?? []) + shelf.pinned.map(\.id)).compactMap { dropFrames.frame($0) }
+        if let bottom = pinned.map(\.maxY).max(), point.y <= bottom + 12 {
+            return .init(place: .pinned, slot: T3PinDrop.slot(at: point.y, among: others.map { dropFrames.frame($0) }))
+        }
+        // Spaces ends with Create a space. With it out of view, an open Archived group may be what shows instead.
+        if let end = dropFrames.frame(T3SpaceDropFrames.spacesEnd) {
+            if point.y > end.maxY + 4 { return nil }
+        } else if showsArchived, !shelf.spaces.contains(where: { dropFrames.frame($0.id).map { point.y <= $0.maxY + 4 } ?? false }) {
+            return nil
+        }
+        return dragged.isPinned ? .init(place: .spaces) : nil
+    }
+
+    private func drop(_ id: String, _ target: T3SpaceDrag.Target) {
+        let pins = T3ChatShelf.spaces(store.t3Channels).pinned.map(\.id)
+        let drop = target.place == .spaces ? .unpin : T3PinDrop.place(id, at: target.slot, among: pins)
+        if let drop { apply(drop, to: id) }
+    }
+
+    /// The line where a drop lands in Pinned, or Spaces lit up to take an unpin.
+    @ViewBuilder private var dropMarks: some View {
+        if let target = drag.target, let id = drag.id {
+            let shelf = T3ChatShelf.spaces(store.t3Channels)
+            let others = shelf.pinned.map(\.id).filter { $0 != id }.map { dropFrames.frame($0) }
+            let lead = shelf.main.flatMap { dropFrames.frame($0.id) }
+            // The line sits above the pin after the gap, or under the shown row before it.
+            let after = others.indices.contains(target.slot) ? others[target.slot] : nil
+            // Pins can change under a drag, so the saved gap may lie past the current ones.
+            let previous = min(target.slot, others.count) - 1
+            let before = previous >= 0 ? others[previous] : lead
+            let last = others.last { $0 != nil } ?? lead
+            switch target.place {
+            case .pinned:
+                if let y = after.map({ $0.minY - 1 }) ?? before.map({ $0.maxY + 1 }) {
+                    T3DropLine().padding(.horizontal, 20).offset(y: y - 1.5)
+                }
+            case .spaces:
+                let top = (last?.maxY ?? 0) + 8
+                GeometryReader { geometry in
+                    let bottom = (dropFrames.frame(T3SpaceDropFrames.spacesEnd)?.maxY ?? geometry.size.height - 8)
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(BottoTheme.selection.opacity(0.5))
+                        .strokeBorder(BottoTheme.action.opacity(0.6), lineWidth: 1.5)
+                        .padding(.horizontal, 8)
+                        .frame(height: max(0, bottom - top))
+                        .offset(y: top)
+                }
+                .allowsHitTesting(false).accessibilityHidden(true)
+            default:
+                EmptyView()
+            }
+        }
     }
 
     private func toggleArchive(_ channel: T3ChannelSummary) {
@@ -473,6 +582,37 @@ struct T3ChatsDrawer: View {
             catch where store.configuration?.id == scope { self.error = error.localizedDescription }
             catch { }
             if store.configuration?.id == scope { changing.remove(channel.id) }
+        }
+    }
+}
+
+/// A Space's long-press menu. On the iPad it lifts the Space as it opens, so a finger that moves on carries it
+/// in any direction; a bare menu would take a downward move as a pick from its items.
+private struct SpaceMenu<Items: View>: ViewModifier {
+    let lifts: Bool
+    let channel: T3ChannelSummary
+    @ViewBuilder let items: () -> Items
+
+    func body(content: Content) -> some View {
+        if lifts {
+            content.contextMenu { items() } preview: { T3SpaceDragPreview(channel: channel) }
+        } else {
+            content.contextMenu { items() }
+        }
+    }
+}
+
+/// On the iPad sidebar a Space lifts out of its row to be pinned, moved, or unpinned.
+private struct SidebarDrag: ViewModifier {
+    let enabled: Bool
+    let channel: T3ChannelSummary
+    let drag: T3SpaceDrag
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.onDrag { drag.provider(for: channel.id, from: .sidebar) } preview: { T3SpaceDragPreview(channel: channel) }
+        } else {
+            content
         }
     }
 }

@@ -6,6 +6,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
     case mainSpaceRecoveryRequired
     case invalidPath, proseChanged
     case protectedMainSpace, invalidSpaceIcon
+    case pinOrderUnconfirmed
 
     public var errorDescription: String? {
         switch self {
@@ -26,6 +27,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
         case .proseChanged: "This file changed elsewhere. Copy your edits before reloading it from the host."
         case .protectedMainSpace: "The main space stays. You can rename it instead."
         case .invalidSpaceIcon: "Choose a valid Space icon."
+        case .pinOrderUnconfirmed: "Your pinned Spaces are taking a while to update. If their order looks wrong, try again."
         }
     }
 }
@@ -64,6 +66,8 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
         var pushTasks: [String: Task<Void, Never>] = [:]
         var shellFailure: Error?
         var shells: [String: JSONValue] = [:]
+        /// The active shell projection and dispatch replies use the same orchestration sequence.
+        var shellSequence: Int?
         var archivedShells: [String: JSONValue] = [:]
         var archiveSnapshotSequence: Int?
         var archiveRefresh: Task<Void, Never>?
@@ -74,6 +78,10 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
         var manifestTail: Task<Void, Error>?
         /// Autosaved brain files write in order; an edit superseded while it waits is skipped.
         var fileWrites: [String: (token: UUID, tail: Task<Void, Error>)] = [:]
+        var pinOrderMutationInProgress = false
+        var queuedPinOrderMutations: [(id: UUID, turn: CheckedContinuation<Void, Error>)] = []
+        var pinOrderConfirmation: (writes: [String: PinOrderWrite], sequence: Int,
+                                   signal: AsyncThrowingStream<Void, Error>.Continuation)?
         var selection: Selection?
         var selectedIdentity: SessionIdentity?
         var openAttempt = UUID()
@@ -122,10 +130,35 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
         let identity: SessionIdentity
     }
 
+    fileprivate struct PinOrderWrite {
+        enum Command: String {
+            case pin = "thread.pin"
+            case unpin = "thread.unpin"
+            case reorder = "thread.pin.reorder"
+        }
+
+        let command: Command
+        let threadID: String
+        let orderKey: String?
+
+        func matches(_ channel: T3ChannelSummary) -> Bool {
+            switch command {
+            case .pin: channel.isPinned && (orderKey == nil || channel.pinOrder == orderKey)
+            case .unpin: !channel.isPinned
+            case .reorder: channel.pinOrder == orderKey
+            }
+        }
+
+        static func reorders(_ assignments: [T3PinOrder.Assignment]) -> [Self] {
+            assignments.map { Self(command: .reorder, threadID: $0.id, orderKey: $0.orderKey) }
+        }
+    }
+
     private let http: T3PairingExchange
     private let webSocket: WebSocketFactory
     private let validateAvatar: @Sendable (BotAvatarGeometry) async throws -> BotAvatarGeometry
     private let reconnectDelays: [Duration]
+    private let pinOrderConfirmationTimeout: Duration
     private var connectionAttempt = UUID()
     private var connectingRPC: T3RPCClient?
     private var reconnectTask: Task<Void, Never>?
@@ -136,6 +169,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
     public init(transport: @escaping T3PairingExchange.HTTPTransport = T3PairingExchange.directHTTP,
                 webSocket: @escaping WebSocketFactory = { T3URLSessionWebSocketTransport(request: $0) },
                 reconnectDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(4), .seconds(8), .seconds(16), .seconds(30)],
+                pinOrderConfirmationTimeout: Duration = .seconds(5),
                 validateAvatar: @escaping @Sendable (BotAvatarGeometry) async throws -> BotAvatarGeometry = {
                     try await BotAvatarEngine.shared.validate($0)
                 }) {
@@ -143,6 +177,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
         self.validateAvatar = validateAvatar
         self.webSocket = webSocket
         self.reconnectDelays = reconnectDelays
+        self.pinOrderConfirmationTimeout = pinOrderConfirmationTimeout
     }
 
     public func connect(configuration: ConnectionConfiguration) async throws -> ServerInfo {
@@ -272,6 +307,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
             session.archiveRefresh?.cancel()
             session.iconRefresh?.cancel()
             session.selection?.task?.cancel()
+            session.pinOrderConfirmation?.signal.finish(throwing: T3ServiceError.disconnected)
             let rpc = session.rpc
             Task { await rpc.close() }
         }
@@ -761,23 +797,39 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
     }
 
     public func setChannelPinned(threadID: String, pinned: Bool) async throws {
-        let session = try requireSession()
-        guard pinned else {
-            try await channelCommand("thread.unpin", threadID: threadID, in: session)
-            return
+        if pinned {
+            try await pinChannel(threadID: threadID, before: nil)
+        } else {
+            let session = try requireSession()
+            try await performPinOrderMutation(in: session) {
+                let source = try pinOrderSource(threadID, in: session)
+                guard source.isPinned, !source.isArchived else { return [] }
+                return [PinOrderWrite(command: .unpin, threadID: threadID, orderKey: nil)]
+            }
         }
-        // An unavailable Space must fail before assigning keys to existing pins.
-        try validate(T3ProjectionMapper.identity(profile: session.profile, threadID: threadID), in: session)
-        let plan = T3PinOrder.planNewPin(currentT3Channels, pinning: threadID)
-        try await writePinOrder(plan.keyFirst, in: session)
-        let fields = plan.orderKey.map { ["orderKey": JSONValue.string($0)] } ?? [:]
-        try await channelCommand("thread.pin", threadID: threadID, in: session, fields: fields)
+    }
+
+    public func pinChannel(threadID: String, before: String?) async throws {
+        let session = try requireSession()
+        try await performPinOrderMutation(in: session) {
+            let source = try pinOrderSource(threadID, in: session)
+            guard !source.isPinned, !source.isArchived else { return [] }
+            let destination = livePinDestination(before)
+            let plan = try T3PinOrder.planNewPin(currentT3Channels, pinning: threadID, before: destination)
+            return PinOrderWrite.reorders(plan.keyFirst) + [
+                PinOrderWrite(command: .pin, threadID: threadID, orderKey: plan.orderKey)
+            ]
+        }
     }
 
     public func movePinnedChannel(threadID: String, before: String?) async throws {
         let session = try requireSession()
-        let assignments = try T3PinOrder.planMove(currentT3Channels, moving: threadID, before: before)
-        try await writePinOrder(assignments, in: session)
+        try await performPinOrderMutation(in: session) {
+            let source = try pinOrderSource(threadID, in: session)
+            guard source.isPinned, !source.isArchived else { return [] }
+            let destination = livePinDestination(before)
+            return PinOrderWrite.reorders(try T3PinOrder.planMove(currentT3Channels, moving: threadID, before: destination))
+        }
     }
 
     public func archiveChannel(threadID: String, archived: Bool) async throws {
@@ -924,8 +976,8 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
            let seed = T3ProjectionMapper.titleSeed(text) ?? uploaded.first?["name"].nonempty {
             fields["titleSeed"] = .string(seed)
         }
-        let receipt = try await dispatch("message.dispatch", identity: identity, operationID: operationID, in: session,
-                                         fields: fields, admissionID: messageID)
+        let (receipt, _) = try await dispatch("message.dispatch", identity: identity, operationID: operationID, in: session,
+                                              fields: fields, admissionID: messageID)
         for attachment in attachments {
             if let id = attachment.stagingID { session.attachments.removeValue(forKey: id) }
         }
@@ -938,7 +990,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
             throw ConversationServiceError.staleGeneration
         }
         return try await dispatch("run.interrupt", identity: selection.identity, operationID: operationID,
-                                  in: session, fields: ["runId": .string(run)])
+                                  in: session, fields: ["runId": .string(run)]).receipt
     }
 
     public func replaceQueuedMessage(_ message: QueuedMessage, text: String, access: ConversationAccess,
@@ -948,7 +1000,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
               current == message, current.canEdit else { throw ConversationServiceError.queuedMessageUnavailable }
         return try await dispatch("queued-run.edit", identity: selection.identity, operationID: operationID,
                                   in: session, fields: ["runId": .string(message.id), "text": .string(text)],
-                                  admissionID: current.submissionID)
+                                  admissionID: current.submissionID).receipt
     }
 
     public func respond(to request: PendingRequest, response: RequestResponse, access: ConversationAccess,
@@ -970,7 +1022,7 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
         case .unsupported: throw T3ServiceError.unsupported
         }
         return try await dispatch("runtime-request.respond", identity: selection.identity, operationID: operationID,
-                                  in: session, fields: fields)
+                                  in: session, fields: fields).receipt
     }
 
     public func upload(data: Data, filename: String, mimeType: String, access: ConversationAccess) async throws -> ChatAttachment {
@@ -1493,6 +1545,7 @@ private extension T3BotService {
     func publishDirectory(_ session: Session) {
         guard self.session === session, let result = try? directory(session) else { return }
         currentT3Channels = result.channels
+        confirmPinOrderIfReady(in: session)
         onEvent?(.botsChanged)
         guard self.session === session else { return }
         onEvent?(.activityBatch([ProfileActivityUpdate(profile: session.profile, observations: result.directory.activity)]))
@@ -1537,7 +1590,7 @@ private extension T3BotService {
                 if session.ready { self.connectionLost(session, error: error) }
             }
         }
-        try await Self.waitForSubscription(ready)
+        try await Self.waitForProjection(ready)
     }
 
     func pushScope(_ session: Session) -> T3PushScope {
@@ -1577,8 +1630,10 @@ private extension T3BotService {
 
     func applyShell(_ item: JSONValue, in session: Session) throws {
         var changed = false
+        var sequence = item["sequence"].integer
         switch item["kind"].text {
         case "snapshot":
+            sequence = nil
             let snapshot = item["snapshot"]
             let project = snapshot["projects"].list?.first { $0["id"].text == session.profile.text }
             if item["resolvedRepositoryIdentityRoots"] == .null {
@@ -1590,6 +1645,7 @@ private extension T3BotService {
                 if session.archiveSnapshotSequence == nil {
                     session.archivedShells = indexShells(archived, in: session)
                 }
+                sequence = snapshot["snapshotSequence"].integer
                 changed = true
             }
             if let project {
@@ -1601,7 +1657,8 @@ private extension T3BotService {
             }
         case "thread.updated":
             let shell = item["thread"]
-            guard shell["projectId"].text == session.profile.text, let id = shell["id"].nonempty else { return }
+            guard let id = shell["id"].nonempty else { return }
+            guard shell["projectId"].text == session.profile.text else { break }
             if T3ProjectionMapper.isWorkflowStep(shell) {
                 let active = session.shells.removeValue(forKey: id)
                 let archived = session.archivedShells.removeValue(forKey: id)
@@ -1633,7 +1690,7 @@ private extension T3BotService {
             }
         case "project.updated":
             let project = item["project"]
-            guard project["id"].text == session.profile.text else { return }
+            guard project["id"].text == session.profile.text else { break }
             guard project["workspaceRoot"].text?.utf8.elementsEqual(session.workspace.utf8) == true else {
                 throw T3ServiceError.differentWorkspace
             }
@@ -1643,11 +1700,16 @@ private extension T3BotService {
         case "project.removed":
             if item["projectId"].text == session.profile.text { throw T3ServiceError.differentWorkspace }
         case "snapshot-required": throw T3ServiceError.invalidResponse
-        default: break
+        default: return
+        }
+        if let sequence {
+            session.shellSequence = max(session.shellSequence ?? sequence, sequence)
         }
         if changed, session.ready {
             syncPushSpaces(session)
             publishDirectory(session)
+        } else if sequence != nil {
+            confirmPinOrderIfReady(in: session)
         }
     }
 
@@ -1699,7 +1761,7 @@ private extension T3BotService {
                 if session.ready, selection.isSynchronized { self.connectionLost(session, error: error) }
             }
         }
-        try await Self.waitForSubscription(ready)
+        try await Self.waitForProjection(ready)
     }
 
     func applyThread(_ item: JSONValue, to selection: Selection) throws -> Bool {
@@ -1724,14 +1786,14 @@ private extension T3BotService {
         }
     }
 
-    static func waitForSubscription(_ stream: AsyncThrowingStream<Void, Error>) async throws {
+    static func waitForProjection(_ stream: AsyncThrowingStream<Void, Error>, timeout: Duration = .seconds(30)) async throws {
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask {
                 var iterator = stream.makeAsyncIterator()
                 guard try await iterator.next() != nil else { throw T3RPCError.closed }
             }
             group.addTask {
-                try await Task.sleep(for: .seconds(30))
+                try await Task.sleep(for: timeout)
                 throw T3RPCError.timeout
             }
             defer { group.cancelAll() }
@@ -1768,34 +1830,136 @@ private extension T3BotService {
         return CreatedSession(operationID: operationID, summary: summary)
     }
 
-    func writePinOrder(_ assignments: [T3PinOrder.Assignment], in session: Session) async throws {
-        for assignment in assignments {
-            try await channelCommand("thread.pin.reorder", threadID: assignment.id, in: session,
-                                     fields: ["orderKey": .string(assignment.orderKey)])
+    func pinOrderSource(_ threadID: String, in session: Session) throws -> T3ChannelSummary {
+        try validate(T3ProjectionMapper.identity(profile: session.profile, threadID: threadID), in: session)
+        guard let source = currentT3Channels.first(where: { $0.id == threadID }) else {
+            throw ConversationServiceError.wrongConversation
+        }
+        return source
+    }
+
+    func livePinDestination(_ threadID: String?) -> String? {
+        guard let threadID else { return nil }
+        return currentT3Channels.first { $0.id == threadID && $0.isPinned && !$0.isArchived && !$0.isMain }?.id
+    }
+
+    func performPinOrderMutation(in session: Session, plan: () throws -> [PinOrderWrite]) async throws {
+        try await takePinOrderTurn(in: session)
+        defer {
+            if session.queuedPinOrderMutations.isEmpty {
+                session.pinOrderMutationInProgress = false
+            } else {
+                session.queuedPinOrderMutations.removeFirst().turn.resume()
+            }
+        }
+
+        try check(session)
+        let channels = Dictionary(uniqueKeysWithValues: currentT3Channels.map { ($0.id, $0) })
+        let writes = try plan().filter { write in
+            channels[write.threadID].map(write.matches) != true
+        }
+        var acknowledgedSequence: Int?
+        do {
+            for write in writes {
+                let fields = write.orderKey.map { ["orderKey": JSONValue.string($0)] } ?? [:]
+                let sequence = try await channelCommand(write.command.rawValue, threadID: write.threadID,
+                                                        in: session, fields: fields)
+                acknowledgedSequence = max(acknowledgedSequence ?? sequence, sequence)
+            }
+
+            guard let acknowledgedSequence else { return }
+            let expected = Dictionary(uniqueKeysWithValues: writes.map { ($0.threadID, $0) })
+            try check(session)
+            if !confirmsPinOrder(expected, at: acknowledgedSequence, in: session) {
+                let (updates, signal) = AsyncThrowingStream<Void, Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
+                session.pinOrderConfirmation = (expected, acknowledgedSequence, signal)
+                defer { session.pinOrderConfirmation = nil }
+                do {
+                    try await Self.waitForProjection(updates, timeout: pinOrderConfirmationTimeout)
+                } catch T3RPCError.timeout {
+                    // T3 can acknowledge an unchanged write without emitting a shell update.
+                    guard matchesPinOrder(expected) else { throw T3RPCError.timeout }
+                }
+                try check(session)
+            }
+        } catch {
+            // A lost first reply can still mean the host applied the command.
+            let acknowledged = acknowledgedSequence != nil
+            if acknowledged || (error as? ConversationServiceError) == .uncertain {
+                let queued = session.queuedPinOrderMutations
+                session.queuedPinOrderMutations.removeAll()
+                for entry in queued { entry.turn.resume(throwing: T3ServiceError.pinOrderUnconfirmed) }
+                if acknowledged || Task.isCancelled { throw T3ServiceError.pinOrderUnconfirmed }
+            }
+            throw error
         }
     }
 
-    func channelCommand(_ command: String, threadID: String, in session: Session, fields: [String: JSONValue] = [:]) async throws {
+    func takePinOrderTurn(in session: Session) async throws {
+        try Task.checkCancellation()
+        guard session.pinOrderMutationInProgress else {
+            session.pinOrderMutationInProgress = true
+            return
+        }
+        let id = UUID()
+        do {
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { turn in
+                    session.queuedPinOrderMutations.append((id, turn))
+                }
+            } onCancel: {
+                Task { @MainActor in
+                    if let index = session.queuedPinOrderMutations.firstIndex(where: { $0.id == id }) {
+                        session.queuedPinOrderMutations.remove(at: index).turn.resume(throwing: CancellationError())
+                    }
+                }
+            }
+        } catch {
+            try Task.checkCancellation()
+            throw error
+        }
+    }
+
+    func confirmPinOrderIfReady(in session: Session) {
+        guard let confirmation = session.pinOrderConfirmation,
+              confirmsPinOrder(confirmation.writes, at: confirmation.sequence, in: session) else { return }
+        confirmation.signal.yield(())
+        confirmation.signal.finish()
+    }
+
+    func confirmsPinOrder(_ writes: [String: PinOrderWrite], at sequence: Int, in session: Session) -> Bool {
+        guard let shellSequence = session.shellSequence, shellSequence >= sequence else { return false }
+        return matchesPinOrder(writes)
+    }
+
+    func matchesPinOrder(_ writes: [String: PinOrderWrite]) -> Bool {
+        return currentT3Channels.count { writes[$0.id]?.matches($0) == true } == writes.count
+    }
+
+    @discardableResult
+    func channelCommand(_ command: String, threadID: String, in session: Session, fields: [String: JSONValue] = [:]) async throws -> Int {
         let identity = try T3ProjectionMapper.identity(profile: session.profile, threadID: threadID)
         try validate(identity, in: session)
-        _ = try await dispatch(command, identity: identity, operationID: UUID(), in: session, fields: fields)
+        return try await dispatch(command, identity: identity, operationID: UUID(), in: session, fields: fields).sequence
     }
 
     func dispatch(_ command: String, identity: SessionIdentity, operationID: UUID, in session: Session,
-                  fields: [String: JSONValue], admissionID: String? = nil) async throws -> MutationReceipt {
+                  fields: [String: JSONValue], admissionID: String? = nil) async throws -> (receipt: MutationReceipt, sequence: Int) {
         var payload = fields
         payload["type"] = .string(command)
         payload["commandId"] = .string(operationID.uuidString)
         payload["threadId"] = .string(identity.stored.text)
         let result = try await mutationReply("orchestration.dispatchCommand", payload: .object(payload), in: session)
         guard let sequence = result["sequence"].integer, sequence >= 0 else { throw ConversationServiceError.uncertain }
-        return MutationReceipt(operationID: operationID, source: identity, admissionID: admissionID)
+        return (MutationReceipt(operationID: operationID, source: identity, admissionID: admissionID), sequence)
     }
 
     func mutationReply(_ method: String, payload: JSONValue, in session: Session) async throws -> JSONValue {
         try check(session)
         do {
-            return try await session.rpc.call(method, payload: payload)
+            return try await session.rpc.call(method, payload: payload, reportCancellationBeforeSend: true)
+        } catch T3RPCClient.RequestCancellation.beforeSend {
+            throw CancellationError()
         } catch {
             if case T3RPCError.remote = error { throw error }
             throw ConversationServiceError.uncertain

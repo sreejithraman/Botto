@@ -1104,7 +1104,9 @@ import Testing
         _ = try await service.connect(configuration: existingConfiguration())
 
         try await service.setChannelPinned(threadID: "new", pinned: true)
+        #expect(service.currentT3Channels.first { $0.id == "new" }?.isPinned == true)
         try await service.setChannelPinned(threadID: "new", pinned: false)
+        #expect(service.currentT3Channels.first { $0.id == "new" }?.isPinned == false)
 
         let commands = await host.pinCommands
         #expect(commands.map { $0["type"].text } == ["thread.pin", "thread.unpin"])
@@ -1142,6 +1144,32 @@ import Testing
         #expect(T3ChatShelf.spaces(saved.channels).pinned.map(\.id) == ["keyed", "z-newer", "a-older", "new"])
     }
 
+    @Test(arguments: [false, true])
+    func pinningAtAPositionSendsTheOrderKeyWithThePin(hasKeylessPin: Bool) async throws {
+        let host = T3ServiceHost(existing: true)
+        await host.addSpace("first", pinned: true, orderKey: "g")
+        await host.addSpace("last", pinned: true, orderKey: "m")
+        if hasKeylessPin { await host.addSpace("keyless", pinned: true) }
+        await host.addSpace("new")
+        let service: any BotService = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+
+        try await service.pinChannel(threadID: "new", before: "last")
+
+        let commands = await host.pinCommands
+        let reorders = hasKeylessPin ? ["first", "last", "keyless"] : []
+        #expect(commands.map { $0["type"].text } == reorders.map { _ in "thread.pin.reorder" } + ["thread.pin"])
+        #expect(commands.map { $0["threadId"].text } == reorders + ["new"])
+        #expect(commands.last?["orderKey"].text == (hasKeylessPin ? "kk" : "j"))
+
+        let shells = await host.state.threads
+        let saved = try T3ProjectionMapper.directory(Array(shells.values), profile: ExactID("bot-project"),
+                                                      observedAt: .now, mainThreadID: "existing-general")
+        let expected = ["first", "new", "last"] + (hasKeylessPin ? ["keyless"] : [])
+        #expect(T3ChatShelf.spaces(saved.channels).pinned.map(\.id) == expected)
+    }
+
     @Test func movingAPinSendsThePlannedReorderCommands() async throws {
         let host = T3ServiceHost(existing: true)
         await host.addSpace("first", pinned: true, orderKey: "gn")
@@ -1152,15 +1180,405 @@ import Testing
         _ = try await service.connect(configuration: existingConfiguration())
         #expect(T3ChatShelf.spaces(service.currentT3Channels).pinned.map(\.id) == ["moved", "first", "keyless"])
 
-        await #expect(throws: T3PinOrder.MoveError.invalidDestination) {
-            try await service.movePinnedChannel(threadID: "moved", before: "existing-general")
-        }
         try await service.movePinnedChannel(threadID: "moved", before: "keyless")
 
         let commands = await host.pinCommands
         #expect(commands.map { $0["type"].text } == ["thread.pin.reorder", "thread.pin.reorder"])
         #expect(commands.map { $0["threadId"].text } == ["moved", "keyless"])
         #expect(commands.map { $0["orderKey"].text } == ["nb", "tn"])
+    }
+
+    @Test func consecutiveMovesPlanAfterThePreviousProjection() async throws {
+        let host = T3ServiceHost(existing: true)
+        await host.addSpace("a", pinned: true, orderKey: "g")
+        await host.addSpace("b", pinned: true, orderKey: "m")
+        await host.addSpace("c", pinned: true, orderKey: "s")
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        var commands = await host.holdPinShellUpdates().makeAsyncIterator()
+
+        let first = Task { try await service.movePinnedChannel(threadID: "b", before: "a") }
+        #expect(await commands.next(isolation: MainActor.shared)?["orderKey"].text == "d")
+        let second = await startPinMutation { try await service.movePinnedChannel(threadID: "c", before: "a") }
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(await host.pinCommands.map { $0["threadId"].text } == ["b"])
+        try await host.releasePinShellUpdates()
+        try await first.value
+        try await second.value
+
+        #expect(await host.pinCommands.map { $0["orderKey"].text } == ["d", "f"])
+        #expect(T3ChatShelf.spaces(service.currentT3Channels).pinned.map(\.id) == ["b", "c", "a"])
+    }
+
+    @Test func queuedDuplicateMoveSkipsTheRedundantWrite() async throws {
+        let host = T3ServiceHost(existing: true)
+        await host.addSpace("a", pinned: true, orderKey: "g")
+        await host.addSpace("b", pinned: true, orderKey: "m")
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host },
+                                   pinOrderConfirmationTimeout: .milliseconds(500))
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        var commands = await host.holdPinShellUpdates().makeAsyncIterator()
+
+        let first = Task { try await service.movePinnedChannel(threadID: "b", before: "a") }
+        #expect(await commands.next(isolation: MainActor.shared)?["orderKey"].text == "d")
+        let duplicate = await startPinMutation { try await service.movePinnedChannel(threadID: "b", before: "a") }
+        try await host.releasePinShellUpdates()
+        try await first.value
+        try await duplicate.value
+
+        #expect(await host.pinCommands.map { $0["threadId"].text } == ["b"])
+        #expect(T3ChatShelf.spaces(service.currentT3Channels).pinned.map(\.id) == ["b", "a"])
+    }
+
+    @Test(arguments: [false, true])
+    func matchingShellUpdateBeforeTheAcknowledgedSequenceCannotReleaseTheNextMove(reconnects: Bool) async throws {
+        let host = T3ServiceHost(existing: true)
+        await host.addSpace("a", pinned: true, orderKey: "g")
+        await host.addSpace("b", pinned: true, orderKey: "m")
+        await host.addSpace("c", pinned: true, orderKey: "s")
+        await host.addSpace("x", pinned: true, orderKey: "z")
+        let initialHost = reconnects ? T3ServiceHost(existing: true, initialSequence: 100) : host
+        if reconnects { await initialHost.restore(host.state) }
+        let service = T3BotService(transport: { try await initialHost.http($0) }, webSocket: { request in
+            request.url?.absoluteString.contains("reconnect-ticket") == true ? host : initialHost
+        }, reconnectDelays: [.milliseconds(1)])
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        if reconnects {
+            let (connections, connected) = AsyncStream<ServerInfo>.makeStream()
+            service.onEvent = { if case .connected(let info) = $0 { connected.yield(info) } }
+            var connection = connections.makeAsyncIterator()
+            await initialHost.dropSocket()
+            _ = try #require(await connection.next(isolation: MainActor.shared))
+        }
+        var commands = await host.holdPinShellUpdates().makeAsyncIterator()
+        try await host.reorderFromAnotherClient("b", orderKey: "d")
+        try await host.reorderFromAnotherClient("c", orderKey: "fn")
+        // Restore B's host key so the pending move will produce its own shell update.
+        try await host.reorderFromAnotherClient("b", orderKey: "m")
+
+        let first = Task { try await service.movePinnedChannel(threadID: "b", before: "a") }
+        #expect(await commands.next(isolation: MainActor.shared)?["orderKey"].text == "d")
+        let next = await startPinMutation { try await service.movePinnedChannel(threadID: "x", before: "a") }
+        var projections = observePinKey("d", on: "b", in: service).makeAsyncIterator()
+        try await host.releasePinShellUpdates(count: 1)
+        _ = try #require(await projections.next(isolation: MainActor.shared))
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(await host.pinCommands.map { $0["threadId"].text } == ["b"])
+
+        try await host.releasePinShellUpdates()
+        try await first.value
+        try await next.value
+        #expect(T3ChatShelf.spaces(service.currentT3Channels).pinned.map(\.id) == ["b", "c", "x", "a"])
+    }
+
+    @Test func anotherProjectsShellUpdateCanConfirmAPinMutation() async throws {
+        let host = T3ServiceHost(existing: true)
+        await host.addSpace("a", pinned: true, orderKey: "g")
+        await host.addSpace("b", pinned: true, orderKey: "m")
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host },
+                                   pinOrderConfirmationTimeout: .milliseconds(500))
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        var commands = await host.holdPinShellUpdates().makeAsyncIterator()
+        try await host.reorderFromAnotherClient("b", orderKey: "d")
+
+        let move = Task { try await service.movePinnedChannel(threadID: "b", before: "a") }
+        #expect(await commands.next(isolation: MainActor.shared)?["orderKey"].text == "d")
+        _ = try await service.availableModels()
+        var projections = observePinKey("d", on: "b", in: service).makeAsyncIterator()
+        try await host.releasePinShellUpdates(count: 1)
+        _ = try #require(await projections.next(isolation: MainActor.shared))
+
+        try await host.addSpaceInAnotherProject()
+        // The foreign event reaches the acknowledged sequence before another client moves B again.
+        // A timeout fallback cannot succeed using the later key.
+        try await host.reorderFromAnotherClient("b", orderKey: "f")
+        projections = observePinKey("f", on: "b", in: service).makeAsyncIterator()
+        try await host.releasePinShellUpdates()
+        try await move.value
+        _ = try #require(await projections.next(isolation: MainActor.shared))
+        #expect(!service.currentT3Channels.contains { $0.id == "other-space" })
+    }
+
+    @Test(arguments: [false, true])
+    func queuedDropsAppendWhenTheirDestinationIsUnpinned(sourceWasPinned: Bool) async throws {
+        let host = T3ServiceHost(existing: true)
+        await host.addSpace("a", pinned: true, orderKey: "g")
+        await host.addSpace("b", pinned: true, orderKey: "m")
+        await host.addSpace("x", pinned: sourceWasPinned, orderKey: sourceWasPinned ? "d" : nil)
+        await host.addSpace("archived-pin", pinned: true, orderKey: "z", archived: true)
+        await host.addSpace("archived-unpinned", archived: true)
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        var commands = await host.holdPinShellUpdates().makeAsyncIterator()
+
+        let unpin = Task { try await service.setChannelPinned(threadID: "b", pinned: false) }
+        #expect(await commands.next(isolation: MainActor.shared)?["type"].text == "thread.unpin")
+        let drop = await startPinMutation {
+            if sourceWasPinned { try await service.movePinnedChannel(threadID: "x", before: "b") }
+            else { try await service.pinChannel(threadID: "x", before: "b") }
+        }
+        let duplicatePin = await startPinMutation { try await service.pinChannel(threadID: "x", before: "a") }
+        try await host.releasePinShellUpdates()
+        try await unpin.value
+        try await drop.value
+        try await duplicatePin.value
+
+        try await service.movePinnedChannel(threadID: "b", before: "a")
+        try await service.setChannelPinned(threadID: "b", pinned: false)
+        try await service.pinChannel(threadID: "archived-unpinned", before: "a")
+        try await service.movePinnedChannel(threadID: "archived-pin", before: "a")
+        try await service.setChannelPinned(threadID: "archived-pin", pinned: false)
+        await #expect(throws: ConversationServiceError.wrongConversation) {
+            try await service.movePinnedChannel(threadID: "missing", before: "a")
+        }
+        await #expect(throws: ConversationServiceError.wrongConversation) {
+            try await service.setChannelPinned(threadID: "missing", pinned: false)
+        }
+
+        let writes = await host.pinCommands
+        #expect(writes.map { $0["threadId"].text } == ["b", "x"])
+        #expect(writes.map { $0["type"].text } == ["thread.unpin", sourceWasPinned ? "thread.pin.reorder" : "thread.pin"])
+        #expect(T3ChatShelf.spaces(service.currentT3Channels).pinned.map(\.id) == ["a", "x"])
+    }
+
+    @Test func pinConfirmationTimeoutFailsQueuedWritesAndAllowsLaterMoves() async throws {
+        let host = T3ServiceHost(existing: true)
+        await host.addSpace("a", pinned: true, orderKey: "g")
+        await host.addSpace("b", pinned: true, orderKey: "m")
+        await host.addSpace("c", pinned: true, orderKey: "s")
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host },
+                                   pinOrderConfirmationTimeout: .milliseconds(500))
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        var commands = await host.holdPinShellUpdates().makeAsyncIterator()
+
+        let first = Task { try await service.movePinnedChannel(threadID: "b", before: "a") }
+        #expect(await commands.next(isolation: MainActor.shared)?["orderKey"].text == "d")
+        let queued = await startPinMutation { try await service.setChannelPinned(threadID: "a", pinned: false) }
+
+        await #expect(throws: T3ServiceError.pinOrderUnconfirmed) { try await first.value }
+        await #expect(throws: T3ServiceError.pinOrderUnconfirmed) { try await queued.value }
+        #expect(await host.pinCommands.map { $0["threadId"].text } == ["b"])
+
+        var projections = observePinKey("d", on: "b", in: service).makeAsyncIterator()
+        try await host.releasePinShellUpdates()
+        _ = try #require(await projections.next(isolation: MainActor.shared))
+
+        try await service.movePinnedChannel(threadID: "c", before: "a")
+        #expect(await host.pinCommands.map { $0["orderKey"].text } == ["d", "f"])
+        #expect(T3ChatShelf.spaces(service.currentT3Channels).pinned.map(\.id) == ["b", "c", "a"])
+    }
+
+    @Test func pinConfirmationTimeoutAcceptsValuesAlreadyAppliedByAnotherClient() async throws {
+        let host = T3ServiceHost(existing: true)
+        await host.addSpace("a", pinned: true, orderKey: "g")
+        await host.addSpace("b", pinned: true, orderKey: "m")
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host },
+                                   pinOrderConfirmationTimeout: .milliseconds(500))
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        var commands = await host.holdPinShellUpdates().makeAsyncIterator()
+        try await host.reorderFromAnotherClient("b", orderKey: "d")
+
+        let move = Task { try await service.movePinnedChannel(threadID: "b", before: "a") }
+        #expect(await commands.next(isolation: MainActor.shared)?["orderKey"].text == "d")
+        let queued = await startPinMutation { try await service.setChannelPinned(threadID: "a", pinned: false) }
+        try await host.releasePinShellUpdates()
+        try await move.value
+        try await queued.value
+
+        #expect(await host.pinCommands.map { $0["threadId"].text } == ["b", "a"])
+        #expect(T3ChatShelf.spaces(service.currentT3Channels).pinned.map(\.id) == ["b"])
+    }
+
+    @Test func uncertainLaterPinCommandFailsTheMutationAndItsSuccessor() async throws {
+        let host = T3ServiceHost(existing: true)
+        await host.addSpace("a", pinned: true)
+        await host.addSpace("b", pinned: true)
+        await host.addSpace("new")
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        var heldReplies = await host.holdPinReply(number: 2).makeAsyncIterator()
+
+        let first = Task { try await service.pinChannel(threadID: "new", before: "b") }
+        _ = try #require(await heldReplies.next(isolation: MainActor.shared))
+        let queued = await startPinMutation { try await service.setChannelPinned(threadID: "a", pinned: false) }
+        try await host.replyWithoutPinSequence()
+
+        await #expect(throws: T3ServiceError.pinOrderUnconfirmed) { try await first.value }
+        await #expect(throws: T3ServiceError.pinOrderUnconfirmed) { try await queued.value }
+        let commands = await host.pinCommands
+        #expect(commands.map { $0["type"].text } == ["thread.pin.reorder", "thread.pin.reorder"])
+        #expect(commands.map { $0["threadId"].text } == ["a", "b"])
+    }
+
+    @Test func cancellingAQueuedPinMutationLetsTheNextOneProceed() async throws {
+        let host = T3ServiceHost(existing: true)
+        await host.addSpace("a", pinned: true, orderKey: "g")
+        await host.addSpace("b", pinned: true, orderKey: "m")
+        await host.addSpace("c", pinned: true, orderKey: "s")
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        var commands = await host.holdPinShellUpdates().makeAsyncIterator()
+
+        let first = Task { try await service.movePinnedChannel(threadID: "b", before: "a") }
+        _ = try #require(await commands.next(isolation: MainActor.shared))
+        let cancelled = await startPinMutation { try await service.setChannelPinned(threadID: "a", pinned: false) }
+        let next = await startPinMutation { try await service.movePinnedChannel(threadID: "c", before: "a") }
+        cancelled.cancel()
+
+        await #expect(throws: CancellationError.self) { try await cancelled.value }
+        #expect(await host.pinCommands.map { $0["threadId"].text } == ["b"])
+        try await host.releasePinShellUpdates()
+        try await first.value
+        try await next.value
+        #expect(await host.pinCommands.map { $0["threadId"].text } == ["b", "c"])
+        #expect(T3ChatShelf.spaces(service.currentT3Channels).pinned.map(\.id) == ["b", "c", "a"])
+    }
+
+    @Test func cancellingBeforeSendingAPinMutationLetsItsSuccessorProceed() async throws {
+        let host = T3ServiceHost(existing: true)
+        // Only Main is present, so the background icon refresh has no RPC work.
+        await host.addSpace("existing-general", pinned: true, orderKey: "g")
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+
+        // The MainActor starts the mutation. Hold its first hop to the RPC actor before it can send.
+        let executor = HoldFirstTaskExecutorJob()
+        let unpin: @MainActor @Sendable () async throws -> Void = {
+            try await service.setChannelPinned(threadID: "existing-general", pinned: false)
+        }
+        let cancelled = Task {
+            defer { executor.finish() }
+            try await withTaskExecutorPreference(executor, operation: unpin)
+        }
+        var jobs = executor.jobs.makeAsyncIterator()
+        let request = try #require(await jobs.next(isolation: MainActor.shared))
+        let next = await startPinMutation(unpin)
+        cancelled.cancel()
+        executor.run(request)
+
+        await #expect(throws: CancellationError.self) { try await cancelled.value }
+        try await next.value
+        let writes = await host.pinCommands
+        #expect(writes.map { $0["threadId"].text } == ["existing-general"])
+        #expect(writes.map { $0["type"].text } == ["thread.unpin"])
+    }
+
+    @Test func cancellingADispatchedPinMutationFailsItsQueuedSuccessor() async throws {
+        let host = T3ServiceHost(existing: true)
+        await host.addSpace("a", pinned: true, orderKey: "g")
+        await host.addSpace("b", pinned: true, orderKey: "m")
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        var heldReplies = await host.holdPinReply(number: 1).makeAsyncIterator()
+
+        let first = Task { try await service.movePinnedChannel(threadID: "b", before: "a") }
+        _ = try #require(await heldReplies.next(isolation: MainActor.shared))
+        let queued = await startPinMutation { try await service.setChannelPinned(threadID: "a", pinned: false) }
+        first.cancel()
+
+        await #expect(throws: T3ServiceError.pinOrderUnconfirmed) { try await first.value }
+        await #expect(throws: T3ServiceError.pinOrderUnconfirmed) { try await queued.value }
+        #expect(await host.pinCommands.map { $0["threadId"].text } == ["b"])
+    }
+
+    @Test func socketLossWhileConfirmingAPinFailsTheQueueAndReconnectAllowsNewWrites() async throws {
+        let host = T3ServiceHost(existing: true)
+        let recoveredHost = T3ServiceHost(existing: true)
+        await host.addSpace("a", pinned: true, orderKey: "g")
+        await host.addSpace("b")
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { request in
+            request.url?.absoluteString.contains("reconnect-ticket") == true ? recoveredHost : host
+        }, reconnectDelays: [.milliseconds(1)])
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        var commands = await host.holdPinShellUpdates().makeAsyncIterator()
+
+        let first = Task { try await service.pinChannel(threadID: "b", before: "a") }
+        #expect(await commands.next(isolation: MainActor.shared)?["type"].text == "thread.pin")
+        let queued = await startPinMutation { try await service.setChannelPinned(threadID: "a", pinned: false) }
+        // Read through the same socket after the pin reply while the shell update stays held.
+        _ = try await service.availableModels()
+        #expect(service.currentT3Channels.first { $0.id == "b" }?.isPinned == false)
+
+        let (connections, connected) = AsyncStream<ServerInfo>.makeStream()
+        service.onEvent = { if case .connected(let info) = $0 { connected.yield(info) } }
+        var reconnect = connections.makeAsyncIterator()
+        await recoveredHost.restore(host.state)
+        await host.dropSocket()
+
+        await #expect(throws: T3ServiceError.pinOrderUnconfirmed) { try await first.value }
+        await #expect(throws: T3ServiceError.pinOrderUnconfirmed) { try await queued.value }
+        #expect(await host.pinCommands.map { $0["threadId"].text } == ["b"])
+        _ = try #require(await reconnect.next(isolation: MainActor.shared))
+        #expect(T3ChatShelf.spaces(service.currentT3Channels).pinned.map(\.id) == ["b", "a"])
+
+        try await service.setChannelPinned(threadID: "a", pinned: false)
+        #expect(await recoveredHost.pinCommands.map { $0["threadId"].text } == ["a"])
+        #expect(T3ChatShelf.spaces(service.currentT3Channels).pinned.map(\.id) == ["b"])
+    }
+
+    @Test func keylessRewriteConfirmsEveryAssignmentBeforeTheNextMove() async throws {
+        let host = T3ServiceHost(existing: true)
+        await host.addSpace("a", pinned: true, createdAt: "2026-02-01T00:00:00Z")
+        await host.addSpace("b", pinned: true, createdAt: "2026-01-01T00:00:00Z")
+        await host.addSpace("c", pinned: true, orderKey: "x")
+        let service = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+        var commands = await host.holdPinShellUpdates().makeAsyncIterator()
+
+        let first = Task { try await service.movePinnedChannel(threadID: "c", before: "b") }
+        for id in ["a", "c", "b"] {
+            #expect(await commands.next(isolation: MainActor.shared)?["threadId"].text == id)
+        }
+        let next = await startPinMutation { try await service.movePinnedChannel(threadID: "b", before: "c") }
+        var projections = observePinKey("nb", on: "c", in: service).makeAsyncIterator()
+        try await host.releasePinShellUpdates(count: 2)
+        _ = try #require(await projections.next(isolation: MainActor.shared))
+        #expect(service.currentT3Channels.first { $0.id == "b" }?.pinOrder == nil)
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(await host.pinCommands.count == 3)
+        try await host.releasePinShellUpdates()
+        try await first.value
+        try await next.value
+
+        let writes = await host.pinCommands
+        #expect(writes.map { $0["threadId"].text } == ["a", "c", "b", "b"])
+        #expect(writes.map { $0["orderKey"].text } == ["gn", "nb", "tn", "k"])
+        #expect(T3ChatShelf.spaces(service.currentT3Channels).pinned.map(\.id) == ["a", "b", "c"])
+    }
+
+    private func observePinKey(_ key: String, on threadID: String, in service: T3BotService) -> AsyncStream<Void> {
+        let (updates, observed) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        service.onEvent = { [weak service] event in
+            if case .botsChanged = event, service?.currentT3Channels.first(where: { $0.id == threadID })?.pinOrder == key {
+                observed.yield(())
+                observed.finish()
+            }
+        }
+        return updates
+    }
+
+    private func startPinMutation(_ mutation: @escaping @MainActor () async throws -> Void) async -> Task<Void, Error> {
+        let (started, signal) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let task = Task {
+            signal.yield(())
+            try await mutation()
+        }
+        var events = started.makeAsyncIterator()
+        _ = await events.next(isolation: MainActor.shared)
+        return task
     }
 
     @Test func spacesComeAndGoWithoutRewritingThePrompt() async throws {
@@ -1867,6 +2285,25 @@ private actor RefusedSocket: T3WebSocketTransport {
     func close() async {}
 }
 
+private final class HoldFirstTaskExecutorJob: TaskExecutor {
+    let jobs: AsyncStream<UnownedJob>
+    private let firstJob: AsyncStream<UnownedJob>.Continuation
+
+    init() { (jobs, firstJob) = AsyncStream.makeStream(bufferingPolicy: .bufferingOldest(1)) }
+
+    func enqueue(_ job: consuming ExecutorJob) {
+        let job = UnownedJob(job)
+        if case .enqueued = firstJob.yield(job) { firstJob.finish() }
+        else { run(job) }
+    }
+
+    func run(_ job: UnownedJob) {
+        DispatchQueue.global().async { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
+    }
+
+    func finish() { firstJob.finish() }
+}
+
 private actor T3ServiceHost: T3WebSocketTransport {
     static let threadCreatedAt = "2026-11-24T12:00:00.000Z"
     private let socket = T3TestSocket()
@@ -1889,6 +2326,10 @@ private actor T3ServiceHost: T3WebSocketTransport {
     private var withheldVisitID: String?
     private(set) var modelCommands: [JSONValue] = []
     private(set) var pinCommands: [JSONValue] = []
+    private var observingPinCommands: AsyncStream<JSONValue>.Continuation?
+    private var heldPinShellUpdates: [JSONValue]?
+    private var holdingPinReply: (number: Int, signal: AsyncStream<Void>.Continuation)?
+    private var heldPinReplyID: String?
     private var outputsAvailable = false
     private(set) var listedDirectories: [String] = []
     private var scheduledTasks: [String: JSONValue] = [:]
@@ -1924,14 +2365,15 @@ private actor T3ServiceHost: T3WebSocketTransport {
     private var manifestAfterFirstRead: String?
     private var threads: [String: JSONValue] = [:]
     private var deletedThreadIDs: Set<String> = []
-    private var sequence = 0
+    private var sequence: Int
     private var shellStream: String?
     private var threadStreams: [String: String] = [:]
 
     init(existing: Bool = false, archivedChannel: Bool = false, ticketStatuses: [Int] = [200],
          withholdFirstVisitReply: Bool = false, models: Bool = true, signedOut: Bool = false,
-         signedOutDefault: Bool = false, workflowsEnabled: Bool = false) {
+         signedOutDefault: Bool = false, workflowsEnabled: Bool = false, initialSequence: Int = 0) {
         self.existing = existing
+        sequence = initialSequence
         self.workflowsEnabled = workflowsEnabled
         self.models = models
         self.signedOut = signedOut
@@ -1966,6 +2408,49 @@ private actor T3ServiceHost: T3WebSocketTransport {
         if archived { shell["archivedAt"] = .string(time) }
         if let createdAt { shell["createdAt"] = .string(createdAt) }
         threads[id] = shell
+    }
+
+    func holdPinShellUpdates() -> AsyncStream<JSONValue> {
+        let (commands, continuation) = AsyncStream<JSONValue>.makeStream()
+        observingPinCommands = continuation
+        heldPinShellUpdates = []
+        return commands
+    }
+
+    func reorderFromAnotherClient(_ thread: String, orderKey: String) throws {
+        threads[thread]?["pinOrderKey"] = .string(orderKey)
+        try shellUpdate(thread, holdForPin: true)
+    }
+
+    func addSpaceInAnotherProject() throws {
+        threads["other-space"] = .object(["id": .string("other-space"), "projectId": .string("other-project"),
+                                         "title": .string("Other Space")])
+        try shellUpdate("other-space", holdForPin: true)
+    }
+
+    func releasePinShellUpdates(count: Int? = nil) throws {
+        let updates = try #require(heldPinShellUpdates)
+        let stream = try #require(shellStream)
+        if let count {
+            heldPinShellUpdates = Array(updates.dropFirst(count))
+            try chunk(stream, values: Array(updates.prefix(count)))
+        } else {
+            heldPinShellUpdates = nil
+            try chunk(stream, values: updates)
+        }
+    }
+
+    func holdPinReply(number: Int) -> AsyncStream<Void> {
+        let (replies, signal) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        holdingPinReply = (number, signal)
+        return replies
+    }
+
+    func replyWithoutPinSequence() throws {
+        let id = try #require(heldPinReplyID)
+        heldPinReplyID = nil
+        try emit(.object(["_tag": .string("Exit"), "requestId": .string(id),
+                          "exit": .object(["_tag": .string("Success"), "value": .object([:])])]))
     }
 
     func addWorkflowStep(_ id: String, archived: Bool = false) throws {
@@ -2262,6 +2747,7 @@ private actor T3ServiceHost: T3WebSocketTransport {
             shellStream = id
             try chunk(id, values: [
                 .object(["kind": .string("snapshot"), "snapshot": .object([
+                    "snapshotSequence": .number(Double(sequence)),
                     "projects": .array(omitsShellProject ? [] : [project]),
                     "threads": .array(threads.values.filter { $0["archivedAt"] == .null }),
                     "archivedThreads": .array([])
@@ -2311,7 +2797,16 @@ private actor T3ServiceHost: T3WebSocketTransport {
                            message: "Thread \(thread) already exists. Use a new thread id.")
                 return
             }
+            let previousPinCount = pinCommands.count
+            let previousSequence = sequence
             try apply(request)
+            if let holdingPinReply, pinCommands.count > previousPinCount, pinCommands.count == holdingPinReply.number {
+                self.holdingPinReply = nil
+                heldPinReplyID = id
+                holdingPinReply.signal.yield(())
+                holdingPinReply.signal.finish()
+                return
+            }
             if dropsCommandAcknowledgement {
                 dropsCommandAcknowledgement = false
                 try emit(.object(["_tag": .string("Defect"), "defect": .string("Lost acknowledgement")]))
@@ -2322,7 +2817,7 @@ private actor T3ServiceHost: T3WebSocketTransport {
                 withheldVisitID = id
                 return
             }
-            sequence += 1
+            if sequence == previousSequence { sequence += 1 }
             reply = .object(["sequence": .number(Double(sequence))])
         case "attachments.createUploadUrl":
             #expect(request["type"].text == "file")
@@ -2477,6 +2972,7 @@ private actor T3ServiceHost: T3WebSocketTransport {
 
     private func apply(_ command: JSONValue) throws {
         let thread = try #require(command["threadId"].text)
+        let previousShell = threads[thread]
         switch command["type"].text {
         case "thread.create":
             #expect(command["projectId"].text == projectID)
@@ -2537,19 +3033,16 @@ private actor T3ServiceHost: T3WebSocketTransport {
         case "thread.model-selection.set":
             modelCommands.append(command)
         case "thread.pin":
-            pinCommands.append(command)
             threads[thread]?["pinnedAt"] = .string(time)
             threads[thread]?["pinOrderKey"] = command["orderKey"]
-            try shellUpdate(thread)
+            try recordPinCommand(command, thread: thread, previousShell: previousShell)
         case "thread.unpin":
-            pinCommands.append(command)
             threads[thread]?["pinnedAt"] = .null
             threads[thread]?["pinOrderKey"] = .null
-            try shellUpdate(thread)
+            try recordPinCommand(command, thread: thread, previousShell: previousShell)
         case "thread.pin.reorder":
-            pinCommands.append(command)
             threads[thread]?["pinOrderKey"] = command["orderKey"]
-            try shellUpdate(thread)
+            try recordPinCommand(command, thread: thread, previousShell: previousShell)
         case "thread.archive":
             try archiveFromAnotherClient(thread)
         case "thread.unarchive":
@@ -2559,7 +3052,13 @@ private actor T3ServiceHost: T3WebSocketTransport {
         }
     }
 
-    private func shellUpdate(_ thread: String) throws {
+    private func recordPinCommand(_ command: JSONValue, thread: String, previousShell: JSONValue?) throws {
+        pinCommands.append(command)
+        if threads[thread] != previousShell { try shellUpdate(thread, holdForPin: true) }
+        observingPinCommands?.yield(command)
+    }
+
+    private func shellUpdate(_ thread: String, holdForPin: Bool = false) throws {
         guard let stream = shellStream, let shell = threads[thread] else { return }
         sequence += 1
         let item: JSONValue
@@ -2570,7 +3069,8 @@ private actor T3ServiceHost: T3WebSocketTransport {
             item = .object(["kind": .string("thread.removed"), "sequence": .number(Double(sequence)),
                             "location": .string("active"), "threadId": .string(thread)])
         }
-        try chunk(stream, values: [item])
+        if holdForPin, heldPinShellUpdates != nil { heldPinShellUpdates?.append(item) }
+        else { try chunk(stream, values: [item]) }
     }
 
     private func event(_ type: String, payload: JSONValue, thread: String) throws {

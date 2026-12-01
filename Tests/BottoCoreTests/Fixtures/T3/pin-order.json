@@ -75,6 +75,31 @@
       "pinning": "new",
       "keyFirst": [{"id": "keyed", "orderKey": "ej"}, {"id": "newer", "orderKey": "ir"}, {"id": "older", "orderKey": "nb"}],
       "orderKey": "rj"
+    },
+    {
+      "spaces": [
+        {"id": "main", "isMain": true, "pinOrder": "d"},
+        {"id": "a", "pinOrder": "g"},
+        {"id": "b", "pinOrder": "m"}
+      ],
+      "pinning": "new",
+      "before": "a",
+      "keyFirst": [],
+      "orderKey": "f"
+    },
+    {
+      "spaces": [{"id": "a", "pinOrder": "g"}, {"id": "b", "pinOrder": "m"}],
+      "pinning": "new",
+      "before": "b",
+      "keyFirst": [],
+      "orderKey": "j"
+    },
+    {
+      "spaces": [{"id": "a", "pinOrder": "g"}, {"id": "b", "pinOrder": "m"}, {"id": "keyless"}],
+      "pinning": "new",
+      "before": "b",
+      "keyFirst": [{"id": "a", "orderKey": "ff"}, {"id": "b", "orderKey": "pq"}, {"id": "keyless", "orderKey": "uv"}],
+      "orderKey": "kk"
     }
   ],
   "sort": {

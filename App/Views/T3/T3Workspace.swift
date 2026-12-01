@@ -133,7 +133,7 @@ struct T3Workspace: View {
 
     private var railWorkspace: some View {
         T3SpaceRailShell(store: store, open: sidebarBinding, shownID: showsChat ? store.selectedT3ChannelID : nil,
-                         openingID: openingChat, onOpen: openFromRail, onUnpin: unpin) {
+                         openingID: openingChat, onOpen: openFromRail, onUnpin: unpin, onPinDrop: applyPinDrop) {
             NavigationStack { surface }
                 .environment(\.t3Chrome, chrome(drawerButton: false))
                 .environment(\.composerEditing, editing)
@@ -169,11 +169,18 @@ struct T3Workspace: View {
         open(channel)
     }
 
-    private func unpin(_ channel: T3ChannelSummary) {
+    private func applyPinDrop(_ id: String, _ drop: T3PinDrop) {
+        BottoHaptics.shared.play(.selection)
+        // A new try replaces an earlier pin notice.
+        if openingError == T3ServiceError.pinOrderUnconfirmed.errorDescription { openingError = nil }
         Task {
-            do { try await store.setT3ChannelPinned(threadID: channel.id, pinned: false) }
+            do { try await store.applyPinDrop(drop, to: id) }
             catch { openingError = error.localizedDescription }
         }
+    }
+
+    private func unpin(_ channel: T3ChannelSummary) {
+        applyPinDrop(channel.id, .unpin)
     }
 
     // MARK: iPhone
