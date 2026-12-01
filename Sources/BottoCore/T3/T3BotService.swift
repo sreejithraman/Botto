@@ -761,14 +761,18 @@ public enum T3ServiceError: Error, Equatable, LocalizedError, Sendable {
     }
 
     public func setChannelPinned(threadID: String, pinned: Bool) async throws {
-        let session = try requireSession()
-        guard pinned else {
-            try await channelCommand("thread.unpin", threadID: threadID, in: session)
-            return
+        if pinned {
+            try await pinChannel(threadID: threadID, before: nil)
+        } else {
+            try await channelCommand("thread.unpin", threadID: threadID, in: requireSession())
         }
+    }
+
+    public func pinChannel(threadID: String, before: String?) async throws {
+        let session = try requireSession()
         // An unavailable Space must fail before assigning keys to existing pins.
         try validate(T3ProjectionMapper.identity(profile: session.profile, threadID: threadID), in: session)
-        let plan = T3PinOrder.planNewPin(currentT3Channels, pinning: threadID)
+        let plan = try T3PinOrder.planNewPin(currentT3Channels, pinning: threadID, before: before)
         try await writePinOrder(plan.keyFirst, in: session)
         let fields = plan.orderKey.map { ["orderKey": JSONValue.string($0)] } ?? [:]
         try await channelCommand("thread.pin", threadID: threadID, in: session, fields: fields)

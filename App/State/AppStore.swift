@@ -632,6 +632,10 @@ import BottoCore
         try await withT3Service { try await $0.setChannelIcon(threadID: threadID, icon: icon) }
     }
 
+    func pinT3Channel(threadID: String, before: String?) async throws {
+        try await withT3Service { try await $0.pinChannel(threadID: threadID, before: before) }
+    }
+
     func moveT3PinnedChannel(threadID: String, before: String?) async throws {
         try await withT3Service { try await $0.movePinnedChannel(threadID: threadID, before: before) }
     }

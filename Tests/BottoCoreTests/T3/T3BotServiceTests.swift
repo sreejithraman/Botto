@@ -1142,6 +1142,37 @@ import Testing
         #expect(T3ChatShelf.spaces(saved.channels).pinned.map(\.id) == ["keyed", "z-newer", "a-older", "new"])
     }
 
+    @Test(arguments: [false, true])
+    func pinningAtAPositionSendsTheOrderKeyWithThePin(hasKeylessPin: Bool) async throws {
+        let host = T3ServiceHost(existing: true)
+        await host.addSpace("first", pinned: true, orderKey: "g")
+        await host.addSpace("last", pinned: true, orderKey: "m")
+        if hasKeylessPin { await host.addSpace("keyless", pinned: true) }
+        await host.addSpace("new")
+        let service: any BotService = T3BotService(transport: { try await host.http($0) }, webSocket: { _ in host })
+        defer { service.disconnect() }
+        _ = try await service.connect(configuration: existingConfiguration())
+
+        await #expect(throws: T3PinOrder.MoveError.invalidDestination) {
+            try await service.pinChannel(threadID: "new", before: "missing")
+        }
+        #expect(await host.pinCommands.isEmpty)
+
+        try await service.pinChannel(threadID: "new", before: "last")
+
+        let commands = await host.pinCommands
+        let reorders = hasKeylessPin ? ["first", "last", "keyless"] : []
+        #expect(commands.map { $0["type"].text } == reorders.map { _ in "thread.pin.reorder" } + ["thread.pin"])
+        #expect(commands.map { $0["threadId"].text } == reorders + ["new"])
+        #expect(commands.last?["orderKey"].text == (hasKeylessPin ? "kk" : "j"))
+
+        let shells = await host.state.threads
+        let saved = try T3ProjectionMapper.directory(Array(shells.values), profile: ExactID("bot-project"),
+                                                      observedAt: .now, mainThreadID: "existing-general")
+        let expected = ["first", "new", "last"] + (hasKeylessPin ? ["keyless"] : [])
+        #expect(T3ChatShelf.spaces(saved.channels).pinned.map(\.id) == expected)
+    }
+
     @Test func movingAPinSendsThePlannedReorderCommands() async throws {
         let host = T3ServiceHost(existing: true)
         await host.addSpace("first", pinned: true, orderKey: "gn")

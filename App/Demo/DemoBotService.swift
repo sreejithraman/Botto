@@ -173,18 +173,23 @@ import BottoCore
     }
 
     func setChannelPinned(threadID: String, pinned: Bool) async throws {
-        _ = try spaceKey(threadID)
         if pinned {
-            let plan = T3PinOrder.planNewPin(currentT3Channels, pinning: threadID)
-            for assignment in plan.keyFirst {
-                pinOrders[assignment.id] = assignment.orderKey
-            }
-            pinOrders[threadID] = plan.orderKey
-            self.pinned.insert(threadID)
+            try await pinChannel(threadID: threadID, before: nil)
         } else {
+            _ = try spaceKey(threadID)
             self.pinned.remove(threadID)
             pinOrders.removeValue(forKey: threadID)
         }
+    }
+
+    func pinChannel(threadID: String, before: String?) async throws {
+        _ = try spaceKey(threadID)
+        let plan = try T3PinOrder.planNewPin(currentT3Channels, pinning: threadID, before: before)
+        for assignment in plan.keyFirst {
+            pinOrders[assignment.id] = assignment.orderKey
+        }
+        pinOrders[threadID] = plan.orderKey
+        pinned.insert(threadID)
     }
 
     func movePinnedChannel(threadID: String, before: String?) async throws {

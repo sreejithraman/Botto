@@ -73,6 +73,10 @@ nonisolated public enum T3PinOrder {
             }
             if let key { return [Assignment(id: movedID, orderKey: key)] }
         }
+        return planRewrite(orderedIDs: orderedIDs, keysByID: keysByID, reserved: reserved)
+    }
+
+    private static func planRewrite(orderedIDs: [String], keysByID: [String: String], reserved: Set<String>) -> [Assignment] {
         let keys = spreadKeys(orderedIDs.count + reserved.count).filter { !reserved.contains($0) }
         return zip(orderedIDs, keys).compactMap { id, key in
             keysByID[id] == key ? nil : Assignment(id: id, orderKey: key)
@@ -124,11 +128,35 @@ nonisolated public enum T3PinOrder {
         let movable = pinned.filter { !$0.isMain }
         if movable.contains(where: { $0.pinOrder == nil }) {
             let order = sortPinned(movable).map(\.id) + [id]
-            let plan = planReorder(orderedIDs: order, keysByID: keysByID(for: pinned), movedID: id)
-            return (plan.filter { $0.id != id }, plan.first { $0.id == id }?.orderKey)
+            return planPin(orderedIDs: order, pins: pinned, pinning: id)
         }
         let last = pinned.compactMap(\.pinOrder).max { $0.utf16.lexicographicallyPrecedes($1.utf16) }
         return ([], keyBetween(last, nil))
+    }
+
+    /// Inserts a new pin before a live pin outside Main, or appends it when `before` is nil.
+    public static func planNewPin(_ channels: [T3ChannelSummary], pinning id: String, before: String? = nil) throws
+        -> (keyFirst: [Assignment], orderKey: String?) {
+        guard let before else { return planNewPin(channels, pinning: id) }
+        guard !channels.contains(where: { $0.id == id && $0.isMain }) else { throw MoveError.invalidSource }
+        let pinned = channels.filter { $0.isPinned && !$0.isArchived && $0.id != id }
+        var order = sortPinned(pinned.filter { !$0.isMain }).map(\.id)
+        guard let destination = order.firstIndex(of: before) else { throw MoveError.invalidDestination }
+        order.insert(id, at: destination)
+        return planPin(orderedIDs: order, pins: pinned, pinning: id)
+    }
+
+    private static func planPin(orderedIDs: [String], pins: [T3ChannelSummary], pinning id: String)
+        -> (keyFirst: [Assignment], orderKey: String?) {
+        let keys = keysByID(for: pins)
+        let plan: [Assignment]
+        if pins.contains(where: { !$0.isMain && $0.pinOrder == nil }) {
+            let reserved = Set(pins.filter(\.isMain).compactMap(\.pinOrder))
+            plan = planRewrite(orderedIDs: orderedIDs, keysByID: keys, reserved: reserved)
+        } else {
+            plan = planReorder(orderedIDs: orderedIDs, keysByID: keys, movedID: id)
+        }
+        return (plan.filter { $0.id != id }, plan.first { $0.id == id }?.orderKey)
     }
 
     private static func keysByID(for channels: [T3ChannelSummary]) -> [String: String] {

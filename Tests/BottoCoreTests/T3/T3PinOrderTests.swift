@@ -66,6 +66,7 @@ import Testing
         struct NewPin: Decodable {
             let spaces: [Space]
             let pinning: String
+            let before: String?
             let keyFirst: [Assignment]
             let orderKey: String?
         }
@@ -146,10 +147,33 @@ import Testing
     }
 
     @Test func newPinsJoinTheEndAndGiveKeylessPinsKeysFirst() throws {
-        for entry in try fixture().newPins {
-            let plan = T3PinOrder.planNewPin(entry.spaces.map(\.channel), pinning: entry.pinning)
+        for entry in try fixture().newPins where entry.before == nil {
+            let plan = try T3PinOrder.planNewPin(entry.spaces.map(\.channel), pinning: entry.pinning, before: nil)
             #expect(plan.keyFirst == entry.keyFirst.map(\.assignment))
             #expect(plan.orderKey == entry.orderKey)
+        }
+    }
+
+    @Test func newPinsJoinAtTheRequestedPosition() throws {
+        for entry in try fixture().newPins where entry.before != nil {
+            let plan = try T3PinOrder.planNewPin(entry.spaces.map(\.channel), pinning: entry.pinning, before: entry.before)
+            #expect(plan.keyFirst == entry.keyFirst.map(\.assignment))
+            #expect(plan.orderKey == entry.orderKey)
+        }
+    }
+
+    @Test(arguments: ["missing", "main", "loose", "archived"])
+    func newPinsRequireALiveDestinationOutsideMain(before: String) throws {
+        let spaces = try fixture().moves.spaces.map(\.channel)
+        #expect(throws: T3PinOrder.MoveError.invalidDestination) {
+            try T3PinOrder.planNewPin(spaces, pinning: "new", before: before)
+        }
+    }
+
+    @Test func mainCannotJoinTheMovablePins() throws {
+        let spaces = try fixture().moves.spaces.map(\.channel)
+        #expect(throws: T3PinOrder.MoveError.invalidSource) {
+            try T3PinOrder.planNewPin(spaces, pinning: "main", before: "a")
         }
     }
 
