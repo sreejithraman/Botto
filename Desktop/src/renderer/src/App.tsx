@@ -31,8 +31,9 @@ window.botto.onMenuCommand((command) => {
     if (command === "pair-phone") openPairing();
     return;
   }
-  // The newer command wins over a pairing still waiting.
+  // The newer command wins over a pairing still waiting, and over a Space still being made. Pairing tells the shell when it opens.
   if (command !== "pair-phone") pairingWaits = false;
+  if (command !== "pair-phone" && command !== "new-space") commands.send("asked");
   switch (command) {
     case "settings":
       openSettings();
@@ -74,7 +75,7 @@ function openPairing(): void {
     afterModal();
   } else {
     // Pairing is the latest ask, even when a fresh code comes where pairing shows.
-    commands.send("pairing");
+    commands.send("asked");
     if (!requestPairing()) history.push(pathOf(routes, pairPlace));
   }
 }

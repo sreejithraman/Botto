@@ -24,12 +24,19 @@ describe("the app's commands for the shell", () => {
     expect(second).toEqual([]);
   });
 
-  test("keep only a New Space, not a notice that pairing opened", () => {
+  test("keep only a New Space, and drop it once something else is asked for", () => {
     const commands = shellCommands();
+    commands.send("asked");
     commands.send("new-space");
-    commands.send("pairing");
     const heard: string[] = [];
     commands.listen((command) => heard.push(command));
     expect(heard).toEqual(["new-space"]);
+
+    const later = shellCommands();
+    later.send("new-space");
+    later.send("asked");
+    const none: string[] = [];
+    later.listen((command) => none.push(command));
+    expect(none).toEqual([]);
   });
 });

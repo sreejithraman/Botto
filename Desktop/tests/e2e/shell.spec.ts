@@ -933,6 +933,50 @@ test.describe("a Space being made leaves the window alone when something came fi
     await expect(code).toBeVisible();
   });
 
+  test("Check for Updates where Settings shows", async ({ app, page }) => {
+    await chooseFromAppMenu(app, "settings");
+    const settings = page.getByRole("main", { name: "Settings" });
+    await expect(settings).toBeVisible();
+    const { release, heard } = await holdCreateReplies(app, page);
+    await chooseFromAppMenu(app, "new-space");
+    await chooseFromAppMenu(app, "check-for-updates");
+    await expect(settings.getByRole("status").filter({ hasText: "You’re up to date." })).toBeVisible();
+    await release();
+    await heard();
+    await expect(settings).toBeVisible();
+  });
+
+  test("the pairing screen's own Pair another phone", async ({ app, page }) => {
+    await chooseFromAppMenu(app, "pair-phone");
+    await expect(page.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
+    expect(await withFake(app, (fake) => fake.phoneScans())).toBe(true);
+    const pair = page.getByRole("main", { name: "Pair a phone" });
+    await expect(pair.getByRole("heading", { level: 1, name: "Pip is on your phone now" })).toBeVisible();
+    const { release, heard } = await holdCreateReplies(app, page);
+    await chooseFromAppMenu(app, "new-space");
+    await pair.getByRole("button", { name: "Pair another phone" }).click();
+    const code = pair.getByRole("img", { name: "Phone pairing code" });
+    await expect(code).toBeVisible();
+    await release();
+    await heard();
+    await expect(code).toBeVisible();
+  });
+
+  test("a command after a New Space that waited for the window to open", async ({ app, page }) => {
+    await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+    // Reload, then choose New Space and Settings at once, before the new page's script runs.
+    await app.evaluate(({ BrowserWindow, Menu }) => {
+      const window = BrowserWindow.getAllWindows().find((candidate) => candidate.webContents.getURL().startsWith("botto-app:"));
+      window?.webContents.reload();
+      Menu.getApplicationMenu()?.getMenuItemById("new-space")?.click();
+      Menu.getApplicationMenu()?.getMenuItemById("settings")?.click();
+    });
+    const settings = page.getByRole("main", { name: "Settings" });
+    await expect(settings).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(settings).toBeVisible();
+  });
+
   test("Back and Forward", async ({ app, page }) => {
     await row(page, "Lisbon trip").click();
     const lisbon = page.getByRole("main", { name: "Lisbon trip" });
@@ -974,10 +1018,9 @@ test.describe("a Space being made leaves the window alone when something came fi
     const problem = page.getByRole("alert");
     await expect(problem.getByRole("heading", { level: 1, name: "Pip couldn’t start" })).toBeVisible();
     await release();
-    // The sidebar is gone under the problem: the reply comes over at once, so a moment is enough.
-    await page.waitForTimeout(500);
-    await problem.getByRole("button", { name: "Try again" }).click();
     await heard();
+    await expect(problem).toBeVisible();
+    await problem.getByRole("button", { name: "Try again" }).click();
     await expect(page.getByRole("main", { name: "Lisbon trip" })).toBeVisible();
   });
 });

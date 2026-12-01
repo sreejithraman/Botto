@@ -116,6 +116,38 @@ function ShellFrame(props: AppShellProps): ReactNode {
   const { routes, service, state, history, sidebar: SidebarView = Sidebar, sidebarSearch, toolbarEnd, os } = props;
   const { snapshot } = state;
   const address = useSyncExternalStore(history.subscribe, history.path);
+  // How many times the person has asked the window for something: any input in it, an app-menu or menu bar
+  // command, or a change of place. A Space being made opens only if nothing was asked for since.
+  const asked = useRef(0);
+  useEffect(() => {
+    const ask = () => (asked.current += 1);
+    window.addEventListener("pointerdown", ask, true);
+    window.addEventListener("keydown", ask, true);
+    return () => {
+      window.removeEventListener("pointerdown", ask, true);
+      window.removeEventListener("keydown", ask, true);
+    };
+  }, []);
+  // The shell's own corrections of the address aren't asks.
+  const correcting = useRef(false);
+  useEffect(
+    () =>
+      history.subscribe(() => {
+        if (!correcting.current) asked.current += 1;
+      }),
+    [history],
+  );
+  const correct = useCallback(
+    (path: string) => {
+      correcting.current = true;
+      try {
+        history.replace(path);
+      } finally {
+        correcting.current = false;
+      }
+    },
+    [history],
+  );
   // Leaving first run, however it ends, lands on Home: at once, so nothing acts for the
   // address it began at, and then in the address too.
   const [inFirstRun, setInFirstRun] = useState(Boolean(props.setup));
@@ -124,17 +156,13 @@ function ShellFrame(props: AppShellProps): ReactNode {
   // Before paint, so the address is Home's before anyone can act on the window.
   useLayoutEffect(() => {
     if (!leavingFirstRun) return;
-    history.replace(pathOf(routes, home));
+    correct(pathOf(routes, home));
     setInFirstRun(false);
-  }, [leavingFirstRun, history, routes]);
+  }, [leavingFirstRun, correct, routes]);
   const path = leavingFirstRun ? pathOf(routes, home) : address;
   const matched = matchPath(routes, path);
   // Each move counts, even to the place already showing: a pick from a sidebar opened for one closes it.
   const [moves, setMoves] = useState(0);
-  // Everything the person has asked the window for since: each move, Back and Forward, and pairing.
-  // A Space being made opens only if it's still the latest.
-  const asked = useRef(0);
-  useEffect(() => history.subscribe(() => (asked.current += 1)), [history]);
   const go = useCallback(
     (place: Place) => {
       history.push(pathOf(routes, place));
@@ -146,8 +174,8 @@ function ShellFrame(props: AppShellProps): ReactNode {
 
   // A path nothing matches goes Home.
   useEffect(() => {
-    if (!matched) history.replace(pathOf(routes, home));
-  }, [matched, history, routes]);
+    if (!matched) correct(pathOf(routes, home));
+  }, [matched, correct, routes]);
 
   const route = matched?.route;
   const params = matched?.params ?? {};
@@ -356,22 +384,24 @@ function ShellFrame(props: AppShellProps): ReactNode {
   holdsNow.current = holds;
   const newSpace = useRef({ ready, windowOpening, run: createSpace });
   newSpace.current = { ready, windowOpening, run: createSpace };
-  const newSpaceWaits = useRef(false);
+  // A New Space waiting for the window to open, as the count of asks when it came: anything asked for since wins.
+  const newSpaceWaits = useRef<number>(undefined);
   const { commands } = props;
   useEffect(
     () =>
       commands?.listen((command) => {
-        if (command === "pairing") asked.current += 1;
+        if (command === "asked") asked.current += 1;
         if (command !== "new-space") return;
         if (newSpace.current.ready) newSpace.current.run();
-        else if (newSpace.current.windowOpening) newSpaceWaits.current = true;
+        else if (newSpace.current.windowOpening) newSpaceWaits.current = asked.current;
       }),
     [commands],
   );
   useEffect(() => {
-    if (!newSpaceWaits.current || windowOpening) return;
-    newSpaceWaits.current = false;
-    if (ready) createSpace();
+    if (newSpaceWaits.current === undefined || windowOpening) return;
+    const waitedFrom = newSpaceWaits.current;
+    newSpaceWaits.current = undefined;
+    if (ready && asked.current === waitedFrom) createSpace();
     // Runs when the window has finished opening; `createSpace` is fresh each render.
   }, [windowOpening, ready]);
   const movePinned = (movedId: string, before: string | undefined) =>
