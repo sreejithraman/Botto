@@ -12,6 +12,7 @@ import {
   ActivityIndicator, Image, Keyboard, KeyboardAvoidingView, Pressable, ScrollView,
   StyleSheet, Text, TextInput, View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { textStyle } from "../design/fonts";
 import { pickFreshAttachments, validateFreshAttachments } from "./freshAttachments";
 import { emptyFreshDraft } from "./freshDraft";
@@ -23,6 +24,7 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
   const { service, workspace, openSpace, fresh, openConversation, withFreshOpening, opening, openError, ready, groups, setDraft } = useShell();
   const { draft: { name, text, model, files, pending, error, created, uncertain }, lock, update } = fresh;
   const tone = useTone();
+  const { top: topInset } = useSafeAreaInsets();
   const [models, setModels] = useState<readonly ModelOption[]>([]);
   const exposure = useRef<object | undefined>(undefined);
   const message = useRef<ComponentRef<typeof TextInput>>(null);
@@ -137,7 +139,7 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
   const canSend = focused && canEdit && !openError && !(needsMain && opening) && (hasMessage || Boolean(name.trim()));
   const sendLabel = pending === "start" ? "Starting space" : hasMessage || !name.trim() ? "Send message" : "Create space";
   return (
-    <KeyboardAvoidingView behavior="padding" style={styles.page} testID="t3-fresh-page">
+    <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={topInset} style={styles.page} testID="t3-fresh-page">
       <ScrollView
         contentContainerStyle={styles.scroll}
         keyboardDismissMode="interactive"
