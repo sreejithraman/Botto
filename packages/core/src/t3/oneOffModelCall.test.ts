@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { T3OneOffModelCalls } from "./oneOffModelCall.ts";
-import { asObject, type Reply, type RpcClient } from "@botto/core/t3";
+import { asObject, type Reply, type RpcClient } from "./wire.ts";
 
 const numberRequest = {
   purpose: "fixture-number",
@@ -70,7 +71,7 @@ function scriptedProvider(outcome: "reply" | "malformed" | "approval" | "missing
 describe("one-off model calls", () => {
   it("decodes a reply from a fresh, restricted side chat and deletes it", async () => {
     const provider = scriptedProvider("reply");
-    const result = await new T3OneOffModelCalls().run(provider.context, numberRequest);
+    const result = await new T3OneOffModelCalls({ randomUUID }).run(provider.context, numberRequest);
     expect(result).toBe(42);
     const commands = provider.commands();
     const childId = commands[0]?.targetThreadId;
@@ -87,7 +88,7 @@ describe("one-off model calls", () => {
 
   it("preserves the chat if a person submitted a message", async () => {
     const provider = scriptedProvider("reply", true);
-    expect(await new T3OneOffModelCalls().run(provider.context, numberRequest)).toBe(42);
+    expect(await new T3OneOffModelCalls({ randomUUID }).run(provider.context, numberRequest)).toBe(42);
     expect(provider.children.size).toBe(1);
     expect(provider.commands().at(-1)?.type).toBe("message.dispatch");
   });
@@ -100,7 +101,7 @@ describe("one-off model calls", () => {
   ] as const)("cleans up after %s with a typed %s result", async (outcome, code) => {
     const provider = scriptedProvider(outcome);
     const request = outcome === "hold" ? { ...numberRequest, timeoutMs: 50 } : numberRequest;
-    await expect(new T3OneOffModelCalls().run(provider.context, request)).rejects.toMatchObject({ code });
+    await expect(new T3OneOffModelCalls({ randomUUID }).run(provider.context, request)).rejects.toMatchObject({ code });
     await expect.poll(() => provider.children.size).toBe(0);
     const responses = provider.commands().filter(({ type }) => type === "runtime-request.respond");
     if (outcome === "approval") expect(responses).toEqual([expect.objectContaining({ requestId: "ask", decision: "decline" })]);
@@ -109,7 +110,7 @@ describe("one-off model calls", () => {
 
   it("admits two live side chats and starts the rest when there is capacity", async () => {
     const provider = scriptedProvider("hold");
-    const calls = new T3OneOffModelCalls();
+    const calls = new T3OneOffModelCalls({ randomUUID });
     const burst = Promise.all(Array.from({ length: 10 }, () => calls.run(provider.context, numberRequest)));
     await expect.poll(() => provider.children.size).toBe(2);
     provider.finish();
@@ -146,7 +147,7 @@ describe("one-off model calls", () => {
       };
       return { sequence: 1 };
     });
-    await new T3OneOffModelCalls().sweep({
+    await new T3OneOffModelCalls({ randomUUID }).sweep({
       rpc: { call } as unknown as Pick<RpcClient, "call">,
       projectId: "project",
       config,

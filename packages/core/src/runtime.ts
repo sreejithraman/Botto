@@ -13,8 +13,15 @@ export interface WebAddress {
   toString(): string;
 }
 
+export interface AbortSignal {
+  readonly aborted: boolean;
+  addEventListener(type: "abort", listener: () => void, options?: { once?: boolean }): void;
+  removeEventListener(type: "abort", listener: () => void): void;
+}
+
 interface Runtime {
-  AbortController: new () => { signal: { readonly aborted: boolean }; abort(): void };
+  AbortController: new () => { signal: AbortSignal; abort(): void };
+  console: { info(message: string): void };
   URL: new (address: string, base?: string) => WebAddress;
   URLSearchParams: new (query: string | Record<string, string>) => { get(key: string): string | null; toString(): string };
   TextEncoder: new () => { encode(value: string): Uint8Array };

@@ -13,10 +13,10 @@ are optional. A call resolves to the decoded value or throws
 `OneOffModelCallError` with `timeout`, `refused`, `malformed` or
 `providerUnavailable`.
 
-Desktop binds the connection, project, parent Space and model for
-[`T3OneOffModelCalls`](../Desktop/src/core/oneOffModelCall.ts). The contract
-has no Node, Electron or T3 runtime dependencies. The Expo client will bind its connection to
-the same `@botto/core/contract` interface.
+The shared T3 service binds the connection, project, parent Space and model for
+[`T3OneOffModelCalls`](../packages/core/src/t3/oneOffModelCall.ts), using the
+client's platform for UUIDs. Desktop and Expo use that service through
+`@botto/core/t3`.
 
 ### Temporary T3 side chats
 
@@ -42,9 +42,9 @@ When Botto archives or restores the Space during cleanup, the pinned engine
 can reject the change because its child list still includes the deleted chat.
 The shared service retries the change once after that explicit child rejection.
 
-## Replace the Desktop adapter when T3 offers a prompt API
+## Replace the adapter when T3 offers a prompt API
 
-1. In [the adapter](../Desktop/src/core/oneOffModelCall.ts), send the selected
+1. In [the adapter](../packages/core/src/t3/oneOffModelCall.ts), send the selected
    model, prompt and schema to the supported API. Keep the local decoder,
    purpose and timeout checks, two-call cap and typed failure mapping. Replace
    the side-chat capability check with the prompt API's capability check.
@@ -56,8 +56,8 @@ The shared service retries the change once after that explicit child rejection.
    sweep on connect, `Session.iconSweep` and its teardown. Narrow the
    injected adapter to the one-off call interface. Remove the
    `changeArchiveWithOneOffCleanup` function and its call around the archive and restore dispatch.
-4. Update [the adapter tests](../Desktop/src/core/oneOffModelCall.test.ts)
-   and [the pinned-engine test](../Desktop/tests/engine/oneOffModelCall.test.ts)
+4. Update [the adapter tests](../packages/core/src/t3/oneOffModelCall.test.ts)
+   and [the pinned-engine test](../packages/core/tests/engine/oneOffModelCall.live.ts)
    for the new API. Keep decoding, malformed reply, unavailability, timeout,
    admission and icon-flow coverage. Remove the cleanup, lineage, plan-item and
    approval cases specific to side chats. Update the scripted provider fixture
@@ -74,13 +74,14 @@ Redraw checks that the saved choice still matches before writing. T3's file
 write has no precondition, so simultaneous edits by two clients can still
 resolve last-write-wins.
 
-Run these checks from `Desktop/`:
+Run these checks from the repository root:
 
 ```sh
-npm run typecheck
-npx vitest run src/core/oneOffModelCall.test.ts src/core/engineService.test.ts
-npm run check:live -- tests/engine/oneOffModelCall.test.ts
-rg -n 'Botto one-off|iconSweep|changeArchiveWithOneOffCleanup' src tests ../packages/core/src
+npm run typecheck -w botto-desktop
+npm run test -w @botto/core -- src/t3/oneOffModelCall.test.ts src/domain/projection.test.ts
+npm exec -w botto-desktop -- vitest run src/core/engineService.test.ts
+npm run check:live -w botto-desktop -- oneOffModelCall.live.ts
+rg -n 'Botto one-off|iconSweep|changeArchiveWithOneOffCleanup' Desktop/src Desktop/tests packages/core/src packages/core/tests
 ```
 
 The search should find no remaining one-off cleanup code. Test the built
