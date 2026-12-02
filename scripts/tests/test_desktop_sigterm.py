@@ -32,6 +32,17 @@ class DesktopSmokeCleanupTests(unittest.TestCase):
             process = next(row for row in smoke.processes() if row.pid == pid)
         self.assertEqual(process.start, " ".join(start.split()))
 
+    @unittest.skipUnless(sys.platform == "darwin", "requires the macOS Korean locale")
+    def test_process_snapshot_preserves_unicode_arguments(self):
+        marker = "엔진"
+        with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", marker]) as child:
+            try:
+                with patch.dict(os.environ, {"LC_ALL": "ko_KR.UTF-8"}):
+                    process = next(row for row in smoke.processes() if row.pid == child.pid)
+                self.assertIn(marker, process.command)
+            finally:
+                child.terminate()
+
     def test_emergency_cleanup_keeps_the_original_failure_and_stops_owned_processes(self):
         self.exercise_emergency_cleanup(child_exits=True)
 

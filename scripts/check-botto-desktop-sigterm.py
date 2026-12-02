@@ -70,9 +70,14 @@ class Process(NamedTuple):
 
 
 def processes():
+    env = os.environ.copy()
+    locale_override = env.pop("LC_ALL", None)
+    if locale_override:
+        env["LC_CTYPE"] = locale_override
+    env["LC_TIME"] = "C"
     output = subprocess.check_output(
         ["/bin/ps", "-ww", "-axo", "pid=,ppid=,pgid=,stat=,lstart=,command="],
-        env={**os.environ, "LC_ALL": "C"}, text=True,
+        env=env, text=True,
     )
     for line in output.splitlines():
         fields = line.split(maxsplit=9)
