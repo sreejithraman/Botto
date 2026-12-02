@@ -6,9 +6,9 @@ selection handle. Keep that flow on this device size until the gesture is
 adapted and checked on another size.
 
 These flows require W79's native demo fixture. The Expo program record keeps
-the fixture patch beside the shell integration's simulator evidence under
-`reports/W79-proof/`. Apply it to a disposable checkout before building the
-app, or supply the same fixtures through the Expo CI demo launch mode.
+`reports/W79-proof/shell-integration/shell-fixture.patch`. Apply it to a
+disposable checkout before building the app, or supply the same fixtures
+through the Expo CI demo launch mode.
 
 - `reading-history.yaml` opens Lisbon trip from the shell's Spaces panel.
   It needs 400 stored messages and a `proof-stream` action that emits 200 chunks followed by
