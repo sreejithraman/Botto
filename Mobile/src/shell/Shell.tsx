@@ -32,7 +32,7 @@ interface Selection {
 
 const emptyWorkspace: Workspace = { spaces: [] };
 
-function useShellState(service: BottoService, workspaceScope: string) {
+function useShellState(service: BottoService, workspaceScope: string, initialDrafts?: ReadonlyMap<string, string>) {
   const fresh = useFreshDraft(service, workspaceScope);
   const [workspace, setWorkspace] = useState(emptyWorkspace);
   const [loadedService, setLoadedService] = useState<BottoService>();
@@ -43,7 +43,17 @@ function useShellState(service: BottoService, workspaceScope: string) {
   const [openError, setOpenError] = useState<string>();
   const [pinError, setPinError] = useState<string>();
   const [panelOpen, setPanelOpen] = useState(false);
-  const [drafts, setDrafts] = useState(new Map<string | null, string>());
+  const [drafts, setDrafts] = useState(() => ({
+    scope: workspaceScope, seed: initialDrafts, values: new Map<string | null, string>(initialDrafts),
+  }));
+  if (drafts.scope !== workspaceScope) {
+    setDrafts({ scope: workspaceScope, seed: initialDrafts, values: new Map(initialDrafts) });
+  } else if (drafts.seed !== initialDrafts) {
+    const values = new Map(drafts.values);
+    for (const [id, text] of initialDrafts ?? []) if (!values.has(id)) values.set(id, text);
+    setDrafts({ scope: workspaceScope, seed: initialDrafts, values });
+  }
+  const launchPending = useRef(true);
   const mainRequest = useRef<symbol>(undefined);
   const reserved = useRef<BottoService>(undefined);
   const [reservedService, setReservedService] = useState<BottoService>();
@@ -64,6 +74,7 @@ function useShellState(service: BottoService, workspaceScope: string) {
   }, []);
 
   const openSpace = useCallback((id: string | null, options?: Parameters<typeof commitSpace>[1]) => {
+    launchPending.current = false;
     navigationRevision.current += 1;
     commitSpace(id, options);
   }, [commitSpace]);
@@ -116,6 +127,7 @@ function useShellState(service: BottoService, workspaceScope: string) {
     try {
       const opened = await service.selectSpace(id);
       if (!isCurrent() || opened?.spaceId !== id) return false;
+      launchPending.current = false;
       commitSpace(id);
       committed = true;
       if (router.canDismiss()) router.dismissAll();
@@ -146,6 +158,13 @@ function useShellState(service: BottoService, workspaceScope: string) {
   useEffect(() => {
     let active = true;
     activeService.current = service;
+    launchPending.current = true;
+    setWorkspace(emptyWorkspace);
+    setLoadedService(undefined);
+    commitSpace(null);
+    setMoreSpaceId(undefined);
+    setOpening(false);
+    setPinError(undefined);
     // A snapshot can arrive after a subscription update. Keep the newer
     // projection for each of the fields the shell displays.
     const changed = new Set<"spaces" | "bot" | "connection">();
@@ -173,7 +192,10 @@ function useShellState(service: BottoService, workspaceScope: string) {
         bot: changed.has("bot") ? current.bot : snapshot.bot,
         connection: changed.has("connection") ? current.connection : snapshot.connection,
       }));
-      if (initial) commitSpace(initial.id);
+      if (initial && !changed.has("spaces") && launchPending.current) {
+        launchPending.current = false;
+        commitSpace(initial.id);
+      }
       setLoadedService(service);
     }, () => {
       if (!active) return;
@@ -194,10 +216,12 @@ function useShellState(service: BottoService, workspaceScope: string) {
   const selected = workspace.spaces.find((item) => item.id === selection.id && (!item.isArchived || selection.allowArchived));
 
   useEffect(() => {
-    if (ready && selection.id !== null && !selected) {
+    if (!ready || workspace.connection?.state !== "connected") return;
+    if (launchPending.current || (selection.id !== null && !selected)) {
+      launchPending.current = false;
       commitSpace(initialSpace(workspace.spaces)?.id ?? null, { preservePanel: true });
     }
-  }, [commitSpace, ready, selected, selection.id, workspace.spaces]);
+  }, [commitSpace, ready, selected, selection.id, workspace.connection?.state, workspace.spaces]);
 
   function showMore() {
     navigationRevision.current += 1;
@@ -237,7 +261,7 @@ function useShellState(service: BottoService, workspaceScope: string) {
     setOpening(false);
     setPinError(undefined);
     setMoreSpaceId(undefined);
-    setDrafts(new Map());
+    setDrafts({ scope: workspaceScope, seed: initialDrafts, values: new Map() });
     openSpace(id);
   }
 
@@ -249,14 +273,17 @@ function useShellState(service: BottoService, workspaceScope: string) {
     openSpace, openConversation, withFreshOpening, openMoreSpace, showMore, selectTab, movePin,
     resetWorkspace,
     panelOpen, setPanelOpen, fresh,
-    draft: drafts.get(selection.id) ?? "",
-    setDraft: (text: string, id = selection.id) => setDrafts((current) => new Map(current).set(id, text)),
+    draft: drafts.scope === workspaceScope ? drafts.values.get(selection.id) ?? "" : "",
+    setDraft: (text: string, id = selection.id) => setDrafts((current) => current.scope === workspaceScope
+      ? { ...current, values: new Map(current.values).set(id, text) }
+      : current),
   };
 }
 
 interface WorkspaceConnection {
   readonly service: BottoService;
   readonly workspaceScope: string;
+  readonly initialDrafts?: ReadonlyMap<string, string>;
   readonly notificationConnection?: NotificationConnection;
   readonly settingsConnection?: SettingsConnectionSource;
 }
@@ -268,8 +295,10 @@ interface DemoMode {
 
 const ShellContext = createContext<(ReturnType<typeof useShellState> & WorkspaceConnection & DemoMode) | null>(null);
 
-export function ShellProvider({ service, workspaceScope, notificationConnection, settingsConnection, children }: PropsWithChildren<WorkspaceConnection>) {
-  const shell = useShellState(service, workspaceScope);
+export function ShellProvider({
+  service, workspaceScope, initialDrafts, notificationConnection, settingsConnection, children,
+}: PropsWithChildren<WorkspaceConnection>) {
+  const shell = useShellState(service, workspaceScope, initialDrafts);
   const [demoService] = useState(() => new FakeBottoService({ seed: "milo" }));
   const demo = useShellState(demoService, demoScope);
   const [isDemo, setIsDemo] = useState(false);

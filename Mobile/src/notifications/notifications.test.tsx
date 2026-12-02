@@ -3,20 +3,18 @@ import { FakeBottoService } from "@botto/core/fake";
 import * as Notifications from "expo-notifications";
 import { AppState } from "react-native";
 import BottoPush, { type PushPairing } from "../../modules/botto-push";
-import { demoService } from "../shell/demoService";
-import type { NotificationConnection } from "./index";
+import { mockSavedConnection } from "../pairing/testConnection";
+import type { ConnectionConfiguration } from "@botto/core/pairing";
 
 jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
 jest.mock("@shopify/react-native-skia", () => ({ Skia: { Surface: { Make: () => null } } }));
-jest.mock("../shell/demoService");
-jest.mock("../shell/Shell", () => {
-  const actual = jest.requireActual("../shell/Shell");
-  return {
-    ...actual,
-    ShellProvider: (props: React.ComponentProps<typeof actual.ShellProvider>) =>
-      <actual.ShellProvider {...props} notificationConnection={mockConnection} />,
-  };
-});
+jest.mock("../avatar", () => ({ BotAvatar: () => null }));
+jest.mock("../pairing/connection", () => ({
+  ...jest.requireActual("../pairing/connection"), createPairingRuntime: jest.fn(),
+}));
+jest.mock("../../modules/botto-continuity", () => ({
+  credentialStore: { load: jest.fn(), save: jest.fn(), clear: jest.fn() }, importLegacyData: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock("../../modules/botto-push");
 
 Object.assign(jest.requireMock("react-native-reanimated"), { isSharedValue: () => false });
@@ -26,15 +24,12 @@ const firstDevice = "a".repeat(32);
 const nextDevice = "b".repeat(32);
 const installationID = "f".repeat(64);
 const rawToken = "01ab".repeat(16);
-const mockConnection: NotificationConnection = {
-  configuration: {
-    id: "9e1d7647-8d3f-4038-adf0-5720bf4f99fb",
-    serverURL: "https://example.test",
-    username: "", password: "", connectionHeaders: {},
-    t3: { ...scope, accessToken: "test-credential" },
-  },
-  credentials: { load: jest.fn(), save: jest.fn(), clear: jest.fn() },
-  onForget: jest.fn(),
+const configuration: ConnectionConfiguration = {
+  id: "9e1d7647-8d3f-4038-adf0-5720bf4f99fb",
+  serverURL: "https://example.test",
+  username: "", password: "", connectionHeaders: {},
+  installID: scope.environmentID,
+  t3: { ...scope, accessToken: "test-credential", workspaceRoot: "/work" },
 };
 
 let saved: PushPairing[];
@@ -50,7 +45,7 @@ beforeEach(() => {
     const current = await snapshot();
     return { ...current, bot: { ...current.bot!, id: scope.projectID } };
   });
-  jest.mocked(demoService).mockReturnValue(service);
+  mockSavedConnection(service, configuration);
   jest.mocked(BottoPush.loadPairings).mockImplementation(() => saved);
   jest.mocked(BottoPush.savePairings).mockImplementation((pairings) => { saved = JSON.parse(JSON.stringify(pairings)); });
   jest.mocked(BottoPush.parseInvitation).mockImplementation((code) => ({
@@ -172,7 +167,8 @@ test.each(["cold", "warm"])("%s Expo response authenticates the trigger payload 
   expect(await screen.findByText("Plan three days in Lisbon.")).toBeVisible();
   const actions = service.mutationLog();
   expect(actions.filter(({ method, args }) => method === "selectSpace" && args[0] === "thread-lisbon")).toHaveLength(1);
-  expect(actions.every(({ method }) => method === "selectSpace")).toBe(true);
+  expect(actions[0]?.method).toBe("connect");
+  expect(actions.slice(1).every(({ method }) => method === "selectSpace")).toBe(true);
 });
 
 test("a Space chosen through the panel wins over a tap waiting on its host directory", async () => {
@@ -194,6 +190,18 @@ test("a Space chosen through the panel wins over a tap waiting on its host direc
 
   expect(screen.getByText("Good morning!")).toBeVisible();
   expect(service.mutationLog()).not.toContainEqual({ method: "selectSpace", args: ["thread-lisbon"] });
+});
+
+test("a cold tap waits for the saved Mac when it is offline at launch", async () => {
+  mockAuthenticatedAlerts();
+  service.setConnection({ state: "disconnected" });
+  service.failNext("connect", { code: "disconnected", message: "Mac is asleep" });
+  jest.mocked(Notifications.getLastNotificationResponse).mockReturnValueOnce(response("cold-offline", "thread-lisbon"));
+  await renderRouter();
+  expect(await screen.findByRole("button", { name: "Spaces" })).toBeVisible();
+  expect(service.mutationLog()).not.toContainEqual({ method: "selectSpace", args: ["thread-lisbon"] });
+  await act(async () => { await service.connect(); });
+  expect(await screen.findByText("Lisbon trip")).toBeVisible();
 });
 
 test.each([
@@ -224,4 +232,32 @@ test.each([
   await waitFor(() => expect(service.mutationLog().at(-1)).toEqual({ method: "selectSpace", args: [id] }));
   expect((await service.snapshot()).selectedSpaceId).toBe(id);
   expect(await screen.findByTestId("space-title")).toHaveTextContent(title);
+});
+
+test("a tap during Milo leaves the paired Space selected when leaving demo", async () => {
+  mockAuthenticatedAlerts();
+  await renderRouter();
+  expect(await screen.findByText("Garden plan")).toBeVisible();
+
+  // Choosing the visible Space once gives the paired workspace the same
+  // navigation count as Milo, which selects its Main Space on entry.
+  await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Garden plan, Needs you" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Settings" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Try demo" }));
+  expect(await screen.findByText("Help me get a handle on tomorrow.")).toBeVisible();
+
+  const receive = jest.mocked(Notifications.addNotificationResponseReceivedListener).mock.lastCall?.[0]!;
+  await act(async () => receive(response("during-demo", "thread-lisbon")));
+
+  await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Settings" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Leave demo" }));
+  await waitFor(async () => expect((await service.snapshot()).connection.state).toBe("connected"));
+  expect(service.mutationLog()).not.toContainEqual({ method: "selectSpace", args: ["thread-lisbon"] });
+  expect(await screen.findByText("Garden plan")).toBeVisible();
+
+  await act(async () => receive(response("after-demo", "thread-lisbon")));
+  expect(await screen.findByText("Lisbon trip")).toBeVisible();
 });
