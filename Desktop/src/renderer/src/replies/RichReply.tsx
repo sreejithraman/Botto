@@ -16,8 +16,7 @@ import { CodeBlock, languageLabel } from "./CodeBlock.tsx";
 import { FileCard, FileCards, FileChip, FileFailure, type FileActions, type ReplyFile, useFileActions } from "./FileCards.tsx";
 import { KindGlyph } from "./KindGlyph.tsx";
 import { Markdown } from "./Markdown.tsx";
-import { referencesIn } from "@botto/core/presentation";
-import { type ReplyBlock, replyBlocks } from "./replyBlocks.ts";
+import { referencesIn, type ReplyBlock, replyBlocks } from "@botto/core/presentation";
 import "./replies.css";
 
 /** The slot's renderer: rich for assistant replies, plain text for every other role. */

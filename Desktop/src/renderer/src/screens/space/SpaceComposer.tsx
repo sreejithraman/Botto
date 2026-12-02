@@ -13,7 +13,8 @@ import { cx } from "../../../../ui/components/cx.ts";
 import { Icon } from "../../../../ui/icons.tsx";
 import { useShell } from "../../../../ui/shell/index.ts";
 import { useWindowProviders } from "../providers/useProviders.tsx";
-import { currentModel, hasArrived, kept, restoredDraft, type Unconfirmed, unconfirmedSend } from "./sending.ts";
+import { currentModel, hasArrived, restoredDraft, type Unconfirmed, unconfirmedSend } from "@botto/core/presentation";
+import { kept } from "./composerDrafts.ts";
 
 /** A file on its way into the next message. */
 interface PendingFile {

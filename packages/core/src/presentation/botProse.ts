@@ -1,11 +1,10 @@
 /**
- * The bot's personality and memory drafts for this window. They outlive the
- * bot's page, as BottoMac's store keeps them, so a save that failed is still
- * there to retry, and quitting can ask about it (leave.tsx).
+ * Personality and memory drafts that outlive the bot's page so a failed save
+ * can be retried when the page reopens.
  */
-import type { BotBrain } from "@botto/core/contract";
-import { type BottoService, BottoServiceError } from "@botto/core/contract";
-import { ProseAutosaver } from "@botto/core/presentation";
+import type { BotBrain } from "../contract/index.ts";
+import { type BottoService, BottoServiceError } from "../contract/index.ts";
+import { ProseAutosaver } from "./proseAutosaver.ts";
 
 export type ProsePart = "soul" | "memory";
 
@@ -152,6 +151,3 @@ export class BotProse {
     if (drafts) await Promise.all([drafts.soul.flush(), drafts.memory.flush()]);
   }
 }
-
-/** This window's drafts. */
-export const botProse = new BotProse();

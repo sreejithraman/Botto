@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { FakeBottoService } from "@botto/core/fake";
-import { BotProse } from "./prose.ts";
+import { BotProse } from "./botProse.ts";
 
 async function opened() {
   const service = new FakeBottoService({ replyDelayMs: 0 });

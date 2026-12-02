@@ -28,7 +28,7 @@ import {
 import { displayTitle } from "@botto/core/domain";
 import { useShell } from "../../../../ui/shell/index.ts";
 import { asRequest } from "../space/RoutineRuns.tsx";
-import { dayName, everyDay, scheduleWords, weekdays, weekends } from "./words.ts";
+import { dayName, everyDay, scheduleWords, weekdays, weekends } from "@botto/core/presentation";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 

@@ -3,8 +3,8 @@
  * `MacProviderCopy`: when a bot still needs setting up, which providers to
  * walk someone through, and what to say. Pure, so Vitest checks them.
  */
-import type { Bot, ProviderState, ProviderStatus, Space } from "@botto/core/contract";
-import { BottoServiceError } from "@botto/core/contract";
+import type { Bot, ProviderState, ProviderStatus, Space } from "../contract/index.ts";
+import { BottoServiceError } from "../contract/index.ts";
 
 /**
  * A bot nobody has named, drawn or talked to yet, as the host says

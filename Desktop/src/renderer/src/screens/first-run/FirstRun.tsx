@@ -19,7 +19,7 @@ import { ProviderGuide } from "../providers/ProviderGuide.tsx";
 import { guideIntro } from "../providers/ProviderHelp.tsx";
 import type { Providers } from "../providers/useProviders.tsx";
 import { LookPicker, proposeLook, type ProposedLook, setupInput } from "./look.tsx";
-import { firstRunStep, type ProviderCard, providerCards, providersNeedingSetup, setupMessage } from "./rules.ts";
+import { firstRunStep, type ProviderCard, providerCards, providersNeedingSetup, setupMessage } from "@botto/core/presentation";
 import "./firstRun.css";
 
 interface Draft {

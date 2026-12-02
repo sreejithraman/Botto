@@ -5,7 +5,7 @@ import { Button, LinkButton, TextField, useToast } from "../../../../ui/componen
 import { useShell } from "../../../../ui/shell/index.ts";
 import { pairPlace } from "../pairing/PairingScreen.tsx";
 import { computer, messageOf, SettingsGroup, useHeldFocus } from "./SettingsScreen.tsx";
-import { tunnelProblem } from "./tunnel.ts";
+import { tunnelProblem } from "@botto/core/presentation";
 
 export function ConnectionSection(): ReactNode {
   const { service, go, botName } = useShell();

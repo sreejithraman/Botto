@@ -5,4 +5,4 @@ export { checkRoutes, home, matchPath, pathOf, spacePlace, type Place, type Rout
 export { Sidebar, spaceDragType, type SidebarComponent, type SidebarProps } from "./Sidebar.tsx";
 export { SpaceHeader } from "./SpaceHeader.tsx";
 export { usePairedPhone } from "./usePairedPhone.ts";
-export { neighbourhood, spaceGroups, type SpaceGroups, type SpaceNeighbourhood } from "./spaces.ts";
+export { neighbourhood, spaceGroups, type SpaceGroups, type SpaceNeighbourhood } from "@botto/core/presentation";

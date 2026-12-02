@@ -8,7 +8,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 
 import { BotSays, Button, Sheet, useToast } from "../../../../ui/components/index.ts";
 import { useShell } from "../../../../ui/shell/index.ts";
-import { providerCards, providersNeedingSetup, providerSummary, showsProviderHelp } from "../first-run/rules.ts";
+import { providerCards, providersNeedingSetup, providerSummary, showsProviderHelp } from "@botto/core/presentation";
 import { ProviderGuide } from "./ProviderGuide.tsx";
 import { useWindowProviders } from "./useProviders.tsx";
 

@@ -4,7 +4,7 @@ import type { Conversation, Message, ModelOption } from "@botto/core/contract";
 import { currentModel, hasArrived, repeatedIds, restoredDraft, unconfirmedSend } from "./sending.ts";
 
 const message = (id: string, text: string, role: Message["role"] = "user"): Message => ({ id, role, text, attachments: [] });
-const conversation = (messages: Message[], queued: Conversation["queuedMessages"] = []): Conversation => ({
+const conversation = (messages: Conversation["messages"], queued: Conversation["queuedMessages"] = []): Conversation => ({
   spaceId: "s",
   selection: "s-1",
   messages,

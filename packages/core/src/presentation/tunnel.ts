@@ -4,6 +4,8 @@
  * the host's own check (`setPairingTunnel`) has the last word.
  */
 
+import { parseAddress } from "../runtime.ts";
+
 const example = "https://botto.example.com";
 
 /** Why `input` can't be saved, in words that say how to fix it; undefined when it may be. Empty removes the tunnel. */
@@ -15,7 +17,7 @@ export function tunnelProblem(input: string): string | undefined {
   if (scheme === undefined || !text.includes("://")) return `Start it with https://, such as ${example}.`;
   if (scheme === "http") return "Use https://. Phones reach a tunnel only over HTTPS.";
   if (scheme !== "https") return `Use an https:// address, such as ${example}.`;
-  const url = URL.parse(text);
+  const url = parseAddress(text);
   if (!url || url.hostname === "") return `That isn’t a web address. Enter one such as ${example}.`;
   if (url.username !== "" || url.password !== "") return "Leave out the name and password before the @.";
   if (url.pathname !== "/" || url.search !== "" || url.hash !== "" || /[?#]/u.test(text)) {

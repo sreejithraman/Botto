@@ -5,7 +5,7 @@ import type { ModelOption } from "@botto/core/contract";
 import { MenuButton } from "../../../../ui/components/index.ts";
 import { useShell } from "../../../../ui/shell/index.ts";
 import { useWindowProviders } from "../providers/useProviders.tsx";
-import { defaultModelOf } from "./words.ts";
+import { defaultModelOf } from "@botto/core/presentation";
 
 export function DefaultModel(props: { readonly connected: boolean }): ReactNode {
   const { connected } = props;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dayName, defaultModelOf, scheduleWords, skillFile, skillName } from "./words.ts";
+import { dayName, defaultModelOf, scheduleWords, skillFile, skillName } from "./botWords.ts";
 
 describe("the bot page's words", () => {
   it("names a skill by its folder or file, as BottoMac does", () => {

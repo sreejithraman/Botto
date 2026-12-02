@@ -11,7 +11,7 @@ import { displayTitle, needsYou } from "@botto/core/domain";
 import { BotFace, Button, LinkButton, MenuButton, type MenuEntry, Section, Tag, Tile, useToast } from "../../../../ui/components/index.ts";
 import { Icon } from "../../../../ui/icons.tsx";
 import { spaceDragType, spacePlace, useShell } from "../../../../ui/shell/index.ts";
-import { shortTime } from "./order.ts";
+import { shortTime } from "@botto/core/presentation";
 import "./spaces.css";
 
 /**

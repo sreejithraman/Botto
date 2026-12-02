@@ -12,7 +12,7 @@ import { highlighted, languageLabel } from "../../replies/CodeBlock.tsx";
 import { KindGlyph } from "../../replies/KindGlyph.tsx";
 import { codeLanguageOf, extensionOf, kindLabels, type PreviewKind, previewKind, sizeLabel } from "@botto/core/presentation";
 import { Markdown } from "../../replies/Markdown.tsx";
-import { csvRows } from "./csv.ts";
+import { csvRows } from "@botto/core/presentation";
 
 type Loaded =
   | { readonly state: "loading" }

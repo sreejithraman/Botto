@@ -34,7 +34,7 @@ import { SpaceIconPicker } from "../components/SpaceIconPicker.tsx";
 import type { ShellCommands } from "./commands.ts";
 import type { ShellHistory } from "./history.ts";
 import { home, matchPath, pathOf, type Place, type RouteParams, type ScreenRoute, spacePlace } from "./routes.ts";
-import { neighbourhood, spaceGroups, type SpaceNeighbourhood } from "./spaces.ts";
+import { neighbourhood, spaceGroups, type SpaceNeighbourhood } from "@botto/core/presentation";
 import { type PinsWritten, Sidebar, type SidebarComponent } from "./Sidebar.tsx";
 import { SpaceHeader } from "./SpaceHeader.tsx";
 import { usePairedPhone } from "./usePairedPhone.ts";
