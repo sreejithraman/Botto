@@ -9,10 +9,10 @@
  */
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useId, useState } from "react";
 
-import type { Space, SpaceIcon } from "../../contract/model.ts";
-import { type BottoService, BottoServiceError } from "../../contract/service.ts";
-import { displayTitle } from "../../core/shelf.ts";
-import { derivedTileColor, readSpaceIcon, spaceTileColors, tileColorMatching, type SpaceTileColor } from "../../core/spaceIcon.ts";
+import type { Space, SpaceIcon } from "@botto/core/contract";
+import { type BottoService, BottoServiceError } from "@botto/core/contract";
+import { displayTitle } from "@botto/core/domain";
+import { derivedTileColor, readSpaceIcon, spaceTileColors, tileColorMatching, type SpaceTileColor } from "@botto/core/domain";
 import { Button, IconButton } from "./Button.tsx";
 import { cx } from "./cx.ts";
 import { Sheet } from "./Sheet.tsx";

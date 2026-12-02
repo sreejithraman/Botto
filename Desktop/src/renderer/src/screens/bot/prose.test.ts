@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { FakeBottoService } from "../../../../fake/fakeService.ts";
+import { FakeBottoService } from "@botto/core/fake";
 import { BotProse } from "./prose.ts";
 
 async function opened() {

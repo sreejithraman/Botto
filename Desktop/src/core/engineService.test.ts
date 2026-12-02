@@ -5,14 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
-import { type Engine, phonePairingLabel, type PhonePairing } from "../contract/model.ts";
-import type { BottoEvent, UpdateChannel } from "../contract/service.ts";
+import { type Engine, phonePairingLabel, type PhonePairing } from "@botto/core/contract";
+import type { BottoEvent, UpdateChannel } from "@botto/core/contract";
 import { PhoneNotifications } from "../main/push/notifications.ts";
 import { type CredentialStore, EngineBottoService, type EngineHost, type EngineServiceOptions } from "./engineService.ts";
-import { chooseLook, mirrorV1, rollLook } from "./look.ts";
-import { stableID } from "./identity.ts";
-import { OneOffModelCallError } from "../contract/oneOffModelCall.ts";
-import { Http, type JsonObject, type Socket, WireError } from "./wire.ts";
+import { chooseLook, mirrorV1, rollLook } from "@botto/core/domain";
+import { stableID } from "@botto/core/domain";
+import { OneOffModelCallError } from "@botto/core/contract";
+import { Http, type JsonObject, type Socket, WireError } from "@botto/core/t3";
 
 const origin = "http://127.0.0.1:4100";
 const environmentId = "environment-test";

@@ -1,7 +1,7 @@
 import { DONE_TURN_S, STATES } from "open-bot-avatar";
 import { describe, expect, it } from "vitest";
 
-import type { Conversation, Space } from "../../contract/model.ts";
+import type { Conversation, Space } from "@botto/core/contract";
 import { activityOf, avatarLook, botActivities, reactionPlays } from "./activity.ts";
 
 const connected = { state: "connected" } as const;

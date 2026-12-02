@@ -10,9 +10,9 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import type { BottoEvent } from "../../src/contract/service.ts";
-import { BottoServiceError } from "../../src/contract/service.ts";
-import { EngineBottoService, readSavedPairing } from "../../src/core/engineService.ts";
+import { type BottoEvent, BottoServiceError } from "@botto/core/contract";
+import { readSavedPairing } from "@botto/core/pairing";
+import { EngineBottoService } from "../../src/core/engineService.ts";
 import { supervisedAccess, supervisedEngine } from "../../src/main/engine/service.ts";
 import { type DisposableEngine, enginePin, MemoryCredentials, startDisposableEngine } from "./disposableEngine.ts";
 

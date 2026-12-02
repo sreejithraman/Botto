@@ -18,8 +18,8 @@
  */
 import { type MouseEvent, type ReactNode, type Ref, useId, useRef, useState } from "react";
 
-import type { OutputFile, Space } from "../../contract/model.ts";
-import { displayTitle, fold, search } from "../../core/shelf.ts";
+import type { OutputFile, Space } from "@botto/core/contract";
+import { displayTitle, fold, search } from "@botto/core/domain";
 import { Icon } from "../icons.tsx";
 import { IconButton } from "./Button.tsx";
 import { cx } from "./cx.ts";

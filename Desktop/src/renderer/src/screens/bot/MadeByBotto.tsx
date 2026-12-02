@@ -5,7 +5,7 @@
  */
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 
-import type { OutputFile } from "../../../../contract/model.ts";
+import type { OutputFile } from "@botto/core/contract";
 import { Button, LinkButton, Sheet } from "../../../../ui/components/index.ts";
 import { useShell } from "../../../../ui/shell/index.ts";
 import { showInFolderLabel, showLocalFile } from "../../previews/host.ts";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { Conversation, Message, ModelOption } from "../../../../contract/model.ts";
+import type { Conversation, Message, ModelOption } from "@botto/core/contract";
 import { currentModel, hasArrived, repeatedIds, restoredDraft, unconfirmedSend } from "./sending.ts";
 
 const message = (id: string, text: string, role: Message["role"] = "user"): Message => ({ id, role, text, attachments: [] });

@@ -1,21 +1,8 @@
 import { describe, expect, test } from "vitest";
 
-import { derivedTileColor } from "../../core/spaceIcon.ts";
 import { catalogGlyphOf, spaceGlyphs, spaceIconShapes } from "./SpaceIcon.tsx";
 
 describe("Space icon views", () => {
-  // Expected values come from BottoCore's `SpaceTileColor.derived`: UTF-16 units, seed 7, ×31, wrapping at 32 bits.
-  test.each([
-    ["thread-lisbon", "rose"],
-    ["thread-garden", "amber"],
-    ["thread-taxes", "slate"],
-    ["", "rose"],
-    ["Ω-space", "sage"],
-    ["😀x", "plum"],
-  ])("derives %j's tile colour as every client does", (id, colour) => {
-    expect(derivedTileColor(id).id).toBe(colour);
-  });
-
   test("offers the whole shared glyph grid", () => {
     expect(spaceGlyphs).toHaveLength(80);
     expect(spaceGlyphs.every((glyph) => spaceIconShapes(glyph.svg)?.length)).toBe(true);

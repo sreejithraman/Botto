@@ -2,8 +2,8 @@
  * First run's look: an unsaved roll (W21-D2: a fresh bot keeps no saved look
  * until setup), changed with W22's picker, and saved only by `setUpBot`.
  */
-import type { BotLook } from "../../../../contract/model.ts";
-import type { BottoService } from "../../../../contract/service.ts";
+import type { BotLook } from "@botto/core/contract";
+import type { BottoService } from "@botto/core/contract";
 import { rollLook } from "../../../../ui/avatar/index.ts";
 
 export { LookPicker } from "../../../../ui/components/index.ts";

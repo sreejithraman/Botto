@@ -1,7 +1,7 @@
 /** The model new Spaces start with; each Space can still switch its own. */
 import { type ReactNode, useEffect, useId, useState } from "react";
 
-import type { ModelOption } from "../../../../contract/model.ts";
+import type { ModelOption } from "@botto/core/contract";
 import { MenuButton } from "../../../../ui/components/index.ts";
 import { useShell } from "../../../../ui/shell/index.ts";
 import { useWindowProviders } from "../providers/useProviders.tsx";

@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "vitest";
 
-import type { BottoEvent, BottoService } from "../contract/service.ts";
-import { chooseLook, decodeRecipe, mirrorV1, rollLook } from "./look.ts";
+import type { BottoEvent, BottoService } from "@botto/core/contract";
+import { chooseLook, decodeRecipe, mirrorV1, rollLook } from "@botto/core/domain";
 import { EngineBottoService } from "./engineService.ts";
-import { Http, type JsonObject, type Socket } from "./wire.ts";
+import { Http, type JsonObject, type Socket } from "@botto/core/t3";
 
 const origin = "http://127.0.0.1:4100";
 const environmentId = "workspace-test";

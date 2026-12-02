@@ -2,7 +2,7 @@ import { connect } from "node:net";
 import { basename } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import type { EnginePortHolder } from "../../contract/model.ts";
+import type { EnginePortHolder } from "@botto/core/contract";
 import type { PortListener } from "../../platform/index.ts";
 
 /**

@@ -14,7 +14,8 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { CredentialStore } from "../../src/core/engineService.ts";
-import { Http, openSocket, pairingCode, RpcClient } from "../../src/core/wire.ts";
+import { fetchWithTimeout, openSocket } from "../../src/core/network.ts";
+import { Http, pairingCode, RpcClient } from "@botto/core/t3";
 import { EngineCommand } from "../../src/main/engine/command.ts";
 import { isLoggable, ServerLog, stripColors } from "../../src/main/engine/log.ts";
 import { PairingOutput } from "../../src/main/engine/pairing.ts";
@@ -145,7 +146,7 @@ export async function engineSandbox(logLabel?: string): Promise<EngineSandbox> {
     pair,
     setDefaultModel: async () => {
       const { origin } = sandbox;
-      const http = new Http();
+      const http = new Http(fetchWithTimeout);
       const token = await http.exchange(origin, pairingCode(await pair()) ?? "", "Botto test setup");
       const rpc = new RpcClient(await openSocket(origin, await http.socketTicket(origin, token)));
       try {

@@ -6,7 +6,7 @@ icons.
 
 ## The one-off model call
 
-[oneOffModelCall.ts](../Desktop/src/contract/oneOffModelCall.ts) defines the
+[oneOffModelCall.ts](../packages/core/src/contract/oneOffModelCall.ts) defines the
 TypeScript request, decoder, failure codes and execution interface. A request
 carries a purpose, prompt, JSON schema and local decoder. The model and timeout
 are optional. A call resolves to the decoded value or throws
@@ -15,9 +15,8 @@ are optional. A call resolves to the decoded value or throws
 
 Desktop binds the connection, project, parent Space and model for
 [`T3OneOffModelCalls`](../Desktop/src/core/oneOffModelCall.ts). The contract
-has no Node, Electron or T3 runtime dependencies. Expo will use the same
-TypeScript contract. The Expo plan will decide where the shared package lives
-and how the app binds its connection.
+has no Node, Electron or T3 runtime dependencies. The Expo client will bind its connection to
+the same `@botto/core/contract` interface.
 
 ### Temporary T3 side chats
 
@@ -61,7 +60,7 @@ in Thread details while the call runs. Deletion leaves a host tombstone.
    and remove `sweep` from the service test fakes.
 
 Keep `spaceShellVisibility` and `approvalKinds` in
-[projection.ts](../Desktop/src/core/projection.ts). They also handle existing
+[projection.ts](../packages/core/src/domain/projection.ts). They also handle existing
 unlisted threads and approval notifications. App-owned subagents remain
 openable for approvals.
 

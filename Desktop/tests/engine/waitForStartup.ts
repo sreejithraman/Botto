@@ -1,4 +1,4 @@
-import type { Engine } from "../../src/contract/model.ts";
+import type { Engine } from "@botto/core/contract";
 import type { EngineSupervisor } from "../../src/main/engine/supervisor.ts";
 
 /** Wait for the supervisor to report the outcome after starting a test engine. */

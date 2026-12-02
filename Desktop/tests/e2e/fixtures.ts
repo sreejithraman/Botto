@@ -5,13 +5,13 @@ import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import type { FakeBottoService } from "../../src/fake/fakeService.ts";
+import type { FakeBottoService } from "@botto/core/fake";
 import type { MenuBarItem } from "../../src/main/menuBar/index.ts";
 import { EngineBottoService } from "../../src/core/engineService.ts";
-import { rollLook } from "../../src/core/look.ts";
+import { rollLook } from "@botto/core/domain";
 import { supervisedAccess } from "../../src/main/engine/service.ts";
 import { type DisposableEngine, type EngineSandbox, engineSandbox, MemoryCredentials, startDisposableEngine } from "../engine/disposableEngine.ts";
-import type { FakeSeedName } from "../../src/fake/seed.ts";
+import type { FakeSeedName } from "@botto/core/fake";
 import type { ServiceKind } from "../../src/main/serviceHost.ts";
 
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");

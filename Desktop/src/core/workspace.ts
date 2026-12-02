@@ -12,12 +12,12 @@ import type {
   WorkflowRoutineActivity,
   WorkflowRoutineProposal,
   WorkflowRoutineQuestion,
-} from "../contract/model.ts";
-import { BottoServiceError, type BottoServiceErrorCode } from "../contract/service.ts";
-import { operationID } from "./identity.ts";
-import { date } from "./projection.ts";
-import { asObject, type Method, type ModelSelection, type Payload, type Reply, type Subscription, text } from "./wire.ts";
-import type { Manifest } from "./manifest.ts";
+} from "@botto/core/contract";
+import { BottoServiceError, type BottoServiceErrorCode } from "@botto/core/contract";
+import { operationID } from "@botto/core/domain";
+import { date } from "@botto/core/domain";
+import { asObject, type Method, type ModelSelection, type Payload, type Reply, type Subscription, text } from "@botto/core/t3";
+import type { Manifest } from "@botto/core/domain";
 
 const soul = "# Soul\n\nBe a thoughtful, clear collaborator.\n";
 const memory = "# Memory\n\nKeep durable decisions and useful context here.\n";

@@ -7,7 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { waitForStartup } from "../../../tests/engine/waitForStartup.ts";
-import type { EngineState } from "../../contract/model.ts";
+import type { EngineState } from "@botto/core/contract";
 import { engineOperations, supervisedAccess } from "./service.ts";
 import { memoryEngineSettings } from "./settings.ts";
 import { type EngineEvent, EngineSupervisor, type EngineSupervisorOptions } from "./supervisor.ts";

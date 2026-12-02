@@ -1,7 +1,7 @@
 import { avatarFrame, type EyeMark } from "open-bot-avatar";
 import { describe, expect, test } from "vitest";
 
-import { shapes } from "../../core/look.ts";
+import { shapes } from "@botto/core/domain";
 import { flattenPath, paintFace } from "./paint.ts";
 
 const frameOf = (id: string) =>

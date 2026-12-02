@@ -1,9 +1,10 @@
+import { dispatchServiceCall } from "@botto/core/contract";
 import { describe, expect, it } from "vitest";
 
-import { FakeBottoService } from "../fake/fakeService.ts";
+import { FakeBottoService } from "@botto/core/fake";
 import type { BottoDesktopBridge } from "./bridge.ts";
-import { type BottoEvent, BottoServiceError, bottoServiceMethods } from "./service.ts";
-import { createServiceClient, dispatchServiceCall } from "./transport.ts";
+import { type BottoEvent, BottoServiceError, bottoServiceMethods } from "@botto/core/contract";
+import { createServiceClient } from "./transport.ts";
 
 /** A bridge that structured-clones every value, as Electron IPC does. */
 function loopback(service: FakeBottoService): Pick<BottoDesktopBridge, "call" | "onEvent"> {

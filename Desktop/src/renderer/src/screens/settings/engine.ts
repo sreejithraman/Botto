@@ -2,7 +2,7 @@
  * Which t3 the engine runs, read from the first line of its server log, where
  * the supervisor names it (`describeEngine` in src/main/engine/executable.ts).
  */
-import type { Engine } from "../../../../contract/model.ts";
+import type { Engine } from "@botto/core/contract";
 
 export type EngineInUse =
   | { readonly kind: "bundled"; readonly version?: string }

@@ -11,7 +11,7 @@ import { type ReactNode, useMemo } from "react";
 
 import { cx } from "../../../ui/components/cx.ts";
 import { CodeBlock } from "./CodeBlock.tsx";
-import type { FileReference } from "./references.ts";
+import type { FileReference } from "@botto/core/presentation";
 
 export function parseMarkdown(source: string) {
   return fromMarkdown(source, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] });

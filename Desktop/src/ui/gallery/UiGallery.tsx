@@ -5,7 +5,7 @@
  */
 import { type ReactNode, useState } from "react";
 
-import type { BotLook, OutputFile, RequestResponse, ServiceSnapshot, Space } from "../../contract/model.ts";
+import type { BotLook, OutputFile, RequestResponse, ServiceSnapshot, Space } from "@botto/core/contract";
 import { botActivities, catalogShape } from "../avatar/index.ts";
 import {
   BotFace,
@@ -48,8 +48,8 @@ import { Icon, iconNames } from "../icons.tsx";
 import { AppShell } from "../shell/AppShell.tsx";
 import { memoryHistory } from "../shell/history.ts";
 import type { ScreenRoute } from "../shell/routes.ts";
-import { color, elevation, radius, space, type, typeface } from "../tokens/tokens.ts";
-import { kebab } from "../tokens/render.ts";
+import { color, elevation, radius, space, type, typeface } from "@botto/core/tokens";
+import { kebab } from "@botto/core/tokens";
 import { approval, idleService, pipLook, question, sampleLog, snapshot, spaces, unsupported } from "./fixtures.ts";
 
 const look = pipLook;

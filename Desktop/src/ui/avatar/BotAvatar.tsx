@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSPrope
 import { DEFAULT_DEPTH, DEFAULT_EYE_COLOR } from "open-bot-avatar";
 import { mountAvatar, type AvatarOptions, type MountedAvatar } from "open-bot-avatar/dom";
 
-import type { BotLook } from "../../contract/model.ts";
+import type { BotLook } from "@botto/core/contract";
 import { avatarLook, reactionPlays, type BotActivity } from "./activity.ts";
 import { mixColor, resolveLook, smallEdge, textureInfo } from "./catalog.ts";
 import { engineMaterials } from "./materials.ts";

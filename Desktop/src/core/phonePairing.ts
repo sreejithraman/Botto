@@ -6,8 +6,8 @@
  * (T3 doesn't stream links that `t3 pair` mints from its own process, so the
  * links themselves can't be followed.)
  */
-import { type PairingLink, phonePairingLabel } from "../contract/model.ts";
-import { asObject, type JsonObject, objects, text } from "./wire.ts";
+import { type PairingLink, phonePairingLabel } from "@botto/core/contract";
+import { asObject, type JsonObject, objects, text } from "@botto/core/t3";
 
 /**
  * How long past its shown expiry a link still counts. The expiry Desktop shows

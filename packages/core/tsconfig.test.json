@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "types": ["node"], "noImplicitReturns": false, "noPropertyAccessFromIndexSignature": false },
+  "include": ["src/**/*.test.ts", "test/**/*.ts"],
+  "exclude": []
+}

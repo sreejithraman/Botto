@@ -5,9 +5,9 @@
  */
 import { type DragEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
-import type { Space } from "../../../../contract/model.ts";
-import { BottoServiceError } from "../../../../contract/service.ts";
-import { displayTitle, needsYou } from "../../../../core/shelf.ts";
+import type { Space } from "@botto/core/contract";
+import { BottoServiceError } from "@botto/core/contract";
+import { displayTitle, needsYou } from "@botto/core/domain";
 import { BotFace, Button, LinkButton, MenuButton, type MenuEntry, Section, Tag, Tile, useToast } from "../../../../ui/components/index.ts";
 import { Icon } from "../../../../ui/icons.tsx";
 import { spaceDragType, spacePlace, useShell } from "../../../../ui/shell/index.ts";

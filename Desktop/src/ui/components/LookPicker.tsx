@@ -13,7 +13,7 @@
  */
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 
-import type { BotLook, TextureId } from "../../contract/model.ts";
+import type { BotLook, TextureId } from "@botto/core/contract";
 import {
   BotAvatar,
   catalogShape,

@@ -8,8 +8,8 @@
  */
 import { type ReactNode, useId, useState, useSyncExternalStore } from "react";
 
-import { BottoServiceError } from "../../../../contract/service.ts";
-import type { ProseAutosaver, ProseSaveState } from "../../../../core/proseAutosaver.ts";
+import { BottoServiceError } from "@botto/core/contract";
+import type { ProseAutosaver, ProseSaveState } from "@botto/core/presentation";
 import { Button, cx } from "../../../../ui/components/index.ts";
 
 export interface ProseEditorProps {

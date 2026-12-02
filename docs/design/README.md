@@ -12,8 +12,8 @@ focused room you return Home from. The W6 prototypes are the visual reference.
 
 | Where | What |
 | --- | --- |
-| [`Desktop/src/ui/tokens/tokens.ts`](../../Desktop/src/ui/tokens/tokens.ts) | The tokens: the one source. |
-| [`Desktop/src/ui/tokens/tokens.json`](../../Desktop/src/ui/tokens/tokens.json) | The same tokens as data, for the SwiftUI mirror. Generated. |
+| [`packages/core/src/tokens/tokens.ts`](../../packages/core/src/tokens/tokens.ts) | The tokens: the one source. |
+| [`packages/core/src/tokens/tokens.json`](../../packages/core/src/tokens/tokens.json) | The same tokens as data, for the SwiftUI mirror. Generated. |
 | [`Desktop/src/ui/components`](../../Desktop/src/ui/components) | The components every screen uses. |
 | [`Desktop/src/ui/shell`](../../Desktop/src/ui/shell) | The window: sidebar, a Space's header, routes, window-wide states. |
 | `ui-gallery.html` in the built app | Every token and component, light and dark. `?theme=dark` pins dark. |
@@ -230,8 +230,8 @@ Safari-style switching on iPhone).
   gone says so and offers Home; one that fails to open says why and offers
   Try again.
 - **Order.** Home and the sidebar share one order, `placeOrder` in
-  `src/core/shelf.ts`, and it never moves with activity. Pinned Spaces sort
-  and are rewritten as T3's own clients do them (`src/contract/pinOrder.ts`,
+  `packages/core/src/domain/shelf.ts`, and it never moves with activity. Pinned Spaces sort
+  and are rewritten as T3's own clients do them (`packages/core/src/contract/pinOrder.ts`,
   ported from T3): pins with a key (`Space.pinOrder`) come first, by key, then
   any without one, newest first. Where a new pin goes is Botto's own, shared
   with the phone (W19's `planNewPin`, `planNewPin` here): at the end, where

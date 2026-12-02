@@ -1,5 +1,5 @@
-import type { EngineRoutes, NotificationBridgeStatus, NotificationRoute } from "../../contract/model.ts";
-import { BottoServiceError } from "../../contract/service.ts";
+import type { EngineRoutes, NotificationBridgeStatus, NotificationRoute } from "@botto/core/contract";
+import { BottoServiceError } from "@botto/core/contract";
 import type { SpaceActivitySession } from "../../core/engineService.ts";
 import { SpaceActivityObserver } from "./activity.ts";
 import { T3PushBridge, type PushBridgeOptions } from "./bridge.ts";

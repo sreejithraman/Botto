@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import type { ModelRef } from "../contract/model.ts";
-import { OneOffModelCallError, type OneOffModelCalling, type OneOffModelRequest } from "../contract/oneOffModelCall.ts";
-import { approvalKinds } from "./projection.ts";
-import { asObject, type Command, type JsonObject, type ModelSelection, type Payload, type Reply, type RpcClient } from "./wire.ts";
+import type { ModelRef } from "@botto/core/contract";
+import { OneOffModelCallError, type OneOffModelCalling, type OneOffModelRequest } from "@botto/core/contract";
+import { approvalKinds } from "@botto/core/domain";
+import { asObject, type Command, type JsonObject, type ModelSelection, type Payload, type Reply, type RpcClient } from "@botto/core/t3";
 
 interface HostContext {
   readonly rpc: Pick<RpcClient, "call">;

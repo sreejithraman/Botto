@@ -11,8 +11,8 @@ import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 
 import type { MenuAnchor } from "../contract/bridge.ts";
-import type { DownloadedFile } from "../contract/model.ts";
-import { BottoServiceError } from "../contract/service.ts";
+import type { DownloadedFile } from "@botto/core/contract";
+import { BottoServiceError } from "@botto/core/contract";
 import type { DesktopPlatform } from "../platform/index.ts";
 
 /** The most bytes a file name can have on macOS, Windows and Linux. */

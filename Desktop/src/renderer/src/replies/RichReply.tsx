@@ -6,8 +6,8 @@
  */
 import { type ReactNode, useMemo, useState } from "react";
 
-import type { Message } from "../../../contract/model.ts";
-import type { BottoService } from "../../../contract/service.ts";
+import type { Message } from "@botto/core/contract";
+import type { BottoService } from "@botto/core/contract";
 import { Button, cx } from "../../../ui/components/index.ts";
 import { useShell } from "../../../ui/shell/index.ts";
 import { fenceFile } from "../previews/host.ts";
@@ -16,7 +16,7 @@ import { CodeBlock, languageLabel } from "./CodeBlock.tsx";
 import { FileCard, FileCards, FileChip, FileFailure, type FileActions, type ReplyFile, useFileActions } from "./FileCards.tsx";
 import { KindGlyph } from "./KindGlyph.tsx";
 import { Markdown } from "./Markdown.tsx";
-import { referencesIn } from "./references.ts";
+import { referencesIn } from "@botto/core/presentation";
 import { type ReplyBlock, replyBlocks } from "./replyBlocks.ts";
 import "./replies.css";
 

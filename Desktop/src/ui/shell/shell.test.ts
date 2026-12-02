@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import type { Space } from "../../contract/model.ts";
+import type { Space } from "@botto/core/contract";
 import { checkRoutes, matchPath, pathOf, type ScreenRoute } from "./routes.ts";
 import { neighbourhood, spaceGroups } from "./spaces.ts";
 

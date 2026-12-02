@@ -7,8 +7,8 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { type LocalFile, type MenuAnchor, opensWithDefaultApp } from "../../../contract/bridge.ts";
-import type { Attachment, DownloadedFile, OutputFile } from "../../../contract/model.ts";
-import type { BottoService } from "../../../contract/service.ts";
+import type { Attachment, DownloadedFile, OutputFile } from "@botto/core/contract";
+import type { BottoService } from "@botto/core/contract";
 import { cx, LinkButton, type MenuEntry, MenuButton, useToast } from "../../../ui/components/index.ts";
 import {
   canShare,
@@ -19,9 +19,9 @@ import {
   showInFolderLabel,
   showLocalFile,
 } from "../previews/host.ts";
-import { kindLabels, previewKind, sizeLabel } from "./fileKinds.ts";
+import { kindLabels, previewKind, sizeLabel } from "@botto/core/presentation";
 import { KindGlyph } from "./KindGlyph.tsx";
-import type { Provenance } from "./references.ts";
+import type { Provenance } from "@botto/core/presentation";
 
 export interface ReplyFile {
   readonly attachment: Attachment;

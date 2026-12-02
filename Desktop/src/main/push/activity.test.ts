@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, test } from "vitest";
 
 import type { SpaceActivitySession } from "../../core/engineService.ts";
-import type { JsonObject } from "../../core/wire.ts";
+import type { JsonObject } from "@botto/core/t3";
 import { SpaceActivityObserver } from "./activity.ts";
 import type { PushActivity } from "./protocol.ts";
 

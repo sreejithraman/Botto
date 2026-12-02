@@ -1,7 +1,7 @@
 /** Phone notifications: whether the bridge runs, and a code for the network a phone is on. */
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
-import type { NotificationBridgeStatus, NotificationRoute } from "../../../../contract/model.ts";
+import type { NotificationBridgeStatus, NotificationRoute } from "@botto/core/contract";
 import { Button, Dot } from "../../../../ui/components/index.ts";
 import { useShell } from "../../../../ui/shell/index.ts";
 import { computer, messageOf, SettingRow, SettingsGroup, useHeldFocus } from "./SettingsScreen.tsx";

@@ -1,7 +1,7 @@
 /** Updates: this build's version, Check for Updates, and the stable or beta channel. */
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import type { UpdateChannel, UpdateCheck, UpdateStatus } from "../../../../contract/service.ts";
+import type { UpdateChannel, UpdateCheck, UpdateStatus } from "@botto/core/contract";
 import { Button, Segmented } from "../../../../ui/components/index.ts";
 import { useShell } from "../../../../ui/shell/index.ts";
 import { messageOf, SettingRow, SettingsGroup, useHeldFocus } from "./SettingsScreen.tsx";

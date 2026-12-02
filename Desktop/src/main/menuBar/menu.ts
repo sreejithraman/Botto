@@ -1,6 +1,6 @@
 import type { MenuItemConstructorOptions } from "electron";
 
-import type { Engine } from "../../contract/model.ts";
+import type { Engine } from "@botto/core/contract";
 
 /** What the menu bar item shows. */
 export interface MenuBarState {

@@ -1,10 +1,10 @@
 /**
  * How Home reads the bot's Spaces: what waits on the person and what happened
  * while they were away. Pure, on top of the shelf rules both clients share
- * (src/core/shelf.ts), whose `placeOrder` orders Home's cards and the sidebar.
+ * (`@botto/core/domain`), whose `placeOrder` orders Home's cards and the sidebar.
  */
-import type { Conversation, PendingRequest, PendingRequestSummary, Space } from "../../../../contract/model.ts";
-import { displayTitle, needsYou, whileYouWereAway } from "../../../../core/shelf.ts";
+import type { Conversation, PendingRequest, PendingRequestSummary, Space } from "@botto/core/contract";
+import { displayTitle, needsYou, whileYouWereAway } from "@botto/core/domain";
 
 /** One thing on Home that waits on the person. */
 export type NeedsYouItem =

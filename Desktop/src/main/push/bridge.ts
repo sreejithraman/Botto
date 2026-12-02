@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
-import { asObject, type Fetch } from "../../core/wire.ts";
+import { asObject } from "@botto/core/t3";
 import {
   decodeRegistration, isHex, previewKey, sameScope, sealPreview,
   type PushActivity, type PushEnvelope, type PushScope, type Registration, type RegistrationStatus,
@@ -22,6 +22,8 @@ interface State {
   readonly token: string;
   readonly devices: Readonly<Record<string, Device>>;
 }
+
+type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export interface PushBridgeOptions {
   readonly relay: string;

@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import type { UpdateCheckResult } from "electron-updater";
 import { expect, it, vi } from "vitest";
 
-import type { UpdateChannel } from "../../contract/service.ts";
+import type { UpdateChannel } from "@botto/core/contract";
 import { desktopUpdates } from "./check.ts";
 
 function fixture() {

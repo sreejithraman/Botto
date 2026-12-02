@@ -3,7 +3,7 @@
  * keeps while the person is elsewhere, and how a send whose acknowledgment was
  * lost is reconciled with what the host shows (ADR 0005). Nothing here sends.
  */
-import type { Attachment, Conversation, ModelOption, ModelRef } from "../../../../contract/model.ts";
+import type { Attachment, Conversation, ModelOption, ModelRef } from "@botto/core/contract";
 
 /** A send that may or may not have arrived. Only the person sends it again. */
 export interface Unconfirmed {

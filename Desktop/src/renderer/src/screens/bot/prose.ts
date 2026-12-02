@@ -3,9 +3,9 @@
  * bot's page, as BottoMac's store keeps them, so a save that failed is still
  * there to retry, and quitting can ask about it (leave.tsx).
  */
-import type { BotBrain } from "../../../../contract/model.ts";
-import { type BottoService, BottoServiceError } from "../../../../contract/service.ts";
-import { ProseAutosaver } from "../../../../core/proseAutosaver.ts";
+import type { BotBrain } from "@botto/core/contract";
+import { type BottoService, BottoServiceError } from "@botto/core/contract";
+import { ProseAutosaver } from "@botto/core/presentation";
 
 export type ProsePart = "soul" | "memory";
 

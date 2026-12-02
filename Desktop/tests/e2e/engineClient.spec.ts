@@ -2,7 +2,7 @@
 // the pinned T3 engine on a free port with temporary data, and the T3 client
 // connects when it runs. Run with `npm run test:e2e:engine`; it needs the pinned
 // engine archive (scripts/bundle-t3-engine.sh), so CI's fake run skips it.
-import type { Space } from "../../src/contract/model.ts";
+import type { Space } from "@botto/core/contract";
 import { EngineBottoService } from "../../src/core/engineService.ts";
 import { type EngineSandbox, MemoryCredentials } from "../engine/disposableEngine.ts";
 import type { Locator, Page } from "@playwright/test";

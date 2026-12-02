@@ -1,10 +1,9 @@
 import { randomUUID } from "node:crypto";
 
-import { phonePairingLabel, type PhonePairing } from "../../contract/model.ts";
-import { type BottoService, BottoServiceError } from "../../contract/service.ts";
+import { phonePairingLabel, type PhonePairing, type BottoService, BottoServiceError } from "@botto/core/contract";
 import type { EngineAccess, EngineHost, EngineMethod } from "../../core/engineService.ts";
 import { EngineError } from "./errors.ts";
-import { pairingLinkCode, phonePairingLink, phonePairingRoutes } from "./pairing.ts";
+import { pairingLinkCode, phonePairingLink, phonePairingRoutes } from "@botto/core/pairing";
 import type { EngineSupervisor } from "./supervisor.ts";
 
 /** How long a phone pairing link works, as BottoMac's sheet said: five minutes, once. */

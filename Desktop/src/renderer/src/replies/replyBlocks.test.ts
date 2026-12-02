@@ -1,7 +1,7 @@
 // The Swift cases from Tests/BottoCoreTests/ReplyContentTests.swift.
 import { describe, expect, test } from "vitest";
 
-import type { MessageRole } from "../../../contract/model.ts";
+import type { MessageRole } from "@botto/core/contract";
 import { type ReplyBlock, replyBlocks } from "./replyBlocks.ts";
 
 const reply = (text: string, isStreaming = false) => replyBlocks({ role: "assistant", text }, isStreaming);

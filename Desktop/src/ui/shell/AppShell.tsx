@@ -19,9 +19,9 @@ import {
 } from "react";
 
 import type { DesktopOS } from "../../contract/bridge.ts";
-import type { Bot, ServiceSnapshot } from "../../contract/model.ts";
-import { type BottoService, BottoServiceError, type PinWrite } from "../../contract/service.ts";
-import { displayTitle } from "../../core/shelf.ts";
+import type { Bot, ServiceSnapshot } from "@botto/core/contract";
+import { type BottoService, BottoServiceError, type PinWrite } from "@botto/core/contract";
+import { displayTitle } from "@botto/core/domain";
 import { activityOf, type BotActivity, type BotLook } from "../avatar/index.ts";
 import { ConnectionBanner, EngineProblem } from "../components/Banners.tsx";
 import { lookOf } from "../components/BotFace.tsx";

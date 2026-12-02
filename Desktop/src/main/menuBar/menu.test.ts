@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 
-import type { EngineState } from "../../contract/model.ts";
+import type { EngineState } from "@botto/core/contract";
 import { isAwake, type MenuBarState, menuBarMenu, statusLine } from "./menu.ts";
 
 const at = (state: EngineState, more: Partial<MenuBarState> = {}): MenuBarState => ({

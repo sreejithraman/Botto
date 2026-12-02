@@ -7,7 +7,7 @@
  */
 import type { ReactNode } from "react";
 
-import type { Space } from "../../contract/model.ts";
+import type { Space } from "@botto/core/contract";
 import type { BotActivity, BotLook } from "../avatar/index.ts";
 import { activityWords, BotFace } from "../components/BotFace.tsx";
 import { SpaceIconTile } from "../components/SpaceIcon.tsx";

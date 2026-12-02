@@ -48,21 +48,24 @@ pinned build tool. [build.py](scripts/avatar-engine/build.py) reproducibly build
 the engine bundle and canonical resting previews. No engine code downloads at runtime.
 
 Botto Desktop draws avatars with the published `open-bot-avatar` npm package,
-version **0.5.2**, pinned in `Desktop/package-lock.json` and bundled into the
-app. Its placeholder catalog, `Desktop/src/ui/avatar/catalog.json`, copies the
+version **0.5.2**, pinned in `package-lock.json` and bundled into the
+app. Its placeholder catalog, `packages/core/src/domain/avatarCatalog.json`, copies the
 package's examples and the repository's `gallery/` definitions and colors at
 commit `e10afe49d46da8ffcc6545f5d6e8ba1de4ea8c5d`. Both are copyright (c) 2026
 Dominik Scholz under the same MIT License in
 [LICENSES/OpenBotAvatar.txt](LICENSES/OpenBotAvatar.txt).
 
-Botto Desktop's file-reference parser (`Desktop/src/renderer/src/replies/references.ts`)
+Botto Desktop's file-reference parser (`packages/core/src/presentation/references.ts`)
 ports BottoCore's `ArtifactReferences`, and so carries the same Hermex syntax and
 delimiter handling under [LICENSES/Hermex.txt](LICENSES/Hermex.txt). Botto Desktop
 reads Markdown with `mdast-util-from-markdown` 2.1.0, `micromark-extension-gfm` 3.0.0
 and `mdast-util-gfm` 3.1.0 (MIT, Titus Wormer), and highlights code with `lowlight`
 3.3.0 (MIT, Titus Wormer) and the `highlight.js` grammars it bundles (BSD-3-Clause,
-Ivan Sagalaev and contributors). All of them are pinned in `Desktop/package-lock.json`
+Ivan Sagalaev and contributors). All of them are pinned in `package-lock.json`
 and bundled into the app.
+
+The shared TypeScript core computes stable IDs with `@noble/hashes` 2.4.0,
+copyright (c) 2022 Paul Miller. The app bundles its [MIT license](LICENSES/NobleHashes.txt).
 
 Botto Desktop's text is set in [Allo](https://allo.joshpuckett.me) **1.1.1**, copyright
 2026 Josh Puckett, derived from [Inter](https://github.com/rsms/inter), copyright (c) 2016 The

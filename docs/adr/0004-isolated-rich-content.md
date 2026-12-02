@@ -12,3 +12,5 @@ This permits self-contained interactive visuals while keeping external resources
 and host actions outside the preview; source remains available when rendering fails.
 
 Formats, limits, and rendering behavior: [rich replies and files](../rich-content.md).
+
+The Expo decision for iPhone and iPad is recorded in [ADR 0019](0019-expo-iphone-and-ipad.md).

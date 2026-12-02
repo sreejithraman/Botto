@@ -7,7 +7,7 @@
  */
 import { DONE_TURN_S, type AvatarMood, type AvatarState } from "open-bot-avatar";
 
-import type { Connection, Conversation, Space } from "../../contract/model.ts";
+import type { Connection, Conversation, Space } from "@botto/core/contract";
 
 export type BotActivity =
   /** Nothing running. */

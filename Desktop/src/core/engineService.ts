@@ -15,36 +15,38 @@
  * `EngineHost`: its operations and events pass straight through, and the
  * service connects whenever it reports `running`, a restart included.
  */
+import { readSavedPairing, type SavedPairing } from "@botto/core/pairing";
+import { fetchWithTimeout, openSocket } from "./network.ts";
 import { isDeepStrictEqual } from "node:util";
 
-import type {
-  Attachment,
-  Bot,
-  BotBrain,
-  BotLook,
-  BotStatus,
-  Connection,
-  Conversation,
-  DownloadedFile,
-  Engine,
-  ModelOption,
-  OutputFile,
-  PendingRequest,
-  ProviderStatus,
-  RequestResponse,
-  Routine,
-  RoutineSchedule,
-  ServiceSnapshot,
-  Space,
-  SpaceIcon,
-  WorkflowRoutine,
-  WorkflowRoutineActivity,
-  WorkflowRoutineProposal,
-  WorkflowRoutineQuestion,
-} from "../contract/model.ts";
-import { OneOffModelCallError } from "../contract/oneOffModelCall.ts";
-import { type PinsAside, planNewPin, planPinnedMove } from "../contract/pinOrder.ts";
 import {
+  OneOffModelCallError,
+  type Attachment,
+  type Bot,
+  type BotBrain,
+  type BotLook,
+  type BotStatus,
+  type Connection,
+  type Conversation,
+  type DownloadedFile,
+  type Engine,
+  type ModelOption,
+  type OutputFile,
+  type PendingRequest,
+  type ProviderStatus,
+  type RequestResponse,
+  type Routine,
+  type RoutineSchedule,
+  type ServiceSnapshot,
+  type Space,
+  type SpaceIcon,
+  type WorkflowRoutine,
+  type WorkflowRoutineActivity,
+  type WorkflowRoutineProposal,
+  type WorkflowRoutineQuestion,
+  planNewPin,
+  type PinsAside,
+  planPinnedMove,
   type BottoEvent,
   type BottoService,
   BottoServiceError,
@@ -54,13 +56,24 @@ import {
   type UpdateStatus,
   validateUpdateChannel,
   type PinWrite,
-} from "../contract/service.ts";
-import { type ValidateDefinition, mergeLook, migrateLook, mirrorV1, prepareLook, readLook, rollLook } from "./look.ts";
-import { operationID, stableID } from "./identity.ts";
-import { hasSameWireRevision } from "./requests.ts";
-import { decodeSpaceIcon, derivedTileColor, firstLetterIconChoice, normalizeSpaceIconDescription, readSpaceIcon, spaceIconPrompt } from "./spaceIcon.ts";
-import { T3OneOffModelCalls } from "./oneOffModelCall.ts";
+} from "@botto/core/contract";
 import {
+  type ValidateDefinition,
+  mergeLook,
+  migrateLook,
+  mirrorV1,
+  prepareLook,
+  readLook,
+  rollLook,
+  operationID,
+  stableID,
+  hasSameWireRevision,
+  decodeSpaceIcon,
+  derivedTileColor,
+  normalizeSpaceIconDescription,
+  firstLetterIconChoice,
+  spaceIconPrompt,
+  readSpaceIcon,
   defaultManifest,
   defaultModel,
   defaultWorkspaceRoot,
@@ -68,8 +81,6 @@ import {
   type Manifest,
   manifestPath,
   readManifest,
-} from "./manifest.ts";
-import {
   compareSpaces,
   readModelRef,
   spaceShellVisibility,
@@ -79,7 +90,8 @@ import {
   titleSeed,
   untitledWireTitle,
   uploadedAttachmentPrefix,
-} from "./projection.ts";
+} from "@botto/core/domain";
+import { T3OneOffModelCalls } from "./oneOffModelCall.ts";
 import { hasPhoneSession, PhonePairingWatch } from "./phonePairing.ts";
 import { agentsMarkdown, failure, providerStatuses, requireName as name, Workspace } from "./workspace.ts";
 import {
@@ -90,7 +102,6 @@ import {
   type Method,
   type ModelSelection,
   objects,
-  openSocket,
   pairingCode,
   type Payload,
   type Reply,
@@ -100,7 +111,7 @@ import {
   type Subscription,
   text,
   WireError,
-} from "./wire.ts";
+} from "@botto/core/t3";
 
 /** How the service reaches Botto's own engine. The engine's lifecycle is the host's (W2). */
 export interface EngineAccess {
@@ -177,48 +188,6 @@ export interface EngineServiceOptions {
   readonly pinConfirmTimeoutMs?: number;
   readonly now?: () => Date;
   readonly notifications?: Notifications;
-}
-
-/**
- * The saved local pairing. Its shape is BottoCore's `T3Connection`, so the
- * same JSON reads on every Botto client
- * (`Tests/BottoCoreTests/Fixtures/Pairing/single-route-t3-connection.json`).
- */
-export interface SavedPairing {
-  readonly environmentID: string;
-  readonly label?: string;
-  readonly accessToken: string;
-  readonly projectID?: string;
-  readonly workspaceRoot?: string;
-  readonly providerInstanceID?: string;
-  readonly model?: string;
-}
-
-export function readSavedPairing(source: string | undefined): SavedPairing | undefined {
-  if (!source) return undefined;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(source);
-  } catch {
-    return undefined;
-  }
-  const object = asObject(parsed);
-  const environmentID = text(object?.["environmentID"]);
-  const accessToken = text(object?.["accessToken"]);
-  if (!object || environmentID === undefined || !accessToken) return undefined;
-  const optional = (key: string) => {
-    const value = text(object[key]);
-    return value ? { [key]: value } : {};
-  };
-  return {
-    environmentID,
-    accessToken,
-    ...optional("label"),
-    ...optional("projectID"),
-    ...optional("workspaceRoot"),
-    ...optional("providerInstanceID"),
-    ...optional("model"),
-  };
 }
 
 const defaultReconnectDelaysMs = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000];
@@ -365,7 +334,7 @@ export class EngineBottoService implements BottoService {
   private pairingsInFlight = 0;
 
   constructor(private readonly options: EngineServiceOptions) {
-    this.http = options.http ?? new Http();
+    this.http = options.http ?? new Http(fetchWithTimeout);
     this.open = options.openSocket ?? openSocket;
     this.reconnectDelaysMs = options.reconnectDelaysMs ?? defaultReconnectDelaysMs;
     this.subscribeTimeoutMs = options.subscribeTimeoutMs ?? 30_000;

@@ -7,9 +7,9 @@
  */
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
-import type { Space } from "../../../../contract/model.ts";
+import type { Space } from "@botto/core/contract";
 import { Button, NeedsYouCard, Section, useToast } from "../../../../ui/components/index.ts";
-import { displayTitle } from "../../../../core/shelf.ts";
+import { displayTitle } from "@botto/core/domain";
 import { spacePlace, useShell } from "../../../../ui/shell/index.ts";
 import { repeatedIds } from "../space/sending.ts";
 import { type NeedsYouItem, shortTime } from "../spaces/order.ts";

@@ -41,7 +41,7 @@ def package(directory, bundle_id, feed, version, channel_config=None):
         config["extraResources"] = [{"from": str(channel_config), "to": "app-update.yml"}]
     config_path = directory / "builder.json"
     config_path.write_text(json.dumps(config))
-    subprocess.run([desktop / "node_modules/.bin/electron-builder", "--config", config_path,
+    subprocess.run([desktop.parent / "node_modules/.bin/electron-builder", "--config", config_path,
                     "--mac", "dir" if channel_config else "zip", "--arm64", "--publish", "never"], cwd=desktop, check=True)
     app = output / "mac-arm64/Botto.app"
     assert plistlib.loads((app / "Contents/Info.plist").read_bytes())["CFBundleIdentifier"] == bundle_id

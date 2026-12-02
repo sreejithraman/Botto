@@ -11,9 +11,9 @@
  */
 import type { ReactNode } from "react";
 
-import type { Space, SpaceIcon as SpaceIconData } from "../../contract/model.ts";
-import { displayTitle } from "../../core/shelf.ts";
-import { derivedTileColor, readSpaceIcon, sanitizeSpaceIconSVG, tileColorMatching, type SpaceTileColor } from "../../core/spaceIcon.ts";
+import type { Space, SpaceIcon as SpaceIconData } from "@botto/core/contract";
+import { displayTitle } from "@botto/core/domain";
+import { derivedTileColor, readSpaceIcon, sanitizeSpaceIconSVG, tileColorMatching, type SpaceTileColor } from "@botto/core/domain";
 import catalog from "../../../../Sources/BottoCore/Resources/SpaceGlyphs.json";
 import type { BotActivity, BotLook } from "../avatar/index.ts";
 import { BotFace } from "./BotFace.tsx";

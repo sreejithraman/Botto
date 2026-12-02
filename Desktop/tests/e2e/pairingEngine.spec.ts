@@ -3,7 +3,7 @@
 // client pairs with the link that code holds, as a phone would, and the
 // window says the phone paired. Run with `npm run test:e2e:engine`.
 import { EngineBottoService } from "../../src/core/engineService.ts";
-import { routePairingURL } from "../../src/main/engine/pairing.ts";
+import { routePairingURL } from "@botto/core/pairing";
 import { MemoryCredentials } from "../engine/disposableEngine.ts";
 
 import { expect, test } from "./fixtures.ts";

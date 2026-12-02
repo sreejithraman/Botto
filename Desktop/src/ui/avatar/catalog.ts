@@ -1,13 +1,13 @@
 /**
  * Botto's avatar catalog and look rules, as the window draws them. The data
- * and rules live in `src/core/look.ts` (shared with BottoCore); this adds the
+ * and rules live in `@botto/core/domain`. This module adds the
  * engine's own definition check, which only the window and the services may
  * import, and the colour work textures draw with.
  */
 import { validateAvatar } from "open-bot-avatar";
 
-import type { AvatarDefinition, BotLook, TextureId } from "../../contract/model.ts";
-import { resolveLook as resolveShared, type ResolvedLook, textures, type TextureInfo } from "../../core/look.ts";
+import type { AvatarDefinition, BotLook, TextureId } from "@botto/core/contract";
+import { resolveLook as resolveShared, type ResolvedLook, textures, type TextureInfo } from "@botto/core/domain";
 
 export {
   catalogShape,
@@ -27,7 +27,7 @@ export {
   type ResolvedLook,
   type Swatch,
   type TextureInfo,
-} from "../../core/look.ts";
+} from "@botto/core/domain";
 
 const checked = new WeakMap<object, AvatarDefinition | null>();
 

@@ -1,6 +1,6 @@
 import type { NetworkInterfaceInfo } from "node:os";
 
-import type { EngineRoutes } from "../../contract/model.ts";
+import type { EngineRoutes } from "@botto/core/contract";
 import type { EnginePlatform } from "../../platform/index.ts";
 
 export type NetworkInterfaces = NodeJS.Dict<readonly NetworkInterfaceInfo[]>;

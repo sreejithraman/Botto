@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { pairingLinkCode, PairingOutput, phonePairingLink, phonePairingRoutes, routePairingURL } from "./pairing.ts";
+import { PairingOutput } from "./pairing.ts";
+import { pairingLinkCode, phonePairingLink, phonePairingRoutes, routePairingURL } from "@botto/core/pairing";
 
 describe("PairingOutput", () => {
   it("takes the pairing URL and app link and leaves other lines", () => {

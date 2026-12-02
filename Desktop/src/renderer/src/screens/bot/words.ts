@@ -2,7 +2,7 @@
  * How the bot's page names things, from BottoMac's `MacBrainSummary` and
  * `T3RoutineSchedule.macSummary` (Mac/MacPresentation.swift).
  */
-import type { ModelOption, ModelRef, RoutineSchedule } from "../../../../contract/model.ts";
+import type { ModelOption, ModelRef, RoutineSchedule } from "@botto/core/contract";
 
 /** `skills/trip-planner/SKILL.md` and `trip-planner` both read as "Trip Planner". */
 export function skillName(path: string): string {

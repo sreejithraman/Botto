@@ -134,11 +134,11 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: Desktop/package-lock.json
+          cache-dependency-path: package-lock.json
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/Library/Caches/electron
-          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Desktop/package-lock.json') }}
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         if: matrix.package
         with:
@@ -202,11 +202,11 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: Desktop/package-lock.json
+          cache-dependency-path: package-lock.json
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/Library/Caches/electron
-          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Desktop/package-lock.json') }}
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
       - name: Stage and verify pinned T3
         run: ../scripts/bundle-t3-engine.sh
       - name: Install

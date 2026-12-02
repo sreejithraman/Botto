@@ -14,7 +14,7 @@ import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, sep } from "node:path";
 
 import { localFileIn } from "../contract/bridge.ts";
-import { type BottoService, BottoServiceError } from "../contract/service.ts";
+import { type BottoService, BottoServiceError } from "@botto/core/contract";
 
 export type LocalFileService = Pick<BottoService, "loadBrain" | "listOutputs" | "snapshot">;
 
