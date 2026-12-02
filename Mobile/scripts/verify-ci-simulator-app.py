@@ -1,4 +1,4 @@
-"""Check the processed notification extension in the actual CI simulator app."""
+"""Check packaged native resources in the CI simulator app."""
 
 from pathlib import Path
 import plistlib
@@ -26,3 +26,14 @@ assert extension_info["NSExtension"] == {
 assert (extension / "BottoNotifications").is_file()
 assert list(plugins.glob("*.appex")) == [extension]
 print("The simulator app embeds one notification extension with matching version and Keychain group.")
+
+rich_content = Path(__file__).resolve().parents[1] / "modules/botto-rich-content/ios"
+# The provider exists on both the scaffold and the checkout with a native renderer.
+if (rich_content / "Renderer/RichContentDocument.swift").is_file():
+    for name in ("capabilities.js", "host.js", "child.js", "pele-1.9.0.js"):
+        resource = app / "RichContent" / name
+        if not resource.is_file():
+            resource = app / name
+        assert resource.is_file(), f"Missing Rich Content resource in the simulator app: {name}"
+        assert resource.read_bytes() == (rich_content / "RichContent" / name).read_bytes(), name
+    print("The simulator app contains all four Rich Content renderer scripts.")

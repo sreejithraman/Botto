@@ -30,7 +30,7 @@ if [[ ! -s "$provider" ]] || ! grep -Fq 'import ExpoModulesCore' "$provider"; th
   echo '::error::Expo modules provider is missing or does not import ExpoModulesCore.' >&2
   exit 1
 fi
-for module in ApplicationModule SQLiteModule BottoDemoLaunchModule BottoFilesModule; do
+for module in ApplicationModule SQLiteModule BottoDemoLaunchModule BottoFilesModule BottoRichContentModule; do
   if ! grep -Eq "(^|[^[:alnum:]_])${module}\\.self([^[:alnum:]_]|$)" "$provider"; then
     echo "::error::Expo modules provider is missing $module. Check the provider generation log." >&2
     exit 1

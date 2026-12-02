@@ -11,6 +11,7 @@ let modules = [
   SQLiteModule.self,
   BottoDemoLaunchModule.self,
   BottoFilesModule.self,
+  BottoRichContentModule.self,
 ]
 """
 
@@ -46,7 +47,7 @@ cat > "$PODS_ROOT/Target Support Files/Pods-Botto/ExpoModulesProvider.swift" <<'
             self.assertEqual(generated.read_text(), PROVIDER)
 
     def test_missing_provider_class_is_named_and_does_not_enter_the_cache(self):
-        for module in ("SQLiteModule", "BottoFilesModule"):
+        for module in ("SQLiteModule", "BottoFilesModule", "BottoRichContentModule"):
             with self.subTest(module=module), TemporaryDirectory() as directory:
                 ios = Path(directory)
                 support = ios / "Pods/Target Support Files/Pods-Botto"

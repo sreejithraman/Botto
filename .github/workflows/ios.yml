@@ -206,7 +206,7 @@ jobs:
           # Cache the intermediates without the installable app or its embedded JavaScript.
           mv "$RUNNER_TEMP/botto-mobile/Build/Products/Debug-iphonesimulator/Botto.app" "$APP_PATH"
           codesign --verify --strict "$APP_PATH"
-          python3 Mobile/scripts/verify-notification-app.py "$APP_PATH"
+          python3 Mobile/scripts/verify-ci-simulator-app.py "$APP_PATH"
       - name: Save simulator build intermediates
         if: steps.native-build.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
