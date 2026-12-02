@@ -22,3 +22,12 @@ appId: com.sree.botto
 - extendedWaitUntil:
     visible: 'Plan three days in Lisbon\.'
     timeout: 15000
+- launchApp
+- extendedWaitUntil:
+    visible: Load embedded bundle
+    timeout: 15000
+- tapOn: Load embedded bundle
+- extendedWaitUntil:
+    visible:
+      id: open-spaces
+    timeout: 10000
