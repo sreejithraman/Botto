@@ -57,6 +57,24 @@ test.each(["payload", "archive.unknownkind", "a/b\\c.txt"])("the copied display 
   expect(nativeAttachments.discardPastedFile).toHaveBeenCalledWith(id);
 });
 
+test.each([
+  ["the app container", "file:///private/var/mobile/Containers/Data/Application/Botto/Library/notes.txt"],
+  ["an app group", "file:///private/var/mobile/Containers/Shared/AppGroup/Botto/notes.txt"],
+  ["a symlink into the app container", "file:///Downloads/link.txt"],
+  ["a parent traversal into the app container", "file:///Downloads/../Containers/Data/Application/Botto/notes.txt"],
+])("a native rejection for %s never exposes file bytes to the composer", async (_location, url) => {
+  const mimeType = "text/plain";
+  const message = "Couldn’t read what you pasted. Try copying it again.";
+  jest.mocked(nativeAttachments.capturePaste).mockResolvedValueOnce({ files: [{ id: url, name: "notes.txt", mimeType }] });
+  jest.mocked(nativeAttachments.copyPastedFile).mockRejectedValueOnce(new Error(message));
+
+  const { inputs: [input] } = await pickAttachments({ paste: "confirmed-paste" }, 1);
+  await expect(input!.read(4)).rejects.toThrow(message);
+  expect(nativeAttachments.copyPastedFile).toHaveBeenCalledWith(url, 4);
+  expect(File).not.toHaveBeenCalled();
+  expect(nativeAttachments.thumbnail).not.toHaveBeenCalled();
+});
+
 test("choosing a file reads an owned copy only after its size fits", async () => {
   jest.mocked(getDocumentAsync).mockResolvedValueOnce({ canceled: false, assets: [{
     uri: scratch, name: "notes.txt", size: bytes.length, lastModified: 0, mimeType: "text/plain",

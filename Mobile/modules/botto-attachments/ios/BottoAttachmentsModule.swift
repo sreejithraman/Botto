@@ -123,9 +123,14 @@ private final class AttachmentPasteControl: ExpoView {
 }
 
 private struct PastedFile {
+    private static let externalURLs = PastedFileURL(
+        home: URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true),
+        bundle: Bundle.main.bundleURL
+    )
     let provider: NSItemProvider
     let type: UTType
     let fileURL: Bool
+    private var loadsRawURL: Bool { fileURL && type == .data }
 
     init?(_ provider: NSItemProvider) {
         let types = provider.registeredTypeIdentifiers.compactMap(UTType.init)
@@ -152,7 +157,7 @@ private struct PastedFile {
     }
 
     func copy(to cache: URL, limit: Int, promise: Promise) {
-        if fileURL && type == .data {
+        if loadsRawURL {
             provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
                 let url = (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
                 self.finish(url, in: cache, limit: limit, promise: promise)
@@ -173,7 +178,13 @@ private struct PastedFile {
             var coordinationError: NSError?
             var result: Result<[String: String]?, Error>?
             NSFileCoordinator().coordinate(readingItemAt: source, options: [], error: &coordinationError) { url in
-                result = Result { try copyFile(url, into: cache, limit: limit) }
+                result = Result {
+                    // A raw clipboard URL can name any file this process is allowed to read.
+                    // A file representation is a temporary copy made by the system.
+                    let readableURL = loadsRawURL ? Self.externalURLs.externalFile(url) : url
+                    guard let readableURL else { throw CocoaError(.fileReadNoPermission) }
+                    return try copyFile(readableURL, into: cache, limit: limit)
+                }
             }
             if let coordinationError { throw coordinationError }
             guard let result else { throw CocoaError(.fileReadUnknown) }
@@ -189,6 +200,9 @@ private struct PastedFile {
         if let size = values.fileSize, size > limit { return nil }
         let handle = try FileHandle(forReadingFrom: source)
         defer { try? handle.close() }
+        if loadsRawURL, !Self.externalURLs.openedPathMatches(handle, checkedURL: source) {
+            throw CocoaError(.fileReadNoPermission)
+        }
         let bytes = try handle.read(upToCount: limit + 1) ?? Data()
         guard bytes.count <= limit else { return nil }
         let copy = cache.appendingPathComponent(UUID().uuidString)
