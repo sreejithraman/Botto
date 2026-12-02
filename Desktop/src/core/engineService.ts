@@ -7,9 +7,10 @@ import { T3OneOffModelCalls } from "./oneOffModelCall.ts";
 
 export type { CredentialStore, EngineHost, EngineMethod, SpaceActivitySession } from "@botto/core/t3";
 
-export interface EngineServiceOptions extends Omit<CoreOptions, "access" | "platform"> {
+export interface EngineServiceOptions extends Omit<CoreOptions, "access" | "platform" | "oneOffModelCalls"> {
   readonly access: Omit<LocalEngineAccess, "kind" | "credentials">;
   readonly credentials: CredentialStore;
+  readonly oneOffModelCalls?: Pick<T3OneOffModelCalls, "run" | "sweep">;
   readonly openSocket?: Platform["openSocket"];
 }
 
