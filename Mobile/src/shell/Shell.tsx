@@ -127,8 +127,7 @@ function useShellState(service: BottoService, workspaceScope: string, initialDra
     try {
       const opened = await service.selectSpace(id);
       if (!isCurrent() || opened?.spaceId !== id) return false;
-      launchPending.current = false;
-      commitSpace(id);
+      openSpace(id);
       committed = true;
       if (router.canDismiss()) router.dismissAll();
       return true;
@@ -144,11 +143,11 @@ function useShellState(service: BottoService, workspaceScope: string, initialDra
         }
       }
     }
-  })) ?? false, [commitSpace, scheduleSelection, service]);
+  })) ?? false, [openSpace, scheduleSelection, service]);
 
-  const withFreshOpening = useCallback((id: string, send: (opened: Conversation) => Promise<void>) => {
-    mainRequest.current = undefined;
-    return scheduleSelection(() => activeService.current === service, async () => {
+  const withFreshOpening = useCallback((id: string, isCurrent: () => boolean, send: (opened: Conversation) => Promise<void>) => {
+    return scheduleSelection(() => activeService.current === service && isCurrent(), async () => {
+      mainRequest.current = undefined;
       const opened = await service.selectSpace(id);
       if (!opened || opened.spaceId !== id) throw new Error("Couldn’t open the new Space.");
       await send(opened);

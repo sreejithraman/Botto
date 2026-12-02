@@ -21,7 +21,7 @@ import { useTone } from "./ShellControls";
 import { useStillFace } from "./shellIcons";
 
 export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpenBotPage: () => void }) {
-  const { service, workspace, openSpace, fresh, openConversation, withFreshOpening, opening, openError, ready, groups, setDraft } = useShell();
+  const { service, workspace, openSpace, fresh, openConversation, withFreshOpening, navigationVersion, opening, openError, ready, groups, setDraft } = useShell();
   const { draft: { name, text, model, files, pending, error, created, uncertain }, lock, update } = fresh;
   const tone = useTone();
   const { top: topInset } = useSafeAreaInsets();
@@ -77,7 +77,8 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
   async function start(existing?: string) {
     const startedHere = exposure.current;
     if (!startedHere || lock.held || (existing ? uncertain : !canSend)) return;
-    const stillHere = () => exposure.current === startedHere;
+    const startedAt = navigationVersion();
+    const stillHere = () => exposure.current === startedHere && navigationVersion() === startedAt;
     const title = name.trim();
     const messageText = text.trim();
     let id = existing;
@@ -95,7 +96,7 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
       if (model) await service.setSpaceModel(id, model);
       if (!stillHere()) return;
       if (hasMessage) {
-        await withFreshOpening(id, async ({ spaceId, selection }) => {
+        await withFreshOpening(id, stillHere, async ({ spaceId, selection }) => {
           const attachments: Attachment[] = [];
           for (const file of files) {
             if (!stillHere()) return;
