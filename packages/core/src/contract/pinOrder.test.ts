@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import type { Space } from "./model.ts";
-import { pinOrderKeyBetween, planNewPin, planPinnedMove, planPinnedReorder, sortPinned, spreadPinOrderKeys } from "./pinOrder.ts";
+import { PinReservations, pinOrderKeyBetween, planNewPin, planPinnedMove, planPinnedReorder, sortPinned, spreadPinOrderKeys } from "./pinOrder.ts";
 
 const space = (id: string, fields: Partial<Space> = {}): Space => ({
   id,
@@ -176,5 +176,30 @@ describe("pinning a Space at a place among the pins, as W19's pinChannel(threadI
     const spaces = [space("main", { isMain: true, pinOrder: "d" }), space("a", { pinOrder: "g" }), space("gone", { isArchived: true, pinOrder: "k" })];
     for (const before of ["main", "gone", "missing", "new"]) expect(() => planNewPin(spaces, "new", before)).toThrow();
     expect(() => planNewPin(spaces, "main", "a")).toThrow();
+  });
+});
+
+describe("reserving keys as pins enter and leave the archive", () => {
+  const pin = (id: string, pinOrderKey: string) => ({ id, pinOrderKey, pinnedAt: "2026-11-24T12:00:00Z" });
+  const spaces = [space("a", { pinOrder: "g" }), space("b", { pinOrder: "m" }), space("c", { pinOrder: "t" })];
+
+  test("a late archive read cannot free a key from a later removal, restore or move", () => {
+    const pins = new PinReservations();
+    const newKey = () => planNewPin(spaces, "new", "b", pins.aside(spaces, [])).orderKey;
+    const moved = () => planPinnedMove(spaces, "c", "b", pins.aside(spaces, []))[0]?.orderKey;
+    pins.resetActive([pin("elsewhere", "j")]);
+    pins.remove("elsewhere", "active", 2);
+    pins.readArchive(1, []);
+    expect(newKey()).toBe("l");
+    pins.update(pin("elsewhere", "h"), 3);
+    pins.update(pin("elsewhere", "j"), 5);
+    pins.remove("elsewhere", "archive", 5);
+    pins.readArchive(3, [pin("elsewhere", "h")]);
+    expect(moved()).toBe("l");
+    pins.remove("elsewhere", "active", 6);
+    pins.readArchive(5, []);
+    expect(moved()).toBe("l");
+    pins.readArchive(6, []);
+    expect(newKey()).toBe("j");
   });
 });

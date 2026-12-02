@@ -10,6 +10,7 @@
  * Keys are lowercase digit strings compared as plain strings, smallest first.
  * A key with a leading "0" sorts before every plain key.
  */
+import { text, type JsonObject } from "../json.ts";
 import type { Space } from "./model.ts";
 import { BottoServiceError } from "./service.ts";
 
@@ -175,6 +176,79 @@ export function sortPinned<T extends Pinnable>(spaces: readonly T[]): T[] {
  */
 export interface PinsAside {
   readonly reservedKeys?: readonly string[];
+}
+
+function pinKey(row: JsonObject): string | undefined {
+  return row["pinnedAt"] == null ? undefined : text(row["pinOrderKey"]);
+}
+
+function indexPinKeys(rows: readonly JsonObject[]): Map<string, string> {
+  const keys = new Map<string, string>();
+  for (const row of rows) {
+    const id = text(row["id"]);
+    const key = pinKey(row);
+    if (id && key) keys.set(id, key);
+  }
+  return keys;
+}
+
+/** One engine session's pins. The active stream and the archive reads share T3's sequence numbers. */
+export class PinReservations {
+  private active = new Map<string, string>();
+  private archived = new Map<string, string>();
+  // Archive changes newer than the last listing. An active removal is ambiguous until a listing
+  // at or after that event distinguishes an archive (keep its key) from a deletion (release it).
+  private readonly pending = new Map<string, { sequence: number; key: string | undefined }>();
+  archiveSequence: number | undefined;
+
+  resetActive(rows: readonly JsonObject[]): void {
+    this.active = indexPinKeys(rows);
+  }
+
+  update(row: JsonObject, sequence: number): void {
+    const id = text(row["id"]);
+    if (!id) return;
+    const key = pinKey(row);
+    const archived = row["archivedAt"] != null;
+    if (!archived && key) this.active.set(id, key);
+    else this.active.delete(id);
+    if (archived || this.archived.has(id) || this.pending.has(id)) {
+      this.noteArchive(id, archived ? key : undefined, sequence);
+    }
+  }
+
+  remove(id: string, location: "active" | "archive", sequence: number): void {
+    if (location === "archive") {
+      this.noteArchive(id, undefined, sequence);
+    } else {
+      const key = this.active.get(id);
+      this.active.delete(id);
+      if (key !== undefined) this.noteArchive(id, key, sequence);
+    }
+  }
+
+  private noteArchive(id: string, key: string | undefined, sequence: number): void {
+    if (sequence > (this.archiveSequence ?? -1)) this.pending.set(id, { sequence, key });
+  }
+
+  readArchive(sequence: number, rows: readonly JsonObject[]): boolean {
+    if (sequence < (this.archiveSequence ?? -1)) return false;
+    this.archiveSequence = sequence;
+    this.archived = indexPinKeys(rows);
+    for (const [id, change] of this.pending) {
+      if (change.sequence <= sequence) this.pending.delete(id);
+    }
+    return true;
+  }
+
+  aside(spaces: readonly Space[], unshown: readonly string[]): { reservedKeys: string[] } {
+    const listed = new Map(spaces.filter((space) => space.isPinned && !space.isArchived).map((space) => [space.id, space.pinOrder]));
+    const reservedKeys = [...unshown];
+    for (const [id, key] of this.active) if (listed.get(id) !== key) reservedKeys.push(key);
+    for (const [id, key] of this.archived) if (!this.pending.has(id)) reservedKeys.push(key);
+    for (const { key } of this.pending.values()) if (key !== undefined) reservedKeys.push(key);
+    return { reservedKeys };
+  }
 }
 
 /**
