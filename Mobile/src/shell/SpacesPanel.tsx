@@ -4,7 +4,10 @@ import { color, radius, space } from "@botto/core/tokens";
 import { SymbolView } from "expo-symbols";
 import { type ComponentRef, useRef, useState } from "react";
 import { ActionSheetIOS, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
-import { GestureDetector, GestureHandlerRootView, type NativeGesture, useNativeGesture, usePanGesture } from "react-native-gesture-handler";
+import {
+  GestureHandlerRootView, InterceptingGestureDetector, type NativeGesture,
+  useNativeGesture, usePanGesture, VirtualGestureDetector,
+} from "react-native-gesture-handler";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { textStyle } from "../design/fonts";
 import { useShell } from "./Shell";
@@ -31,7 +34,7 @@ export function SpacesPanel() {
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const [drag, setDrag] = useState<PinDrag>();
-  const scrollGesture = useNativeGesture({});
+  const scrollGesture = useNativeGesture({ delaysChildPressedState: false });
   const searchField = useRef<ComponentRef<typeof TextInput>>(null);
   const face = useStillFace(shell.workspace.bot?.look);
   const { main, pinned, spaces } = shell.groups;
@@ -145,7 +148,7 @@ export function SpacesPanel() {
                 />
               )}
               {shell.pinError && <Text accessibilityRole="alert" style={[styles.notice, { color: color.error[tone] }]}>{shell.pinError}</Text>}
-              <GestureDetector gesture={scrollGesture}>
+              <InterceptingGestureDetector gesture={scrollGesture}>
                 <ScrollView
                   contentContainerStyle={styles.list}
                   keyboardShouldPersistTaps="handled"
@@ -173,7 +176,7 @@ export function SpacesPanel() {
                     </>
                   )}
                 </ScrollView>
-              </GestureDetector>
+              </InterceptingGestureDetector>
               <View style={[styles.footer, { borderColor: color.lineSubtle[tone] }]}>
                 <ShellButton label="Settings" name="gearshape" onPress={() => setSettings(true)} />
                 <ShellButton label="Search" name="magnifyingglass" onPress={() => {
@@ -228,11 +231,11 @@ function DragHandle({ ids, index, id, height, scrollGesture, onChange, onMove }:
   });
 
   return (
-    <GestureDetector gesture={gesture}>
+    <VirtualGestureDetector gesture={gesture}>
       <View style={styles.handle} testID={`pin-grip-${id}`} accessible={false}>
         <SymbolView accessible={false} name="line.3.horizontal" size={15} tintColor={color.inkTertiary[tone]} />
       </View>
-    </GestureDetector>
+    </VirtualGestureDetector>
   );
 }
 

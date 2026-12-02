@@ -9,8 +9,11 @@ jest.mock("react-native-safe-area-context", () => require("react-native-safe-are
 jest.mock("@shopify/react-native-skia", () => ({ Skia: { Surface: { Make: () => null } } }));
 jest.mock("../src/shell/demoService");
 
-// Expo Router's Reanimated mock predates the gesture handler's shared-value check.
-Object.assign(jest.requireMock("react-native-reanimated"), { isSharedValue: () => false });
+// Expo Router's Reanimated mock predates these Gesture Handler detector APIs.
+Object.assign(jest.requireMock("react-native-reanimated"), {
+  isSharedValue: () => false,
+  useComposedEventHandler: () => null,
+});
 
 const mockDemoService = jest.mocked(demoService);
 const window = Dimensions.get("window");
