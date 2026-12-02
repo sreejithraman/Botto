@@ -13,7 +13,7 @@ import {
   type NativeScrollEvent, type NativeSyntheticEvent,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import BottoFiles, { QuickLook, TextReader, ZoomableImage } from "../../../modules/botto-files";
+import BottoFiles, { PreviewSwipeEdge, QuickLook, TextReader, ZoomableImage } from "../../../modules/botto-files";
 import { textStyle } from "../../design/fonts";
 import type { SpaceTone } from "../ReplyText";
 import { currentFileOrigin, type ArtifactSource } from "./artifactSource";
@@ -48,6 +48,7 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string>();
   const [zoomed, setZoomed] = useState(false);
+  const [quickLookPages, setQuickLookPages] = useState<ReadonlyMap<number, string>>(new Map());
   const holding = useCallback((uri: string) => output.current?.uri === uri, []);
   const { prepared, active, loading, error } = useArtifactReader(source, producer, transient, files, request, holding);
   const reloadAvailable = Boolean(currentFileOrigin(source, producer));
@@ -80,6 +81,10 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
     pageChanged(Math.round(event.nativeEvent.contentOffset.x / width));
   }
 
+  function quickLookAttached(page: number, uri: string) {
+    setQuickLookPages((pages) => pages.get(page) === uri ? pages : new Map(pages).set(page, uri));
+  }
+
   function endDrag(event: NativeSyntheticEvent<NativeScrollEvent>) {
     const { contentOffset, targetContentOffset } = event.nativeEvent;
     if (!targetContentOffset || Math.abs(contentOffset.x - targetContentOffset.x) <= 1) settle(event);
@@ -108,6 +113,7 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
   const currentFile = files[index]!;
   const disabledActions = !active || loading || exporting;
   const paged = files.length > 1;
+  const swipeEdges = paged && !exporting && active !== undefined && quickLookPages.get(index) === active.uri;
   const hasGlass = Number.parseInt(String(Platform.Version), 10) >= 26;
   const control = [
     buttonStyle(hasGlass ? "plain" : "bordered"), buttonBorderShape("circle"), labelStyle("iconOnly"),
@@ -178,7 +184,7 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
                   {staged && (activePage || staged.kind !== "text" || staged.decoded) ? (
                     <ArtifactPage key={staged.uri} file={staged} tone={tone} paged={paged}
                       zoomChanged={activePage ? setZoomed : undefined}
-                      advance={activePage ? (step) => move(page + step) : undefined} />
+                      onQuickLookAttached={() => quickLookAttached(page, staged.uri)} />
                   ) : (activePage ? loading : Math.abs(page - index) === 1) ? (
                     <View style={styles.message}>
                       <ActivityIndicator color={action} />
@@ -196,6 +202,14 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
               );
             })}
           </ScrollView>
+          {swipeEdges && index > 0 && (
+            <PreviewSwipeEdge step={-1} onSwipe={() => move(index - 1)}
+              style={[styles.edge, styles.leftEdge]} testID="artifact-previous-edge" />
+          )}
+          {swipeEdges && index + 1 < files.length && (
+            <PreviewSwipeEdge step={1} onSwipe={() => move(index + 1)}
+              style={[styles.edge, styles.rightEdge]} testID="artifact-next-edge" />
+          )}
         </View>
 
       </SafeAreaView>
@@ -203,12 +217,12 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
   );
 }
 
-function ArtifactPage({ file, tone, paged, zoomChanged, advance }: {
+function ArtifactPage({ file, tone, paged, zoomChanged, onQuickLookAttached }: {
   file: PreparedArtifact;
   tone: SpaceTone;
   paged: boolean;
   zoomChanged?: (zoomed: boolean) => void;
-  advance?: (step: -1 | 1) => void;
+  onQuickLookAttached: () => void;
 }) {
   const [imagePreview, setImagePreview] = useState<"image" | "checking" | "quickLook" | "unsupported">("image");
   useEffect(() => {
@@ -231,9 +245,9 @@ function ArtifactPage({ file, tone, paged, zoomChanged, advance }: {
   }
   if (file.kind === "image" && imagePreview === "checking") return null;
   if (file.kind === "quickLook" || file.kind === "pdf" || imagePreview === "quickLook") {
-    return <QuickLook uri={file.uri} preferPDF={file.kind === "pdf" && paged} pagingEdges={paged}
+    return <QuickLook uri={file.uri} preferPDF={file.kind === "pdf" && paged}
       onZoomChanged={({ nativeEvent }) => zoomChanged?.(nativeEvent.zoomed)}
-      onPageSwipe={({ nativeEvent }) => advance?.(nativeEvent.step)}
+      onQuickLookAttached={onQuickLookAttached}
       style={styles.reader} accessibilityLabel="Artifact preview" testID="artifact-quick-look" />;
   }
   return <ArtifactUnavailable title={file.kind === "empty" ? "Empty File" : "Preview Unavailable"} tone={tone} />;
@@ -294,4 +308,7 @@ const styles = StyleSheet.create({
   status: { ...textStyle("caption"), textAlign: "center", padding: space[2] },
   message: { flex: 1, alignItems: "center", justifyContent: "center", padding: space[5], gap: space[3] },
   control: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
+  edge: { position: "absolute", top: 0, bottom: 0, width: 28 },
+  leftEdge: { left: 0 },
+  rightEdge: { right: 0 },
 });

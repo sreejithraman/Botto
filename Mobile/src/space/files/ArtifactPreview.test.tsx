@@ -37,6 +37,7 @@ jest.mock("../../../modules/botto-files", () => {
       save: jest.fn(async () => true),
       cancelSave: jest.fn(async () => {}),
     },
+    PreviewSwipeEdge: "PreviewSwipeEdge",
     QuickLook: "QuickLook",
     ZoomableImage: "ZoomableImage",
     TextReader: ({ text }: { text: string }) => <Text testID="artifact-text">{text}</Text>,
@@ -244,7 +245,8 @@ test("paging moves the export target to the PDF and retains the neighboring orig
   await fireEvent(pager, "momentumScrollEnd", { nativeEvent: { contentOffset: { x: Dimensions.get("window").width } } });
   const preview = await screen.findByTestId("artifact-quick-look");
   expect(preview).toBeVisible();
-  expect(preview.props).toMatchObject({ preferPDF: true, pagingEdges: true });
+  expect(preview.props).toMatchObject({ preferPDF: true });
+  expect(screen.queryByTestId("artifact-previous-edge")).toBeNull();
   expect(screen.getByTestId("artifact-title").props).toMatchObject({
     numberOfLines: Dimensions.get("window").fontScale >= 1.6 ? 2 : 1,
     ellipsizeMode: "middle",
@@ -371,9 +373,11 @@ test("an image zoom disables paging and a failed image decode tries Quick Look w
   expect(screen.getByTestId("artifact-pager").props.scrollEnabled).toBe(true);
   await fireEvent(image, "decodeFailed");
   const preview = await screen.findByTestId("artifact-quick-look");
-  expect(preview.props).toMatchObject({ preferPDF: false, pagingEdges: true });
+  expect(preview.props).toMatchObject({ preferPDF: false });
   expect(BottoFiles.canPreview).toHaveBeenCalledWith("file:///test/chart.png");
-  await fireEvent(preview, "pageSwipe", { nativeEvent: { step: 1 } });
+  await fireEvent(preview, "quickLookAttached");
+  expect(screen.queryByTestId("artifact-previous-edge")).toBeNull();
+  await fireEvent(screen.getByTestId("artifact-next-edge"), "swipe");
   expect(await screen.findByText("Original bytes\r\n")).toBeVisible();
 });
 

@@ -68,11 +68,14 @@ public final class BottoFilesModule: Module {
         .runOnQueue(.main)
 
         View(ArtifactQuickLookView.self) {
-            Events("onZoomChanged", "onPageSwipe")
+            Events("onZoomChanged", "onQuickLookAttached")
             Prop("uri") { (view, uri: URL) in view.file = self.stagedFile(uri) }
             Prop("preferPDF") { (view, preferPDF: Bool) in view.preferPDF = preferPDF }
-            Prop("pagingEdges") { (view, pagingEdges: Bool) in view.pagingEdges = pagingEdges }
             OnViewDidUpdateProps { (view: ArtifactQuickLookView) in view.updatePreview() }
+        }
+        View(ArtifactSwipeEdgeView.self) {
+            Events("onSwipe")
+            Prop("step") { (view, step: Int) in view.swipe.direction = step < 0 ? .right : .left }
         }
         View(ArtifactImageView.self) {
             Events("onZoomChanged", "onDecodeFailed")
@@ -172,17 +175,14 @@ private final class ArtifactExport: NSObject, UIDocumentPickerDelegate, UIAdapti
 // The enclosing React Native reader supplies Close, paging and export actions.
 final class ArtifactQuickLookView: ExpoView {
     let onZoomChanged = EventDispatcher()
-    let onPageSwipe = EventDispatcher()
+    let onQuickLookAttached = EventDispatcher()
     var file: URL?
     var preferPDF = false
-    var pagingEdges = false
     private var currentFile: URL?
     private var currentPrefersPDF = false
     private var pdf: PDFView?
     private var navigation: UINavigationController?
     private var item: ArtifactQuickLookItem?
-    private lazy var leftEdge = pageEdge(direction: .right)
-    private lazy var rightEdge = pageEdge(direction: .left)
 
     func updatePreview() {
         if currentFile != file || currentPrefersPDF != preferPDF {
@@ -191,20 +191,12 @@ final class ArtifactQuickLookView: ExpoView {
             currentPrefersPDF = preferPDF
         }
         attach()
-        updateEdges()
     }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window == nil { detach() }
         else { updatePreview() }
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        let edgeWidth = min(28, bounds.width / 2)
-        leftEdge.frame = CGRect(x: bounds.minX, y: bounds.minY, width: edgeWidth, height: bounds.height)
-        rightEdge.frame = CGRect(x: bounds.maxX - edgeWidth, y: bounds.minY, width: edgeWidth, height: bounds.height)
     }
 
     private func attach() {
@@ -236,6 +228,7 @@ final class ArtifactQuickLookView: ExpoView {
         child.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(child.view)
         child.didMove(toParent: parent)
+        onQuickLookAttached([:])
     }
 
     @objc private func pdfZoomChanged() {
@@ -244,50 +237,35 @@ final class ArtifactQuickLookView: ExpoView {
         onZoomChanged(["zoomed": fit > 0 && pdf.scaleFactor > fit * 1.01])
     }
 
-    private func updateEdges() {
-        // Quick Look's remote content can keep an edge drag from reaching the
-        // React Native scroll view. Recognize it in the app-owned edge view.
-        let show = pagingEdges && navigation != nil
-        guard show != (leftEdge.superview != nil) else { return }
-        if show {
-            for edge in [leftEdge, rightEdge] {
-                addSubview(edge)
-            }
-            setNeedsLayout()
-        } else {
-            leftEdge.removeFromSuperview()
-            rightEdge.removeFromSuperview()
-        }
-    }
-
-    private func pageEdge(direction: UISwipeGestureRecognizer.Direction) -> UIView {
-        let edge = UIView()
-        edge.backgroundColor = .clear
-        edge.accessibilityElementsHidden = true
-        let swipe = UISwipeGestureRecognizer(target: self, action: #selector(edgeSwiped(_:)))
-        swipe.direction = direction
-        edge.addGestureRecognizer(swipe)
-        return edge
-    }
-
-    @objc private func edgeSwiped(_ gesture: UISwipeGestureRecognizer) {
-        onPageSwipe(["step": gesture.direction == .left ? 1 : -1])
-    }
-
     private func detach() {
         if let pdf {
             NotificationCenter.default.removeObserver(self, name: .PDFViewScaleChanged, object: pdf)
             pdf.removeFromSuperview()
             self.pdf = nil
         }
-        leftEdge.removeFromSuperview()
-        rightEdge.removeFromSuperview()
         guard let child = navigation else { return }
         child.willMove(toParent: nil)
         child.view.removeFromSuperview()
         child.removeFromParent()
         navigation = nil
         item = nil
+    }
+}
+
+/// Lives above the pager, outside Quick Look's remote view hierarchy.
+final class ArtifactSwipeEdgeView: ExpoView {
+    let onSwipe = EventDispatcher()
+    lazy var swipe = UISwipeGestureRecognizer(target: self, action: #selector(swiped))
+
+    required init(appContext: AppContext? = nil) {
+        super.init(appContext: appContext)
+        backgroundColor = .clear
+        accessibilityElementsHidden = true
+        addGestureRecognizer(swipe)
+    }
+
+    @objc private func swiped() {
+        onSwipe([:])
     }
 }
 
