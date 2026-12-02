@@ -11,11 +11,17 @@ public final class BottoAttachmentsModule: Module {
     public func definition() -> ModuleDefinition {
         Name("BottoAttachments")
 
-        AsyncFunction("capturePaste") { (limit: Int) -> [String: Any] in
-            let pasteboard = UIPasteboard.general
+        View(AttachmentPasteControl.self) {
+            Events("onPaste")
+            Prop("enabled") { (view: AttachmentPasteControl, enabled: Bool) in
+                view.pasteEnabled = enabled
+            }
+        }
+
+        AsyncFunction("capturePaste") { (offer: String, limit: Int, promise: Promise) in
+            let items = AttachmentPasteControl.offers.removeValue(forKey: offer) ?? []
             var files: [[String: String]] = []
-            let items = pasteboard.itemProviders
-            var includesText = items.isEmpty
+            var textProvider: NSItemProvider?
             for provider in items {
                 if let file = PastedFile(provider) {
                     if files.count < limit {
@@ -23,16 +29,32 @@ public final class BottoAttachmentsModule: Module {
                         self.providers[id] = file
                         files.append(["id": id, "name": file.name, "mimeType": file.mimeType])
                     }
-                } else {
-                    includesText = true
+                } else if textProvider == nil &&
+                            (provider.canLoadObject(ofClass: NSString.self) || provider.canLoadObject(ofClass: NSURL.self)) {
+                    textProvider = provider
                 }
             }
-            var result: [String: Any] = ["files": files]
-            if includesText {
-                result["text"] = pasteboard.string ?? pasteboard.url.flatMap { $0.isFileURL ? nil : $0.absoluteString }
+            let captured = files
+            let complete: (String?) -> Void = { text in
+                var result: [String: Any] = ["files": captured]
+                result["text"] = text
+                promise.resolve(result)
             }
-            return result
+            if let textProvider, textProvider.canLoadObject(ofClass: NSString.self) {
+                textProvider.loadObject(ofClass: NSString.self) { item, _ in complete(item as? String) }
+            } else if let textProvider {
+                textProvider.loadObject(ofClass: NSURL.self) { item, _ in
+                    let url = item as? URL
+                    complete(url?.isFileURL == false ? url?.absoluteString : nil)
+                }
+            } else {
+                complete(nil)
+            }
         }.runOnQueue(.main)
+
+        Function("discardPaste") { (offer: String) in
+            DispatchQueue.main.async { AttachmentPasteControl.offers.removeValue(forKey: offer) }
+        }
 
         AsyncFunction("copyPastedFile") { (id: String, limit: Int, promise: Promise) in
             guard let file = self.providers.removeValue(forKey: id),
@@ -51,6 +73,52 @@ public final class BottoAttachmentsModule: Module {
             guard let url = URL(string: uri), url.isFileURL else { return nil }
             return AttachmentThumbnail.make(url, mimeType: mimeType)
         }.runOnQueue(.global(qos: .userInitiated))
+    }
+}
+
+/// UIKit authorizes the item providers passed to a user-tapped paste control.
+private final class AttachmentPasteControl: ExpoView {
+    static var offers: [String: [NSItemProvider]] = [:]
+    let onPaste = EventDispatcher()
+    private let control: UIPasteControl
+    private var lastOffer: String?
+    var pasteEnabled = true {
+        didSet { control.isEnabled = pasteEnabled }
+    }
+
+    required init(appContext: AppContext? = nil) {
+        let configuration = UIPasteControl.Configuration()
+        configuration.displayMode = .iconOnly
+        configuration.baseForegroundColor = .secondaryLabel
+        configuration.baseBackgroundColor = .tertiarySystemFill
+        control = UIPasteControl(configuration: configuration)
+        super.init(appContext: appContext)
+        pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: [
+            UTType.data.identifier, UTType.fileURL.identifier, UTType.url.identifier, UTType.plainText.identifier,
+        ])
+        control.target = self
+        control.accessibilityIdentifier = "composer-paste-attachment"
+        control.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(control)
+        NSLayoutConstraint.activate([
+            control.topAnchor.constraint(equalTo: topAnchor), control.bottomAnchor.constraint(equalTo: bottomAnchor),
+            control.leadingAnchor.constraint(equalTo: leadingAnchor), control.trailingAnchor.constraint(equalTo: trailingAnchor),
+        ])
+    }
+
+    override func paste(itemProviders: [NSItemProvider]) {
+        guard pasteEnabled else { return }
+        if let lastOffer { Self.offers.removeValue(forKey: lastOffer) }
+        let offer = UUID().uuidString
+        lastOffer = offer
+        Self.offers[offer] = itemProviders
+        onPaste(["offer": offer])
+    }
+
+    deinit {
+        if let offer = lastOffer {
+            DispatchQueue.main.async { Self.offers.removeValue(forKey: offer) }
+        }
     }
 }
 
@@ -84,7 +152,7 @@ private struct PastedFile {
     }
 
     func copy(to cache: URL, limit: Int, promise: Promise) {
-        if fileURL {
+        if fileURL && type == .data {
             provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
                 let url = (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
                 self.finish(url, in: cache, limit: limit, promise: promise)

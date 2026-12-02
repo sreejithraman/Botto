@@ -10,6 +10,7 @@ import { SymbolView } from "expo-symbols";
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { AccessibilityInfo, AppState, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { textStyle } from "../design/fonts";
+import nativeAttachments, { AttachmentPasteButton } from "../../modules/botto-attachments/BottoAttachments";
 import type { createConversationHaptics } from "../haptics";
 import { useSpaceDraft } from "./drafts";
 import { QueuedMessages, type QueuedEdit } from "./QueuedMessages";
@@ -161,7 +162,7 @@ export function SpaceComposer({
     }, "Couldn’t check your message.", { reconnect: "check the message", keepDraft: true, quiet: true });
   }
 
-  function pick(source: AttachmentSource) {
+  async function pick(source: AttachmentSource) {
     const operation = operations.get(key);
     if (!active || !attachmentVisible || operation?.busy || operation?.stopping || unconfirmed || imports.snapshot().busy) return;
     if (!conversation || canOpenSpace?.() === false) {
@@ -169,7 +170,7 @@ export function SpaceComposer({
       return;
     }
     publish(key, { notice: undefined });
-    void imports.start((room) => pickAttachments(source, room), pasteText);
+    await imports.start((room) => pickAttachments(source, room), pasteText);
   }
 
   function saveQueued() {
@@ -221,6 +222,7 @@ export function SpaceComposer({
   const canSend = !busy && !stopping && hasContent && !unconfirmed && !attachments.busy && !needsReattachment;
   const canStop = !stopping && Boolean(turnId);
   const canAct = active && (offersStop ? canStop : canSend);
+  const canAttach = active && attachmentVisible && !busy && !stopping && !attachments.busy && !unconfirmed;
   const fill = !canAct ? color.surface[tone] : offersStop ? color.ink[tone] : color.action[tone];
   const tint = !canAct ? color.inkTertiary[tone] : offersStop ? color.paper[tone] : color.onAction[tone];
   const noticeText = typeof notice === "object"
@@ -276,12 +278,15 @@ export function SpaceComposer({
             <Menu label={<Image systemName="plus" color={color.inkSecondary[tone]} size={19} modifiers={[frame({ width: 44, height: 44 })]} />}
               modifiers={[menuStyle("button"), buttonStyle("plain"), menuIndicator("hidden"),
                 accessibilityLabel("Add attachment"), accessibilityIdentifier("composer-add-attachment"),
-                disabled(!active || !attachmentVisible || busy || stopping || attachments.busy || Boolean(unconfirmed))]}>
-              <Button label="Photo library" systemImage="photo" onPress={() => pick("photos")} />
-              <Button label="Choose a file" systemImage="doc" onPress={() => pick("files")} />
-              <Button label="Paste" systemImage="clipboard" onPress={() => pick("paste")} />
+                disabled(!canAttach)]}>
+              <Button label="Photo library" systemImage="photo" onPress={() => void pick("photos")} />
+              <Button label="Choose a file" systemImage="doc" onPress={() => void pick("files")} />
             </Menu>
           </Host>
+          <AttachmentPasteButton style={styles.paste} testID="composer-paste-attachment" enabled={canAttach}
+            onPaste={({ nativeEvent: { offer } }) => {
+              void pick({ paste: offer }).finally(() => nativeAttachments.discardPaste(offer));
+            }} />
           <View style={styles.model}>
             {models.length > 0 && (
               <Host matchContents>
@@ -338,5 +343,6 @@ const styles = StyleSheet.create({
   check: { alignSelf: "flex-start", minHeight: 44, justifyContent: "center" },
   controls: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space[2] },
   model: { flex: 1, alignItems: "flex-start" },
+  paste: { width: 44, height: 44 },
   send: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
 });

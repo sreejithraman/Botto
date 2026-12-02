@@ -10,7 +10,7 @@ jest.mock("expo-image-picker", () => ({
 }));
 jest.mock("expo-file-system", () => ({ File: jest.fn() }));
 jest.mock("../../../modules/botto-attachments/BottoAttachments", () => ({
-  capturePaste: jest.fn(), copyPastedFile: jest.fn(), discardPastedFile: jest.fn(), thumbnail: jest.fn(),
+  capturePaste: jest.fn(), discardPaste: jest.fn(), copyPastedFile: jest.fn(), discardPastedFile: jest.fn(), thumbnail: jest.fn(),
 }));
 
 const scratch = "file:///Caches/629838AB-1BBD-4C13-AC2F-33ACFE7E0E9A";
@@ -44,8 +44,9 @@ test.each(["payload", "archive.unknownkind", "a/b\\c.txt"])("the copied display 
   const mimeType = "application/octet-stream";
   jest.mocked(nativeAttachments.capturePaste).mockResolvedValueOnce({ files: [{ id, name, mimeType }], text: "Keep this link" });
   jest.mocked(nativeAttachments.copyPastedFile).mockResolvedValueOnce({ uri: scratch, name, mimeType });
-  const { inputs, text } = await pickAttachments("paste", 1);
+  const { inputs, text } = await pickAttachments({ paste: "confirmed-paste" }, 1);
   expect(text).toBe("Keep this link");
+  expect(nativeAttachments.capturePaste).toHaveBeenCalledWith("confirmed-paste", 2);
   const file = inputs[0]!;
   expect(file.name).toBe(name);
   expect(await file.read(4)).toMatchObject({ data: bytes, name, mimeType });

@@ -5,7 +5,7 @@ import { File } from "expo-file-system";
 import { launchImageLibraryAsync, UIImagePickerPreferredAssetRepresentationMode } from "expo-image-picker";
 import nativeAttachments from "../../../modules/botto-attachments/BottoAttachments";
 
-export type AttachmentSource = "photos" | "files" | "paste";
+export type AttachmentSource = "photos" | "files" | { readonly paste: string };
 
 export interface AttachmentInput {
   readonly name: string;
@@ -22,8 +22,8 @@ export interface AttachmentPick {
 export const attachmentBudgetNotice = "That’s more than one message can carry.";
 
 export async function pickAttachments(source: AttachmentSource, room: number): Promise<AttachmentPick> {
-  if (source === "paste") {
-    const { files, text } = await nativeAttachments.capturePaste(room + 1);
+  if (typeof source !== "string") {
+    const { files, text } = await nativeAttachments.capturePaste(source.paste, room + 1);
     return { text, inputs: files.map((file) => ({
       name: file.name, mimeType: file.mimeType,
       read: async (remainingBytes) => {

@@ -65,6 +65,10 @@ function page(props: { service: BottoService; space?: Space; focused?: boolean; 
 }
 
 async function chooseAttachments(label = "Choose a file") {
+  if (label === "Paste") {
+    await fireEvent(screen.getByTestId("composer-paste-attachment"), "paste", { nativeEvent: { offer: "paste-fixture" } });
+    return;
+  }
   await fireEvent.press(screen.getByRole("button", { name: "Add attachment" }));
   await fireEvent.press(screen.getByRole("button", { name: label }));
 }
