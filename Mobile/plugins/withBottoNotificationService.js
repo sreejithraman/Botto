@@ -14,6 +14,7 @@ module.exports = function withBottoNotificationService(config, { deploymentTarge
     MARKETING_VERSION: String(version),
     CURRENT_PROJECT_VERSION: String(buildNumber),
   };
+  // Expo warns about this override. It lets Xcode version overrides reach both bundles.
   config.ios.infoPlist = {
     ...config.ios.infoPlist,
     CFBundleShortVersionString: "$(MARKETING_VERSION)",

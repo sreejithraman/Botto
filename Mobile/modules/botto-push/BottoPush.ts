@@ -87,6 +87,7 @@ const BottoPush = {
   async sendRegistration(registration: PushRegistration, invitation: PushInvitation): Promise<PushRegistrationReply> {
     return JSON.parse(await native.sendRegistration(JSON.stringify(registration), JSON.stringify(invitation)));
   },
+  /** On iOS, pass the raw APNs userInfo from the push trigger's request.trigger.payload. */
   decryptNotification(
     payload: Record<string, unknown>,
     scope: PushScope,
