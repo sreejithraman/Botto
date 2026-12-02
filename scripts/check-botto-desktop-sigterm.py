@@ -70,7 +70,10 @@ class Process(NamedTuple):
 
 
 def processes():
-    output = subprocess.check_output(["/bin/ps", "-ww", "-axo", "pid=,ppid=,pgid=,stat=,lstart=,command="], text=True)
+    output = subprocess.check_output(
+        ["/bin/ps", "-ww", "-axo", "pid=,ppid=,pgid=,stat=,lstart=,command="],
+        env={**os.environ, "LC_ALL": "C"}, text=True,
+    )
     for line in output.splitlines():
         fields = line.split(maxsplit=9)
         if len(fields) == 10:

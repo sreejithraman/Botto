@@ -1,6 +1,7 @@
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, redirect_stderr, suppress
 import errno
 import importlib
+from io import StringIO
 import os
 from pathlib import Path
 import signal
@@ -22,7 +23,22 @@ def running(pid):
 
 @unittest.skipUnless(os.name == "posix", "requires POSIX process groups")
 class DesktopSmokeCleanupTests(unittest.TestCase):
+    def test_process_start_time_has_the_same_identity_under_a_different_locale(self):
+        pid = os.getpid()
+        start = subprocess.check_output(
+            ["/bin/ps", "-p", str(pid), "-o", "lstart="], env={**os.environ, "LC_ALL": "C"}, text=True,
+        )
+        with patch.dict(os.environ, {"LC_ALL": "ko_KR.UTF-8"}):
+            process = next(row for row in smoke.processes() if row.pid == pid)
+        self.assertEqual(process.start, " ".join(start.split()))
+
     def test_emergency_cleanup_keeps_the_original_failure_and_stops_owned_processes(self):
+        self.exercise_emergency_cleanup(child_exits=True)
+
+    def test_emergency_cleanup_reports_a_survivor_without_hiding_the_original_failure(self):
+        self.exercise_emergency_cleanup(child_exits=False)
+
+    def exercise_emergency_cleanup(self, *, child_exits):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             case = root / "case"
@@ -54,6 +70,7 @@ time.sleep(60)
             wait_for = smoke.wait_for
             kill = os.kill
             refusals = []
+            diagnostics = StringIO()
 
             try:
                 self.assertTrue(wait_for(ready.exists))
@@ -62,21 +79,28 @@ time.sleep(60)
 
                 def signal_process(pid, sig):
                     if pid == child and sig == signal.SIGKILL:
-                        release.touch()
+                        if child_exits:
+                            release.touch()
                         refusals.append(pid)
-                        raise PermissionError(errno.EPERM, "child exited as the signal was rejected")
+                        raise PermissionError(errno.EPERM, "child signal rejected")
                     kill(pid, sig)
 
                 with patch.object(smoke, "launch", launch_fixture), \
                      patch.object(smoke, "responds", return_value=True), \
                      patch.object(smoke, "wait_for", side_effect=lambda check, timeout=5: wait_for(check, 0.5)), \
                      patch.object(smoke.os, "kill", side_effect=signal_process), \
-                     patch.object(smoke.os, "killpg", side_effect=PermissionError(errno.EPERM, "group signal rejected")):
+                     patch.object(smoke.os, "killpg", side_effect=PermissionError(errno.EPERM, "group signal rejected")), \
+                     redirect_stderr(diagnostics):
                     with self.assertRaisesRegex(AssertionError, "Botto never saw the engine running"):
                         smoke.exercise("Botto", "t3", "quit-app", case, "SIGTERM")
                 self.assertEqual(refusals, [child])
                 self.assertFalse(running(engine.pid))
-                self.assertFalse(running(child))
+                if child_exits:
+                    self.assertFalse(running(child))
+                    self.assertEqual(diagnostics.getvalue(), "")
+                else:
+                    self.assertTrue(running(child))
+                    self.assertIn(f"still has live owned PIDs: [{child}]", diagnostics.getvalue())
             finally:
                 if ready.exists():
                     child = int(ready.read_text())
