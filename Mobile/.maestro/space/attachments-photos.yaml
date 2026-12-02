@@ -1,0 +1,67 @@
+appId: com.sree.botto
+name: Pick two photos, cancel one, cancel another batch, and send the kept photo
+---
+- launchApp:
+    clearState: true
+    arguments:
+      --demo: true
+- tapOn:
+    text: Load embedded bundle
+    optional: true
+- extendedWaitUntil:
+    visible: Explore the demo
+    timeout: 20000
+- tapOn: Explore the demo
+- tapOn:
+    id: open-spaces
+- tapOn:
+    id: space-row-demo-milo-research
+- tapOn:
+    id: composer-add-attachment
+- tapOn: Photo library
+- takeScreenshot: photo-library
+# The seeded library has exactly two photos in its first row.
+- tapOn:
+    point: 17%,25%
+- tapOn:
+    point: 50%,25%
+- takeScreenshot: photos-selected
+- tapOn:
+    text: '^Add.*$'
+- assertVisible: Cancel All
+- takeScreenshot: two-photos-attaching
+- tapOn:
+    text: '^Cancel (?!All).+$'
+    index: 0
+- takeScreenshot: one-photo-cancelled
+- extendedWaitUntil:
+    visible:
+      id: composer-attachment
+    timeout: 25000
+- assertNotVisible:
+    id: composer-pending-attachment
+- takeScreenshot: kept-photo
+- tapOn:
+    id: composer-add-attachment
+- tapOn: Photo library
+- tapOn:
+    point: 17%,25%
+- tapOn:
+    point: 50%,25%
+- tapOn:
+    text: '^Add.*$'
+- tapOn: Cancel All
+- takeScreenshot: cancelling-batch
+- extendedWaitUntil:
+    notVisible:
+      id: composer-pending-attachment
+    timeout: 15000
+- assertVisible:
+    id: composer-attachment
+- takeScreenshot: after-cancelling-batch
+- tapOn:
+    id: t3-space-send
+- assertNotVisible:
+    id: composer-attachment
+- assertVisible: Thanks, I have your file.
+- takeScreenshot: sent-photo

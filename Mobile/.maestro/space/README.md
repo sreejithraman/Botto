@@ -26,3 +26,19 @@ selector matches the field label.
 For the steer flow, also set `EXPO_PUBLIC_BOTTO_COMPOSER_FIXTURE=1` when
 bundling the app. The two flags give Milo a 90-second reply delay so the
 turn is still active when the menu opens.
+
+## Attachments
+
+Build with `EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE=1` and
+`EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE=1`. The isolated demo holds each upload
+for eight seconds so the pending controls can be exercised.
+
+- `attachments-files.yaml` starts with `w107-notes.txt` in Files under
+  On My iPhone → Downloads and on the simulator clipboard. Copy the file
+  from Files before launching the replay. The flow pastes it, removes it,
+  selects it from the picker, and sends it without a text draft.
+- `attachments-photos.yaml` runs on the hosted iPhone smoke device after
+  the job seeds two sample images in its photo library. It selects both,
+  cancels one upload and keeps its sibling, cancels a second batch, and
+  sends the kept photo. The photo grid points assume those are the only
+  two images.

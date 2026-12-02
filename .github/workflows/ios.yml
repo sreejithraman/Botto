@@ -256,7 +256,7 @@ jobs:
             ${{ runner.temp }}/botto-mobile/Build
             ${{ runner.temp }}/botto-mobile/ExpoModulesProvider.swift
           key: ${{ steps.native-build.outputs.cache-primary-key }}
-      - name: Run demo smoke on iPhone and on main also on iPad
+      - name: Run demo and attachment smoke on iPhone and demo smoke on main's iPad
         env:
           APP_PATH: ${{ steps.native-inputs.outputs.app }}
           MAESTRO_CLI_NO_ANALYTICS: '1'
@@ -286,6 +286,40 @@ jobs:
             mkdir -p "$output"
             maestro --device "$udid" test --test-output-dir "$output" \
               --format junit --output "$output/results.xml" Mobile/.maestro/demo-smoke.yaml
+            if [[ "$family" == iPhone ]]; then
+              attachment_start=$SECONDS
+              attachment_scratch="$RUNNER_TEMP/mobile-attachments"
+              attachment_app="$attachment_scratch/Botto.app"
+              mkdir -p "$attachment_scratch" "$output/attachments"
+              python3 - "$attachment_scratch" <<'PY'
+          import pathlib, struct, sys, zlib
+
+          destination = pathlib.Path(sys.argv[1])
+          def chunk(kind, data):
+              return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+
+          header = chunk(b'IHDR', struct.pack('>IIBBBBB', 64, 64, 8, 2, 0, 0, 0))
+          for name, rgb in [('blue', bytes([52, 90, 147])), ('orange', bytes([180, 98, 50]))]:
+              pixels = (b'\0' + rgb * 64) * 64
+              image = b'\x89PNG\r\n\x1a\n' + header + chunk(b'IDAT', zlib.compress(pixels)) + chunk(b'IEND', b'')
+              (destination / (name + '.png')).write_bytes(image)
+          PY
+              xcrun simctl addmedia "$udid" "$attachment_scratch/blue.png" "$attachment_scratch/orange.png"
+              ditto "$APP_PATH" "$attachment_app"
+              # The paired smoke and welcome-first attachment flow use the same native app.
+              (cd Mobile && EXPO_PUBLIC_BOTTO_DEMO_SMOKE=1 EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE=1 \
+                EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE=1 ../node_modules/.bin/expo export:embed \
+                --entry-file index.ts --platform ios --dev false --minify false --bytecode \
+                --bundle-output "$attachment_app/main.jsbundle" --assets-dest "$attachment_app")
+              codesign --force --sign - --preserve-metadata=entitlements "$attachment_app"
+              codesign --verify --strict "$attachment_app"
+              xcrun simctl install "$udid" "$attachment_app"
+              attachment_result=0
+              maestro --device "$udid" test --test-output-dir "$output/attachments" --format junit \
+                --output "$output/attachments/results.xml" Mobile/.maestro/space/attachments-photos.yaml || attachment_result=$?
+              echo "iPhone attachment smoke added $((SECONDS - attachment_start)) seconds"
+              exit "$attachment_result"
+            fi
           ); done
       - name: Save Expo smoke results
         if: always()
