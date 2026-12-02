@@ -19,15 +19,28 @@ name: Pick two photos, cancel one, cancel another batch, and send the kept photo
 - tapOn:
     id: composer-add-attachment
 - tapOn: Photo library
+- extendedWaitUntil:
+    visible: '^Done$'
+    timeout: 15000
 - takeScreenshot: photo-library
-# The seeded library has exactly two photos in its first row.
+# Match individual photo labels, then pick the second seeded photo before the first.
+# This keeps the first photo at index 0 even if a selected photo's label changes.
 - tapOn:
-    point: 17%,25%
+    text: '^Photo, [^,]+, [^,]+(, [^,]+)?$'
+    index: 1
 - tapOn:
-    point: 50%,25%
+    text: '^Photo, [^,]+, [^,]+(, [^,]+)?$'
+    index: 0
+- extendedWaitUntil:
+    visible:
+      text: '^Done$'
+      enabled: true
+    timeout: 15000
 - takeScreenshot: photos-selected
 - tapOn:
-    text: '^Add.*$'
+    text: '^Done$'
+    enabled: true
+    waitToSettleTimeoutMs: 1000
 - assertVisible: Cancel All
 - takeScreenshot: two-photos-attaching
 - tapOn:
@@ -40,16 +53,26 @@ name: Pick two photos, cancel one, cancel another batch, and send the kept photo
     timeout: 25000
 - assertNotVisible:
     id: composer-pending-attachment
+- assertNotVisible:
+    id: composer-attachment
+    index: 1
 - takeScreenshot: kept-photo
 - tapOn:
     id: composer-add-attachment
 - tapOn: Photo library
+- extendedWaitUntil:
+    visible: '^Done$'
+    timeout: 15000
 - tapOn:
-    point: 17%,25%
+    text: '^Photo, [^,]+, [^,]+(, [^,]+)?$'
+    index: 1
 - tapOn:
-    point: 50%,25%
+    text: '^Photo, [^,]+, [^,]+(, [^,]+)?$'
+    index: 0
 - tapOn:
-    text: '^Add.*$'
+    text: '^Done$'
+    enabled: true
+    waitToSettleTimeoutMs: 1000
 - tapOn: Cancel All
 - takeScreenshot: cancelling-batch
 - extendedWaitUntil:
@@ -58,6 +81,9 @@ name: Pick two photos, cancel one, cancel another batch, and send the kept photo
     timeout: 15000
 - assertVisible:
     id: composer-attachment
+- assertNotVisible:
+    id: composer-attachment
+    index: 1
 - takeScreenshot: after-cancelling-batch
 - tapOn:
     id: t3-space-send

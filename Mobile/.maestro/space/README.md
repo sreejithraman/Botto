@@ -40,5 +40,5 @@ for eight seconds so the pending controls can be exercised.
 - `attachments-photos.yaml` runs on the hosted iPhone smoke device after
   the job seeds two sample images in its photo library. It selects both,
   cancels one upload and keeps its sibling, cancels a second batch, and
-  sends the kept photo. The photo grid points assume those are the only
-  two images.
+  sends the kept photo. The flow waits for Done and taps the first two photo
+  accessibility labels, which belong to the new fixtures.
