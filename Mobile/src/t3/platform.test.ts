@@ -73,6 +73,54 @@ test.each(["headers", "body"])("a timeout waiting for %s reaches the shared HTTP
   await expect(http.environment(origin)).rejects.toMatchObject({ failure: { kind: "timeout" } });
 });
 
+// Expo cancels native I/O on the supplied signal, then rejects with a wrapped error.
+function untilExpoAborts(signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => {
+    const stop = () => reject(new Error("Native request cancelled"));
+    if (signal.aborted) stop();
+    else signal.addEventListener("abort", stop, { once: true });
+  });
+}
+
+test.each(["headers", "body"])("cancelling pairing stops Expo I/O while waiting for %s", async (phase) => {
+  const caller = new AbortController();
+  // Core only promises abort events and the aborted flag.
+  const requestSignal = {
+    get aborted() { return caller.signal.aborted; },
+    addEventListener: caller.signal.addEventListener.bind(caller.signal),
+    removeEventListener: caller.signal.removeEventListener.bind(caller.signal),
+  };
+  mockFetch.mockImplementation(async (_, { signal }) =>
+    phase === "headers" ? untilExpoAborts(signal!) : reply({ text: () => untilExpoAborts(signal!) }));
+  const fetching = expoPlatform.fetchWithTimeout(origin, { method: "GET" }, 100, requestSignal);
+  const inFlight = phase === "headers" ? fetching : (await fetching).text();
+  caller.abort();
+  await expect(inFlight).rejects.toMatchObject({ name: "AbortError" });
+});
+
+test("the request deadline cancels Expo I/O and a later pairing abort keeps the timeout reason", async () => {
+  const caller = new AbortController();
+  mockFetch.mockImplementation((_, { signal }) => untilExpoAborts(signal!));
+  const fetching = expoPlatform.fetchWithTimeout(origin, { method: "GET" }, 10, caller.signal);
+  const nativeSignal = mockFetch.mock.calls[0][1].signal!;
+  const stopped = jest.fn();
+  nativeSignal.addEventListener("abort", stopped);
+  await expect(fetching).rejects.toMatchObject({ name: "TimeoutError" });
+  const timeoutReason = nativeSignal.reason;
+  caller.abort();
+  expect(nativeSignal.reason).toBe(timeoutReason);
+  expect(stopped).toHaveBeenCalledTimes(1);
+});
+
+test("a previously cancelled attempt reaches Expo with its signal already aborted", async () => {
+  const caller = new AbortController();
+  caller.abort(new Error("pairing dismissed"));
+  mockFetch.mockImplementation((_, { signal }) => untilExpoAborts(signal!));
+  const fetching = expoPlatform.fetchWithTimeout(origin, { method: "POST" }, 100, caller.signal);
+  expect(mockFetch.mock.calls[0][1].signal?.aborted).toBe(true);
+  await expect(fetching).rejects.toBe(caller.signal.reason);
+});
+
 test("downloaded bytes reach the shared asset reader through streaming and buffered replies", async () => {
   const bytes = Uint8Array.of(0, 128, 255);
   const read = jest.fn().mockResolvedValueOnce({ done: false, value: bytes }).mockResolvedValue({ done: true });
