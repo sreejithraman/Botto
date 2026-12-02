@@ -5,7 +5,9 @@ profile. Draft until each selected path runs on its target.
 
 - `start.first-run` — Open iOS with no pairing. Expect **Pair with your Mac**
   and **Explore the demo**. Relaunch and expect the same choices. With a saved
-  setup whose vault is temporarily locked, restore access before retrying.
+  setup that can't be read, restore access before retrying. An ordinary
+  device lock doesn't cause this: the saved setup stays readable after the
+  first unlock, so show the failed read first.
   Check that pairing recovery offers **Forget saved setup** for the older setup.
 - `start.demo` — Explore the demo. Open the Main Space and another sample
   Space in the drawer. Send a sample message and verify only demo state changes.

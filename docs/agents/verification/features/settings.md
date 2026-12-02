@@ -47,8 +47,9 @@ known Mac Space history to verify the effect.
 
 [History transition tests](../../../../AppTests/AppStoreHistoryTests.swift)
 and [T3 workspace tests](../../../../AppTests/T3WorkspaceTests.swift) cover
-injected failures and launch recovery. Use a signed physical iPhone for
-actual Keychain lock and unlock proof.
+injected failures and launch recovery. Recovery proof on a signed physical
+iPhone needs a read that actually fails first. An ordinary lock doesn't cause
+one: the saved setup stays readable after the first unlock.
 
 ## In the Expo app
 
