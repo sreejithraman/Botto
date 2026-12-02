@@ -128,9 +128,11 @@ jobs:
       - name: Install core and Mobile workspaces
         run: npm ci -w @botto/core -w @botto/mobile
       - name: Prebuild Expo and install CocoaPods
+        working-directory: Mobile
         run: |
-          npm run prebuild -w @botto/mobile
-          pod install --project-directory=Mobile/ios
+          npm run prebuild
+          cd ios
+          pod install
       - name: Build the Expo app with a bundled demo for the simulator
         env:
           EXPO_PUBLIC_BOTTO_DEMO_SMOKE: '1'
