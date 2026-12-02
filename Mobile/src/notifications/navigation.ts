@@ -86,7 +86,7 @@ export class NotificationNavigation {
         return;
       }
       if (await open(id, isCurrent, snapshot.selectedSpaceId ?? null)) {
-        if (ownsTap()) this.cancel();
+        if (this.pending === tap) this.cancel();
       }
     } catch {
       // Connection recovery or a fresh tap can retry without taking over the current Space.

@@ -171,6 +171,43 @@ test.each(["cold", "warm"])("%s Expo response authenticates the trigger payload 
   expect(actions.slice(1).every(({ method }) => method === "selectSpace")).toBe(true);
 });
 
+test("a notification that opens during a fresh start keeps its Space selected", async () => {
+  mockAuthenticatedAlerts();
+  const create = service.createSpace.bind(service);
+  const select = service.selectSpace.bind(service);
+  const creating = Promise.withResolvers<void>();
+  const opening = Promise.withResolvers<void>();
+  jest.spyOn(service, "createSpace").mockImplementation(async (options) => {
+    await creating.promise;
+    return create(options);
+  });
+  const open = jest.spyOn(service, "selectSpace").mockImplementation(async (id) => {
+    if (id === "thread-lisbon") await opening.promise;
+    return select(id);
+  });
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
+  await fireEvent.changeText(await screen.findByLabelText("Name this space (optional)"), "Kyoto trip");
+  await fireEvent.changeText(screen.getByLabelText("Message Pip"), "Plan three days.");
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+  expect(service.createSpace).toHaveBeenCalledTimes(1);
+
+  const receive = jest.mocked(Notifications.addNotificationResponseReceivedListener).mock.lastCall?.[0]!;
+  await act(async () => receive(response("during-fresh-start", "thread-lisbon")));
+  await waitFor(() => expect(open).toHaveBeenCalledWith("thread-lisbon"));
+  await act(async () => creating.resolve());
+  expect((await service.snapshot()).spaces).toContainEqual(expect.objectContaining({ title: "Kyoto trip" }));
+  await act(async () => opening.resolve());
+
+  expect(await screen.findByRole("header", { name: "Lisbon trip" })).toBeVisible();
+  expect((await service.snapshot()).selectedSpaceId).toBe("thread-lisbon");
+  expect(service.mutationLog().filter(({ method }) => method === "send")).toEqual([]);
+
+  await fireEvent.press(screen.getByRole("button", { name: "New space" }));
+  expect(await screen.findByRole("button", { name: "Open Space" })).toBeVisible();
+  expect(screen.getByLabelText("Message Pip")).toHaveDisplayValue("Plan three days.");
+});
+
 test("a Space chosen through the panel wins over a tap waiting on its host directory", async () => {
   mockAuthenticatedAlerts();
   await renderRouter();
