@@ -84,7 +84,7 @@ test("shows each Space's icon or letter, and changes it with a colour and a glyp
   await expect(gardenBadge).toHaveText("G");
   await gardenBadge.click();
   await expect(picker(page)).toBeVisible();
-  await expect(picker(page).getByText("Shows its first letter until it has an icon")).toBeVisible();
+  await expect(picker(page).getByText("Shows its first letter")).toBeVisible();
   const colours = picker(page).getByRole("group", { name: "Tile colour" });
   const glyphs = picker(page).getByRole("group", { name: "Pick a glyph" });
   await expect(glyphs.getByRole("button")).toHaveCount(80);
@@ -149,7 +149,7 @@ test("shows each Space's icon or letter, and changes it with a colour and a glyp
   await page.getByRole("menuitem", { name: "Change icon…" }).click();
   await expect(picker(page).getByText("Tax documents")).toBeVisible();
   await expect(picker(page).locator(".b-icon-picker__preview .b-space-icon")).toHaveText("T");
-  await expect(picker(page).getByText("Shows its first letter until it has an icon")).toBeVisible();
+  await expect(picker(page).getByText("Shows its first letter")).toBeVisible();
   await picker(page).getByRole("button", { name: "Close" }).click();
   await expect(picker(page)).toBeHidden();
 });
@@ -166,7 +166,7 @@ test("shows the same letter fallback in the rail and picker for a bad icon colou
   const preview = sheet.locator(".b-icon-picker__preview .b-space-icon");
   await expect(preview).toHaveText("L");
   await expect(preview).toHaveCSS("background-color", fallback);
-  await expect(sheet.getByText("Shows its first letter until it has an icon")).toBeVisible();
+  await expect(sheet.getByText("Shows its first letter")).toBeVisible();
 
   await sheet.getByRole("button", { name: "Teal" }).click();
   await expect(preview).toHaveCSS("background-color", "rgb(43, 124, 140)");

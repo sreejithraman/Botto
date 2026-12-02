@@ -1,20 +1,19 @@
 /**
- * Change icon: a tile colour and Pick a glyph, as BottoCore's
- * `SpaceIconPicker` offers them. Each choice saves at once through
- * `setSpaceIcon`; Done closes. The icon shown follows the service, so a change
- * made on another device shows here too.
- *
- * Pip's drawing controls (W49's Redraw and Describe it) belong to the drawing
- * layer: they arrive through `drawControls`, under the preview.
+ * Change icon: Redraw, Describe it…, Use first letter, a tile colour and Pick
+ * a glyph, as the native picker offers them. Each choice saves at
+ * once, through `redrawSpaceIcon` or `setSpaceIcon`; Done closes. One change
+ * runs at a time. The icon shown follows the service, so a change made on
+ * another device shows here too.
  */
-import { type CSSProperties, type KeyboardEvent, type ReactNode, useId, useState } from "react";
+import { type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import type { Space, SpaceIcon } from "@botto/core/contract";
 import { type BottoService, BottoServiceError } from "@botto/core/contract";
 import { displayTitle } from "@botto/core/domain";
 import { derivedTileColor, readSpaceIcon, spaceTileColors, tileColorMatching, type SpaceTileColor } from "@botto/core/domain";
-import { Button, IconButton } from "./Button.tsx";
+import { Beads, Button, IconButton } from "./Button.tsx";
 import { cx } from "./cx.ts";
+import { TextField } from "./Field.tsx";
 import { Sheet } from "./Sheet.tsx";
 import { catalogGlyphOf, SpaceIconMark, SpaceIconTile, spaceGlyphs } from "./SpaceIcon.tsx";
 
@@ -25,8 +24,85 @@ export interface SpaceIconPickerProps {
   readonly open: boolean;
   readonly onClose: () => void;
   readonly botName: string;
-  /** Pip's drawing controls for this Space (W49), shown under the preview. */
-  readonly drawControls?: ReactNode;
+}
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const descriptionLimit = 200;
+const promptCodeUnitLimit = 1000;
+
+function boundDescription(text: string): string {
+  let count = 0;
+  // Follow the native character limit and the Desktop service's code-unit bound.
+  for (const { index, segment } of graphemes.segment(text)) {
+    if (count === descriptionLimit || index + segment.length > promptCodeUnitLimit) return text.slice(0, index);
+    count += 1;
+  }
+  return text;
+}
+
+/** The optional description sent to the drawing service. */
+export function iconDescription(text: string): string | undefined {
+  return boundDescription(text.trim()).trimEnd() || undefined;
+}
+
+/** What the picker is waiting on. Only one change runs at a time. */
+type Pending =
+  /** A glyph or colour save: the tile shows it until the service confirms. */
+  | { readonly kind: "icon"; readonly icon: SpaceIcon; readonly source: "colors" | "glyphs" }
+  /** The first letter: the tile shows it until the service confirms. */
+  | { readonly kind: "letter" }
+  /**
+   * A new drawing: the tile keeps the current icon or letter until the drawing arrives.
+   * `described` when it came from Describe it…, whose words are spent once it's drawn.
+   */
+  | { readonly kind: "redraw"; readonly description?: string | undefined; readonly described?: boolean };
+
+interface Problem {
+  readonly message: string;
+  /** The change to try again; absent when it may already have happened (ADR 0005). */
+  readonly retry?: Pending;
+}
+
+function iconStatus(pending: Pending | undefined, icon: SpaceIcon | undefined, botName: string): string {
+  if (pending?.kind === "redraw") return `${botName} is drawing a new icon…`;
+  if (pending) return "Saving…";
+  if (icon?.origin === "chosen") return "Chosen by you";
+  if (icon?.origin === "auto") return `Drawn by ${botName}`;
+  return "Shows its first letter";
+}
+
+function problemOf(change: Pending, failure: unknown, botName: string): Problem {
+  if (BottoServiceError.is(failure, "uncertain")) {
+    return {
+      message: change.kind === "redraw"
+        ? `${botName}’s drawing may still arrive. Check the icon before redrawing.`
+        : "That change may not have saved. Check the icon before changing it again.",
+    };
+  }
+  const detail = failure instanceof Error && failure.message ? ` ${failure.message}` : "";
+  const lead = change.kind === "redraw" ? `${botName} couldn’t draw a new icon.` : change.kind === "letter" ? "The first letter wasn’t saved." : "The icon wasn’t changed.";
+  return { message: `${lead}${detail}`, retry: change };
+}
+
+function SpaceIconChangeNotice({ problem, onRetry, onDismiss }: {
+  readonly problem: Problem;
+  readonly onRetry: (change: Pending) => void;
+  readonly onDismiss: () => void;
+}): ReactNode {
+  const { message, retry } = problem;
+  return (
+    <div className="b-icon-picker__error" role="alert">
+      <span>{message}</span>
+      <div className="b-icon-picker__error-actions">
+        {retry && (
+          <Button size="small" variant="ghost" onClick={() => onRetry(retry)}>
+            Try again
+          </Button>
+        )}
+        <IconButton icon="close" label="Dismiss" size="small" onClick={onDismiss} />
+      </div>
+    </div>
+  );
 }
 
 /** Arrow keys, Home and End move between a group's buttons; Tab leaves the group. */
@@ -45,7 +121,7 @@ function moveWithin(event: KeyboardEvent<HTMLElement>): void {
 }
 
 export function SpaceIconPicker(props: SpaceIconPickerProps): ReactNode {
-  const { service, space, open, onClose, botName, drawControls } = props;
+  const { service, space, open, onClose, botName } = props;
   return (
     <Sheet
       open={open}
@@ -59,7 +135,7 @@ export function SpaceIconPicker(props: SpaceIconPickerProps): ReactNode {
       }
     >
       {space ? (
-        <SpaceIconChoices key={space.id} service={service} space={space} botName={botName} drawControls={drawControls} />
+        <SpaceIconChoices key={space.id} service={service} space={space} botName={botName} />
       ) : (
         <p className="b-icon-picker__gone">This Space is gone.</p>
       )}
@@ -67,70 +143,170 @@ export function SpaceIconPicker(props: SpaceIconPickerProps): ReactNode {
   );
 }
 
-function SpaceIconChoices({ service, space, botName, drawControls }: {
+function SpaceIconChoices({ service, space, botName }: {
   readonly service: BottoService;
   readonly space: Space;
   readonly botName: string;
-  readonly drawControls: ReactNode;
 }): ReactNode {
   // A colour picked while the Space still shows its letter, kept for the glyph picked next.
   const [pendingColor, setPendingColor] = useState<SpaceTileColor["hex"]>();
-  // The icon being saved, shown until the service has it.
-  const [saving, setSaving] = useState<SpaceIcon>();
-  const [error, setError] = useState<string>();
+  const [pending, setPending] = useState<Pending>();
+  const [problem, setProblem] = useState<Problem>();
+  const [describing, setDescribing] = useState(false);
+  // The person's words for the next drawing. They stay after a failure, so a retry needs no retyping.
+  const [words, setWords] = useState("");
   const glyphHeading = useId();
+  const describeButton = useRef<HTMLButtonElement>(null);
+  const describeForm = useRef<HTMLFormElement>(null);
+  const redrawButton = useRef<HTMLButtonElement>(null);
+  const drawButton = useRef<HTMLButtonElement>(null);
+  const letterButton = useRef<HTMLButtonElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  // A change that finishes after this picker closed, or moved to another Space, changes nothing here.
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   // Each group is one Tab stop: the button last focused, or the selected one.
   const [colorFocus, setColorFocus] = useState<string>();
   const [glyphFocus, setGlyphFocus] = useState<string>();
-  const shown = saving ?? readSpaceIcon(space.icon);
-  const color = shown?.color ?? pendingColor ?? derivedTileColor(space.id).hex;
+  const shown = pending?.kind === "icon" ? pending.icon : pending?.kind === "letter" ? undefined : readSpaceIcon(space.icon);
+  const letterColor = pending?.kind === "letter" ? undefined : pendingColor;
+  const color = shown?.color ?? letterColor ?? derivedTileColor(space.id).hex;
   const selectedColor = tileColorMatching(color);
   const chosenGlyph = shown?.origin === "chosen" ? catalogGlyphOf(shown.svg) : undefined;
-  const status =
-    shown?.origin === "chosen" ? "Chosen by you" : shown?.origin === "auto" ? `Drawn by ${botName}` : "Shows its first letter until it has an icon";
+  const disabled = pending !== undefined || undefined;
 
-  const save = (icon: SpaceIcon) => {
-    if (saving) return;
-    setSaving(icon);
-    setError(undefined);
-    service
-      .setSpaceIcon(space.id, icon)
-      .then(() => setPendingColor(undefined))
-      .catch((failure: unknown) => {
-        setError(
-          BottoServiceError.is(failure, "uncertain")
-            ? "That change may not have saved. Check the icon before changing it again."
-            : `The icon wasn’t changed.${failure instanceof Error && failure.message ? ` ${failure.message}` : ""}`,
-        );
+  const run = (change: Pending) => {
+    if (pending) return;
+    setPending(change);
+    setProblem(undefined);
+    const operation =
+      change.kind === "redraw"
+        ? service.redrawSpaceIcon(space.id, change.description)
+        : service.setSpaceIcon(space.id, change.kind === "icon" ? change.icon : null);
+    operation
+      .then(() => {
+        if (!alive.current) return;
+        setPendingColor(undefined);
+        if (change.kind === "redraw" && change.described) {
+          // The words are spent: the field closes, and focus inside it goes back to the button that opened it.
+          if (describeForm.current?.contains(document.activeElement)) describeButton.current?.focus();
+          setWords("");
+          setDescribing(false);
+        }
       })
-      .finally(() => setSaving(undefined));
+      .catch((failure: unknown) => {
+        if (alive.current) setProblem(problemOf(change, failure, botName));
+      })
+      .finally(() => {
+        if (alive.current) setPending(undefined);
+      });
   };
   const pickColor = (hex: SpaceTileColor["hex"]) => {
-    if (saving) return;
+    if (pending) return;
     // A saved icon takes the colour now; a letter keeps it here for the glyph picked next.
     if (!shown) setPendingColor(hex);
-    else if (shown.color.toUpperCase() !== hex) save({ svg: shown.svg, color: hex, origin: "chosen" });
+    else if (shown.color.toUpperCase() !== hex) run({ kind: "icon", icon: { svg: shown.svg, color: hex, origin: "chosen" }, source: "colors" });
+  };
+  const toggleDescribing = () => {
+    if (pending) return;
+    setDescribing(!describing);
+  };
+  const redrawDescribed = () => run({ kind: "redraw", description: iconDescription(words), described: true });
+  // Try again leaves the notice it sits in, so focus moves to the control that started the change.
+  const retry = (change: Pending) => {
+    if (change.kind === "redraw" && change.described) {
+      (drawButton.current ?? describeButton.current)?.focus();
+      redrawDescribed();
+      return;
+    }
+    const control =
+      change.kind === "redraw"
+        ? redrawButton.current
+        : change.kind === "letter"
+          ? letterButton.current
+          : body.current?.querySelector<HTMLButtonElement>(`.b-icon-picker__${change.source} button[tabindex='0']`);
+    control?.focus();
+    run(change);
+  };
+  const drawDescribed = (event: FormEvent) => {
+    event.preventDefault();
+    redrawDescribed();
   };
 
   const title = displayTitle(space);
   const colorStop = colorFocus ?? selectedColor?.id ?? spaceTileColors[0].id;
   const glyphStop = glyphFocus ?? chosenGlyph?.id ?? spaceGlyphs[0]?.id;
   return (
-    <div className="b-icon-picker__body" aria-busy={saving ? true : undefined}>
+    <div ref={body} className="b-icon-picker__body">
       <div className="b-icon-picker__preview">
-        <SpaceIconTile spaceId={space.id} title={title} icon={shown} size={48} color={pendingColor} />
+        <SpaceIconTile spaceId={space.id} title={title} icon={shown} size={48} color={letterColor} />
         <div className="b-icon-picker__about">
           <strong className="b-icon-picker__name">{title}</strong>
-          <span className="b-icon-picker__status">{saving ? "Saving…" : status}</span>
+          <span className="b-icon-picker__status" role="status">
+            {iconStatus(pending, shown, botName)}
+          </span>
         </div>
+        {pending && <Beads className="b-icon-picker__progress" />}
       </div>
-      {drawControls}
-      {error && (
-        <div className="b-icon-picker__error" role="alert">
-          <span>{error}</span>
-          <IconButton icon="close" label="Dismiss" size="small" onClick={() => setError(undefined)} />
-        </div>
+      <div className="b-icon-picker__actions">
+        <Button
+          ref={redrawButton}
+          size="small"
+          icon="sparkle"
+          aria-disabled={disabled}
+          title={`Ask ${botName} for a new drawing`}
+          onClick={() => run({ kind: "redraw" })}
+        >
+          Redraw
+        </Button>
+        <Button
+          ref={describeButton}
+          size="small"
+          icon="compose"
+          aria-expanded={describing}
+          aria-disabled={disabled}
+          onClick={toggleDescribing}
+        >
+          Describe it…
+        </Button>
+        <Button
+          ref={letterButton}
+          size="small"
+          aria-disabled={disabled}
+          title="Show the Space’s first letter, and keep new drawings from replacing it"
+          onClick={() => run({ kind: "letter" })}
+        >
+          Use first letter
+        </Button>
+      </div>
+      {describing && (
+        <form ref={describeForm} className="b-icon-picker__describe" onSubmit={drawDescribed}>
+          <TextField
+            // Opened from Describe it…, so the words go straight in.
+            autoFocus
+            label="Describe the icon"
+            labelHidden
+            placeholder="A few words, like “a red bicycle”"
+            value={words}
+            readOnly={pending !== undefined}
+            onChange={(event) => setWords(boundDescription(event.currentTarget.value))}
+          />
+          <Button
+            ref={drawButton}
+            type="submit"
+            variant="primary"
+            aria-disabled={disabled}
+          >
+            Draw
+          </Button>
+        </form>
       )}
+      {problem && <SpaceIconChangeNotice problem={problem} onRetry={retry} onDismiss={() => setProblem(undefined)} />}
       <div className="b-icon-picker__colors" role="group" aria-label="Tile colour" onKeyDown={moveWithin}>
         {spaceTileColors.map((tile) => (
           <button
@@ -140,7 +316,7 @@ function SpaceIconChoices({ service, space, botName, drawControls }: {
             style={{ "--tile": tile.hex } as CSSProperties}
             aria-label={tile.name}
             aria-pressed={tile === selectedColor}
-            aria-disabled={saving ? true : undefined}
+            aria-disabled={disabled}
             tabIndex={tile.id === colorStop ? 0 : -1}
             data-color={tile.id}
             onFocus={() => setColorFocus(tile.id)}
@@ -161,13 +337,13 @@ function SpaceIconChoices({ service, space, botName, drawControls }: {
               className={cx("b-icon-picker__glyph", selected && "is-selected")}
               aria-label={glyph.label}
               aria-pressed={selected}
-              aria-disabled={saving ? true : undefined}
+              aria-disabled={disabled}
               title={glyph.label}
               tabIndex={glyph.id === glyphStop ? 0 : -1}
               data-glyph={glyph.id}
               onFocus={() => setGlyphFocus(glyph.id)}
               onClick={() => {
-                if (!selected) save({ svg: glyph.svg, color, origin: "chosen" });
+                if (!selected) run({ kind: "icon", icon: { svg: glyph.svg, color, origin: "chosen" }, source: "glyphs" });
               }}
             >
               <SpaceIconMark svg={glyph.svg} size={22} />

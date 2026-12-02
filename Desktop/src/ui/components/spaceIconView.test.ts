@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { catalogGlyphOf, spaceGlyphs, spaceIconShapes } from "./SpaceIcon.tsx";
+import { iconDescription } from "./SpaceIconPicker.tsx";
 
 describe("Space icon views", () => {
   test("offers the whole shared glyph grid", () => {
@@ -26,5 +27,15 @@ describe("Space icon views", () => {
     const spaced = house.svg.replace("<svg ", "<svg  ").replace("/>", " />");
     expect(catalogGlyphOf(spaced)?.id).toBe("house");
     expect(catalogGlyphOf('<svg viewBox="0 0 24 24"><path d="M3 3h18"/></svg>')).toBeUndefined();
+  });
+
+  test("trims the description and bounds whole characters and UTF-16 units", () => {
+    expect(iconDescription("   ")).toBeUndefined();
+    expect(iconDescription("  a red bicycle \n")).toBe("a red bicycle");
+    expect(iconDescription("x".repeat(250))).toBe("x".repeat(200));
+    // Characters, not UTF-16 units: a flag counts once and is never split.
+    expect(iconDescription("🇯🇵".repeat(201))).toBe("🇯🇵".repeat(200));
+    const family = "👨‍👩‍👧‍👦";
+    expect(iconDescription(family.repeat(100))).toBe(family.repeat(Math.floor(1000 / family.length)));
   });
 });
