@@ -217,13 +217,32 @@ test("steers the current turn by default and queues through the working action m
 });
 
 test("changes the selected Space’s model from the composer chip", async () => {
-  const service = new FakeBottoService();
+  const service = new FakeBottoService({ replyDelayMs: 5_000 });
   const option = (await service.listModels()).find(({ label }) => label === "GPT Codex")!;
-  await render(page({ service, space: lisbon }));
-  await fireEvent.press(await screen.findByRole("button", { name: "Model: Claude Opus" }));
-  await fireEvent.press(screen.getByRole("button", { name: "GPT Codex" }));
-  const space = (await service.snapshot()).spaces.find(({ id }) => id === lisbon.id);
-  expect(space?.model).toEqual({ providerInstanceId: option.providerInstanceId, model: option.modelId });
+  const opening = (await service.selectSpace(lisbon.id))!;
+  await service.send({ spaceId: lisbon.id, selection: opening.selection, text: "First", attachments: [] });
+  const receipt = Promise.withResolvers<void>();
+  const setModel = service.setSpaceModel.bind(service);
+  const changeModel = jest.spyOn(service, "setSpaceModel").mockImplementation(async (...args) => {
+    await receipt.promise;
+    await setModel(...args);
+  });
+  try {
+    await render(page({ service, space: lisbon }));
+    await fireEvent.changeText(await screen.findByLabelText("Message Pip"), "Follow up");
+    await fireEvent.press(await screen.findByRole("button", { name: "Model: Claude Opus" }));
+    await fireEvent.press(screen.getByRole("button", { name: "GPT Codex" }));
+    expect(changeModel).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Steer message" })).toBeVisible();
+    await act(() => receipt.resolve());
+    const space = (await service.snapshot()).spaces.find(({ id }) => id === lisbon.id);
+    expect(space?.model).toEqual({ providerInstanceId: option.providerInstanceId, model: option.modelId });
+  } finally {
+    await act(() => {
+      receipt.resolve();
+      service.reset("default");
+    });
+  }
 });
 
 test("saves an edited queued message and can keep later edits as a local draft", async () => {

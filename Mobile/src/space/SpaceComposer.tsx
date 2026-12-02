@@ -65,7 +65,7 @@ export function SpaceComposer({
   const hasText = draft.text.trim().length > 0;
   const turnId = conversation?.activeTurnId;
   const working = conversation?.isWorking === true;
-  const offersStop = working && (!hasText || busy || stopping || Boolean(unconfirmed));
+  const offersStop = working && (!hasText || stopping || Boolean(unconfirmed));
   const [modelList, setModelList] = useState<{ service: BottoService; options: readonly ModelOption[] }>();
   const models = modelList?.service === service ? modelList.options : [];
   const model = currentModel(models, selectedSpace.model, bot?.defaultModel);

@@ -1,3 +1,7 @@
+import type { Unconfirmed } from "@botto/core/presentation";
+import { act, renderHook } from "@testing-library/react-native";
+import * as React from "react";
+
 const mockValues = new Map<string, string>();
 jest.mock("expo-sqlite/kv-store", () => ({
   Storage: {
@@ -31,10 +35,6 @@ test("SwiftUI draft seeds cannot overwrite durable edits or an explicit clear af
   const read = (id: string) => JSON.parse(Storage.getItemSync(JSON.stringify(["space-draft", setup, id]))!).text;
   expect([read("cleared"), read("edited"), read("new")]).toEqual(["", "My newer draft", "First import"]);
 });
-import { act, renderHook } from "@testing-library/react-native";
-import type { Unconfirmed } from "@botto/core/presentation";
-import * as React from "react";
-
 
 test.each([undefined, "A newer draft"])("recovers an outstanding submission from storage with edit %s", async (edit) => {
   const scope = `recovery-${edit}`;
