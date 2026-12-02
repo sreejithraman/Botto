@@ -1,0 +1,41 @@
+appId: com.sree.botto
+name: Read a diagram after scrolling away and back
+---
+- runFlow: open-project-update.yaml
+- scrollUntilVisible:
+    element: Show Mermaid source
+    direction: UP
+- extendedWaitUntil:
+    visible: Zoom diagram
+    timeout: 55000
+- repeat:
+    times: 3
+    commands:
+      - scrollUntilVisible:
+          element: inline-visual-test.html
+          direction: DOWN
+      - scrollUntilVisible:
+          element: Show Mermaid source
+          direction: UP
+      - assertVisible: Mermaid diagram
+      - assertVisible: Zoom diagram
+      - takeScreenshot: diagram-on-return
+- tapOn: Show Mermaid source
+- assertVisible: Preview source
+- tapOn: Close Mermaid source
+- tapOn: Expand Mermaid diagram
+- extendedWaitUntil:
+    visible: Zoom diagram
+    timeout: 55000
+- tapOn: Zoom diagram
+- assertVisible:
+    text: Fit diagram
+    enabled: true
+- tapOn: Fit diagram
+- assertVisible:
+    text: Fit diagram
+    enabled: false
+- takeScreenshot: fitted-expanded-diagram
+- tapOn: Show Mermaid source
+- assertVisible: Preview source
+- tapOn: Close Mermaid source

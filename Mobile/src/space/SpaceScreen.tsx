@@ -11,6 +11,7 @@ import { createConversationHaptics, haptics } from "../haptics";
 import { useSpaceSelectionGate } from "../shell/Shell";
 import { SpaceIcon } from "../shell/SpaceIcon";
 import { SpaceIconSheet } from "../shell/SpaceIconPicker";
+import { RichReplyOriginContext } from "./RichReply";
 import { SpaceComposer } from "./SpaceComposer";
 import { SpaceTranscript } from "./SpaceTranscript";
 import { useSpaceReader } from "./useSpaceReader";
@@ -147,20 +148,22 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
         </View>
       )}
       {history ? (
-        <SpaceTranscript
-          messages={history.messages}
-          requests={liveConversation?.pendingRequests}
-          requestCards={requestCards}
-          canOpenDetails={focused && appActive && !pickingIcon && !requestCards.confirmation}
-          onDetailsChange={setShowingDetails}
-          hasEarlierMessages={history.hasEarlierMessages}
-          isWorking={working && !waiting}
-          isTyping={isTyping}
-          botName={botName}
-          tone={tone}
-          onAtLatestChange={setAtLatest}
-          onLayout={() => setLaidOut(true)}
-        />
+        <RichReplyOriginContext.Provider value={transcriptVisible && (liveConversation || reader.offline) ? { service, spaceId: space.id, conversation: liveConversation } : undefined}>
+          <SpaceTranscript
+            messages={history.messages}
+            requests={liveConversation?.pendingRequests}
+            requestCards={requestCards}
+            canOpenDetails={focused && appActive && !pickingIcon && !requestCards.confirmation}
+            onDetailsChange={setShowingDetails}
+            hasEarlierMessages={history.hasEarlierMessages}
+            isWorking={working && !waiting}
+            isTyping={isTyping}
+            botName={botName}
+            tone={tone}
+            onAtLatestChange={setAtLatest}
+            onLayout={() => setLaidOut(true)}
+          />
+        </RichReplyOriginContext.Provider>
       ) : reader.opening ? (
         <View style={styles.opening}>
           <ActivityIndicator color={color.action[tone]} />

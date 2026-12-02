@@ -1,0 +1,23 @@
+appId: com.sree.botto
+---
+- launchApp
+- runFlow:
+    when:
+      visible: Load embedded bundle
+    commands:
+      - tapOn: Load embedded bundle
+- runFlow:
+    when:
+      visible: Explore the demo
+    commands:
+      - tapOn: Explore the demo
+- extendedWaitUntil:
+    visible:
+      id: open-spaces
+    timeout: 20000
+- tapOn:
+    id: open-spaces
+- tapOn:
+    id: space-row-canvas
+- assertVisible:
+    id: chat-transcript
