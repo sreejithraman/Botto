@@ -1,17 +1,30 @@
-import { fakeSeeds } from "@botto/core/fake";
+import { FakeBottoService, fakeSeeds } from "@botto/core/fake";
 import { setStringAsync } from "expo-clipboard";
-import { Link } from "expo-router";
+import { Link, Stack } from "expo-router";
 import { fireEvent, renderRouter, screen } from "expo-router/testing-library";
+import { useState } from "react";
 import { Text } from "react-native";
 import BotRoute from "../../app/bot";
 import LookRoute from "../../app/bot/look";
+import { ShellProvider } from "../shell/Shell";
 
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
+
+function WorkspaceLayout() {
+  const [service] = useState(() => new FakeBottoService());
+  return (
+    <ShellProvider service={service} workspaceScope="bot-route-test">
+      <Stack screenOptions={{ headerShown: false }} />
+    </ShellProvider>
+  );
+}
+
+const botRoutes = { _layout: WorkspaceLayout, "bot/index": BotRoute };
 
 test("opens the Botto page, follows Change look and returns", async () => {
   await renderRouter({
     index: () => <Link href="/bot">Botto</Link>,
-    "bot/index": BotRoute,
+    ...botRoutes,
     "bot/look": LookRoute,
   });
   await fireEvent.press(screen.getByRole("link", { name: "Botto" }));
@@ -26,7 +39,7 @@ test("opens the Botto page, follows Change look and returns", async () => {
 
 test("copies the host folder and opens Pairing", async () => {
   await renderRouter({
-    "bot/index": BotRoute,
+    ...botRoutes,
     pairing: () => <Text accessibilityRole="header">Pairing destination</Text>,
   }, { initialUrl: "/bot" });
 
@@ -42,7 +55,7 @@ test("copies the host folder and opens Pairing", async () => {
 
 test("opens Settings from Advanced", async () => {
   await renderRouter({
-    "bot/index": BotRoute,
+    ...botRoutes,
     settings: () => <Text accessibilityRole="header">Settings destination</Text>,
   }, { initialUrl: "/bot" });
   await fireEvent.press(await screen.findByRole("button", { name: "Advanced" }));

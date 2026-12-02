@@ -1,6 +1,6 @@
-import { fireEvent, renderRouter, screen, testRouter, waitFor, within } from "expo-router/testing-library";
+import { fireEvent, renderRouter, screen, waitFor, within } from "expo-router/testing-library";
 import { FakeBottoService } from "@botto/core/fake";
-import { Dimensions, Text } from "react-native";
+import { Dimensions } from "react-native";
 import { demoService } from "../src/shell/demoService";
 
 jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
@@ -113,25 +113,27 @@ test("uses the tabs at 599 points", async () => {
   expect(screen.queryByTestId("ipad-shell")).toBeNull();
 });
 
-test("opens the Bot page from Main and returns to the same conversation", async () => {
+test("uses the shell workspace on the Bot page and returns to the same conversation", async () => {
   const service = new FakeBottoService();
+  await service.renameBot("Workspace Pip");
   service.setSpaceAway("thread-garden", true);
   mockDemoService.mockReturnValue(service);
-  const router = await renderRouter({
-    appDir: "./app",
-    overrides: {
-      "bot/index": () => <Text accessibilityRole="header">Bot page fixture</Text>,
-    },
-  });
+  const router = await renderRouter();
 
   expect(await screen.findByText("Good morning!")).toBeVisible();
   const original = await service.snapshot();
   expect(original.conversation?.selection).toEqual(expect.any(String));
-  await fireEvent.press(screen.getByRole("button", { name: "Open Pip’s page" }));
-  expect(await screen.findByRole("header", { name: "Bot page fixture" })).toBeVisible();
+  await fireEvent.press(screen.getByRole("button", { name: "Open Workspace Pip’s page" }));
+  const name = await screen.findByLabelText("Name");
+  expect(name).toHaveDisplayValue("Workspace Pip");
   expect(router.getPathname()).toBe("/bot");
 
-  await testRouter.back("/main");
+  await fireEvent.changeText(name, "Juniper");
+  await fireEvent(name, "endEditing", { nativeEvent: { text: "Juniper" } });
+  expect((await service.snapshot()).bot?.name).toBe("Juniper");
+  await fireEvent.press(screen.getByRole("button", { name: "Done" }));
   expect(await screen.findByText("Good morning!")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Open Juniper’s page" })).toBeVisible();
+  expect(router.getPathname()).toBe("/main");
   expect((await service.snapshot()).conversation?.selection).toBe(original.conversation?.selection);
 });
