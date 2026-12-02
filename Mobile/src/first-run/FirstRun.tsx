@@ -1,14 +1,14 @@
 import type { Bot, BotLook, BottoService, Space } from "@botto/core/contract";
-import { rollLook } from "@botto/core/domain";
 import { firstRunStep, setupMessage } from "@botto/core/presentation";
 import { color } from "@botto/core/tokens";
 import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Keyboard, TextInput, useWindowDimensions, View } from "react-native";
 import { BotAvatar } from "../avatar";
+import { LookPicker } from "../avatar/LookPicker";
+import { useFirstRunLook } from "../avatar/useFirstRunLook";
 import { textStyle } from "../design/fonts";
 import { haptics } from "../haptics";
 import { SetupButton, SetupNotice, SetupPage, SetupText, useSetupTone } from "../pairing/setupUI";
-import { LookPicker } from "./LookPicker";
 import { ShellButton } from "../shell/ShellControls";
 
 export const FirstRunContext = createContext<ReactNode>(null);
@@ -75,7 +75,7 @@ function FirstRunPage({ bot, saving, problem, save, openSettings }: {
   openSettings: () => void;
 }) {
   const [name, setName] = useState("");
-  const [look, setLook] = useState(() => bot.look ?? rollLook());
+  const { look, pick } = useFirstRunLook(bot.look);
   const tone = useSetupTone();
   const chosenName = name.trim() || bot.name;
   const { fontScale } = useWindowDimensions();
@@ -117,9 +117,9 @@ function FirstRunPage({ bot, saving, problem, save, openSettings }: {
             }]} />
           <SetupText kind="footnote" tone="inkSecondary">Its main space gets this name too.</SetupText>
         </View>
-        <LookPicker look={look} disabled={saving} onChange={(value) => {
+        <LookPicker look={look} identifier="t3-first-bot" disabled={saving} onChange={(value) => {
           Keyboard.dismiss();
-          setLook(value);
+          pick(value);
         }} />
         {scrollsWithContent && footer}
       </View>

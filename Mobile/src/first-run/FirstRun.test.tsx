@@ -28,8 +28,12 @@ test("first run names the bot, saves the chosen face, and opens Main", async () 
   await render(<Workspace service={service} open={open} />);
 
   expect(await screen.findByText("Say hello to Botto")).toBeVisible();
+  expect(screen.getByTestId("t3-first-bot-summary")).toBeVisible();
+  await fireEvent.press(screen.getByTestId("t3-first-bot-surprise"));
+  expect(service.lookWrites()).toBe(0);
   await fireEvent.changeText(screen.getByLabelText("Your bot’s name"), " Miso ");
-  await fireEvent.press(screen.getByLabelText("Cloud shape"));
+  await fireEvent.press(screen.getByTestId("t3-first-bot-shape-cloud"));
+  expect(screen.getByTestId("t3-first-bot-shape-cloud")).toBeSelected();
   expect(setUp).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole("button", { name: "Say hello to Miso" }));
 

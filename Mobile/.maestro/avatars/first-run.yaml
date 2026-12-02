@@ -4,12 +4,20 @@ appId: com.sree.botto
 name: First run shows a proposed face and carries the selected look to Main
 ---
 - launchApp
+- tapOn:
+    id: botto-greeting
+- waitForAnimationToEnd
+- takeScreenshot: avatar-first-run-welcome-festival
+- tapOn:
+    id: botto-greeting
 - tapOn: Pair with your Mac
 - tapOn:
     id: t3-pair-paste
 - tapOn:
     id: t3-pair-connect
 - assertVisible: Meet your new bot
+- assertVisible:
+    id: t3-first-bot-summary
 - takeScreenshot: avatar-first-run
 - scrollUntilVisible:
     element:
