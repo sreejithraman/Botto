@@ -13,17 +13,12 @@ license_directory = b"LICENSES/"
 shared_catalogs = (b"Sources/BottoCore/Resources/BottoAvatarCatalog.json",
                    b"Sources/BottoCore/Resources/SpaceGlyphs.json")
 ios_assets = b"App/Resources/Assets.xcassets/"
+expo_icon = ios_assets + b"AppIcon.appiconset/AppIcon.png"
 run_all = any(path.startswith((b".github/workflows/", b".github/actions/", b"scripts/"))
               for path in paths)
-core = any(
-    path.startswith((b"Sources/", b"Tests/BottoCoreTests/", push_fixtures))
-    or path in swift_package_files
-    for path in paths
-)
 native = any(
     path.startswith((b"App/", b"AppTests/", b"AppUITests/", b"Push/", b"Sources/",
-                     b"Botto.xcodeproj/", license_directory))
-    or (path.startswith(b"Tests/") and not path.startswith(swift_fixtures))
+                     b"Tests/", b"Botto.xcodeproj/", license_directory))
     or path in (*swift_package_files, *license_files, b"project.yml")
     for path in paths
 )
@@ -38,7 +33,7 @@ desktop = shared_js or any(
     or path in (*license_files, b"Mobile/package.json")
     for path in paths
 )
-mobile = shared_js or any(path.startswith(b"Mobile/") for path in paths)
+mobile = shared_js or any(path.startswith(b"Mobile/") or path == expo_icon for path in paths)
 
-for job, selected in (("core", core), ("native", native), ("desktop", desktop), ("mobile", mobile)):
+for job, selected in (("native", native), ("desktop", desktop), ("mobile", mobile)):
     print(f"{job}={'true' if run_all or selected else 'false'}")

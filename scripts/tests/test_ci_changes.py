@@ -20,13 +20,13 @@ class CIChangesTests(unittest.TestCase):
         for path in (b"Desktop/src/main/example.ts", b"Desktop/package.json"):
             with self.subTest(path=path):
                 self.assertEqual(
-                    self.classify(path), {"core": "false", "native": "false", "desktop": "true", "mobile": "false"},
+                    self.classify(path), {"native": "false", "desktop": "true", "mobile": "false"},
                 )
 
     def test_mobile_only_diff_selects_only_mobile(self):
         self.assertEqual(
             self.classify(b"Mobile/app/index.tsx"),
-            {"core": "false", "native": "false", "desktop": "false", "mobile": "true"},
+            {"native": "false", "desktop": "false", "mobile": "true"},
         )
 
     def test_workspace_inputs_select_desktop_and_mobile(self):
@@ -35,37 +35,31 @@ class CIChangesTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(
                     self.classify(path),
-                    {"core": "false", "native": "false", "desktop": "true", "mobile": "true"},
+                    {"native": "false", "desktop": "true", "mobile": "true"},
                 )
 
     def test_swift_diff_selects_the_jobs_that_build_it(self):
         for path in (b"App/Example.swift", b"AppTests/ExampleTests.swift",
                      b"AppUITests/ExampleTests.swift", b"Push/Example.swift",
                      b"App/Resources/Assets.xcassets/BottoMark.imageset/Contents.json",
-                     b"Botto.xcodeproj/project.pbxproj", b"project.yml"):
-            with self.subTest(path=path):
-                self.assertEqual(
-                    self.classify(path), {"core": "false", "native": "true", "desktop": "false", "mobile": "false"},
-                )
-        for path in (b"Sources/BottoCore/Example.swift", b"Tests/BottoCoreTests/ExampleTests.swift",
+                     b"Botto.xcodeproj/project.pbxproj", b"project.yml",
+                     b"Sources/BottoCore/Example.swift", b"Tests/BottoCoreTests/ExampleTests.swift",
                      b"Package.swift", b"Package.resolved"):
             with self.subTest(path=path):
                 self.assertEqual(
-                    self.classify(path), {"core": "true", "native": "true", "desktop": "false", "mobile": "false"},
+                    self.classify(path), {"native": "true", "desktop": "false", "mobile": "false"},
                 )
 
-    def test_shared_swift_and_desktop_fixtures_select_both_consumers(self):
+    def test_shared_swift_fixtures_select_all_consumers(self):
         fixture = b"Tests/BottoCoreTests/Fixtures/Pairing/desktop-pairing.json"
-        self.assertEqual(self.classify(fixture), {"core": "true", "native": "false", "desktop": "true", "mobile": "true"})
         self.assertEqual(
-            self.classify(fixture, b"App/Example.swift"),
-            {"core": "true", "native": "true", "desktop": "true", "mobile": "true"},
+            self.classify(fixture), {"native": "true", "desktop": "true", "mobile": "true"},
         )
 
     def test_push_fixture_runs_core_and_desktop_checks(self):
         self.assertEqual(
             self.classify(b"Push/fixtures/payload-boundary.json"),
-            {"core": "true", "native": "true", "desktop": "true", "mobile": "false"},
+            {"native": "true", "desktop": "true", "mobile": "false"},
         )
 
     def test_shared_bot_resources_run_desktop_and_mobile_checks(self):
@@ -73,13 +67,19 @@ class CIChangesTests(unittest.TestCase):
                      b"Sources/BottoCore/Resources/SpaceGlyphs.json"):
             with self.subTest(path=path):
                 self.assertEqual(
-                    self.classify(path), {"core": "true", "native": "true", "desktop": "true", "mobile": "true"},
+                    self.classify(path), {"native": "true", "desktop": "true", "mobile": "true"},
                 )
 
     def test_ios_color_assets_run_desktop_token_checks(self):
         self.assertEqual(
             self.classify(b"App/Resources/Assets.xcassets/BottoPaper.colorset/Contents.json"),
-            {"core": "false", "native": "true", "desktop": "true", "mobile": "true"},
+            {"native": "true", "desktop": "true", "mobile": "true"},
+        )
+
+    def test_expo_app_icon_runs_mobile_checks(self):
+        self.assertEqual(
+            self.classify(b"App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"),
+            {"native": "true", "desktop": "false", "mobile": "true"},
         )
 
     def test_workflows_and_tooling_select_every_job(self):
@@ -87,18 +87,18 @@ class CIChangesTests(unittest.TestCase):
                      b"scripts/check-core.sh", b"scripts/tests/test_ci_changes.py"):
             with self.subTest(path=path):
                 self.assertEqual(
-                    self.classify(path), {"core": "true", "native": "true", "desktop": "true", "mobile": "true"},
+                    self.classify(path), {"native": "true", "desktop": "true", "mobile": "true"},
                 )
 
     def test_documentation_only_selects_no_macos_jobs(self):
         self.assertEqual(
             self.classify(b"docs/notes.md", b".github/pull_request_template.md"),
-            {"core": "false", "native": "false", "desktop": "false", "mobile": "false"},
+            {"native": "false", "desktop": "false", "mobile": "false"},
         )
 
     def test_bundled_licenses_select_native_and_desktop(self):
         for path in (b"LICENSES/Allo.txt", b"LICENSE", b"THIRD_PARTY_NOTICES.md"):
             with self.subTest(path=path):
                 self.assertEqual(
-                    self.classify(path), {"core": "false", "native": "true", "desktop": "true", "mobile": "false"},
+                    self.classify(path), {"native": "true", "desktop": "true", "mobile": "false"},
                 )
