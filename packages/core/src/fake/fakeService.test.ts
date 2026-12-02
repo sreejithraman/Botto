@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { applyEvent } from "../contract/snapshot.ts";
-import type { BottoEvent } from "../contract/service.ts";
+import type { BottoEvent, BottoService } from "../contract/service.ts";
 import { BottoServiceError } from "../contract/service.ts";
 import { richSeedFiles, richSpaceId } from "./richSeed.ts";
 import { FakeBottoService } from "./fakeService.ts";
@@ -558,6 +558,21 @@ describe("FakeBottoService", () => {
     const large = new Uint8Array(10 * 1024 * 1024 + 1);
     const error = await rejection(service.uploadAttachment({ spaceId: mainSpaceId, name: "big.png", mimeType: "image/png", data: large }));
     expect(error.code).toBe("invalid");
+  });
+
+  it("reads a reply file only for the captured opening and exact message", async () => {
+    const service: BottoService = new FakeBottoService({ now, seed: "milo" });
+    const opened = (await service.selectSpace("canvas"))!;
+    const message = opened.messages.at(-1)!;
+    const file = { path: "/demo/canvas/inline-visual-test.html", name: "inline-visual-test.html", mimeType: "text/html" };
+    const origin = { selection: opened.selection, messageId: message.id, text: message.text };
+    const expected = await service.downloadAttachment(file);
+    expect(await service.downloadAttachment(file, { origin })).toEqual(expected);
+    await expect(service.downloadAttachment(file, { origin: { ...origin, text: message.text + "!" } }))
+      .rejects.toMatchObject({ code: "invalid" });
+    await service.selectSpace(null);
+    await service.selectSpace("canvas");
+    await expect(service.downloadAttachment(file, { origin })).rejects.toMatchObject({ code: "invalid" });
   });
 
   it("the rich seed holds every file its replies name", async () => {
