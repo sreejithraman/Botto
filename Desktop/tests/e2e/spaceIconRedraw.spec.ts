@@ -23,13 +23,20 @@ const icon = (app: ElectronApplication, spaceId: string) =>
   withFake(app, async (fake, id: string) => (await fake.snapshot()).spaces.find((space) => space.id === id)?.icon, spaceId);
 const mutations = (app: ElectronApplication) => withFake(app, (fake) => fake.mutationLog().length);
 
+function seedLisbonIcon(app: ElectronApplication): Promise<void> {
+  return withFake(app, (fake, value: SpaceIcon) =>
+    (fake as unknown as { updateSpace(id: string, fields: Partial<Space>): void }).updateSpace("thread-lisbon", { icon: value }), torii);
+}
+
 interface RedrawGate {
-  /** Every `redrawSpaceIcon` call's Space and description, in order. */
-  calls(): [string, string | undefined][];
+  /** Every `redrawSpaceIcon` call's Space, description and staged colour, in order. */
+  calls(): [string, string | undefined, string | undefined][];
   /** Holds the next call until `release`; `started` settles when it arrives. */
   hold(): void;
   started: Promise<void>;
   release(): void;
+  /** How many calls have finished, drawn or failed. */
+  settled(): number;
 }
 
 /** Records each redraw the window asks for, and can hold one open so the drawing state stays on screen. */
@@ -37,7 +44,8 @@ function gateRedraws(app: ElectronApplication): Promise<JSHandle<RedrawGate>> {
   return app.evaluateHandle(() => {
     const fake = (globalThis as typeof globalThis & { bottoFake: FakeBottoService }).bottoFake;
     const redraw = fake.redrawSpaceIcon.bind(fake);
-    const calls: [string, string | undefined][] = [];
+    const calls: [string, string | undefined, string | undefined][] = [];
+    let settled = 0;
     // `armed` waits for the next call; `held` is the one to release.
     let armed: { started: PromiseWithResolvers<void>; released: PromiseWithResolvers<void> } | undefined;
     let held = armed;
@@ -50,16 +58,21 @@ function gateRedraws(app: ElectronApplication): Promise<JSHandle<RedrawGate>> {
         gate.started = armed.started.promise;
       },
       release: () => held?.released.resolve(),
+      settled: () => settled,
     };
-    fake.redrawSpaceIcon = async (id, description) => {
-      calls.push([id, description]);
+    fake.redrawSpaceIcon = async (id, description, stagedColor) => {
+      calls.push([id, description, stagedColor]);
       const hold = armed;
-      if (hold) {
-        armed = undefined;
-        hold.started.resolve();
-        await hold.released.promise;
+      try {
+        if (hold) {
+          armed = undefined;
+          hold.started.resolve();
+          await hold.released.promise;
+        }
+        await redraw(id, description, stagedColor);
+      } finally {
+        settled += 1;
       }
-      await redraw(id, description);
     };
     return gate;
   });
@@ -75,8 +88,7 @@ async function openPicker(page: Page, title: string): Promise<void> {
 }
 
 test("Redraw, Describe it… and Use first letter change a Space's icon", async ({ app, page }, testInfo) => {
-  await withFake(app, (fake, value: SpaceIcon) =>
-    (fake as unknown as { updateSpace(id: string, fields: Partial<Space>): void }).updateSpace("thread-lisbon", { icon: value }), torii);
+  await seedLisbonIcon(app);
   const gate = await gateRedraws(app);
   // From the Space's header badge, so Done can be shown returning focus to it.
   await page.getByRole("navigation", { name: "Spaces" }).getByRole("button", { name: "Lisbon trip" }).click();
@@ -120,7 +132,7 @@ test("Redraw, Describe it… and Use first letter change a Space's icon", async 
   await expect(picker(page).getByRole("status")).toHaveText("Drawn by Pip");
   await expect.poll(() => icon(app, "thread-lisbon")).toMatchObject({ origin: "auto", color: "#C24F76" });
   await expect.poll(() => icon(app, "thread-lisbon").then((value) => value?.svg)).not.toBe(torii.svg);
-  expect(await gate.evaluate((g) => g.calls())).toEqual([["thread-lisbon", undefined]]);
+  expect(await gate.evaluate((g) => g.calls())).toEqual([["thread-lisbon", undefined, undefined]]);
 
   // Describe it…: the field opens focused; the words go trimmed, and at most 200 characters.
   await describe.click();
@@ -147,7 +159,7 @@ test("Redraw, Describe it… and Use first letter change a Space's icon", async 
   await expect(words).toBeHidden();
   await expect(describe).toHaveAttribute("aria-expanded", "false");
   await expect(picker(page).getByRole("status")).toHaveText("Drawn by Pip");
-  expect((await gate.evaluate((g) => g.calls())).slice(1)).toEqual([["thread-lisbon", "a seed tray"], ["thread-lisbon", "a plant pot"]]);
+  expect((await gate.evaluate((g) => g.calls())).slice(1)).toEqual([["thread-lisbon", "a seed tray", undefined], ["thread-lisbon", "a plant pot", undefined]]);
   await expect.poll(() => icon(app, "thread-lisbon")).toMatchObject({ origin: "auto", prompt: "a plant pot" });
 
   // Draw from the keyboard, then the field is empty next time.
@@ -157,7 +169,7 @@ test("Redraw, Describe it… and Use first letter change a Space's icon", async 
   await page.keyboard.press("Enter");
   await expect(words).toBeHidden();
   await expect(describe).toBeFocused();
-  expect((await gate.evaluate((g) => g.calls())).at(-1)).toEqual(["thread-lisbon", "a lantern"]);
+  expect((await gate.evaluate((g) => g.calls())).at(-1)).toEqual(["thread-lisbon", "a lantern", undefined]);
 
   // Use first letter saves the letter as the person's choice.
   await firstLetter.click();
@@ -174,8 +186,7 @@ test("Redraw, Describe it… and Use first letter change a Space's icon", async 
 });
 
 test("an uncertain drawing keeps the icon and draft without offering a retry", async ({ app, page }) => {
-  await withFake(app, (fake, value: SpaceIcon) =>
-    (fake as unknown as { updateSpace(id: string, fields: Partial<Space>): void }).updateSpace("thread-lisbon", { icon: value }), torii);
+  await seedLisbonIcon(app);
   await openPicker(page, "Lisbon trip");
   await picker(page).getByRole("button", { name: "Describe it…" }).click();
   const words = picker(page).getByRole("textbox", { name: "Describe the icon" });
@@ -199,8 +210,7 @@ test("the description field limits whole characters", async ({ page }) => {
 });
 
 test("retrying a colour save returns focus to the colour choice", async ({ app, page }) => {
-  await withFake(app, (fake, value: SpaceIcon) =>
-    (fake as unknown as { updateSpace(id: string, fields: Partial<Space>): void }).updateSpace("thread-lisbon", { icon: value }), torii);
+  await seedLisbonIcon(app);
   await openPicker(page, "Lisbon trip");
   const teal = picker(page).getByRole("button", { name: "Teal" });
   await withFake(app, (fake) => fake.failNext("setSpaceIcon", { code: "unavailable", message: "The colour could not be saved." }));
@@ -235,4 +245,192 @@ test("a drawing that finishes after its picker closed leaves another Space's pic
   await expect(words).toHaveValue("a folder");
   await expect(tile(page)).toHaveText("T");
   expect(await icon(app, "thread-taxes")).toBeUndefined();
+});
+
+test("a drawing keeps the colour staged on the first letter", async ({ app, page }, testInfo) => {
+  const gate = await gateRedraws(app);
+  await openPicker(page, "Tax documents");
+  // Slate is the colour Tax documents' letter takes from its ID.
+  await expect(tile(page)).toHaveCSS("background-color", "rgb(78, 103, 154)");
+  await picker(page).getByRole("button", { name: "Plum" }).click();
+  await expect(tile(page)).toHaveCSS("background-color", "rgb(133, 85, 143)");
+
+  // Redraw: the letter keeps the staged Plum while Pip draws, and the drawing arrives in it.
+  await gate.evaluate((g) => g.hold());
+  await picker(page).getByRole("button", { name: "Redraw" }).click();
+  await gate.evaluate((g) => g.started);
+  await expect(tile(page)).toHaveAttribute("data-space-icon", "letter");
+  await expect(tile(page)).toHaveCSS("background-color", "rgb(133, 85, 143)");
+  await gate.evaluate((g) => g.release());
+  await expect(picker(page).getByRole("status")).toHaveText("Drawn by Pip");
+  await expect.poll(() => icon(app, "thread-taxes")).toMatchObject({ origin: "auto", color: "#85558F" });
+  await expect(tile(page)).toHaveAttribute("data-space-icon", "drawn");
+  await expect(tile(page)).toHaveCSS("background-color", "rgb(133, 85, 143)");
+  await expect(picker(page).getByRole("button", { name: "Plum" })).toHaveAttribute("aria-pressed", "true");
+  await shootThemes(page, testInfo, "06-picker-staged-colour-drawn", picker(page));
+
+  // Describe it… after a failure: Try again still carries the staged colour.
+  await picker(page).getByRole("button", { name: "Use first letter" }).click();
+  await expect.poll(() => icon(app, "thread-taxes")).toBeUndefined();
+  await picker(page).getByRole("button", { name: "Sage" }).click();
+  await picker(page).getByRole("button", { name: "Describe it…" }).click();
+  await picker(page).getByRole("textbox", { name: "Describe the icon" }).fill("a folder");
+  await withFake(app, (fake) => fake.failNext("redrawSpaceIcon", { code: "unavailable", message: "Choose a model in Settings." }));
+  await page.keyboard.press("Enter");
+  const alert = picker(page).getByRole("alert");
+  await expect(alert).toBeVisible();
+  await expect(tile(page)).toHaveCSS("background-color", "rgb(63, 138, 104)");
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect(alert).toBeHidden();
+  await expect.poll(() => icon(app, "thread-taxes")).toMatchObject({ origin: "auto", color: "#3F8A68", prompt: "a folder" });
+  expect((await gate.evaluate((g) => g.calls())).slice(1)).toEqual([["thread-taxes", "a folder", "#3F8A68"], ["thread-taxes", "a folder", "#3F8A68"]]);
+  // A saved icon's colour stays with an ordinary redraw; no colour is staged.
+  await picker(page).getByRole("button", { name: "Redraw" }).click();
+  await expect.poll(() => gate.evaluate((g) => g.calls().at(-1))).toEqual(["thread-taxes", undefined, undefined]);
+  await expect.poll(() => icon(app, "thread-taxes")).toMatchObject({ origin: "auto", color: "#3F8A68" });
+});
+
+test("retrying Redraw uses the current staged colour", async ({ app, page }) => {
+  const gate = await gateRedraws(app);
+  await openPicker(page, "Tax documents");
+  const dialog = picker(page);
+  await dialog.getByRole("button", { name: "Plum" }).click();
+  await withFake(app, (fake) => fake.failNext("redrawSpaceIcon", { code: "unavailable", message: "Choose a model in Settings." }));
+  await dialog.getByRole("button", { name: "Redraw" }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await dialog.getByRole("button", { name: "Sage" }).click();
+  await dialog.getByRole("button", { name: "Try again" }).click();
+
+  await expect(dialog.getByRole("status")).toHaveText("Drawn by Pip");
+  await expect(tile(page)).toHaveCSS("background-color", "rgb(63, 138, 104)");
+  expect(await gate.evaluate((g) => g.calls())).toEqual([
+    ["thread-taxes", undefined, "#85558F"],
+    ["thread-taxes", undefined, "#3F8A68"],
+  ]);
+});
+
+test("reopening a Space's picker during its drawing shows the drawing and blocks other changes", async ({ app, page }, testInfo) => {
+  const gate = await gateRedraws(app);
+  await openPicker(page, "Tax documents");
+  await picker(page).getByRole("button", { name: "Plum" }).click();
+  await picker(page).getByRole("button", { name: "Describe it…" }).click();
+  await picker(page).getByRole("textbox", { name: "Describe the icon" }).fill("a folder");
+  await gate.evaluate((g) => g.hold());
+  await page.keyboard.press("Enter");
+  await gate.evaluate((g) => g.started);
+  await picker(page).getByRole("button", { name: "Done" }).click();
+  await expect(picker(page)).toBeHidden();
+
+  await openPicker(page, "Tax documents");
+  const redraw = picker(page).getByRole("button", { name: "Redraw" });
+  const words = picker(page).getByRole("textbox", { name: "Describe the icon" });
+  await expect(picker(page).getByRole("status")).toHaveText("Pip is drawing a new icon…");
+  await expect(preview(page).locator(".b-icon-picker__progress")).toBeVisible();
+  await expect(redraw).toHaveAttribute("aria-disabled", "true");
+  await expect(tile(page)).toHaveAttribute("data-space-icon", "letter");
+  await expect(tile(page)).toHaveCSS("background-color", "rgb(133, 85, 143)");
+  await expect(words).toHaveValue("a folder");
+  await shootThemes(page, testInfo, "04-picker-reopened-drawing", picker(page));
+
+  // Forced: the controls read as disabled, so only a press that skips that check reaches them.
+  const before = await mutations(app);
+  await redraw.click({ force: true });
+  await picker(page).getByRole("button", { name: "Draw", exact: true }).click({ force: true });
+  await picker(page).getByRole("button", { name: "Use first letter" }).click({ force: true });
+  await picker(page).getByRole("button", { name: "House" }).click({ force: true });
+  await picker(page).getByRole("button", { name: "Teal" }).click({ force: true });
+  expect(await mutations(app)).toBe(before);
+  expect(await gate.evaluate((g) => g.calls())).toHaveLength(1);
+
+  // The drawing lands in the reopened picker, in the staged colour.
+  await gate.evaluate((g) => g.release());
+  await expect(picker(page).getByRole("status")).toHaveText("Drawn by Pip");
+  await expect(words).toBeHidden();
+  await expect(redraw).not.toHaveAttribute("aria-disabled", "true");
+  await expect.poll(() => icon(app, "thread-taxes")).toMatchObject({ origin: "auto", color: "#85558F", prompt: "a folder" });
+  expect(await gate.evaluate((g) => g.calls())).toEqual([["thread-taxes", "a folder", "#85558F"]]);
+});
+
+test("a drawing that finishes while its picker is closed shows on reopening", async ({ app, page }) => {
+  const gate = await gateRedraws(app);
+  await openPicker(page, "Tax documents");
+  const dialog = picker(page);
+  const describe = dialog.getByRole("button", { name: "Describe it…" });
+  const words = dialog.getByRole("textbox", { name: "Describe the icon" });
+  await expect(tile(page)).toHaveAttribute("data-space-icon", "letter");
+  await dialog.getByRole("button", { name: "Plum" }).click();
+  await describe.click();
+  await words.fill("a folder");
+  await gate.evaluate((g) => g.hold());
+  await dialog.getByRole("button", { name: "Draw", exact: true }).click();
+  await gate.evaluate((g) => g.started);
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await gate.evaluate((g) => g.release());
+  await expect.poll(() => gate.evaluate((g) => g.settled())).toBe(1);
+
+  await openPicker(page, "Tax documents");
+  await expect(dialog.getByRole("status")).toHaveText("Drawn by Pip");
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Redraw" })).not.toHaveAttribute("aria-disabled", "true");
+  await expect(tile(page)).toHaveAttribute("data-space-icon", "drawn");
+  await expect(tile(page)).toHaveCSS("background-color", "rgb(133, 85, 143)");
+  await expect(describe).toHaveAttribute("aria-expanded", "false");
+  await describe.click();
+  await expect(words).toHaveValue("");
+});
+
+test("a drawing that fails while its picker is closed shows its notice on reopening", async ({ app, page }, testInfo) => {
+  await seedLisbonIcon(app);
+  const gate = await gateRedraws(app);
+  await openPicker(page, "Lisbon trip");
+  await picker(page).getByRole("button", { name: "Describe it…" }).click();
+  await picker(page).getByRole("textbox", { name: "Describe the icon" }).fill("a tram");
+  await gate.evaluate((g) => g.hold());
+  await page.keyboard.press("Enter");
+  await gate.evaluate((g) => g.started);
+  await picker(page).getByRole("button", { name: "Done" }).click();
+  await withFake(app, (fake) => fake.failNext("redrawSpaceIcon", { code: "unavailable", message: "Choose a model in Settings." }));
+  await gate.evaluate((g) => g.release());
+  await expect.poll(() => gate.evaluate((g) => g.settled())).toBe(1);
+
+  // Another Space's picker shows nothing of it.
+  await openPicker(page, "Tax documents");
+  await expect(picker(page).getByRole("alert")).toHaveCount(0);
+  await picker(page).getByRole("button", { name: "Done" }).click();
+
+  await openPicker(page, "Lisbon trip");
+  const alert = picker(page).getByRole("alert");
+  const words = picker(page).getByRole("textbox", { name: "Describe the icon" });
+  await expect(alert).toHaveText(/Pip couldn’t draw a new icon\. Choose a model in Settings\./u);
+  await expect(words).toHaveValue("a tram");
+  await expect(picker(page).getByRole("status")).toHaveText("Drawn by Pip");
+  await expect(picker(page).getByRole("button", { name: "Redraw" })).not.toHaveAttribute("aria-disabled", "true");
+  expect(await icon(app, "thread-lisbon")).toEqual(torii);
+  await shootThemes(page, testInfo, "05-picker-failed-while-closed", picker(page));
+
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect(alert).toBeHidden();
+  await expect.poll(() => icon(app, "thread-lisbon")).toMatchObject({ origin: "auto", prompt: "a tram" });
+  expect(await gate.evaluate((g) => g.calls())).toEqual([["thread-lisbon", "a tram", undefined], ["thread-lisbon", "a tram", undefined]]);
+});
+
+test("an uncertain drawing while its picker is closed reopens without a retry", async ({ app, page }) => {
+  const gate = await gateRedraws(app);
+  await openPicker(page, "Lisbon trip");
+  await gate.evaluate((g) => g.hold());
+  await picker(page).getByRole("button", { name: "Redraw" }).click();
+  await gate.evaluate((g) => g.started);
+  await picker(page).getByRole("button", { name: "Done" }).click();
+  await withFake(app, (fake) => fake.failNext("redrawSpaceIcon", { code: "uncertain", message: "The connection closed." }));
+  await gate.evaluate((g) => g.release());
+  await expect.poll(() => gate.evaluate((g) => g.settled())).toBe(1);
+
+  await openPicker(page, "Lisbon trip");
+  const alert = picker(page).getByRole("alert");
+  await expect(alert).toHaveText("Pip’s drawing may still arrive. Check the icon before redrawing.");
+  await expect(alert.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  // A notice already seen doesn't come back the next time.
+  await picker(page).getByRole("button", { name: "Done" }).click();
+  await openPicker(page, "Lisbon trip");
+  await expect(picker(page).getByRole("alert")).toHaveCount(0);
 });
