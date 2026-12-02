@@ -330,7 +330,7 @@ jobs:
               # The paired smoke and welcome-first attachment flow use the same native app.
               echo "Embedding the iPhone Photos smoke bundle"
               (cd Mobile && run_bounded 150 env EXPO_PUBLIC_BOTTO_DEMO_SMOKE=1 EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE=1 \
-                EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE=1 ../node_modules/.bin/expo export:embed \
+                EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE=photos ../node_modules/.bin/expo export:embed \
                 --entry-file index.ts --platform ios --dev false --minify false --bytecode \
                 --bundle-output "$attachment_app/main.jsbundle" --assets-dest "$attachment_app")
               codesign --force --sign - --preserve-metadata=entitlements "$attachment_app"

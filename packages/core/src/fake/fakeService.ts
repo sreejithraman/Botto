@@ -102,8 +102,8 @@ export interface FakeOptions {
   readonly seed?: FakeSeedName;
   /** How long the fake bot takes to reply. */
   readonly replyDelayMs?: number;
-  /** Give the demo's staged attachment controls a deterministic upload window. */
-  readonly attachmentUploadDelayMs?: number;
+  /** Let an isolated demo exercise pending uploads before they can stage. */
+  readonly waitForAttachmentUpload?: (signal: AttachmentUploadOptions["signal"]) => Promise<void>;
   /** Start connected, as if the engine were already running. */
   readonly connected?: boolean;
   /** The clock; tests pass a fixed one. */
@@ -276,14 +276,14 @@ export class FakeBottoService implements BottoService, FakeControls {
    * what differs, so the windows match the host whenever the fake is connected.
    */
   private readonly delivered = new Map<BottoEvent["type"], string>();
-  private readonly attachmentUploadDelayMs: number | undefined;
+  private readonly waitForAttachmentUpload: FakeOptions["waitForAttachmentUpload"];
   private readonly drawSpaceIcon: FakeOptions["drawSpaceIcon"];
   private readonly iconDrawings = new Map<string, object>();
   private readonly iconChoices = new Map<string, SpaceIcon | null>();
 
   constructor(options: FakeOptions = {}) {
     this.replyDelayMs = options.replyDelayMs ?? 400;
-    this.attachmentUploadDelayMs = options.attachmentUploadDelayMs;
+    this.waitForAttachmentUpload = options.waitForAttachmentUpload;
     this.startsConnected = options.connected ?? true;
     this.now = options.now ?? (() => new Date());
     this.drawSpaceIcon = options.drawSpaceIcon;
@@ -975,9 +975,8 @@ export class FakeBottoService implements BottoService, FakeControls {
       const issue = attachmentUploadIssue(input.name, input.mimeType, input.data.byteLength);
       if (issue) throw invalid(issue);
     }
-    const delay = this.attachmentUploadDelayMs;
-    if (delay) {
-      await new Promise<void>((resolve) => { runtime.setTimeout(resolve, delay); });
+    if (this.waitForAttachmentUpload) {
+      await this.waitForAttachmentUpload(options?.signal);
       check();
     }
     const path = `uploads/${this.makeID("file")}/${input.name}`;

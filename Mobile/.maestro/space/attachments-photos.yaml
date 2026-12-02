@@ -25,6 +25,7 @@ name: Pick two photos, cancel one, cancel another batch, and send the kept photo
 - tapOn:
     text: '^Cancel (?!All).+$'
     index: 0
+    waitToSettleTimeoutMs: 1000
 - takeScreenshot: one-photo-cancelled
 - extendedWaitUntil:
     visible:
@@ -40,12 +41,22 @@ name: Pick two photos, cancel one, cancel another batch, and send the kept photo
     file: attachments-pick-photos.yaml
     env:
       BATCH: second
-- tapOn: Cancel All
+- extendedWaitUntil:
+    visible:
+      id: composer-cancel-attachment
+      enabled: true
+    timeout: 5000
+- tapOn:
+    id: composer-cancel-attachment
+    enabled: true
+    waitToSettleTimeoutMs: 1000
 - takeScreenshot: cancelling-batch
 - extendedWaitUntil:
     notVisible:
       id: composer-pending-attachment
     timeout: 15000
+- assertNotVisible:
+    id: composer-cancel-attachment
 - assertVisible:
     id: composer-attachment
 - assertNotVisible:
@@ -54,6 +65,7 @@ name: Pick two photos, cancel one, cancel another batch, and send the kept photo
 - takeScreenshot: after-cancelling-batch
 - tapOn:
     id: t3-space-send
+    waitToSettleTimeoutMs: 1000
 - assertNotVisible:
     id: composer-attachment
 - assertVisible: Thanks, I have your file.

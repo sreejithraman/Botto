@@ -8,6 +8,7 @@ import { type NotificationConnection, NotificationsProvider } from "../notificat
 import { applyAppearance, readAppearance } from "../settings/appearance";
 import type { SettingsConnectionSource } from "../settings/connection";
 import { forgetSpaceDrafts, seedSpaceDrafts } from "../space/drafts";
+import { attachmentUploadFixture } from "./attachmentUploadFixture";
 import { useFreshDraft } from "./freshDraft";
 import { createSpaceIconChanges } from "./spaceIconChanges";
 import { type SpaceTabName, spaceTabs, tabForSpace } from "./spaceTabs";
@@ -297,8 +298,8 @@ export function ShellProvider({
     seed: "milo",
     replyDelayMs: process.env.EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE === "1" &&
       process.env.EXPO_PUBLIC_BOTTO_COMPOSER_FIXTURE === "1" ? 90_000 : undefined,
-    attachmentUploadDelayMs: process.env.EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE === "1" &&
-      process.env.EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE === "1" ? 8_000 : undefined,
+    waitForAttachmentUpload: process.env.EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE === "1"
+      ? attachmentUploadFixture(process.env.EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE) : undefined,
   }));
   const demo = useShellState(demoService, demoScope);
   const [isDemo, setIsDemo] = useState(false);

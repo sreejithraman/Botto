@@ -576,13 +576,16 @@ describe("FakeBottoService", () => {
   });
 
   it("never stores a cancelled in-flight demo upload", async () => {
-    const service = new FakeBottoService({ now, attachmentUploadDelayMs: 5 });
+    const upload = Promise.withResolvers<void>();
+    const waitForAttachmentUpload = vi.fn().mockReturnValueOnce(upload.promise).mockResolvedValue(undefined);
+    const service = new FakeBottoService({ now, waitForAttachmentUpload });
     const spaceId = "thread-lisbon";
     const selection = await opened(service, spaceId);
     const controller = new AbortController();
     const input = { spaceId, name: "a.txt", mimeType: "text/plain", data: Uint8Array.of(1) };
     const staged = service.uploadAttachment(input, { origin: { selection }, signal: controller.signal });
     controller.abort();
+    upload.resolve();
     await expect(staged).rejects.toThrow("Attachment cancelled.");
     const result = await service.uploadAttachment(input, { origin: { selection } });
     expect((await service.downloadAttachment(result)).data).toEqual(input.data);

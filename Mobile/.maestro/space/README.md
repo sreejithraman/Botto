@@ -29,9 +29,11 @@ turn is still active when the menu opens.
 
 ## Attachments
 
-Build with `EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE=1` and
-`EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE=1`. The isolated demo holds each upload
-for eight seconds so the pending controls can be exercised.
+Build with `EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE=1`. For the Files replay, use
+`EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE=1` for an eight-second upload delay.
+The hosted Photos replay uses `EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE=photos`.
+That fixture lets the surviving photo stage and holds the other uploads
+until the replay cancels them.
 
 - `attachments-files.yaml` starts with `w107-notes.txt` in Files under
   On My iPhone → Downloads and on the simulator clipboard. Copy the file

@@ -47,3 +47,9 @@ appId: com.sree.botto
     text: '^Done$'
     enabled: true
     waitToSettleTimeoutMs: 1000
+# XCTest may still be unwinding the remote picker. Wait for the two new app tiles.
+- extendedWaitUntil:
+    visible:
+      id: composer-pending-attachment
+      index: 1
+    timeout: 120000

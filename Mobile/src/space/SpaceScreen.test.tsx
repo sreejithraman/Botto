@@ -170,11 +170,13 @@ test.each([false, true])("an upload cancelled in progress drains without staging
   await fireEvent.changeText(screen.getByLabelText("Message Pip"), "Preserve this");
   await chooseAttachments();
   expect(await screen.findByLabelText("held.txt")).toHaveAccessibilityValue({ text: "Uploading" });
+  expect(screen.getByRole("button", { name: "Cancel All" })).toBeVisible();
   await fireEvent.press(screen.getByRole("button", { name: all ? "Cancel All" : "Cancel held.txt" }));
   expect(screen.getByLabelText("held.txt")).toHaveAccessibilityValue({ text: "Cancelling" });
   expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
   await act(() => uploading.resolve());
   expect(screen.queryByLabelText("held.txt")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Cancel All" })).toBeNull();
   expect(calls.mock.calls.map(([file]) => file.name)).toEqual(all ? ["held.txt"] : ["held.txt", "next.txt"]);
   expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled();
   expect(screen.queryByText("Attachment cancelled.")).toBeNull();
