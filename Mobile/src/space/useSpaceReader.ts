@@ -5,7 +5,6 @@ import { spaceHistory, type SpaceHistory } from "./spaceHistory";
 
 interface Opening {
   readonly service: BottoService;
-  readonly bot?: Bot;
   readonly connection?: ConnectionState;
   readonly liveConversation?: Conversation;
   readonly opening: boolean;
@@ -15,6 +14,7 @@ interface Opening {
 export function useSpaceReader(service: BottoService, workspaceScope: string, spaceId: string, focused: boolean) {
   const [saved, setSaved] = useState<SpaceHistory>();
   const [cacheReady, setCacheReady] = useState(false);
+  const [bot, setBot] = useState<{ service: BottoService; value?: Bot }>();
   const [opening, setOpening] = useState<Opening>();
   const retry = useRef<() => void>(undefined);
 
@@ -97,7 +97,7 @@ export function useSpaceReader(service: BottoService, workspaceScope: string, sp
       try {
         const snapshot = await service.snapshot();
         if (!watching) return;
-        if (!sawBot) publish({ bot: snapshot.bot });
+        if (!sawBot) setBot({ service, value: snapshot.bot });
         if (state.connection === undefined) publish({ connection: snapshot.connection.state });
         const snapshotOwnsSelection = selectionPublications === 0 && connectionPublications === previousConnection;
         if (snapshotOwnsSelection) selectedId = snapshot.selectedSpaceId;
@@ -109,7 +109,9 @@ export function useSpaceReader(service: BottoService, workspaceScope: string, sp
         if (state.connection === "connected") void open();
         else publish({ opening: state.connection === "connecting" });
       } catch {
-        if (watching && !state.liveConversation && !pending) publish({ opening: false, failed: true });
+        if (watching && !state.liveConversation && !pending && state.connection !== "connecting") {
+          publish({ opening: false, failed: state.connection !== "disconnected" });
+        }
       }
     }
 
@@ -118,7 +120,7 @@ export function useSpaceReader(service: BottoService, workspaceScope: string, sp
       switch (event.type) {
         case "bot":
           sawBot = true;
-          publish({ bot: event.bot ?? undefined });
+          setBot({ service, value: event.bot ?? undefined });
           break;
         case "connection": {
           const previous = state.connection;
@@ -133,8 +135,15 @@ export function useSpaceReader(service: BottoService, workspaceScope: string, sp
             persist();
           }
           publish({ connection: next, liveConversation: undefined, opening: next !== "disconnected", failed: false });
-          // Give the connection's shell and thread publications their chance to restore the selection.
-          if (next === "connected") void Promise.resolve().then(open);
+          if (next === "connected") {
+            // The paired service delivers the restored thread before announcing the connection.
+            if (selectedId === spaceId && bufferedConversation) {
+              accept(bufferedConversation);
+              bufferedConversation = undefined;
+            }
+            // The fake can announce the connection before its shell and thread.
+            void Promise.resolve().then(open);
+          }
           break;
         }
         case "selection":
@@ -153,8 +162,8 @@ export function useSpaceReader(service: BottoService, workspaceScope: string, sp
           if (state.connection === "connected" && selectedId === spaceId) {
             bufferedConversation = undefined;
             accept(event.conversation);
-          } else if (selectedId === undefined || (selectedId === spaceId && state.connection === undefined)) {
-            // A subscription can publish while the first snapshot is still supplying the selection.
+          } else if (state.connection !== "disconnected" && (selectedId === undefined || selectedId === spaceId)) {
+            // A thread can arrive before the initial snapshot or the connection-ready publication.
             bufferedConversation = event.conversation;
           }
           break;
@@ -176,7 +185,7 @@ export function useSpaceReader(service: BottoService, workspaceScope: string, sp
 
   const current = focused && opening?.service === service ? opening : undefined;
   return {
-    bot: opening?.service === service ? opening.bot : undefined,
+    bot: bot?.service === service ? bot.value : undefined,
     liveConversation: current?.liveConversation,
     history: saved,
     opening: !cacheReady || (focused && (current?.opening ?? true)),

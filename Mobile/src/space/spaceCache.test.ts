@@ -58,3 +58,19 @@ test("ordered writes and reads keep the last accepted revision", async () => {
     db.close();
   }
 });
+
+test("ignores an unsupported cache format before handing messages to the transcript", async () => {
+  const { db, open } = fixture();
+  try {
+    const cache = createSpaceCache(open);
+    const history: SpaceHistory = { messages: [], hasEarlierMessages: false, status: "idle" };
+    await cache.save("scope", "legacy", history);
+    db.prepare("UPDATE space_history SET history = ? WHERE space_id = ?").run(
+      JSON.stringify({ ...history, version: 0, messages: [{ id: "legacy", role: "assistant", text: "Old format" }] }),
+      "legacy",
+    );
+    expect(await cache.load("scope", "legacy")).toBeUndefined();
+  } finally {
+    db.close();
+  }
+});

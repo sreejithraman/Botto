@@ -3,6 +3,7 @@ import type { SpaceHistory } from "./spaceHistory";
 
 const maxMessages = 400;
 const maxPayloadCharacters = 2 * 1024 * 1024;
+const historyVersion = 1;
 const databaseName = "space-history.db";
 
 interface SpaceCacheDatabase {
@@ -47,9 +48,9 @@ export function createSpaceCache(open: () => Promise<SpaceCacheDatabase>) {
       );
       if (!row) return undefined;
       try {
-        const history: SpaceHistory = JSON.parse(row.history);
-        if (Array.isArray(history.messages) && typeof history.hasEarlierMessages === "boolean" &&
-            (history.status === "idle" || history.status === "working" || history.status === "waiting")) return history;
+        const { version, messages, hasEarlierMessages, status }: SpaceHistory & { version: number } = JSON.parse(row.history);
+        if (version === historyVersion && Array.isArray(messages) && typeof hasEarlierMessages === "boolean" &&
+            (status === "idle" || status === "working" || status === "waiting")) return { messages, hasEarlierMessages, status };
       } catch {
         // A damaged entry can be replaced the next time the Space opens.
       }
@@ -81,7 +82,7 @@ function encodeHistory(history: SpaceHistory) {
     entries.push(entry);
   }
   const hasEarlierMessages = history.hasEarlierMessages || entries.length < history.messages.length;
-  return `{"messages":[${entries.reverse().join(",")}],"hasEarlierMessages":${hasEarlierMessages},"status":"${history.status}"}`;
+  return `{"version":${historyVersion},"messages":[${entries.reverse().join(",")}],"hasEarlierMessages":${hasEarlierMessages},"status":"${history.status}"}`;
 }
 
 export const spaceCache = createSpaceCache(() => openDatabaseAsync(databaseName));

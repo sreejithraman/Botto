@@ -1,5 +1,5 @@
 import type { Message } from "@botto/core/contract";
-import { failureWords, parseMarkdown, replyBlocks } from "@botto/core/presentation";
+import { failureWords, parseCommonMark, replyBlocks } from "@botto/core/presentation";
 import { color } from "@botto/core/tokens";
 import type { createLowlight } from "lowlight";
 import { Fragment, memo, type ReactNode } from "react";
@@ -8,7 +8,7 @@ import { textStyle } from "../design/fonts";
 
 export type SpaceTone = "light" | "dark";
 
-type Markdown = ReturnType<typeof parseMarkdown>;
+type Markdown = ReturnType<typeof parseCommonMark>;
 type MarkdownNode = Markdown["children"][number];
 type CodeNode = ReturnType<ReturnType<typeof createLowlight>["highlight"]>["children"][number];
 let highlighter: ReturnType<typeof createLowlight> | undefined;
@@ -21,7 +21,8 @@ export const ReplyText = memo(function ReplyText({ message, streaming, tone, amb
 }) {
   const outgoing = message.role === "user";
   return (
-    <TextInput multiline editable={false} scrollEnabled={false} dataDetectorTypes={ambiguous ? "none" : "link"}
+    // A new native text view reapplies colors even when UIKit's fallback comparison ignores styles.
+    <TextInput key={tone} multiline editable={false} scrollEnabled={false} dataDetectorTypes={ambiguous ? "none" : "link"}
       testID={`transcript-text-${message.id}`}
       style={[styles.body, { color: outgoing ? color.onOutgoing[tone] : color.ink[tone] }]}
       selectionColor={color.action[tone]}>
@@ -47,7 +48,7 @@ function failureText(failure: NonNullable<Message["failure"]>) {
 function markdown(source: string, tone: SpaceTone): ReactNode {
   let document: Markdown;
   try {
-    document = parseMarkdown(source);
+    document = parseCommonMark(source);
   } catch {
     return source;
   }
@@ -61,10 +62,13 @@ function markdown(source: string, tone: SpaceTone): ReactNode {
     ));
   }
 
-  function link(label: ReactNode, url: string | undefined): ReactNode {
+  function link(children: readonly MarkdownNode[], url: string | undefined): ReactNode {
+    const label = nodes(children);
     if (!url || !/^(https?:\/\/|mailto:)/iu.test(url)) return label;
     // The native read-only text view detects literal URLs and handles link interaction.
-    return <>{label === url ? url : <>{label}{` (${url})`}</>}</>;
+    const child = children.length === 1 ? children[0] : undefined;
+    if (child?.type === "text" && child.value === url) return label;
+    return <>{label}{` (${url})`}</>;
   }
 
   function render(node: MarkdownNode): ReactNode {
@@ -76,8 +80,8 @@ function markdown(source: string, tone: SpaceTone): ReactNode {
       case "strong": return <Text style={styles.strong}>{nodes(node.children)}</Text>;
       case "inlineCode": return <Text style={[styles.code, { backgroundColor: color.code[tone] }]}>{node.value}</Text>;
       case "code": return highlightedCode(node.value, node.lang ?? undefined, tone);
-      case "link": return link(nodes(node.children), node.url);
-      case "linkReference": return link(nodes(node.children), definitions.get(node.identifier));
+      case "link": return link(node.children, node.url);
+      case "linkReference": return link(node.children, definitions.get(node.identifier));
       case "image":
       case "imageReference": return node.alt;
       case "break": return "\n";

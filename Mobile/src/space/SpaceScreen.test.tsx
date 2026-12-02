@@ -1,6 +1,7 @@
-import type { BottoService, Conversation, Space } from "@botto/core/contract";
+import type { BottoEvent, BottoService, Conversation, Space } from "@botto/core/contract";
 import { FakeBottoService, fakeSeeds } from "@botto/core/fake";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { AppState, type AppStateStatus } from "react-native";
 import { spaceCache } from "./spaceCache";
 import type { SpaceHistory } from "./spaceHistory";
 import { SpaceScreen } from "./SpaceScreen";
@@ -20,10 +21,11 @@ const garden = fakeSeeds.default.spaces.find((space) => space.id === "thread-gar
 const lisbon = fakeSeeds.default.spaces.find((space) => space.id === "thread-lisbon")!;
 const gardenReply = "May I order the seed trays?";
 const lisbonReply = "Plan three days in Lisbon.";
-const scope = "tests";
+let testRun = 0;
+beforeEach(() => { testRun++; });
 
 function page(props: { service: BottoService; space?: Space; focused?: boolean; scope?: string; onOpenBotPage?: () => void }) {
-  return <SpaceScreen service={props.service} workspaceScope={props.scope ?? scope} space={props.space ?? garden}
+  return <SpaceScreen service={props.service} workspaceScope={props.scope ?? `tests-${testRun}`} space={props.space ?? garden}
     focused={props.focused ?? true} onOpenBotPage={props.onOpenBotPage ?? (() => {})} />;
 }
 
@@ -122,4 +124,75 @@ test("keeps a stream update that arrives while the initial snapshot is in flight
   await act(deliver);
   expect(await screen.findByText("A newer reply arrived.")).toBeVisible();
   expect(service.mutationLog().filter(({ method }) => method === "selectSpace")).toHaveLength(1);
+});
+
+test("uses the selection restored by the paired service before its connected publication", async () => {
+  const service = new FakeBottoService();
+  let publish: (event: BottoEvent) => void = () => {};
+  jest.spyOn(service, "subscribe").mockImplementation((observe) => {
+    publish = observe;
+    return () => {};
+  });
+  await render(page({ service, space: lisbon }));
+  expect(await screen.findByText(lisbonReply)).toBeVisible();
+  const initial = (await service.snapshot()).conversation!;
+  await act(() => {
+    publish({ type: "connection", connection: { state: "connecting" } });
+    publish({ type: "selection", spaceId: lisbon.id });
+    publish({ type: "conversation", conversation: {
+      ...initial, selection: "restored", messages: [
+        ...initial.messages, { id: "restored-message", text: "Reply from the restored selection.", role: "assistant", attachments: [] },
+      ],
+    } });
+    publish({ type: "connection", connection: { state: "connected" } });
+  });
+  expect(await screen.findByText("Reply from the restored selection.")).toBeVisible();
+  expect(service.mutationLog().filter(({ method }) => method === "selectSpace")).toHaveLength(1);
+});
+
+test("selection retirement keeps history readable and offers a fresh retry", async () => {
+  const service = new FakeBottoService();
+  await render(page({ service }));
+  expect(await screen.findByText("Needs you")).toBeVisible();
+  await act(() => service.selectSpace(lisbon.id));
+  expect(screen.getByText(gardenReply)).toBeVisible();
+  expect(screen.queryByText(lisbonReply)).toBeNull();
+  expect(screen.getByText("Previously waiting")).toBeVisible();
+  await fireEvent.press(await screen.findByRole("button", { name: "Retry opening this space" }));
+  expect(await screen.findByText("Needs you")).toBeVisible();
+});
+
+test("marks only the live watermark once the unread transcript is visible at Latest", async () => {
+  let onAppStateChange: (state: AppStateStatus) => void = () => {};
+  const appState = jest.spyOn(AppState, "addEventListener").mockImplementation((_event, listener) => {
+    onAppStateChange = listener;
+    return { remove: () => {} };
+  });
+  try {
+    const service = new FakeBottoService();
+    const markReadThrough = jest.spyOn(service, "markSpaceReadThrough");
+    const unread = { ...lisbon, isUnread: true };
+    const view = await render(page({ service, space: unread }));
+    expect(await screen.findByText(lisbonReply)).toBeVisible();
+    const list = screen.getByTestId("chat-transcript");
+    const readOlder = { nativeEvent: { contentOffset: { x: 0, y: 240 } } };
+    await fireEvent(list, "scrollBeginDrag", readOlder);
+    await fireEvent(list, "scrollEndDrag", readOlder);
+    await act(() => onAppStateChange("active"));
+    await fireEvent(list, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 640 } } });
+    expect(markReadThrough).not.toHaveBeenCalled();
+    await act(() => service.receiveReply(lisbon.id, "An unread reply arrived."));
+    const live = (await service.snapshot()).conversation!;
+    await act(() => onAppStateChange("background"));
+    await fireEvent.press(await screen.findByRole("button", { name: "Latest messages" }));
+    expect(markReadThrough).not.toHaveBeenCalled();
+    await act(() => onAppStateChange("active"));
+    expect(markReadThrough).toHaveBeenCalledTimes(1);
+    expect(markReadThrough).toHaveBeenCalledWith({ spaceId: lisbon.id, selection: live.selection, through: live.visitMark });
+    await view.rerender(page({ service, space: unread, focused: false }));
+    expect(screen.getByTestId("t3-chat-header").props.accessibilityHint).toBe("Open Pip’s page.");
+    expect(markReadThrough).toHaveBeenCalledTimes(1);
+  } finally {
+    appState.mockRestore();
+  }
 });

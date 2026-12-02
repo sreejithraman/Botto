@@ -11,4 +11,4 @@ export * from "./sending.ts";
 export * from "./spaceOrder.ts";
 export * from "./spaces.ts";
 export * from "./tunnel.ts";
-export { fromMarkdown as parseMarkdown } from "mdast-util-from-markdown";
+export { fromMarkdown as parseCommonMark } from "mdast-util-from-markdown";

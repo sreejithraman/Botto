@@ -52,6 +52,13 @@ test("renders headings, separated paragraphs and highlighted code on one read-on
   expect(screen.getByText("const", { exact: true })).toBeVisible();
 });
 
+
+test("autolinks show their URL exactly once", async () => {
+  const reply = assistant("links", "<https://example.com> and [https://example.org](https://example.org)");
+  await render(renderTranscript({ messages: [reply] }));
+  expect(screen.getByTestId("transcript-text-links")).toHaveTextContent("https://example.com and https://example.org");
+});
+
 test("preserves duplicate occurrences as text and keeps silence-like replies visible", async () => {
   await render(renderTranscript({
     messages: [assistant("same", "NO REPLY"), assistant("same", "Silent.")], hasEarlierMessages: true,
