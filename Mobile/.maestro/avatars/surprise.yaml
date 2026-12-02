@@ -2,9 +2,16 @@ appId: com.sree.botto
 name: Surprise me changes the shape, keeps a locked shape, and restores an earlier roll
 ---
 - launchApp
-- tapOn: Explore the demo
 - tapOn:
-    id: t3-chat-header
+    id: open-spaces
+- tapOn: "^Settings$"
+- scrollUntilVisible:
+    element:
+      id: settings.tryDemo
+    direction: DOWN
+- tapOn:
+    id: settings.tryDemo
+- tapOn: "^(Open Milo’s page|Main Space)(?:, .*)?$"
 - tapOn: Change look
 - assertVisible:
     id: avatar-summary

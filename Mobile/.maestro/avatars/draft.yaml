@@ -2,11 +2,18 @@ appId: com.sree.botto
 name: Changing the look from Botto’s page preserves the Space draft
 ---
 - launchApp
-- tapOn: Explore the demo
+- tapOn:
+    id: open-spaces
+- tapOn: "^Settings$"
+- scrollUntilVisible:
+    element:
+      id: settings.tryDemo
+    direction: DOWN
+- tapOn:
+    id: settings.tryDemo
 - tapOn: Message Milo
 - inputText: A draft for later
-- tapOn:
-    id: t3-chat-header
+- tapOn: "^(Open Milo’s page|Main Space)(?:, .*)?$"
 - tapOn: Change look
 - assertVisible:
     id: avatar-summary

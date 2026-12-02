@@ -1,9 +1,10 @@
 # Avatar picker replay
 
 Use an owned iPhone in the Agent Device panel. Build with
-`EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE=1` so each launch starts at Welcome with
-in-memory pairing. The flows use the Welcome route from W94 and the Space
-header from W79. Run each YAML separately and keep the replay result and captures.
+`EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE=paired` for the five AvatarUITests ports.
+Each launch enters Milo from Settings. The flows support the current Space
+header and the one in W79. Run each YAML separately and keep the replay result
+and captures.
 
 The five ports of `AvatarUITests` require these observations in addition to
 a successful replay:
@@ -20,7 +21,9 @@ If the panel replay cannot match the selected trait, read the named control
 and its `[selected]` state in the panel snapshot at each matching checkpoint.
 An unavailable setting, a missing trait, or an unreadable draft is an incomplete case.
 
-`greeting.yaml` and `first-run.yaml` exercise the extra entry points. Keep the
+Build `greeting.yaml` and `first-run.yaml` with
+`EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE=1` after W94 lands so they start at an
+isolated Welcome. Keep the
 two dressed greetings in light and dark. If replay cannot match the greeting's
 accessibility value, check **ボット** and the three dressed faces in each capture
 and **Botto** after toggling back. The first-run fixture's copyable pairing link

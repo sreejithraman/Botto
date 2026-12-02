@@ -2,7 +2,15 @@ appId: com.sree.botto
 name: The demo sample character can be recolored, reopened and replaced
 ---
 - launchApp
-- tapOn: Explore the demo
+- tapOn:
+    id: open-spaces
+- tapOn: "^Settings$"
+- scrollUntilVisible:
+    element:
+      id: settings.tryDemo
+    direction: DOWN
+- tapOn:
+    id: settings.tryDemo
 - tapOn:
     id: open-spaces
 - tapOn: Settings

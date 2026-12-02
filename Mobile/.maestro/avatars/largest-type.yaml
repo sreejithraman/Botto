@@ -4,9 +4,16 @@ appId: com.sree.botto
 name: The largest text and Reduce Motion keep look choices reachable
 ---
 - launchApp
-- tapOn: Explore the demo
 - tapOn:
-    id: t3-chat-header
+    id: open-spaces
+- tapOn: "^Settings$"
+- scrollUntilVisible:
+    element:
+      id: settings.tryDemo
+    direction: DOWN
+- tapOn:
+    id: settings.tryDemo
+- tapOn: "^(Open Milo’s page|Main Space)(?:, .*)?$"
 - tapOn: Change look
 - assertVisible:
     id: avatar-surprise
