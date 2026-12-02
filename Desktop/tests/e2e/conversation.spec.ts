@@ -643,7 +643,7 @@ test("a Space that leaves the list for a moment stays, opens again when it's bac
   await withFake(app, (fake) => fake.setSpaceAway("thread-taxes", false));
   await expect.poll(async () => (await withFake(app, (fake) => fake.snapshot())).selectedSpaceId).toBe("thread-taxes");
   await field.press("Enter");
-  await expect(room.getByRole("list", { name: "Messages" }).getByText("Any refunds this year?")).toBeVisible();
+  await expect(room.getByRole("list", { name: "Messages" }).getByText("Any refunds this year?", { exact: true })).toBeVisible();
   expect(await sends(app)).toEqual([expect.objectContaining({ spaceId: "thread-taxes", text: "Any refunds this year?" })]);
 
   // One that stays away is gone.
