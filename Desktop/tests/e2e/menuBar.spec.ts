@@ -35,13 +35,26 @@ test("says how the bot is, and offers the window's fix when the engine is down",
 
 test("Open Botto opens the window again after it was closed", async ({ app, page }) => {
   await expect(home(page)).toBeVisible();
-  await page.close();
-  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(0);
-  // Closing the window left Botto, and its menu bar item, running.
-  await expect.poll(() => app.evaluate(() => (globalThis as { bottoMenuBar?: MenuBarItem }).bottoMenuBar?.tray.isDestroyed())).toBe(false);
-  const opened = app.waitForEvent("window");
-  await chooseFromMenuBar(app, "open");
-  await expect(home(await opened)).toBeVisible();
+  await expect.poll(() => menuBarLabels(app)).toContain("Open Botto");
+  const [opened] = await Promise.all([
+    app.waitForEvent("window"),
+    app.evaluate(async ({ app: electronApp, BrowserWindow }) => {
+      // The tray probe sent just after the last window closed timed out in CI.
+      // Keep this inspector call in flight across the close.
+      const closed = new Promise<void>((resolve) => electronApp.once("window-all-closed", resolve));
+      BrowserWindow.getAllWindows()[0]!.close();
+      await closed;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+
+      if (BrowserWindow.getAllWindows().length !== 0) throw new Error("Botto still has a window open.");
+      const menuBar = (globalThis as { bottoMenuBar?: MenuBarItem }).bottoMenuBar;
+      if (!menuBar || menuBar.tray.isDestroyed()) throw new Error("The menu bar item disappeared when the window closed.");
+      const open = menuBar.menu().getMenuItemById("open");
+      if (!open?.enabled) throw new Error("The menu bar item has no Open Botto to choose.");
+      open.click();
+    }),
+  ]);
+  await expect(home(opened)).toBeVisible();
 });
 
 test("Pair a Phone… opens pairing, and offers another phone once one is paired", async ({ app, page }) => {
