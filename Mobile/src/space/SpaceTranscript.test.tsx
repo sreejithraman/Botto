@@ -52,11 +52,10 @@ test("renders headings, separated paragraphs and highlighted code on one read-on
   expect(screen.getByText("const", { exact: true })).toBeVisible();
 });
 
-
-test("autolinks show their URL exactly once", async () => {
-  const reply = assistant("links", "<https://example.com> and [https://example.org](https://example.org)");
+test("web and email autolinks show their destination once", async () => {
+  const reply = assistant("links", "<https://example.com>, [https://example.org](https://example.org), and <pip@example.com>");
   await render(renderTranscript({ messages: [reply] }));
-  expect(screen.getByTestId("transcript-text-links")).toHaveTextContent("https://example.com and https://example.org");
+  expect(screen.getByTestId("transcript-text-links")).toHaveTextContent("https://example.com, https://example.org, and pip@example.com");
 });
 
 test("preserves duplicate occurrences as text and keeps silence-like replies visible", async () => {

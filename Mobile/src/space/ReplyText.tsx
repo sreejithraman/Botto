@@ -45,6 +45,7 @@ function failureText(failure: NonNullable<Message["failure"]>) {
   return `${title}\n${next}`;
 }
 
+// CommonMark leaves GFM tables and strikethrough as readable source.
 function markdown(source: string, tone: SpaceTone): ReactNode {
   let document: Markdown;
   try {
@@ -67,7 +68,7 @@ function markdown(source: string, tone: SpaceTone): ReactNode {
     if (!url || !/^(https?:\/\/|mailto:)/iu.test(url)) return label;
     // The native read-only text view detects literal URLs and handles link interaction.
     const child = children.length === 1 ? children[0] : undefined;
-    if (child?.type === "text" && child.value === url) return label;
+    if (child?.type === "text" && (child.value === url || `mailto:${child.value}` === url)) return label;
     return <>{label}{` (${url})`}</>;
   }
 

@@ -196,3 +196,15 @@ test("marks only the live watermark once the unread transcript is visible at Lat
     appState.mockRestore();
   }
 });
+
+test("retains the last bot identity when refocusing with a failed snapshot", async () => {
+  const service = new FakeBottoService();
+  const view = await render(page({ service }));
+  expect(await screen.findByText(gardenReply)).toBeVisible();
+  expect(screen.getByTestId("t3-chat-header").props.accessibilityHint).toBe("Open Pip’s page.");
+  await view.rerender(page({ service, focused: false }));
+  jest.spyOn(service, "snapshot").mockRejectedValueOnce(new Error("Snapshot unavailable"));
+  await view.rerender(page({ service, focused: true }));
+  expect(await screen.findByRole("button", { name: "Retry opening this space" })).toBeVisible();
+  expect(screen.getByTestId("t3-chat-header").props.accessibilityHint).toBe("Open Pip’s page.");
+});

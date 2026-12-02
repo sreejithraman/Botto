@@ -111,19 +111,13 @@ export function useSpaceReader(service: BottoService, workspaceScope: string, sp
       eventsBeforeSnapshot = events;
       failed = false;
       synchronize();
-      let initial = emptySnapshot;
-      try {
-        initial = await service.snapshot();
-        connectionKnown = true;
-      } catch {
-        // An observed connection can still identify the next action if the snapshot failed.
-        connectionKnown = events.some((event) => event.type === "connection");
-      }
+      const initial = await service.snapshot().catch(() => undefined);
       if (!watching) return;
       eventsBeforeSnapshot = undefined;
-      snapshot = events.reduce(observe, initial);
+      snapshot = events.reduce(observe, initial ?? emptySnapshot);
+      connectionKnown = initial !== undefined || events.some((event) => event.type === "connection");
       failed = !connectionKnown;
-      setBot({ service, value: snapshot.bot });
+      if (initial || events.some((event) => event.type === "bot")) setBot({ service, value: snapshot.bot });
       synchronize();
       void open();
     }
