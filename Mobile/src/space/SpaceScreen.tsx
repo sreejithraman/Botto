@@ -1,4 +1,4 @@
-import type { BotLook, BottoService, Conversation, Space } from "@botto/core/contract";
+import type { BotLook, BottoService, ConnectionState, Conversation, Space } from "@botto/core/contract";
 import { displayTitle, resolveLook } from "@botto/core/domain";
 import { color, radius, space as spacing } from "@botto/core/tokens";
 import { renderAvatarSvg, validateAvatar, type AvatarState } from "open-bot-avatar";
@@ -14,6 +14,7 @@ import { SpaceIconSheet } from "../shell/SpaceIconPicker";
 import { SpaceComposer } from "./SpaceComposer";
 import { SpaceTranscript } from "./SpaceTranscript";
 import { useSpaceReader } from "./useSpaceReader";
+import { useSpaceRequests } from "./useSpaceRequests";
 
 export interface SpaceScreenProps {
   readonly service: BottoService;
@@ -33,7 +34,20 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
   const feedback = useMemo(() => createConversationHaptics(haptics), [service]);
   const visibility = useRef(false);
   const feedbackSelection = useRef<string | null>(null);
-  const observeConversation = useCallback((conversation: Conversation | undefined) => {
+  const [laidOut, setLaidOut] = useState(false);
+  const [atLatest, setAtLatest] = useState(true);
+  const [appActive, setAppActive] = useState(() => AppState.currentState === "active");
+  const [pickingIcon, setPickingIcon] = useState(false);
+  const [showingDetails, setShowingDetails] = useState(false);
+  const requestCards = useSpaceRequests({
+    service, scope: workspaceScope, spaceId: space.id, active: focused && appActive,
+    covered: pickingIcon || showingDetails, archived: space.isArchived, canOpenSpace,
+  });
+  const { observeConversation: observeRequests, observeRoutines } = requestCards;
+  const observeConversation = useCallback((
+    conversation: Conversation | undefined, connection?: ConnectionState, unavailable?: boolean,
+  ) => {
+    observeRequests(conversation, connection, unavailable);
     const selection = conversation?.selection ?? null;
     feedbackSelection.current = selection;
     feedback.setReader(selection);
@@ -45,13 +59,10 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
     } else {
       feedback.observe(selection, { lineage: selection, signal });
     }
-  }, [feedback]);
-  const reader = useSpaceReader(service, workspaceScope, space.id, focused, canOpenSpace, observeConversation);
+  }, [feedback, observeRequests]);
+  const reader = useSpaceReader(service, workspaceScope, space.id, focused, canOpenSpace,
+    observeConversation, observeRoutines);
   const { liveConversation, history } = reader;
-  const [laidOut, setLaidOut] = useState(false);
-  const [atLatest, setAtLatest] = useState(true);
-  const [appActive, setAppActive] = useState(() => AppState.currentState === "active");
-  const [pickingIcon, setPickingIcon] = useState(false);
   const marked = useRef<string>(undefined);
   const tone = useColorScheme() === "dark" ? "dark" : "light";
   const { top } = useSafeAreaInsets();
@@ -139,6 +150,9 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
         <SpaceTranscript
           messages={history.messages}
           requests={liveConversation?.pendingRequests}
+          requestCards={requestCards}
+          canOpenDetails={focused && appActive && !pickingIcon && !requestCards.confirmation}
+          onDetailsChange={setShowingDetails}
           hasEarlierMessages={history.hasEarlierMessages}
           isWorking={working && !waiting}
           isTyping={isTyping}
