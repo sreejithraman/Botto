@@ -1,0 +1,70 @@
+import { getDocumentAsync } from "expo-document-picker";
+import { File } from "expo-file-system";
+import { launchImageLibraryAsync } from "expo-image-picker";
+import nativeAttachments from "../../../modules/botto-attachments/BottoAttachments";
+import { pickAttachments } from "./attachmentSources";
+
+jest.mock("expo-document-picker", () => ({ getDocumentAsync: jest.fn() }));
+jest.mock("expo-image-picker", () => ({
+  launchImageLibraryAsync: jest.fn(), UIImagePickerPreferredAssetRepresentationMode: { Compatible: "compatible" },
+}));
+jest.mock("expo-file-system", () => ({ File: jest.fn() }));
+jest.mock("../../../modules/botto-attachments/BottoAttachments", () => ({
+  capturePaste: jest.fn(), copyPastedFile: jest.fn(), discardPastedFile: jest.fn(), thumbnail: jest.fn(),
+}));
+
+const scratch = "file:///Caches/629838AB-1BBD-4C13-AC2F-33ACFE7E0E9A";
+const bytes = Uint8Array.of(0, 159, 146, 150);
+const localFile = {
+  name: "picked.png", extension: ".png", uri: scratch, size: bytes.length,
+  bytes: jest.fn(async () => bytes), delete: jest.fn(),
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.mocked(File).mockImplementation(() => localFile as unknown as File);
+  jest.mocked(nativeAttachments.thumbnail).mockResolvedValue(null);
+});
+
+test("Photos uses only the scoped multi-picker and returns one input per selection", async () => {
+  jest.mocked(launchImageLibraryAsync).mockResolvedValueOnce({ canceled: false, assets: [
+    { uri: scratch, width: 100, height: 100 },
+    { uri: scratch + "-2", width: 200, height: 100, fileName: "another.png", mimeType: "image/png" },
+  ] });
+  const { inputs } = await pickAttachments("photos", 2);
+  expect(launchImageLibraryAsync).toHaveBeenCalledWith(expect.objectContaining({
+    mediaTypes: ["images"], allowsMultipleSelection: true, selectionLimit: 2, orderedSelection: true,
+  }));
+  expect(inputs.map(({ name }) => name)).toEqual(["Photo.png", "another.png"]);
+  expect(localFile.bytes).not.toHaveBeenCalled();
+});
+
+test.each(["payload", "archive.unknownkind", "a/b\\c.txt"])("the copied display name %s never chooses a scratch path", async (name) => {
+  const id = "provider-1";
+  const mimeType = "application/octet-stream";
+  jest.mocked(nativeAttachments.capturePaste).mockResolvedValueOnce({ files: [{ id, name, mimeType }], text: "Keep this link" });
+  jest.mocked(nativeAttachments.copyPastedFile).mockResolvedValueOnce({ uri: scratch, name, mimeType });
+  const { inputs, text } = await pickAttachments("paste", 1);
+  expect(text).toBe("Keep this link");
+  const file = inputs[0]!;
+  expect(file.name).toBe(name);
+  expect(await file.read(4)).toMatchObject({ data: bytes, name, mimeType });
+  expect(nativeAttachments.copyPastedFile).toHaveBeenCalledWith(id, 4);
+  expect(jest.mocked(File).mock.calls).toEqual([[scratch]]);
+  expect(localFile.delete).toHaveBeenCalledTimes(1);
+  file.discard();
+  expect(nativeAttachments.discardPastedFile).toHaveBeenCalledWith(id);
+});
+
+test("choosing a file reads an owned copy only after its size fits", async () => {
+  jest.mocked(getDocumentAsync).mockResolvedValueOnce({ canceled: false, assets: [{
+    uri: scratch, name: "notes.txt", size: bytes.length, lastModified: 0, mimeType: "text/plain",
+  }] });
+  const { inputs } = await pickAttachments("files", 2);
+  expect(getDocumentAsync).toHaveBeenCalledWith({ multiple: true, copyToCacheDirectory: true });
+  const file = inputs[0]!;
+  await expect(file.read(3)).rejects.toThrow("That’s more than one message can carry.");
+  expect(localFile.bytes).not.toHaveBeenCalled();
+  file.discard();
+  expect(localFile.delete).toHaveBeenCalledTimes(1);
+});

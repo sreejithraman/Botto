@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { Storage } from "expo-sqlite/kv-store";
 import { AppState, type AppStateStatus } from "react-native";
 import { haptics } from "../haptics";
+import { pickAttachments, type AttachmentInput } from "./attachments/attachmentSources";
 import { spaceCache } from "./spaceCache";
 import type { SpaceHistory } from "./spaceHistory";
 import { SpaceScreen } from "./SpaceScreen";
@@ -23,6 +24,7 @@ jest.mock("./spaceCache", () => {
 });
 jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
 jest.mock("expo-sqlite/kv-store");
+jest.mock("./attachments/attachmentSources", () => ({ ...jest.requireActual("./attachments/attachmentSources"), pickAttachments: jest.fn() }));
 jest.mock("@expo/ui/swift-ui", () => {
   const React = require("react");
   const { Pressable, Text, View } = require("react-native");
@@ -53,6 +55,7 @@ beforeEach(() => {
   testRun++;
   previousAppState = AppState.currentState;
   AppState.currentState = "active";
+  jest.mocked(pickAttachments).mockReset();
 });
 afterEach(() => { AppState.currentState = previousAppState; });
 
@@ -60,6 +63,217 @@ function page(props: { service: BottoService; space?: Space; focused?: boolean; 
   return <SpaceScreen service={props.service} workspaceScope={props.scope ?? `tests-${testRun}`} space={props.space ?? garden}
     focused={props.focused ?? true} onOpenBotPage={props.onOpenBotPage ?? (() => {})} />;
 }
+
+async function chooseAttachments(label = "Choose a file") {
+  await fireEvent.press(screen.getByRole("button", { name: "Add attachment" }));
+  await fireEvent.press(screen.getByRole("button", { name: label }));
+}
+
+function attachmentInput(name: string, read: AttachmentInput["read"] = async () => ({ data: Uint8Array.of(1) })) {
+  return { name, mimeType: "text/plain", read, discard: jest.fn() };
+}
+
+test.each([false, true])("attachment preflight %s owns the picker and releases it on return", async (cancelled) => {
+  const service = new FakeBottoService();
+  const upload = jest.spyOn(service, "uploadAttachment");
+  const picker = Promise.withResolvers<Awaited<ReturnType<typeof pickAttachments>>>();
+  jest.mocked(pickAttachments).mockReturnValueOnce(picker.promise);
+  await render(page({ service, space: lisbon }));
+  expect(await screen.findByText(lisbonReply)).toBeVisible();
+  await fireEvent.changeText(screen.getByLabelText("Message Pip"), "Keep this draft");
+  await chooseAttachments();
+  expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+  expect(upload).not.toHaveBeenCalled();
+  await act(() => picker.resolve({ inputs: cancelled ? [] : [attachmentInput("kept.txt")] }));
+  if (!cancelled) expect(await screen.findByRole("button", { name: "Remove kept.txt" })).toBeVisible();
+  expect(upload).toHaveBeenCalledTimes(cancelled ? 0 : 1);
+  expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled();
+  expect(screen.getByLabelText("Message Pip")).toHaveDisplayValue("Keep this draft");
+});
+
+test("shows each pending file, and stages the successful files in order through a partial failure", async () => {
+  const service = new FakeBottoService();
+  const reading = Promise.withResolvers<{ data: Uint8Array; thumbnail: string }>();
+  const uploading = Promise.withResolvers<void>();
+  const upload = service.uploadAttachment.bind(service);
+  const calls = jest.spyOn(service, "uploadAttachment").mockImplementationOnce(async (...args) => {
+    await uploading.promise;
+    return upload(...args);
+  });
+  const first = attachmentInput("a.txt", () => reading.promise);
+  const broken = attachmentInput("b.txt", async () => { throw new Error("Couldn’t read b.txt."); });
+  const third = attachmentInput("c.txt");
+  jest.mocked(pickAttachments).mockResolvedValueOnce({ inputs: [first, broken, third] });
+  await render(page({ service, space: lisbon }));
+  expect(await screen.findByText(lisbonReply)).toBeVisible();
+  await fireEvent.changeText(screen.getByLabelText("Message Pip"), "Files for Lisbon");
+  await chooseAttachments();
+  expect(screen.getByLabelText("a.txt")).toHaveAccessibilityValue({ text: "Reading" });
+  expect(screen.getByLabelText("b.txt")).toHaveAccessibilityValue({ text: "Waiting to attach" });
+  expect(screen.getByLabelText("c.txt")).toHaveAccessibilityValue({ text: "Waiting to attach" });
+  expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+  await act(() => reading.resolve({ data: Uint8Array.of(2), thumbnail: "data:image/jpeg;base64,abc" }));
+  expect(screen.getByLabelText("a.txt")).toHaveAccessibilityValue({ text: "Uploading" });
+  expect(screen.queryByRole("button", { name: "Remove a.txt" })).toBeNull();
+  await act(() => uploading.resolve());
+  expect(await screen.findByRole("button", { name: "Remove c.txt" })).toBeVisible();
+  expect(calls.mock.calls.map(([file]) => file.name)).toEqual(["a.txt", "c.txt"]);
+  expect(screen.getByRole("alert", { name: "Couldn’t read b.txt." })).toBeVisible();
+  expect(screen.queryByTestId("composer-pending-attachment")).toBeNull();
+  for (const input of [first, broken, third]) expect(input.discard).toHaveBeenCalledTimes(1);
+  jest.mocked(pickAttachments).mockResolvedValueOnce({ inputs: [attachmentInput("d.txt")] });
+  await chooseAttachments();
+  expect(await screen.findByRole("button", { name: "Remove d.txt" })).toBeVisible();
+  expect(screen.queryByText("Couldn’t read b.txt.")).toBeNull();
+});
+
+test.each([false, true])("cancelling a read releases the batch slot without the provider (%s)", async (withNext) => {
+  const service = new FakeBottoService();
+  const upload = jest.spyOn(service, "uploadAttachment");
+  const reading = Promise.withResolvers<{ data: Uint8Array }>();
+  const held = attachmentInput("held.txt", () => reading.promise);
+  const skipped = attachmentInput("skipped.txt");
+  const next = attachmentInput("next.txt");
+  jest.mocked(pickAttachments).mockResolvedValueOnce({ inputs: withNext ? [held, skipped, next] : [held] });
+  await render(page({ service, space: lisbon }));
+  expect(await screen.findByText(lisbonReply)).toBeVisible();
+  await fireEvent.changeText(screen.getByLabelText("Message Pip"), "A draft");
+  await chooseAttachments();
+  if (withNext) await fireEvent.press(screen.getByRole("button", { name: "Cancel skipped.txt" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Cancel held.txt" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled());
+  expect(held.discard).not.toHaveBeenCalled();
+  expect(upload.mock.calls.map(([file]) => file.name)).toEqual(withNext ? ["next.txt"] : []);
+  if (withNext) expect(skipped.discard).toHaveBeenCalledTimes(1);
+  await act(() => reading.resolve({ data: Uint8Array.of(3) }));
+  expect(held.discard).toHaveBeenCalledTimes(1);
+  expect(upload.mock.calls.map(([file]) => file.name)).toEqual(withNext ? ["next.txt"] : []);
+  expect(screen.queryByLabelText("held.txt")).toBeNull();
+});
+
+test.each([false, true])("an upload cancelled in progress drains without staging (%s cancels all)", async (all) => {
+  const service = new FakeBottoService();
+  const uploading = Promise.withResolvers<void>();
+  const upload = service.uploadAttachment.bind(service);
+  const calls = jest.spyOn(service, "uploadAttachment").mockImplementationOnce(async (...args) => {
+    await uploading.promise;
+    return upload(...args);
+  });
+  const queued = attachmentInput("next.txt");
+  jest.mocked(pickAttachments).mockResolvedValueOnce({ inputs: [attachmentInput("held.txt"), queued] });
+  await render(page({ service, space: lisbon }));
+  expect(await screen.findByText(lisbonReply)).toBeVisible();
+  await fireEvent.changeText(screen.getByLabelText("Message Pip"), "Preserve this");
+  await chooseAttachments();
+  expect(await screen.findByLabelText("held.txt")).toHaveAccessibilityValue({ text: "Uploading" });
+  await fireEvent.press(screen.getByRole("button", { name: all ? "Cancel All" : "Cancel held.txt" }));
+  expect(screen.getByLabelText("held.txt")).toHaveAccessibilityValue({ text: "Cancelling" });
+  expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+  await act(() => uploading.resolve());
+  expect(screen.queryByLabelText("held.txt")).toBeNull();
+  expect(calls.mock.calls.map(([file]) => file.name)).toEqual(all ? ["held.txt"] : ["held.txt", "next.txt"]);
+  expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled();
+  expect(screen.queryByText("Attachment cancelled.")).toBeNull();
+  expect(queued.discard).toHaveBeenCalledTimes(1);
+});
+
+test("an over-budget selection stages only admissible files, and removal frees capacity", async () => {
+  const service = new FakeBottoService();
+  const upload = jest.spyOn(service, "uploadAttachment").mockImplementation(async ({ name, mimeType, data }) => ({
+    name, mimeType, byteCount: data.length, path: `private/${name}`,
+  }));
+  const fileAtLimit = new Uint8Array(25 * 1024 * 1024);
+  const largeImage = { ...attachmentInput("big.png", async () => ({ data: new Uint8Array(10 * 1024 * 1024 + 1) })), mimeType: "image/png" };
+  jest.mocked(pickAttachments).mockResolvedValueOnce({ inputs: [largeImage, ...["one.txt", "two.txt"].map((name) =>
+    attachmentInput(name, async () => ({ data: fileAtLimit }))), attachmentInput("over-total.txt")] });
+  await render(page({ service, space: lisbon }));
+  expect(await screen.findByText(lisbonReply)).toBeVisible();
+  await chooseAttachments();
+  expect(await screen.findByText("That’s more than one message can carry.")).toBeVisible();
+  expect(upload.mock.calls.map(([file]) => file.name)).toEqual(["one.txt", "two.txt"]);
+  await fireEvent.press(screen.getByRole("button", { name: "Remove one.txt" }));
+  const smallFiles = Array.from({ length: 11 }, (_, index) => attachmentInput(`file-${index + 1}.txt`));
+  jest.mocked(pickAttachments).mockResolvedValueOnce({ inputs: smallFiles });
+  await chooseAttachments("Photo library");
+  expect(pickAttachments).toHaveBeenLastCalledWith("photos", 9);
+  expect(upload.mock.calls.map(([file]) => file.name)).toEqual(["one.txt", "two.txt", ...smallFiles.slice(0, 9).map((file) => file.name)]);
+  expect(smallFiles[10]?.discard).toHaveBeenCalledTimes(1);
+});
+
+test("a picker from a different Space discards its late files without changing either draft", async () => {
+  const service = new FakeBottoService();
+  const upload = jest.spyOn(service, "uploadAttachment");
+  const picker = Promise.withResolvers<Awaited<ReturnType<typeof pickAttachments>>>();
+  jest.mocked(pickAttachments).mockReturnValueOnce(picker.promise);
+  const view = await render(page({ service, space: lisbon }));
+  expect(await screen.findByText(lisbonReply)).toBeVisible();
+  await fireEvent.changeText(screen.getByLabelText("Message Pip"), "Lisbon draft");
+  await chooseAttachments("Paste");
+  await view.rerender(page({ service, space: garden }));
+  const file = attachmentInput("late.txt");
+  await act(() => picker.resolve({ inputs: [file], text: "Late clipboard text" }));
+  expect(file.discard).toHaveBeenCalledTimes(1);
+  expect(upload).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Message Pip")).toHaveDisplayValue("");
+  await view.rerender(page({ service, space: lisbon }));
+  expect(screen.getByLabelText("Message Pip")).toHaveDisplayValue("Lisbon draft");
+});
+
+test("a renewed opening waits for a dispatched upload and ignores its late error", async () => {
+  const service = new FakeBottoService();
+  const receipt = Promise.withResolvers<never>();
+  jest.spyOn(service, "uploadAttachment").mockReturnValueOnce(receipt.promise);
+  jest.mocked(pickAttachments).mockResolvedValueOnce({ inputs: [attachmentInput("old.txt"), attachmentInput("discarded.txt")] });
+  await render(page({ service, space: lisbon }));
+  expect(await screen.findByText(lisbonReply)).toBeVisible();
+  await fireEvent.changeText(screen.getByLabelText("Message Pip"), "Draft in the renewed Space");
+  await chooseAttachments();
+  expect(await screen.findByLabelText("old.txt")).toHaveAccessibilityValue({ text: "Uploading" });
+  await act(() => service.selectSpace(lisbon.id));
+  expect(screen.getByLabelText("old.txt")).toHaveAccessibilityValue({ text: "Cancelling" });
+  expect(screen.queryByLabelText("discarded.txt")).toBeNull();
+  expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+  await act(() => receipt.reject(new Error("An old upload failed.")));
+  expect(screen.queryByLabelText("old.txt")).toBeNull();
+  expect(screen.queryByText("An old upload failed.")).toBeNull();
+  expect(screen.getByLabelText("Message Pip")).toHaveDisplayValue("Draft in the renewed Space");
+  expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled();
+});
+
+test("Paste keeps the latest draft and stages only the files returned by the provider", async () => {
+  const service = new FakeBottoService();
+  const picker = Promise.withResolvers<Awaited<ReturnType<typeof pickAttachments>>>();
+  jest.mocked(pickAttachments).mockReturnValueOnce(picker.promise);
+  await render(page({ service, space: lisbon }));
+  expect(await screen.findByText(lisbonReply)).toBeVisible();
+  const field = screen.getByLabelText("Message Pip");
+  await fireEvent.changeText(field, "My note");
+  await chooseAttachments("Paste");
+  await fireEvent.changeText(field, "My latest note");
+  await act(() => picker.resolve({ text: "https://example.test/notes", inputs: [attachmentInput("untitled")] }));
+  expect(field).toHaveDisplayValue("My latest note\nhttps://example.test/notes");
+  expect(await screen.findByRole("button", { name: "Remove untitled" })).toBeVisible();
+});
+
+test("a file can be sent without text, and an ordinary send failure keeps the tile for retry", async () => {
+  const service = new FakeBottoService();
+  service.failNext("send", { code: "failed", message: "One failed send" });
+  const send = jest.spyOn(service, "send");
+  const name = "brief.txt";
+  jest.mocked(pickAttachments).mockResolvedValueOnce({ inputs: [attachmentInput(name)] });
+  await render(page({ service, space: lisbon }));
+  expect(await screen.findByText(lisbonReply)).toBeVisible();
+  await chooseAttachments();
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+  expect(screen.getByRole("button", { name: `Remove ${name}` })).toBeVisible();
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+  expect(send.mock.calls.map(([message]) => [message.text, message.attachments.map((file) => file.name)])).toEqual([
+    ["", [name]], ["", [name]],
+  ]);
+  expect(screen.queryByRole("button", { name: `Remove ${name}` })).toBeNull();
+  expect(await screen.findByText(name)).toBeVisible();
+  await act(() => service.reset("default"));
+});
 
 test("shows a pending approval and an interactive HTML reply in the same transcript", async () => {
   const service = new FakeBottoService();

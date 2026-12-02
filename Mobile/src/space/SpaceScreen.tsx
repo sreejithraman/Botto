@@ -179,7 +179,7 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
         <View style={styles.footer}>
           <SpaceComposer workspaceScope={workspaceScope} selectedSpace={space} bot={reader.bot} botName={botName} tone={tone}
             service={service} conversation={liveConversation} connection={reader.connection}
-            active={focused && appActive} canOpenSpace={canOpenSpace} feedback={feedback} />
+            active={focused && appActive} attachmentVisible={focused} canOpenSpace={canOpenSpace} feedback={feedback} />
         </View>
       )}
     </KeyboardAvoidingView>

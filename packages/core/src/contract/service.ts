@@ -28,6 +28,7 @@ import type {
   WorkflowRoutineQuestion,
 } from "./model.ts";
 import type { RequestSignal } from "../platform.ts";
+import type { AttachmentUploadOptions } from "./attachmentUpload.ts";
 
 export interface AttachmentDownloadOptions {
   readonly spaceId?: string;
@@ -213,13 +214,13 @@ export interface BottoService {
     readonly message: QueuedMessage;
     readonly text: string;
   }): Promise<void>;
-  /** Uploads a file for a later send. Images up to 10 MiB, other files up to the attachment limit. */
+  /** Uploads a file for a later send, optionally fenced to the opening that chose it. */
   uploadAttachment(input: {
     readonly spaceId: string;
     readonly name: string;
     readonly mimeType: string;
     readonly data: Uint8Array;
-  }): Promise<Attachment>;
+  }, options?: AttachmentUploadOptions): Promise<Attachment>;
   /**
    * Downloads a message's file. With `spaceId`, it rejects with `invalid` unless
    * that Space is the open one. Pass the file and origin from the same parsed

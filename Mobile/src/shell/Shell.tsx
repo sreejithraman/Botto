@@ -297,6 +297,8 @@ export function ShellProvider({
     seed: "milo",
     replyDelayMs: process.env.EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE === "1" &&
       process.env.EXPO_PUBLIC_BOTTO_COMPOSER_FIXTURE === "1" ? 90_000 : undefined,
+    attachmentUploadDelayMs: process.env.EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE === "1" &&
+      process.env.EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE === "1" ? 8_000 : undefined,
   }));
   const demo = useShellState(demoService, demoScope);
   const [isDemo, setIsDemo] = useState(false);

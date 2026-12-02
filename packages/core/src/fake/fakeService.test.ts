@@ -560,6 +560,34 @@ describe("FakeBottoService", () => {
     expect(error.code).toBe("invalid");
   });
 
+  it("checks the originating opening and cancellation when an upload names them", async () => {
+    const service = new FakeBottoService({ now });
+    const spaceId = "thread-lisbon";
+    const first = await opened(service, spaceId);
+    await opened(service, mainSpaceId);
+    const selection = await opened(service, spaceId);
+    const input = { spaceId, name: "a.txt", mimeType: "text/plain", data: Uint8Array.of(1) };
+    await expect(service.uploadAttachment(input, { origin: { selection: first } })).rejects.toMatchObject({ code: "invalid" });
+    const controller = new AbortController();
+    controller.abort();
+    await expect(service.uploadAttachment(input, { origin: { selection }, signal: controller.signal })).rejects.toThrow("Attachment cancelled.");
+    const attachment = await service.uploadAttachment(input, { origin: { selection } });
+    expect((await service.downloadAttachment(attachment)).data).toEqual(input.data);
+  });
+
+  it("never stores a cancelled in-flight demo upload", async () => {
+    const service = new FakeBottoService({ now, attachmentUploadDelayMs: 5 });
+    const spaceId = "thread-lisbon";
+    const selection = await opened(service, spaceId);
+    const controller = new AbortController();
+    const input = { spaceId, name: "a.txt", mimeType: "text/plain", data: Uint8Array.of(1) };
+    const staged = service.uploadAttachment(input, { origin: { selection }, signal: controller.signal });
+    controller.abort();
+    await expect(staged).rejects.toThrow("Attachment cancelled.");
+    const result = await service.uploadAttachment(input, { origin: { selection } });
+    expect((await service.downloadAttachment(result)).data).toEqual(input.data);
+  });
+
   it("reads a reply file only for the captured opening and exact message", async () => {
     const service: BottoService = new FakeBottoService({ now, seed: "milo" });
     const opened = (await service.selectSpace("canvas"))!;

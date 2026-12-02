@@ -1,4 +1,6 @@
-import { attachmentLimits } from "../contract/model.ts";
+import {
+  attachmentByteLimit, attachmentUploadIssue, checkAttachmentUploadCancellation, type AttachmentUploadOptions,
+} from "../contract/attachmentUpload.ts";
 import { runtime } from "../runtime.ts";
 import type {
   Attachment,
@@ -59,7 +61,6 @@ import { type FakeSeed, type FakeSeedName, fakeSeeds } from "./seed.ts";
 import type { SeedFile } from "./richSeed.ts";
 import { makeMiloSeed } from "./miloSeed.ts";
 
-const imageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 const fakeRoutes: EngineRoutes = { lan: "http://192.168.1.20:3774", tailscale: "http://100.101.102.103:3774" };
 const fakeBundledEngine = "T3 engine: bundled v0.0.27 (5f1e2d3c4b5a, Node.js 24.11.1)";
 const fakeEngineLog = [fakeBundledEngine, "T3 Code server is ready."];
@@ -101,6 +102,8 @@ export interface FakeOptions {
   readonly seed?: FakeSeedName;
   /** How long the fake bot takes to reply. */
   readonly replyDelayMs?: number;
+  /** Give the demo's staged attachment controls a deterministic upload window. */
+  readonly attachmentUploadDelayMs?: number;
   /** Start connected, as if the engine were already running. */
   readonly connected?: boolean;
   /** The clock; tests pass a fixed one. */
@@ -273,12 +276,14 @@ export class FakeBottoService implements BottoService, FakeControls {
    * what differs, so the windows match the host whenever the fake is connected.
    */
   private readonly delivered = new Map<BottoEvent["type"], string>();
+  private readonly attachmentUploadDelayMs: number | undefined;
   private readonly drawSpaceIcon: FakeOptions["drawSpaceIcon"];
   private readonly iconDrawings = new Map<string, object>();
   private readonly iconChoices = new Map<string, SpaceIcon | null>();
 
   constructor(options: FakeOptions = {}) {
     this.replyDelayMs = options.replyDelayMs ?? 400;
+    this.attachmentUploadDelayMs = options.attachmentUploadDelayMs;
     this.startsConnected = options.connected ?? true;
     this.now = options.now ?? (() => new Date());
     this.drawSpaceIcon = options.drawSpaceIcon;
@@ -956,12 +961,25 @@ export class FakeBottoService implements BottoService, FakeControls {
     readonly name: string;
     readonly mimeType: string;
     readonly data: Uint8Array;
-  }): Promise<Attachment> {
+  }, options?: AttachmentUploadOptions): Promise<Attachment> {
     this.begin("uploadAttachment");
     this.space(input.spaceId);
     this.listed(input.spaceId);
-    const limit = imageTypes.has(input.mimeType.toLowerCase()) ? attachmentLimits.imageBytes : attachmentLimits.fileBytes;
-    if (input.data.byteLength > limit) throw invalid(`${input.name} is too large to attach.`);
+    const check = () => {
+      if (options?.origin) this.requireSelection(input.spaceId, options.origin.selection);
+      checkAttachmentUploadCancellation(options?.signal);
+    };
+    check();
+    if (input.data.byteLength > attachmentByteLimit(input.mimeType)) throw invalid(`${input.name} is too large to attach.`);
+    if (options !== undefined) {
+      const issue = attachmentUploadIssue(input.name, input.mimeType, input.data.byteLength);
+      if (issue) throw invalid(issue);
+    }
+    const delay = this.attachmentUploadDelayMs;
+    if (delay) {
+      await new Promise<void>((resolve) => { runtime.setTimeout(resolve, delay); });
+      check();
+    }
     const path = `uploads/${this.makeID("file")}/${input.name}`;
     this.files.set(path, { name: input.name, mimeType: input.mimeType, data: input.data.slice() });
     return { name: input.name, path, mimeType: input.mimeType, byteCount: input.data.byteLength };
