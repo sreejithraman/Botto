@@ -26,7 +26,11 @@ module.exports = function withBottoNotificationService(config, { deploymentTarge
     }
 
     const project = mod.modResults;
-    const app = project.getTarget(appProductType).target;
+    const { uuid: appID, target: app } = project.getTarget(appProductType);
+    // node-xcode only writes dependencies when these sections already exist.
+    const objects = project.hash.project.objects;
+    objects.PBXContainerItemProxy ??= {};
+    objects.PBXTargetDependency ??= {};
     let extensionID = project.findTargetKey(JSON.stringify(targetName));
     if (!extensionID) {
       const target = project.addTarget(targetName, "app_extension", targetName, bundleID + ".notifications");
@@ -34,6 +38,9 @@ module.exports = function withBottoNotificationService(config, { deploymentTarge
       project.addBuildPhase([], "PBXSourcesBuildPhase", "Sources", extensionID);
     }
     const extension = project.pbxNativeTargetSection()[extensionID];
+    if (!app.dependencies.some(({ value }) => objects.PBXTargetDependency[value].target === extensionID)) {
+      project.addTargetDependency(appID, [extensionID]);
+    }
 
     IOSConfig.XcodeUtils.ensureGroupRecursively(project, targetName);
     for (const file of ["NotificationService.swift", ...sharedSwift]) {
