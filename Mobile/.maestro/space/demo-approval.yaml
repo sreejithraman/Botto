@@ -8,7 +8,7 @@ name: Answer a Milo demo approval and inspect Work details
     visible:
       id: chat-request-demo-approval
     timeout: 10000
-- assertVisible: Send the check-in note?
+- assertVisible: '^Send the check-in note\?$'
 - assertVisible:
     id: chat-request-choice-demo-approval-deny
 - takeScreenshot: demo-approval-before

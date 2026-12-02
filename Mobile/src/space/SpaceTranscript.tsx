@@ -48,6 +48,7 @@ export function SpaceTranscript({
   const list = useRef<FlatList<Row>>(null);
   const policy = useRef(new TranscriptScrollPolicy());
   const previous = useRef<TranscriptContent>({ messages, requests: requests ?? noRequests });
+  const previousRoutines = useRef(requestCards?.routines);
   const reading = useRef(false);
   const [anchoringHistory, setAnchoringHistory] = useState(false);
   const [showsLatest, setShowsLatest] = useState(false);
@@ -57,6 +58,7 @@ export function SpaceTranscript({
     tail.message.role === "assistant" ? tail.key : undefined;
   const activeWork = isWorking && tail?.kind === "work" && tail.messages.at(-1) === messages.at(-1) &&
     tail.messages[0].role === "tool" ? tail.key : undefined;
+  const routines = requestCards?.routines;
   const hasRequestCards = requestCards && (
     requestCards.requests.length > 0 || requestCards.routines.length > 0 || requestCards.routineResults.length > 0
   );
@@ -82,13 +84,16 @@ export function SpaceTranscript({
 
   useLayoutEffect(() => {
     const content = { messages, requests: requests ?? previous.current.requests };
-    if (attentionChanged(previous.current, content)) {
+    const previousKeys = previousRoutines.current;
+    const newRoutineQuestion = routines?.some((row) => !previousKeys?.some(({ key }) => key === row.key));
+    if (newRoutineQuestion || attentionChanged(previous.current, content)) {
       policy.current.contentChanged();
       setShowsLatest(policy.current.showsLatest);
       follow();
     }
     previous.current = content;
-  }, [messages, requests, follow]);
+    previousRoutines.current = routines;
+  }, [messages, requests, routines, follow]);
 
   function updatePosition(event: NativeSyntheticEvent<NativeScrollEvent>, scrolling: boolean) {
     policy.current.readerChanged(scrolling, event.nativeEvent.contentOffset.y);
@@ -242,6 +247,11 @@ const TranscriptRow = memo(function TranscriptRow({ message, ambiguous, streamin
   return (
     <View testID={`transcript-message-${message.id}`}
       style={outgoing && [styles.outgoing, { backgroundColor: color.outgoing[tone] }]}>
+      {ambiguous && (message.role === "tool" || message.role === "system") && (
+        <Text style={[styles.caption, { color: color.inkSecondary[tone] }]}>
+          {message.toolName ?? (message.role === "tool" ? "Tool" : "System")}
+        </Text>
+      )}
       <ReplyText message={message} streaming={streaming} tone={tone} ambiguous={ambiguous} />
       {message.attachments.map((file, index) => (
         <Text key={`${index}:${file.path}`} style={[styles.caption, { color: outgoing ? color.onOutgoing[tone] : color.inkSecondary[tone] }]}>

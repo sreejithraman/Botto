@@ -121,15 +121,21 @@ test("keeps a draft through transcript updates, coverage, and a visit to a diffe
   expect(input()).toHaveDisplayValue("");
 });
 
-test("retires a draft on wire-only replacement and never lends it to a returned request", async () => {
+test.each([
+  { detail: "Café" },
+  { title: "A new question" },
+  { choices: [{ id: "revised", label: "Small scope" }] },
+  { choices: [{ id: "small", label: "A smaller scope" }] },
+])("retires a draft when the request changes and later returns (%j)", async (change) => {
   const service = new FakeBottoService();
-  service.ask(garden.id, { ...question, detail: "Cafe\u0301" });
+  const original = { ...question, detail: "Cafe\u0301" };
+  service.ask(garden.id, original);
   await render(page(service));
   await screen.findByText(question.title);
   await fireEvent.changeText(input(), answerText);
   await act(() => {
-    service.changeRequest(garden.id, { ...question, detail: "Café" });
-    service.changeRequest(garden.id, { ...question, detail: "Cafe\u0301" });
+    service.changeRequest(garden.id, { ...original, ...change });
+    service.changeRequest(garden.id, original);
   });
   expect(input()).toHaveDisplayValue("");
   expect(answerCalls(service)).toEqual([]);
@@ -245,4 +251,66 @@ test.each(["Run", "Skip"])("answers a current Routine through the shared service
     { method: "answerWorkflowRoutineQuestion", args: [routine, choice] },
   ]);
   expect(answerCalls(service)).toEqual([]);
+});
+
+test.each(["Run once", "Always allow"])("requires a new %s tap after a rejected approval", async (label) => {
+  const service = new FakeBottoService();
+  service.ask(garden.id, approval);
+  service.failNext("respondToRequest", { code: "invalid", message: "That answer is no longer accepted." });
+  await render(page(service));
+  await screen.findByText(approval.title);
+  async function answer() {
+    await fireEvent.press(screen.getByRole("button", { name: label }));
+    if (label === "Always allow") await fireEvent.press(screen.getByTestId("chat-request-confirm"));
+  }
+  await answer();
+  expect(await screen.findByText("That answer is no longer accepted.")).toBeVisible();
+  expect(screen.queryByTestId("chat-request-confirm")).toBeNull();
+  expect(answerCalls(service)).toHaveLength(1);
+  await answer();
+  expect(answerCalls(service)).toHaveLength(2);
+  await waitFor(() => expect(screen.queryByText(approval.title)).toBeNull());
+});
+
+test("a Routine arriving while reading history offers Latest messages", async () => {
+  const service = new FakeBottoService();
+  await render(page(service));
+  const list = await screen.findByTestId("chat-transcript");
+  const event = { nativeEvent: { contentOffset: { x: 0, y: 240 } } };
+  await fireEvent(list, "scrollBeginDrag", event);
+  await fireEvent(list, "scrollEndDrag", event);
+  expect(screen.queryByRole("button", { name: "Latest messages" })).toBeNull();
+  const routine = { routineId: "routine", runId: "run-1", title: "Run the seed check?", choices: ["Run", "Skip"] };
+  await act(() => service.setWorkflowActivity(garden.id, [{ id: "run-1", routineName: "Seed check", question: routine }]));
+  expect(await screen.findByRole("button", { name: "Latest messages" })).toBeVisible();
+  expect(screen.getByText(routine.title)).toBeVisible();
+  expect(service.mutationLog().filter(({ method }) => method === "answerWorkflowRoutineQuestion")).toEqual([]);
+});
+
+test("an offered question choice answers the exact request through the service", async () => {
+  const service = new FakeBottoService();
+  service.ask(garden.id, question);
+  await render(page(service));
+  await fireEvent.press(await screen.findByRole("button", { name: "Small scope" }));
+  await waitFor(() => expect(screen.queryByText(question.title)).toBeNull());
+  expect(answerCalls(service)).toEqual([expect.objectContaining({ requestId: question.id, revision: question,
+    response: { kind: "choice", choiceId: "small" } })]);
+});
+
+test("a failed online reopen preserves the draft and withholds editing until the Space is open", async () => {
+  const service = new FakeBottoService();
+  service.ask(garden.id, question);
+  await render(page(service));
+  await screen.findByText(question.title);
+  await fireEvent.changeText(input(), answerText);
+  await act(() => service.selectSpace(lisbon.id));
+  service.failNext("selectSpace", { code: "failed", message: "Opening failed." });
+  await fireEvent.press(await screen.findByRole("button", { name: "Retry opening this space" }));
+  expect(input()).toHaveDisplayValue(answerText);
+  expect(input()).toHaveProp("editable", false);
+  expect(submit()).toBeDisabled();
+  expect(answerCalls(service)).toEqual([]);
+  await fireEvent.press(screen.getByRole("button", { name: "Retry opening this space" }));
+  await waitFor(() => expect(input()).toHaveProp("editable", true));
+  expect(input()).toHaveDisplayValue(answerText);
 });

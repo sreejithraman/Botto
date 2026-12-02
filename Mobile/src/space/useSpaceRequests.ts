@@ -4,6 +4,7 @@ import {
 } from "@botto/core/contract";
 import { allowsFutureActions, hasSameWireRevision } from "@botto/core/domain";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { AccessibilityInfo } from "react-native";
 
 type Status = "ready" | "sending" | "answered" | "blocked";
 
@@ -184,8 +185,12 @@ export function useSpaceRequests({ service, scope, spaceId, active, covered, arc
   // borrow a newer opening, even when the request's wording stays the same.
   const rendered = renderedAccess ?? access.current;
   const canAttempt = Boolean(rendered.selection) || rendered.connection === "connecting" || rendered.connection === "disconnected";
+  function admitted() {
+    return admission.current === store && access.current === rendered && canOpenSpace?.() !== false;
+  }
+
   function current(row: SpaceRequest) {
-    if (!canAttempt || admission.current !== store || access.current !== rendered || canOpenSpace?.() === false) return;
+    if (!canAttempt || !admitted()) return;
     const latest = store.current(row);
     if (latest && !latest.ambiguous && latest.request.kind !== "unsupported") return latest;
   }
@@ -200,11 +205,12 @@ export function useSpaceRequests({ service, scope, spaceId, active, covered, arc
   function attempt(row: SpaceRequest) {
     const latest = current(row);
     if (latest?.status !== "ready") return;
-    if (!rendered.selection || (latest.routine && routinesReady !== rendered)) {
+    if (!rendered.selection) {
       setConnectionNotice(row.key);
+      AccessibilityInfo.announceForAccessibility(rendered.connection === "connecting" ? "Connecting…" : "Reconnect to answer.");
       return;
     }
-    return latest;
+    if (!latest.routine || routinesReady === rendered) return latest;
   }
 
   async function send(row: SpaceRequest, response: RequestResponse) {
@@ -213,6 +219,7 @@ export function useSpaceRequests({ service, scope, spaceId, active, covered, arc
     if (!latest || !selection) return;
     const reserved = { ...latest, attempt: latest.attempt + 1 };
     store.update(latest, { attempt: reserved.attempt, status: "sending", notice: undefined });
+    AccessibilityInfo.announceForAccessibility("Sending your answer…");
     try {
       if (latest.routine && response.kind === "choice") {
         await service.answerWorkflowRoutineQuestion(latest.routine.question, response.choiceId);
@@ -221,17 +228,19 @@ export function useSpaceRequests({ service, scope, spaceId, active, covered, arc
       }
       const stillWaiting = store.current(reserved);
       if (stillWaiting) store.update(stillWaiting, { status: "answered", draft: "" });
+      const group = reserved.routine ? store.read().routines : store.read().requests;
+      const replaced = group.some((row) => row.request.id === reserved.request.id && row.key !== reserved.key);
+      if (!replaced && admitted()) AccessibilityInfo.announceForAccessibility("Answer sent.");
     } catch (error) {
       const stillWaiting = store.current(reserved);
       if (!stillWaiting) return;
       const code = BottoServiceError.is(error) ? error.code : undefined;
-      if (code === "uncertain") {
-        store.update(stillWaiting, { status: "blocked", notice: "Your answer may have arrived. Check this request in T3 Code before answering again." });
-      } else if (code === "conflict" || code === "notFound") {
-        store.update(stillWaiting, { status: "blocked", notice: "This request has changed. Read it again before answering." });
-      } else {
-        store.update(stillWaiting, { status: "ready", notice: BottoServiceError.is(error) ? error.message : "That answer didn’t go through. Try again." });
-      }
+      const changed = code === "conflict" || code === "notFound";
+      const notice = code === "uncertain" ? "Your answer may have arrived. Check this request in T3 Code before answering again."
+        : changed ? "This request has changed. Read it again before answering."
+        : BottoServiceError.is(error) ? error.message : "That answer didn’t go through. Try again.";
+      store.update(stillWaiting, { status: changed || code === "uncertain" ? "blocked" : "ready", notice });
+      if (admitted()) AccessibilityInfo.announceForAccessibility(notice);
     }
   }
 
@@ -264,6 +273,7 @@ export function useSpaceRequests({ service, scope, spaceId, active, covered, arc
     enabled: active && !covered && !archived && canAttempt,
     connectionNotice,
     connecting: rendered.connection === "connecting",
+    routineReady: !rendered.selection || routinesReady === rendered,
     confirmation,
     choose,
     edit,

@@ -22,7 +22,7 @@ function RequestCard({ row, items, tone }: { row: SpaceRequest; items: SpaceRequ
   const unsupported = request.kind === "unsupported";
   const question = request.kind === "question";
   const interactive = !row.ambiguous && !unsupported;
-  const enabled = items.enabled && row.status === "ready";
+  const enabled = items.enabled && row.status === "ready" && (!routine || items.routineReady);
   const secondary = { color: color.inkSecondary[tone] };
   const control = { backgroundColor: color.paper[tone] };
 
@@ -30,14 +30,14 @@ function RequestCard({ row, items, tone }: { row: SpaceRequest; items: SpaceRequ
     <View testID={`chat-request-${request.id}`}
       style={[styles.card, { backgroundColor: color.selection[tone], borderColor: color.selectionLine[tone] }]}>
       <View style={styles.kicker}>
-        <SymbolView name={unsupported ? "desktopcomputer" : "questionmark.bubble"} size={15}
+        <SymbolView name={unsupported ? "desktopcomputer" : "questionmark.bubble.fill"} size={15}
           tintColor={color.onSelection[tone]} accessible={false} />
         <Text style={[styles.caption, { flexShrink: 1, color: color.onSelection[tone] }]}>
           {unsupported ? "Continue on Desktop" : routine?.name ?? "Needs you"}
         </Text>
       </View>
       <Text accessibilityRole="header" style={[styles.heading, { color: color.ink[tone] }]}>{request.title}</Text>
-      {request.detail !== "" && <Text selectable style={[styles.body, { color: color.ink[tone] }]}>{request.detail}</Text>}
+      {request.detail !== "" && <Text selectable style={[styles.detail, { color: color.ink[tone] }]}>{request.detail}</Text>}
       {row.ambiguous && <Text style={[styles.body, secondary]}>This request shows up twice, so Botto can’t tell which one to answer.</Text>}
       {unsupported && <Text style={[styles.body, secondary]}>Open T3 Code on your Mac to handle this request. Botto can’t safely complete it here.</Text>}
       {interactive && (
@@ -93,12 +93,12 @@ export function RequestConfirmation({ items, tone }: { items: SpaceRequests; ton
             <Text style={[styles.body, { color: color.inkSecondary[tone] }]}>
               This choice can let your bot run matching actions again without asking you. Only continue if you trust the scope described in this request.
             </Text>
+            <Pressable accessibilityRole="button" testID="chat-request-cancel" style={styles.dialogButton} onPress={cancel}>
+              <Text style={[styles.choiceText, { color: color.action[tone] }]}>Cancel</Text>
+            </Pressable>
             <Pressable accessibilityRole="button" testID="chat-request-confirm" style={[styles.dialogButton, { backgroundColor: color.action[tone] }]}
               onPress={() => items.confirm(value)}>
               <Text style={[styles.choiceText, { color: color.onAction[tone] }]}>{value.choice.label}</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" testID="chat-request-cancel" style={styles.dialogButton} onPress={cancel}>
-              <Text style={[styles.choiceText, { color: color.action[tone] }]}>Cancel</Text>
             </Pressable>
           </View>
         </ScrollView>
@@ -113,6 +113,7 @@ const styles = StyleSheet.create({
   kicker: { flexDirection: "row", gap: space[2], alignItems: "center" },
   heading: textStyle("headline"),
   body: textStyle("body"),
+  detail: textStyle("callout"),
   caption: textStyle("caption"),
   choice: {
     borderRadius: radius.medium, minHeight: 46, flexDirection: "row", alignItems: "center",

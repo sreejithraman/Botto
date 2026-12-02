@@ -1,4 +1,5 @@
 import type { Message } from "@botto/core/contract";
+import * as Clipboard from "expo-clipboard";
 import { fireEvent, render, screen, within } from "@testing-library/react-native";
 import { performance } from "node:perf_hooks";
 import { StyleSheet } from "react-native";
@@ -210,4 +211,40 @@ test("retiring a Work details group removes the old sheet and withdraws actions 
   expect(screen.queryByTestId("work-details-sheet")).toBeNull();
   expect(screen.queryByTestId("work-details-tool")).toBeNull();
   expect(screen.getByText("Some messages have duplicate identities.")).toBeVisible();
+});
+
+test("virtualizes long work output in short text runs and copies every byte", async () => {
+  const copy = jest.spyOn(Clipboard, "setStringAsync").mockResolvedValueOnce(true);
+  try {
+    const text = "first line of a long log\n" + "é😀".repeat(8192) + "\nlast line";
+    const tool: Message = { id: "log", role: "tool", toolName: "Read log", text, attachments: [] };
+    await render(renderTranscript({ messages: [oldest, tool] }));
+    await fireEvent.press(screen.getByTestId("work-details-log"));
+    await fireEvent.press(screen.getByRole("button", { name: "Expand Read log" }));
+    const runs = screen.getAllByTestId(/^work-details-payload-log/);
+    expect(runs.length).toBeGreaterThan(1);
+    expect(runs.length).toBeLessThan(Math.ceil(text.length / 512));
+    expect(runs[0]).toHaveTextContent("first line of a long log");
+    expect(runs.every((run) => typeof run.props.children === "string" && run.props.children.length <= 512)).toBe(true);
+    await fireEvent.press(screen.getByTestId("work-details-copy-log"));
+    expect(copy).toHaveBeenCalledWith(text);
+    expect(await screen.findByRole("button", { name: "Copied, Read log" })).toBeVisible();
+  } finally {
+    copy.mockRestore();
+  }
+});
+
+test("shows Markdown and JSON sections under the tool and summarizes failed work", async () => {
+  const tool: Message = {
+    id: "repair", role: "tool", toolName: "Repair",
+    text: JSON.stringify({ output: "## Verified text", exit_code: 1 }), attachments: [],
+  };
+  await render(renderTranscript({ messages: [oldest, tool] }));
+  await fireEvent.press(screen.getByTestId("work-details-repair"));
+  expect(screen.getByText("Exit code: 1 · Verified text")).toBeVisible();
+  await fireEvent.press(screen.getByRole("button", { name: "Expand Repair" }));
+  expect(screen.getByRole("header", { name: "Output" })).toBeVisible();
+  expect(screen.getByTestId("work-details-payload-repair")).toHaveTextContent("Verified text");
+  expect(screen.getByRole("header", { name: "Details" })).toBeVisible();
+  expect(screen.getByTestId("work-details-payload-repair-part-1")).toHaveTextContent(/"exit_code": 1/u);
 });
