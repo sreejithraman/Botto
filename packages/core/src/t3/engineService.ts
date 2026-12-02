@@ -51,6 +51,8 @@ import {
   type PinsAside,
   PinReservations,
   planPinnedMove,
+  type AttachmentDownloadOptions,
+  requireAttachmentOrigin,
   type BottoEvent,
   type BottoService,
   BottoServiceError,
@@ -920,11 +922,16 @@ export class EngineBottoService implements BottoService {
     return attachment;
   }
 
-  async downloadAttachment(attachment: Attachment, options?: { readonly spaceId?: string }): Promise<DownloadedFile> {
+  async downloadAttachment(attachment: Attachment, options?: AttachmentDownloadOptions): Promise<DownloadedFile> {
     const session = this.requireSession();
     const open = session.selection;
     if (!open?.synchronized) throw stale();
     if (options?.spaceId !== undefined && options.spaceId !== open.spaceId) throw failure("invalid", "That file isn't in the open Space.");
+    const origin = options?.origin;
+    const checkOrigin = () => {
+      if (origin !== undefined) requireAttachmentOrigin(this.conversationOf(open), origin);
+    };
+    checkOrigin();
     const upload = attachment.path.startsWith(uploadedAttachmentPrefix)
       ? attachment.path.slice(uploadedAttachmentPrefix.length)
       : undefined;
@@ -940,8 +947,10 @@ export class EngineBottoService implements BottoService {
         : { _tag: "workspace-file", threadId: open.spaceId, path: attachment.path };
     const signed = await this.call(session, "assets.createUrl", { resource });
     this.requireSelection(open.spaceId, open);
+    checkOrigin();
     const data = await this.wire(() => this.http.asset(session.origin, signed.relativeUrl));
     this.requireSelection(open.spaceId, open);
+    checkOrigin();
     return { name: attachment.name, mimeType: attachment.mimeType, data };
   }
 

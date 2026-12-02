@@ -27,6 +27,21 @@ import type {
   WorkflowRoutineQuestion,
 } from "./model.ts";
 
+export interface AttachmentDownloadOptions {
+  readonly spaceId?: string;
+  /** Opening and canonical message captured by the file card or preview. */
+  readonly origin?: { readonly selection: string; readonly messageId: string; readonly text: string };
+}
+
+export function requireAttachmentOrigin(
+  conversation: Conversation | null | undefined, origin: NonNullable<AttachmentDownloadOptions["origin"]>,
+): void {
+  const matches = conversation?.messages.filter((message) => message.id === origin?.messageId);
+  if (!origin || conversation?.selection !== origin.selection || matches?.length !== 1 || matches[0]?.text !== origin.text) {
+    throw new BottoServiceError({ code: "invalid", message: "That file’s originating message has changed. Open it again." });
+  }
+}
+
 export type UpdateChannel = "stable" | "beta";
 
 /** The running build, and whether it can update itself. */
@@ -189,7 +204,7 @@ export interface BottoService {
    * Downloads a message's file. With `spaceId`, it rejects with `invalid` unless
    * that Space is the open one, so a file a reply names never resolves in another Space.
    */
-  downloadAttachment(attachment: Attachment, options?: { readonly spaceId?: string }): Promise<DownloadedFile>;
+  downloadAttachment(attachment: Attachment, options?: AttachmentDownloadOptions): Promise<DownloadedFile>;
   /** Answers a request. One whose ID shows more than once is refused with `invalid` (ADR 0015). */
   respondToRequest(input: {
     readonly spaceId: string;

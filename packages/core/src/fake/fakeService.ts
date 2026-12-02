@@ -34,6 +34,8 @@ import type {
   WorkflowRoutineQuestion,
 } from "../contract/model.ts";
 import {
+  type AttachmentDownloadOptions,
+  requireAttachmentOrigin,
   type BottoEvent,
   type BottoService,
   BottoServiceError,
@@ -882,9 +884,10 @@ export class FakeBottoService implements BottoService, FakeControls {
     return { name: input.name, path, mimeType: input.mimeType, byteCount: input.data.byteLength };
   }
 
-  async downloadAttachment(attachment: Attachment, options?: { readonly spaceId?: string }): Promise<DownloadedFile> {
+  async downloadAttachment(attachment: Attachment, options?: AttachmentDownloadOptions): Promise<DownloadedFile> {
     this.begin("downloadAttachment");
     if (options?.spaceId !== undefined && options.spaceId !== this.selectedSpaceId) throw invalid("That file isn't in the open Space.");
+    if (options?.origin !== undefined) requireAttachmentOrigin(this.openConversation(), options.origin);
     return clone(this.file(attachment.path));
   }
 
