@@ -179,7 +179,7 @@ function ReplyTable({ table, tone, streaming, renderCell }: {
   return (
     <ScrollView horizontal directionalLockEnabled alwaysBounceHorizontal={false} accessibilityLabel="Table" role="table"
       style={[styles.table, { width: contentWidth + 2 * StyleSheet.hairlineWidth, borderColor: color.lineSubtle[tone] }]}
-      contentContainerStyle={{ width: contentWidth }}>
+      contentContainerStyle={{ width: contentWidth, flexDirection: "column" }}>
       {table.children.map((row, index) => {
         const header = index === 0;
         return (

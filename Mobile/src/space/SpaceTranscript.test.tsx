@@ -114,6 +114,7 @@ test("keeps a wide table inside its message and scrolls across all columns", asy
   const table = within(screen.getByTestId("transcript-message-wide")).getByLabelText("Table");
   expect(table.props.horizontal).toBe(true);
   expect(table).toHaveStyle({ maxWidth: "100%" });
+  expect(StyleSheet.flatten(table.props.contentContainerStyle)).toHaveProperty("flexDirection", "column");
   expect(StyleSheet.flatten(table.props.contentContainerStyle)?.width).toBeGreaterThan(390);
   expect(within(table).getAllByRole("header")).toHaveLength(6);
   expect(within(table).getByText("Bring water")).toBeVisible();
