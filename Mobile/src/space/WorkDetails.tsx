@@ -34,7 +34,6 @@ export function WorkDetailsRow({ messages, working, tone, onOpen }: {
 
 type DetailRow =
   | { readonly kind: "tool"; readonly key: string; readonly message: Message; readonly preview: string; readonly open: boolean }
-  | { readonly kind: "copy"; readonly key: string; readonly message: Message }
   | { readonly kind: "heading"; readonly key: string; readonly title: string }
   | { readonly kind: "content"; readonly key: string; readonly outputId: string; readonly text: string; readonly markdown: boolean };
 
@@ -47,11 +46,8 @@ function detailRows(
     const { id, text } = message;
     const needsDisclosure = message.role === "tool";
     const open = !needsDisclosure || expanded.has(id);
-    if (needsDisclosure) {
-      rows.push({ kind: "tool", key: JSON.stringify([id, "tool"]), message, open, preview: details.preview });
-    }
+    rows.push({ kind: "tool", key: JSON.stringify([id, "tool"]), message, open, preview: details.preview });
     if (!open || !text) continue;
-    rows.push({ kind: "copy", key: JSON.stringify([id, "copy"]), message });
     let part = 0;
     for (const [sectionIndex, section] of details.sections.entries()) {
       if (section.title) {
@@ -118,29 +114,30 @@ export function WorkDetailsSheet({ messages, tone, close }: {
   function renderDetail({ item }: { item: DetailRow }) {
     switch (item.kind) {
       case "tool": {
-        const name = workTitle(item.message);
+        const { message, open, preview } = item;
+        const name = workTitle(message);
+        const label = copied?.id === message.id && copied.text === message.text ? "Copied" : "Copy original";
         return (
-          <View style={[styles.item, line]}>
-            <Pressable accessibilityRole="button" accessibilityState={{ expanded: item.open }}
-              accessibilityLabel={`${item.open ? "Collapse" : "Expand"} ${name}`}
-              onPress={() => toggle(item.message.id)} style={styles.itemButton}>
-              <Text style={[styles.heading, styles.grow, ink]}>{name}</Text>
-              <SymbolView name={item.open ? "chevron.down" : "chevron.right"}
-                tintColor={color.inkSecondary[tone]} size={12} accessible={false} />
-            </Pressable>
-            {!item.open && item.preview !== "" && <Text numberOfLines={3} style={[styles.body, secondary]}>{item.preview}</Text>}
+          <View style={message.role === "tool" && [styles.item, line]}>
+            {message.role === "tool" && (
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
+                accessibilityLabel={`${open ? "Collapse" : "Expand"} ${name}`}
+                onPress={() => toggle(message.id)} style={styles.itemButton}>
+                <Text style={[styles.heading, styles.grow, ink]}>{name}</Text>
+                <SymbolView name={open ? "chevron.down" : "chevron.right"}
+                  tintColor={color.inkSecondary[tone]} size={12} accessible={false} />
+              </Pressable>
+            )}
+            {!open && preview !== "" && <Text numberOfLines={3} style={[styles.body, secondary]}>{preview}</Text>}
+            {open && message.text !== "" && (
+              <Pressable accessibilityRole="button" accessibilityLabel={`${label}, ${name}`}
+                testID={`work-details-copy-${message.id}`}
+                onPress={() => void copy(message)} style={styles.copy}>
+                <SymbolView name="doc.on.doc" tintColor={color.action[tone]} size={15} accessible={false} />
+                <Text style={[styles.caption, action]}>{label}</Text>
+              </Pressable>
+            )}
           </View>
-        );
-      }
-      case "copy": {
-        const label = copied?.id === item.message.id && copied.text === item.message.text ? "Copied" : "Copy original";
-        return (
-          <Pressable accessibilityRole="button" accessibilityLabel={`${label}, ${workTitle(item.message)}`}
-            testID={`work-details-copy-${item.message.id}`}
-            onPress={() => void copy(item.message)} style={styles.copy}>
-            <SymbolView name="doc.on.doc" tintColor={color.action[tone]} size={15} accessible={false} />
-            <Text style={[styles.caption, action]}>{label}</Text>
-          </Pressable>
         );
       }
       case "heading":
