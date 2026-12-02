@@ -22,7 +22,7 @@ interface Runtime {
   crypto: { randomUUID(): string };
   atob(value: string): string;
   btoa(value: string): string;
-  setTimeout(callback: () => void, milliseconds: number): unknown;
+  setTimeout(callback: () => void, milliseconds: number): number | { unref?(): void };
   clearTimeout(timer: unknown): void;
   queueMicrotask(callback: () => void): void;
   structuredClone<T>(value: T): T;

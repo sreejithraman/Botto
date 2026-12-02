@@ -17,7 +17,7 @@
  */
 import { readSavedPairing, type SavedPairing } from "../pairing/index.ts";
 import type { Platform } from "../platform.ts";
-import { runtime } from "../runtime.ts";
+import { parseAddress, runtime } from "../runtime.ts";
 
 import {
   attachmentLimits,
@@ -488,14 +488,15 @@ export class EngineBottoService implements BottoService {
   private scheduleAccessRelease(): void {
     runtime.clearTimeout(this.accessWatchTimer);
     this.accessWatchTimer = undefined;
-    if (this.pairingsInFlight > 0) return;
+    if (this.pairingsInFlight > 0 || !this.accessWatch) return;
     const lastExpiry = this.phoneWatch.lastExpiry;
     if (lastExpiry === undefined) {
-      this.accessWatch?.stop();
+      this.accessWatch.stop();
       this.accessWatch = undefined;
       return;
     }
     this.accessWatchTimer = runtime.setTimeout(() => this.scheduleAccessRelease(), Math.max(0, lastExpiry - this.now().getTime()) + 1_000);
+    if (typeof this.accessWatchTimer === "object") this.accessWatchTimer.unref?.();
   }
 
   private host(): EngineHost {
@@ -534,6 +535,7 @@ export class EngineBottoService implements BottoService {
   }
 
   connect(options?: { readonly pairAgain?: boolean }): Promise<void> {
+    if (options?.pairAgain && this.options.access.kind === "remote") return Promise.reject(this.serviceError(new PairAgain()));
     if (this.session?.ready && !options?.pairAgain) return Promise.resolve();
     const engine = this.options.engine?.engine;
     if (engine && engine.state !== "running") {
@@ -567,7 +569,7 @@ export class EngineBottoService implements BottoService {
         if (this.attempt !== attempt) throw this.serviceError(error);
         this.stopConnection();
         this.setConnection({ state: "disconnected", reason: reason(error) });
-        if (shouldRetry(error)) this.scheduleReconnect(attempt, retryStep);
+        if (shouldRetry(error, this.options.access.kind)) this.scheduleReconnect(attempt, retryStep);
         throw this.serviceError(error);
       })
       .finally(() => {
@@ -1178,7 +1180,6 @@ export class EngineBottoService implements BottoService {
   private async establish(attempt: number, pairAgain: boolean): Promise<void> {
     const { access } = this.options;
     if (access.kind === "remote") {
-      if (pairAgain) throw new PairAgain();
       return this.start(attempt, access.pairing, access.routes);
     }
     const { credentials } = access;
@@ -1249,8 +1250,10 @@ export class EngineBottoService implements BottoService {
     }
   }
 
+  /** Try only the read-only handshake on alternate routes. Workspace writes begin after this returns. */
   private async reach(attempt: number, pairing: SavedPairing, routes: readonly string[]) {
-    let lastError: unknown = new PairAgain();
+    if (routes.length === 0) throw new PairAgain();
+    const failures: string[] = [];
     for (const origin of routes) {
       this.check(attempt);
       try {
@@ -1258,10 +1261,12 @@ export class EngineBottoService implements BottoService {
       } catch (error) {
         if (this.options.access.kind === "local") throw error;
         if (WireError.is(underlying(error), "credentialRefused")) throw new PairAgain();
-        lastError = error;
+        this.check(attempt);
+        if (routes.length === 1) throw error;
+        failures.push(`${parseAddress(origin)?.origin ?? "Route"}: ${reason(error)}`);
       }
     }
-    throw lastError;
+    throw failure("disconnected", failures.join("\n"));
   }
 
   private async start(attempt: number, pairing: SavedPairing, routes: readonly string[]): Promise<void> {
@@ -1325,7 +1330,10 @@ export class EngineBottoService implements BottoService {
       this.clearReconnect();
       this.connectedAt = this.now().getTime();
       // A phone may still use a link minted before the connection dropped.
-      if (this.phoneWatch.waiting) this.watchAccess(session);
+      if (this.phoneWatch.waiting) {
+        this.watchAccess(session);
+        this.scheduleAccessRelease();
+      }
       this.setConnection({ state: "connected" });
       if (this.session === session) void this.refreshSpaceIcons(session);
       if (this.session === session) void this.options.oneOffModelCalls?.sweep(this.oneOffHost(session),
@@ -2065,7 +2073,7 @@ export class EngineBottoService implements BottoService {
     session.failure ??= error instanceof Error ? error : new Error(String(error));
     this.stopConnection();
     this.setConnection({ state: "disconnected", reason: reason(error) });
-    if (!wasReady || !shouldRetry(error)) return;
+    if (!wasReady || !shouldRetry(error, this.options.access.kind)) return;
     // A dropped connection starts the backoff over, as BottoCore does. An error the engine reports soon
     // after a reconnect keeps backing off instead, so a failure that repeats on every reconnect ends.
     const steady = isDrop(error) || this.now().getTime() - this.connectedAt >= steadyConnectionMs;
@@ -2093,6 +2101,10 @@ export class EngineBottoService implements BottoService {
   /** Closes the current connection without saying so; callers set the state. */
   private stopConnection(): void {
     this.clearReconnect();
+    runtime.clearTimeout(this.accessWatchTimer);
+    this.accessWatchTimer = undefined;
+    this.accessWatch?.stop();
+    this.accessWatch = undefined;
     const session = this.session;
     if (!session) return;
     this.session = undefined;
@@ -2371,13 +2383,13 @@ function spentPairingCode(error: unknown): boolean {
 }
 
 /** BottoCore's rule: try again unless pairing or the engine itself has to change first. */
-function shouldRetry(error: unknown): boolean {
+function shouldRetry(error: unknown, access: EngineAccess["kind"]): boolean {
   const cause = underlying(error);
   if (cause instanceof PairAgain || cause instanceof DifferentEnvironment || cause instanceof WorkspaceGone) return false;
   if (!(cause instanceof WireError)) return true;
   const failed = cause.failure;
   if (failed.kind === "credentialRefused") return false;
-  if (failed.kind === "http") return failed.status !== 401 && failed.status !== 403;
+  if (failed.kind === "http") return access === "remote" || (failed.status !== 401 && failed.status !== 403);
   return !(failed.kind === "remote" && failed.tag === "IncompatibleProtocol");
 }
 

@@ -490,7 +490,7 @@ export class Http {
     const response = await this.check(await this.send(origin, path, { method: "GET" }));
     const declared = Number(response.headers.get("content-length") ?? "0");
     if (declared > maximumDownloadBytes) {
-      await response.body?.cancel().catch(() => {});
+      await response.body?.cancel?.().catch(() => {});
       throw new WireError({ kind: "tooLarge" });
     }
     const reader = response.body?.getReader?.();
@@ -527,16 +527,17 @@ export class Http {
         method: options.method ?? "GET",
         ...(options.token ? { headers: { Authorization: `Bearer ${options.token}` } } : {}),
       }),
+      options.token !== undefined,
     );
     const parsed = parseJSON(await body(() => response.text()));
     if (parsed === undefined) throw new WireError({ kind: "invalidResponse" });
     return parsed;
   }
 
-  private async check(response: HttpReply): Promise<HttpReply> {
+  private async check(response: HttpReply, sentCredential = false): Promise<HttpReply> {
     if (response.ok) return response;
     const body = await response.text().catch(() => "");
-    if (isCredentialRefusal(response.status, body)) throw new WireError({ kind: "credentialRefused" });
+    if (sentCredential && isCredentialRefusal(response.status, body)) throw new WireError({ kind: "credentialRefused" });
     throw new WireError({ kind: "http", status: response.status });
   }
 

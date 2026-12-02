@@ -202,12 +202,14 @@ describe.runIf(live)("Botto's engine service against a disposable pinned T3", { 
       phone = new PhoneService({
         platform: nodePlatform,
         access: {
-          kind: "remote", routes: [engine.origin],
+          // The disposable listener serves HTTP. A failed TLS route must fall back before any write.
+          kind: "remote", routes: [engine.origin.replace("http:", "https:"), engine.origin],
           pairing: { ...saved, accessToken: token },
         },
         reconnectDelaysMs: [],
       });
       await phone.connect();
+      await expect(phone.connect({ pairAgain: true })).rejects.toThrow(/pair again/i);
       expect((await phone.snapshot()).connection.state).toBe("connected");
       const stopPhoneRead = indicator.connected();
       await eventually(() => expect(paired.at(-1)).toBe(true));

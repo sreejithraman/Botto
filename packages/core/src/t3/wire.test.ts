@@ -187,6 +187,10 @@ describe("pairing", () => {
   test("redirects and foreign asset paths are refused", async () => {
     const redirect = new Http(async () => new Response(null, { status: 302, headers: { Location: "http://elsewhere" } }));
     await expect(redirect.environment(origin)).rejects.toMatchObject({ failure: { kind: "redirected" } });
+    for (const metadata of [{ redirected: true }, { type: "opaqueredirect" }]) {
+      const followed = new Http(async () => Object.defineProperties(Response.json({}), Object.getOwnPropertyDescriptors(metadata)));
+      await expect(followed.environment(origin)).rejects.toMatchObject({ failure: { kind: "redirected" } });
+    }
     const http = new Http(reply(200, {}));
     await expect(http.asset(origin, "/api/projects")).rejects.toBeInstanceOf(WireError);
     await expect(http.upload(origin, "//evil/api/attachments/upload/x", new Uint8Array(1), "text/plain")).rejects.toBeInstanceOf(
@@ -282,4 +286,12 @@ test("an asset without a streaming body returns its bytes and still enforces the
 test("timeout errors from the host need only their name", async () => {
   const http = new Http(async () => { throw { name: "TimeoutError" }; });
   await expect(http.environment("https://mac.test")).rejects.toMatchObject({ failure: { kind: "timeout" } });
+});
+
+test("a declared oversized response needs no stream to refuse it", async () => {
+  const http = new Http(async () => ({
+    ok: true, status: 200, type: "basic", headers: new Headers({ "content-length": String(26 * 1024 * 1024) }),
+    body: {}, text: async () => "", arrayBuffer: async () => { throw new Error("unexpected read"); },
+  }));
+  await expect(http.asset("https://mac.test", "/api/assets/file")).rejects.toMatchObject({ failure: { kind: "tooLarge" } });
 });

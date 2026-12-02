@@ -19,9 +19,9 @@ export interface HttpReply {
   readonly status: number;
   readonly type: string;
   readonly headers: { get(name: string): string | null };
-  readonly body: {
-    cancel(): Promise<void>;
-    getReader(): {
+  readonly body?: {
+    cancel?(): Promise<void>;
+    getReader?(): {
       read(): Promise<{ done: true } | { done: false; value: Uint8Array }>;
       cancel(): Promise<void>;
     };
