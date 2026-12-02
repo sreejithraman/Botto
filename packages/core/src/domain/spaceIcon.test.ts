@@ -1,6 +1,9 @@
 import { fixture } from "../../../../scripts/shared-fixtures.ts";
-import { describe, expect, test } from "vitest";
-import { decodeSpaceIcon, derivedTileColor, normalizeSpaceIconDescription, sanitizeSpaceIconSVG, spaceIconPrompt, tileColorMatching } from "./spaceIcon.ts";
+import { describe, expect, test, vi } from "vitest";
+import {
+  catalogGlyphOf, decodeSpaceIcon, derivedTileColor, normalizeSpaceIconDescription, sanitizeSpaceIconSVG,
+  spaceGlyphs, spaceIconFillsWhenSelected, spaceIconPrompt, spaceInitial, tileColorMatching,
+} from "./spaceIcon.ts";
 import glyphs from "../../../../Sources/BottoCore/Resources/SpaceGlyphs.json";
 
 interface Example { name: string; svg: string }
@@ -20,6 +23,7 @@ describe("Space icon SVG", () => {
   test("accepts the whole shared glyph grid", () => {
     expect(glyphs).toHaveLength(80);
     for (const glyph of glyphs) expect(sanitizeSpaceIconSVG(glyph.svg), glyph.id).toBeDefined();
+    expect(spaceGlyphs.map(({ id }) => id)).toEqual(glyphs.map(({ id }) => id));
   });
 
   test("reads a complete record when a concurrent host write leaves trailing bytes", () => {
@@ -42,6 +46,26 @@ describe("Space icon SVG", () => {
 });
 
 describe("Space icon choices", () => {
+  test("fills a drawing when selected and keeps a catalog glyph outlined", () => {
+    const house = glyphs.find(({ id }) => id === "house")!;
+    expect(catalogGlyphOf(house.svg)?.id).toBe("house");
+    expect(spaceIconFillsWhenSelected(house.svg)).toBe(false);
+    expect(spaceIconFillsWhenSelected('<svg><circle cx="12" cy="12" r="5"/></svg>')).toBe(true);
+    expect(spaceIconFillsWhenSelected("<svg><script/></svg>")).toBe(false);
+  });
+
+  test.each([
+    ["  lisbon", "L"], ["", "?"], ["🇵🇹 Lisbon", "🇵🇹"], ["👩🏽‍💻 Code", "👩🏽‍💻"], ["e\u0301té", "E\u0301"],
+  ])("keeps the complete initial of %j when the runtime lacks Intl.Segmenter", (title, expected) => {
+    expect(spaceInitial(title)).toBe(expected);
+    vi.stubGlobal("Intl", Object.create(Intl, { Segmenter: { value: undefined } }));
+    try {
+      expect(spaceInitial(title)).toBe(expected);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   // Expected values come from BottoCore's `SpaceTileColor.derived`: UTF-16 units, seed 7, ×31, wrapping at 32 bits.
   test.each([
     ["thread-lisbon", "rose"],

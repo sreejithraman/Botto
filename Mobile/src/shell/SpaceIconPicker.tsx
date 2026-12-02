@@ -1,5 +1,5 @@
 import { BottoServiceError, type BottoService, type Space, type SpaceIcon as Icon } from "@botto/core/contract";
-import { displayTitle, spaceTileColors, type SpaceTileColor } from "@botto/core/domain";
+import { displayTitle, spaceGlyphs, spaceTileColors, type SpaceTileColor } from "@botto/core/domain";
 import { color, radius, space } from "@botto/core/tokens";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -8,7 +8,9 @@ import { SvgXml } from "react-native-svg";
 import { textStyle } from "../design/fonts";
 import { useTone } from "./ShellControls";
 import { SpaceIcon } from "./SpaceIcon";
-import { spaceGlyphs, spaceIconPresentation } from "./spaceIconPresentation";
+import { spaceIconPresentation } from "./spaceIconPresentation";
+
+const swatchGroups = [spaceTileColors.slice(0, 4), spaceTileColors.slice(4)];
 
 interface PickerProps {
   readonly item: Space;
@@ -88,16 +90,21 @@ export function SpaceIconPicker({ item, service, botName, onClose }: PickerProps
           <Text style={[styles.heading, action]}>Use first letter</Text>
         </Pressable>
         <View style={styles.grid}>
-          {spaceTileColors.map(({ id, name, hex }) => {
-            const selected = tile.toUpperCase() === hex;
-            return (
-              <Pressable key={id} testID={`space-icon-color-${id}`} accessibilityRole="button" accessibilityLabel={name}
-                accessibilityState={{ selected }} disabled={pending} onPress={() => pickColor(hex)}
-                style={[styles.tap, selected && selectedStyle]}>
-                <View style={[styles.swatch, { backgroundColor: hex }]} />
-              </Pressable>
-            );
-          })}
+          {swatchGroups.map((group, index) => (
+            <View key={index} style={styles.swatchGroup}>
+              {group.map(({ id, name, hex }) => {
+                const selected = tile.toUpperCase() === hex;
+                return (
+                  <Pressable key={id} testID={`space-icon-color-${id}`} accessibilityRole="button" accessibilityLabel={name}
+                    accessibilityState={{ selected }} disabled={pending} onPress={() => pickColor(hex)} style={styles.tap}>
+                    <View style={[styles.swatchRing, selected && { borderColor: hex }]}>
+                      <View style={[styles.swatch, { backgroundColor: hex }]} />
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ))}
         </View>
         <Text accessibilityRole="header" style={[styles.caption, secondary]}>Pick a glyph</Text>
         <View style={styles.grid}>
@@ -107,7 +114,7 @@ export function SpaceIconPicker({ item, service, botName, onClose }: PickerProps
               <Pressable key={id} testID={`space-icon-glyph-${id}`} accessibilityRole="button" accessibilityLabel={label}
                 accessibilityState={{ selected }} disabled={pending} style={[styles.tap, selected && selectedStyle]}
                 onPress={() => { if (!selected) void save({ svg, color: tile, origin: "chosen" }); }}>
-                <SvgXml xml={svg} width={22} height={22} color={color.ink[tone]} />
+                <SvgXml xml={svg} width={22} height={22} color={selected ? color.ink[tone] : color.inkSecondary[tone]} />
               </Pressable>
             );
           })}
@@ -130,9 +137,11 @@ const styles = StyleSheet.create({
   caption: textStyle("caption"),
   letterAction: { minHeight: 44, alignSelf: "flex-start", justifyContent: "center" },
   grid: { flexDirection: "row", flexWrap: "wrap" },
+  swatchGroup: { flexDirection: "row" },
   tap: {
     minWidth: 44, minHeight: 44, paddingHorizontal: space[1], alignItems: "center", justifyContent: "center",
     borderRadius: radius.small, borderWidth: 1, borderColor: "transparent",
   },
+  swatchRing: { borderWidth: 2, borderColor: "transparent", borderRadius: 12, borderCurve: "continuous", padding: 2 },
   swatch: { width: 28, height: 28, borderRadius: 9, borderCurve: "continuous" },
 });

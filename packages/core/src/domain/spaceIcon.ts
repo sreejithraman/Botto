@@ -1,6 +1,7 @@
 import type { SpaceIcon } from "../contract/model.ts";
 import type { OneOffModelRequest } from "../contract/oneOffModelCall.ts";
 import { BottoServiceError } from "../contract/service.ts";
+import catalog from "../../../../Sources/BottoCore/Resources/SpaceGlyphs.json" with { type: "json" };
 import style from "./spaceIconStyle.json" with { type: "json" };
 
 const maxBytes = 2048;
@@ -94,6 +95,40 @@ export function readSpaceIcon(value: unknown): SpaceIcon | undefined {
     || (origin !== "auto" && origin !== "chosen")
     || (prompt != null && (typeof prompt !== "string" || prompt.length > maxSpaceIconPromptLength))) return undefined;
   return { svg: clean, color, origin, ...(typeof prompt === "string" ? { prompt } : {}) };
+}
+
+export interface SpaceGlyph {
+  readonly id: string;
+  readonly label: string;
+  readonly svg: string;
+}
+
+export const spaceGlyphs: readonly SpaceGlyph[] = catalog.flatMap(({ id, label, svg }) => {
+  const clean = sanitizeSpaceIconSVG(svg);
+  return clean ? [{ id, label, svg: clean }] : [];
+});
+
+const catalogBySVG = new Map(spaceGlyphs.map((glyph) => [glyph.svg, glyph]));
+
+export function catalogGlyphOf(svg: string | undefined): SpaceGlyph | undefined {
+  const clean = sanitizeSpaceIconSVG(svg);
+  return clean ? catalogBySVG.get(clean) : undefined;
+}
+
+export function spaceIconFillsWhenSelected(svg: string): boolean {
+  const clean = sanitizeSpaceIconSVG(svg);
+  return clean !== undefined && !catalogBySVG.has(clean);
+}
+
+// Keep flags, combining marks and joined emoji together on runtimes without Segmenter.
+const initialCluster = /^(?:\p{Regional_Indicator}{1,2}|.(?:[\p{M}\p{Emoji_Modifier}]|\u200D.)*)/u;
+
+export function spaceInitial(title: string): string {
+  const text = title.trim();
+  const first = typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text).containing(0)?.segment
+    : initialCluster.exec(text)?.[0];
+  return first?.toLocaleUpperCase() ?? "?";
 }
 
 export const firstLetterIconChoice = '{"letter":true}';

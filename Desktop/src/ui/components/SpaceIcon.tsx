@@ -12,30 +12,14 @@
 import type { ReactNode } from "react";
 
 import type { Space, SpaceIcon as SpaceIconData } from "@botto/core/contract";
-import { displayTitle } from "@botto/core/domain";
-import { derivedTileColor, readSpaceIcon, sanitizeSpaceIconSVG, tileColorMatching, type SpaceTileColor } from "@botto/core/domain";
-import catalog from "../../../../Sources/BottoCore/Resources/SpaceGlyphs.json";
+import {
+  derivedTileColor, displayTitle, readSpaceIcon, sanitizeSpaceIconSVG,
+  spaceIconFillsWhenSelected, spaceInitial, tileColorMatching, type SpaceTileColor,
+} from "@botto/core/domain";
 import type { BotActivity, BotLook } from "../avatar/index.ts";
 import { BotFace } from "./BotFace.tsx";
 
-/** The shared glyph catalog (`Sources/BottoCore/Resources/SpaceGlyphs.json`): the Pick a glyph grid. */
-export interface SpaceGlyph {
-  readonly id: string;
-  readonly label: string;
-  readonly svg: string;
-}
-
-export const spaceGlyphs: readonly SpaceGlyph[] = catalog.flatMap((glyph) => {
-  const svg = sanitizeSpaceIconSVG(glyph.svg);
-  return svg ? [{ id: glyph.id, label: glyph.label, svg }] : [];
-});
-const catalogBySVG = new Map(spaceGlyphs.map((glyph) => [glyph.svg, glyph]));
-
-/** The catalog glyph an icon draws, matched on the sanitizer's rewritten text. */
-export function catalogGlyphOf(svg: string | undefined): SpaceGlyph | undefined {
-  const clean = sanitizeSpaceIconSVG(svg);
-  return clean ? catalogBySVG.get(clean) : undefined;
-}
+export { catalogGlyphOf, spaceGlyphs, type SpaceGlyph } from "@botto/core/domain";
 
 type ShapeName = "path" | "circle" | "rect" | "line" | "polyline";
 
@@ -111,11 +95,6 @@ export function SpaceIconMark(props: { readonly svg: string; readonly size: numb
   );
 }
 
-function initialOf(title: string): string {
-  const [first] = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(title.trim());
-  return first ? first.segment.toLocaleUpperCase() : "?";
-}
-
 /** The coloured tile: the icon's white mark at 0.6× the tile, or the Space's first letter. */
 export function SpaceIconTile(props: {
   readonly spaceId: string;
@@ -138,7 +117,7 @@ export function SpaceIconTile(props: {
       data-space-icon={drawn ? "drawn" : "letter"}
       style={{ width: size, height: size, fontSize: Math.round(size * 0.5), backgroundColor }}
     >
-      {drawn ? <SpaceIconMark svg={drawn.svg} size={mark} filled={selected && !catalogGlyphOf(drawn.svg)} /> : initialOf(title)}
+      {drawn ? <SpaceIconMark svg={drawn.svg} size={mark} filled={selected && spaceIconFillsWhenSelected(drawn.svg)} /> : spaceInitial(title)}
     </span>
   );
 }
