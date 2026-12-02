@@ -9,10 +9,6 @@ import { haptics } from "../haptics";
 import { BotAvatar } from "./index";
 import { drawnLook } from "./look";
 
-function useTone() {
-  return useColorScheme() === "dark" ? "dark" : "light";
-}
-
 const keepParts = { shape: "Shape", color: "Color", texture: "Texture" } as const;
 const keepKeys = Object.keys(keepParts) as (keyof KeepParts)[];
 
@@ -36,7 +32,7 @@ export function LookPicker({ look = placeholderLook, onChange, disabled = false,
   disabled?: boolean;
   identifier?: string;
 }) {
-  const tone = useTone();
+  const tone = useColorScheme() === "dark" ? "dark" : "light";
   const largeText = useWindowDimensions().fontScale >= 1.6;
   const drawn = drawnLook(look);
   const shape = catalogShape(look.shape);
@@ -95,7 +91,7 @@ export function LookPicker({ look = placeholderLook, onChange, disabled = false,
         </View>
         {earlier.length > 0 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
-            testID={`${identifier}-rolls`} contentContainerStyle={styles.rolls}>
+            testID={`${identifier}-rolls`} accessibilityLabel="Earlier rolls" contentContainerStyle={styles.rolls}>
             {earlier.map(({ key, look: roll }) => (
               <Pressable key={key} accessibilityRole="button" accessibilityLabel={`Earlier roll: ${lookSummary(roll)}`}
                 accessibilityState={{ disabled }} disabled={disabled}
@@ -110,7 +106,7 @@ export function LookPicker({ look = placeholderLook, onChange, disabled = false,
           </ScrollView>
         )}
       </View>
-      <Section title="Shape">
+      <Section title="Shape" tone={tone}>
         {look.shape === "custom" && (
           <Text style={[textStyle("subheadline"), { color: color.inkSecondary[tone] }]}>
             {drawn.definition.name} · Choose a shape to replace this character.
@@ -121,7 +117,7 @@ export function LookPicker({ look = placeholderLook, onChange, disabled = false,
             const next = chooseLook(look, { shape: id });
             return (
               <Choice key={id} label={`${name} shape`} testID={`${identifier}-shape-${id}`}
-                selected={id === look.shape} disabled={disabled} title={name}
+                selected={id === look.shape} disabled={disabled} title={name} tone={tone} largeText={largeText}
                 onPress={() => {
                   if (id !== look.shape) haptics.play("avatarSelection");
                   onChange(next);
@@ -132,7 +128,7 @@ export function LookPicker({ look = placeholderLook, onChange, disabled = false,
           })}
         </Grid>
       </Section>
-      <Section title="Color">
+      <Section title="Color" tone={tone}>
         <Grid minimum={largeText ? 64 : 44} gap={4}>
           {palette.map(({ id, name, hex }) => {
             const selected = drawn.color === hex;
@@ -161,13 +157,13 @@ export function LookPicker({ look = placeholderLook, onChange, disabled = false,
           <Text style={[textStyle("footnote"), { color: color.inkSecondary[tone] }]}>Custom color {drawn.color}</Text>
         )}
       </Section>
-      <Section title="Texture">
+      <Section title="Texture" tone={tone}>
         <Grid minimum={largeText ? 120 : 56} gap={8}>
           {textures.map(({ id, name }) => {
             const next = chooseLook(look, { texture: id });
             return (
               <Choice key={id} label={`${name} texture`} testID={`${identifier}-texture-${id}`}
-                selected={id === drawn.texture} disabled={disabled} title={name}
+                selected={id === drawn.texture} disabled={disabled} title={name} tone={tone} largeText={largeText}
                 onPress={() => {
                   if (id !== drawn.texture) haptics.play("selection");
                   onChange(next);
@@ -182,8 +178,7 @@ export function LookPicker({ look = placeholderLook, onChange, disabled = false,
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  const tone = useTone();
+function Section({ title, children, tone }: { title: string; children: ReactNode; tone: "light" | "dark" }) {
   return (
     <View style={styles.section}>
       <Text accessibilityRole="header" style={[textStyle("title3"), { color: color.ink[tone] }]}>{title}</Text>
@@ -203,7 +198,7 @@ function Grid({ minimum, gap, children }: { minimum: number; gap: number; childr
   );
 }
 
-function Choice({ title, label, children, selected, disabled, testID, onPress }: {
+function Choice({ title, label, children, selected, disabled, testID, onPress, tone, largeText }: {
   title: string;
   label: string;
   children: ReactNode;
@@ -211,14 +206,16 @@ function Choice({ title, label, children, selected, disabled, testID, onPress }:
   disabled: boolean;
   testID: string;
   onPress: () => void;
+  tone: "light" | "dark";
+  largeText: boolean;
 }) {
-  const tone = useTone();
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected, disabled }}
       testID={testID} disabled={disabled} onPress={onPress}
       style={({ pressed }) => [styles.choice, (selected || pressed) && { backgroundColor: color.selection[tone] }]}>
       {children}
-      <Text style={[textStyle("caption"), { color: color.ink[tone], textAlign: "center" }]}>{title}</Text>
+      <Text numberOfLines={largeText ? 2 : 1} adjustsFontSizeToFit minimumFontScale={0.8}
+        style={[textStyle("caption"), { color: color.ink[tone], textAlign: "center" }]}>{title}</Text>
     </Pressable>
   );
 }

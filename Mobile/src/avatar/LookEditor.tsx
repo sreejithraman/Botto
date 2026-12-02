@@ -2,13 +2,13 @@ import type { Bot, BotLook, BottoService } from "@botto/core/contract";
 import { placeholderLook } from "@botto/core/domain";
 import { color, radius } from "@botto/core/tokens";
 import { SymbolView } from "expo-symbols";
-import type { AvatarDefinition } from "open-bot-avatar";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useColorScheme, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Action } from "../bot/ui";
 import { textStyle } from "../design/fonts";
 import { BotAvatar } from "./index";
+import { demoSampleCharacter } from "./demoSampleCharacter";
 import { LookPicker, lookSummary } from "./LookPicker";
 
 export function LookEditorPage({ onBack, children }: { onBack: () => void; children: ReactNode }) {
@@ -29,13 +29,6 @@ export function LookEditorPage({ onBack, children }: { onBack: () => void; child
   );
 }
 
-// The custom Cat from the SwiftUI demo. It deliberately differs from the catalog Cat.
-const sampleCharacter: AvatarDefinition = {
-  version: 1, id: "cat", name: "Cat",
-  body: { path: "M18 30 L18 14 Q18 10 24 14 L34 24 L66 24 L76 14 Q82 10 82 18 L82 72 Q82 86 68 86 L32 86 Q18 86 18 72 Z" },
-  eyes: { x: 50, y: 48, spacing: 16, scale: 1 },
-};
-
 export function LookEditor({ service, bot, connected, isDemo }: {
   service: BottoService;
   bot: Bot;
@@ -46,11 +39,12 @@ export function LookEditor({ service, bot, connected, isDemo }: {
   const [preview, setPreview] = useState<BotLook>();
   const [problem, setProblem] = useState<string>();
   const [requestedConnection, setRequestedConnection] = useState(false);
-  const operation = useRef<{ active: boolean; connected: boolean; saving: boolean; next?: BotLook }>(undefined);
+  const [reconnecting, setReconnecting] = useState(false);
+  const operation = useRef<{ active: boolean; connected: boolean; saving: boolean; reconnecting: boolean; next?: BotLook }>(undefined);
   const look = preview ?? bot.look ?? placeholderLook;
 
   useLayoutEffect(() => {
-    const current = { active: true, connected, saving: false, next: undefined as BotLook | undefined };
+    const current = { active: true, connected, saving: false, reconnecting: false, next: undefined as BotLook | undefined };
     operation.current = current;
     const stop = service.subscribe((event) => {
       if (event.type === "connection") {
@@ -73,6 +67,22 @@ export function LookEditor({ service, bot, connected, isDemo }: {
     if (operation.current) operation.current.connected = connected;
     if (connected) setRequestedConnection(false);
   }, [connected]);
+
+  async function reconnect() {
+    const current = operation.current;
+    if (!current?.active || current.connected || current.reconnecting) return;
+    current.reconnecting = true;
+    setReconnecting(true);
+    setProblem(undefined);
+    try {
+      await service.connect();
+    } catch (error) {
+      if (current.active) setProblem(error instanceof Error ? error.message : "Couldn’t reconnect.");
+    } finally {
+      current.reconnecting = false;
+      if (current.active) setReconnecting(false);
+    }
+  }
 
   async function choose(next: BotLook) {
     const current = operation.current;
@@ -114,16 +124,23 @@ export function LookEditor({ service, bot, connected, isDemo }: {
         {preview && <ActivityIndicator style={styles.saving} accessibilityLabel="Saving look" color={color.action[tone]} />}
       </View>
       {requestedConnection && !connected && (
-        <Text accessibilityRole="alert" style={[textStyle("callout"), { color: color.inkSecondary[tone] }]}>
-          Reconnect to change this look.
-        </Text>
+        <View style={styles.notice}>
+          <Text accessibilityRole="alert" style={[textStyle("callout"), { color: color.inkSecondary[tone] }]}>
+            Reconnect to change this look.
+          </Text>
+          <Action label={reconnecting ? "Connecting…" : "Reconnect"} disabled={reconnecting}
+            onPress={() => { void reconnect(); }} />
+        </View>
       )}
       {problem && (
-        <Text accessibilityRole="alert" style={[textStyle("callout"), { color: color.error[tone] }]}>{problem}</Text>
+        <View style={styles.notice}>
+          <Text accessibilityRole="alert" style={[textStyle("callout"), { color: color.error[tone] }]}>{problem}</Text>
+          <Action label="Dismiss message" onPress={() => setProblem(undefined)} />
+        </View>
       )}
       <LookPicker look={look} onChange={(choice) => { void choose(choice); }} />
       {isDemo && <Action label="Try the sample character" onPress={() => {
-        void choose({ ...look, shape: "custom", definition: sampleCharacter, origin: "chosen" });
+        void choose({ ...look, shape: "custom", definition: demoSampleCharacter, origin: "chosen" });
       }} />}
     </>
   );
@@ -135,6 +152,7 @@ const styles = StyleSheet.create({
   back: { width: 44, height: 44, borderRadius: radius.pill, alignItems: "center", justifyContent: "center" },
   title: { ...textStyle("title3"), flex: 1, marginRight: 44, paddingVertical: 8, textAlign: "center" },
   content: { alignSelf: "center", width: "100%", maxWidth: 560, padding: 24, gap: 20 },
+  notice: { gap: 8 },
   preview: { height: 120, alignItems: "center", justifyContent: "center" },
   saving: { position: "absolute", top: 0, right: 0 },
 });

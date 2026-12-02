@@ -21,6 +21,9 @@ name: Shape and texture save immediately and reopen selected
     direction: DOWN
 - tapOn:
     id: avatar-texture-glass
+- assertVisible:
+    id: avatar-texture-glass
+    selected: true
 - takeScreenshot: avatar-glass-selected
 - tapOn:
     id: avatar-back
@@ -29,3 +32,18 @@ name: Shape and texture save immediately and reopen selected
     id: avatar-summary
     text: ^Flame · Orange · Glass$
 - takeScreenshot: avatar-reopened-glass
+- scrollUntilVisible:
+    element:
+      id: avatar-shape-flame
+    direction: DOWN
+- assertVisible:
+    id: avatar-shape-flame
+    selected: true
+- scrollUntilVisible:
+    element:
+      id: avatar-texture-glass
+    direction: DOWN
+- assertVisible:
+    id: avatar-texture-glass
+    selected: true
+- takeScreenshot: avatar-reopened-glass-selection

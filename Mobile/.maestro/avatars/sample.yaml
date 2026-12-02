@@ -19,6 +19,9 @@ name: The demo sample character can be recolored, reopened and replaced
     direction: UP
 - tapOn:
     id: avatar-color-teal
+- assertVisible:
+    id: avatar-color-teal
+    selected: true
 - scrollUntilVisible:
     element:
       id: avatar-summary
@@ -36,8 +39,15 @@ name: The demo sample character can be recolored, reopened and replaced
 - takeScreenshot: avatar-demo-sample
 - scrollUntilVisible:
     element:
-      id: avatar-shape-egg
+      id: avatar-color-teal
     direction: DOWN
+- assertVisible:
+    id: avatar-color-teal
+    selected: true
+- scrollUntilVisible:
+    element:
+      id: avatar-shape-egg
+    direction: UP
 - tapOn:
     id: avatar-shape-egg
 - tapOn:
@@ -47,3 +57,10 @@ name: The demo sample character can be recolored, reopened and replaced
 - assertVisible:
     id: avatar-summary
     text: ^Egg · Teal · Flat$
+- scrollUntilVisible:
+    element:
+      id: avatar-shape-egg
+    direction: DOWN
+- assertVisible:
+    id: avatar-shape-egg
+    selected: true

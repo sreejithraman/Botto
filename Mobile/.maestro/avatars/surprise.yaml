@@ -27,6 +27,9 @@ name: Surprise me changes the shape, keeps a locked shape, and restores an earli
     direction: UP
 - tapOn:
     id: avatar-keep-shape
+- assertVisible:
+    id: avatar-keep-shape
+    selected: true
 - tapOn:
     id: avatar-surprise
 - assertVisible:

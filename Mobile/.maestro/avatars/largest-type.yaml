@@ -23,6 +23,9 @@ name: The largest text and Reduce Motion keep look choices reachable
     direction: DOWN
 - tapOn:
     id: avatar-texture-neon
+- assertVisible:
+    id: avatar-texture-neon
+    selected: true
 - takeScreenshot: avatar-largest-text-neon
 - scrollUntilVisible:
     element:

@@ -18,6 +18,9 @@ name: Changing the look from Botto’s page preserves the Space draft
 - tapOn:
     id: avatar-shape-flame
 - assertVisible:
+    id: avatar-shape-flame
+    selected: true
+- assertVisible:
     id: avatar-summary
     text: ^Flame · Orange · Flat$
 - tapOn:

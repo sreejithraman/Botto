@@ -166,10 +166,8 @@ test("connection loss drops the waiting pick and recovery needs a new tap", asyn
   await act(async () => { service.setConnection({ state: "disconnected" }); });
   await fireEvent.press(screen.getByTestId("avatar-texture-neon"));
   expect(await screen.findByRole("alert")).toHaveTextContent("Reconnect to change this look.");
-  await act(async () => {
-    service.setConnection({ state: "connected" });
-    release.resolve();
-  });
+  await fireEvent.press(screen.getByRole("button", { name: "Reconnect" }));
+  await act(async () => { release.resolve(); });
 
   expect(writes).toHaveBeenCalledTimes(1);
   expect(screen.getByTestId("avatar-summary")).toHaveTextContent("Flame · Orange · Flat");

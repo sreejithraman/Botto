@@ -113,8 +113,15 @@ export function FestivalAttire({ look, size, dressed, back = false }: {
             <Rect y={hemTop} width={100} height={100 - hemTop} fill={`url(#${id}checks)`} />
           </G>
           {!back && <Path d={lapels} fill="none" stroke={color.surface.dark} strokeWidth={4.5} strokeLinejoin="round" strokeLinecap="round" />}
-          {cords.map(({ fill, full }) => <Path key={fill} d={full} stroke={fill} strokeWidth={3.7} strokeLinecap="round" fill="none" />)}
-          {cords.map(({ fill, crossings }) => <Path key={fill} d={crossings} stroke={fill} strokeWidth={3.7} strokeLinecap="round" fill="none" />)}
+          {cords.map(({ fill, full }) => <G key={fill} fill="none" strokeLinecap="round">
+            <Path d={full} stroke={color.surface.dark} strokeOpacity={0.4} strokeWidth={4.5} />
+            <Path d={full} stroke={fill} strokeWidth={3.7} />
+          </G>)}
+          {cords.map(({ fill, crossings }) => <G key={fill} fill="none" strokeLinecap="round">
+            <Path d={crossings} stroke={color.surface.dark} strokeOpacity={0.23} strokeWidth={4.3} />
+            <Path d={crossings} stroke={fill} strokeWidth={3.7} />
+            <Path d={crossings} transform="translate(0 -0.65)" stroke="#fff" strokeOpacity={0.28} strokeWidth={0.55} />
+          </G>)}
         </>}
       </G>
     </Svg>

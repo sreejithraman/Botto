@@ -36,7 +36,7 @@ export function BottoGreeting({ variant }: { variant: "welcome" | "settings" }) 
       <View accessibilityElementsHidden style={[styles.faces, { minHeight: welcome ? 132 : 72, gap: welcome ? 17 : 12 }]}>
         {brandFaces.map(({ look, size, roll }, index) => (
           <FestivalDancer key={look.shape} look={look} size={size * (welcome ? 1.1 : 0.7)}
-            roll={roll} index={index} japanese={japanese} motion={motion} />
+            roll={roll} index={index} japanese={japanese} motion={motion} accent={color.action[tone]} />
         ))}
       </View>
       <Text style={[textStyle(welcome ? "largeTitle" : "title2"), styles.wordmark, { color: color.ink[tone] }]}>{name}</Text>
@@ -47,13 +47,14 @@ export function BottoGreeting({ variant }: { variant: "welcome" | "settings" }) 
   );
 }
 
-function FestivalDancer({ look, size, roll, index, japanese, motion }: {
+function FestivalDancer({ look, size, roll, index, japanese, motion, accent }: {
   look: BotLook;
   size: number;
   roll: string;
   index: number;
   japanese: boolean;
   motion: boolean;
+  accent: string;
 }) {
   const [dressed, setDressed] = useState(japanese);
   const [turning, setTurning] = useState(false);
@@ -103,26 +104,56 @@ function FestivalDancer({ look, size, roll, index, japanese, motion }: {
   const front = turn.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] });
   const back = turn.interpolate({ inputRange: [0, 1], outputRange: ["-180deg", "180deg"] });
   const translateY = hop.interpolate({ inputRange: [0, 0.33, 0.75, 1], outputRange: [0, -size * 0.22, 0, 0] });
-  const scaleY = hop.interpolate({ inputRange: [0, 0.12, 0.33, 0.75, 1], outputRange: [1, 0.94, 1.05, 0.96, 1] });
-  const sparkles = hop.interpolate({ inputRange: [0, 0.35, 1], outputRange: [0, 1, 0] });
+  const bounce = [0, 0.12, 0.33, 0.75, 1];
+  const scaleX = hop.interpolate({ inputRange: bounce, outputRange: [1, 1.06, 0.95, 1.04, 1] });
+  const scaleY = hop.interpolate({ inputRange: bounce, outputRange: [1, 0.94, 1.05, 0.96, 1] });
+  const tilt = index % 2 === 0 ? 1 : -1;
+  const rotate = hop.interpolate({ inputRange: [0, 0.33, 0.75, 1], outputRange: ["0deg", `${tilt * 8}deg`, `${tilt * -3}deg`, "0deg"] });
 
   return (
-    <Animated.View style={{ width: size, height: size, transform: [{ translateY }, { rotate: roll }, { scaleY }] }}>
-      <Animated.View style={[styles.side, { transform: [{ perspective: size * 4 }, { rotateY: front }] }]}>
-        <BotAvatar size={size} look={look} />
-        {wearingAttire && <FestivalAttire look={look} size={size} dressed />}
+    <View style={{ width: size, height: size }}>
+      <Animated.View style={[styles.side, { transform: [{ translateY }, { rotate: roll }, { rotate }] }]}>
+        <Animated.View style={[styles.side, { transformOrigin: "center bottom", transform: [{ scaleX }, { scaleY }] }]}>
+          <Animated.View style={[styles.side, { transform: [{ perspective: size * 4 }, { rotateY: front }] }]}>
+            <BotAvatar size={size} look={look} />
+            {wearingAttire && <FestivalAttire look={look} size={size} dressed />}
+          </Animated.View>
+          {turning && (
+            <Animated.View style={[styles.side, { transform: [{ perspective: size * 4 }, { rotateY: back }] }]}>
+              <FestivalAttire look={look} size={size} dressed={wearingAttire} back />
+            </Animated.View>
+          )}
+        </Animated.View>
       </Animated.View>
-      {turning && (
-        <Animated.View style={[styles.side, { transform: [{ perspective: size * 4 }, { rotateY: back }] }]}>
-          <FestivalAttire look={look} size={size} dressed={wearingAttire} back />
-        </Animated.View>
-      )}
       {motion && japanese && (
-        <Animated.View style={[styles.sparkles, { opacity: sparkles }]} pointerEvents="none">
-          <SymbolView name="sparkle" tintColor={color.action.light} size={size * 0.16} />
-          <SymbolView name="sparkle" tintColor={look.color} size={size * 0.11} />
-        </Animated.View>
+        <FestivalSparkles progress={hop} size={size} accent={accent} tint={look.color ?? accent} />
       )}
+    </View>
+  );
+}
+
+const stars = [[0.09, 0.26, 0.07], [0.28, 0.06, 0.05], [0.78, 0.09, 0.06], [0.94, 0.33, 0.05]] as const;
+
+function FestivalSparkles({ progress, size, accent, tint }: {
+  progress: Animated.Value;
+  size: number;
+  accent: string;
+  tint: string;
+}) {
+  const opacity = progress.interpolate({ inputRange: [0, 0.12, 0.45, 1], outputRange: [0, 0, 1, 0] });
+  const rise = progress.interpolate({ inputRange: [0, 1], outputRange: [0, -0.05 * size] });
+  const spread = progress.interpolate({ inputRange: [0, 1], outputRange: [0, 0.05 * size] });
+  const spreadLeft = Animated.multiply(spread, -1);
+  return (
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity }]}>
+      {stars.map(([x, y, diameter]) => (
+        <Animated.View key={x} style={{
+          position: "absolute", left: (x - diameter / 2) * size, top: (y - diameter / 2) * size,
+          transform: [{ translateY: rise }, { translateX: x < 0.5 ? spreadLeft : spread }],
+        }}>
+          <SymbolView name="sparkle" tintColor={x < 0.5 ? accent : tint} size={size * diameter} />
+        </Animated.View>
+      ))}
     </Animated.View>
   );
 }
@@ -132,5 +163,4 @@ const styles = StyleSheet.create({
   faces: { flexDirection: "row", alignItems: "flex-end", justifyContent: "center" },
   wordmark: { textAlign: "center" },
   side: { ...StyleSheet.absoluteFill, backfaceVisibility: "hidden" },
-  sparkles: { position: "absolute", top: 1, left: 0, right: 0, flexDirection: "row", justifyContent: "space-between" },
 });
