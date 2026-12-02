@@ -1,6 +1,6 @@
 import type { BottoEvent, BottoService, Conversation, Space } from "@botto/core/contract";
 import { FakeBottoService, fakeSeeds } from "@botto/core/fake";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { Storage } from "expo-sqlite/kv-store";
 import { AppState, type AppStateStatus } from "react-native";
 import { haptics } from "../haptics";
@@ -60,6 +60,20 @@ function page(props: { service: BottoService; space?: Space; focused?: boolean; 
   return <SpaceScreen service={props.service} workspaceScope={props.scope ?? `tests-${testRun}`} space={props.space ?? garden}
     focused={props.focused ?? true} onOpenBotPage={props.onOpenBotPage ?? (() => {})} />;
 }
+
+test("shows a pending approval and an interactive HTML reply in the same transcript", async () => {
+  const service = new FakeBottoService();
+  service.receiveReply(garden.id, "```html\n<p>Seed tray layout</p>\n```");
+  await render(page({ service }));
+  const list = await screen.findByTestId("chat-transcript");
+  await fireEvent(list, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 640 } } });
+
+  const transcript = within(list);
+  expect(transcript.getByRole("header", { name: "Order seed trays" })).toBeVisible();
+  expect(transcript.getByRole("button", { name: "Allow" })).toBeEnabled();
+  await fireEvent.press(transcript.getByRole("button", { name: "Show HTML source" }));
+  expect(screen.getByLabelText("Preview source")).toHaveTextContent("<p>Seed tray layout</p>");
+});
 
 test("opens the selected Space, shows the header activity and opens the bot page", async () => {
   const service = new FakeBottoService();
