@@ -5,8 +5,8 @@ module.exports = {
   preset: "jest-expo/ios",
   passWithNoTests: false,
   transformIgnorePatterns: [
-    // The shared fake loads these ESM packages through @botto/core.
-    expoPackages.replace("(?!(.pnpm|", "(?!(open-bot-avatar|@noble/hashes|.pnpm|"),
+    // The shared fake and Markdown/code rendering load these ESM packages.
+    expoPackages.replace("(?!(.pnpm|", "(?!(open-bot-avatar|@noble/hashes|mdast-util-from-markdown|mdast-util-to-string|micromark[^/]*|decode-named-character-reference|character-entities|devlop|lowlight|unist-util-stringify-position|.pnpm|"),
     ...excludedTransforms,
   ],
 };
