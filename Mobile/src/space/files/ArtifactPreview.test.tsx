@@ -147,6 +147,10 @@ test("keeps requests, Work details, inline previews and original-file cards inde
   await fireEvent.press(screen.getByRole("button", { name: "Open dashboard.html" }));
   expect(await screen.findByTestId("artifact-quick-look")).toBeVisible();
   expect(screen.queryByTestId("expanded-rich-preview")).toBeNull();
+  expect(screen.getByRole("button", { name: "Next file" })).toBeDisabled();
+  await fireEvent.press(screen.getByRole("button", { name: "Previous file" }));
+  expect(await screen.findByText("Original bytes\r\n")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Previous file" })).toBeNull();
 });
 
 test("opens the selected occurrence, decodes it and exports its unchanged private copy", async () => {

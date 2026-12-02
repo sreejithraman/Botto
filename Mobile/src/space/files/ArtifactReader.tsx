@@ -7,6 +7,7 @@ import {
   glassEffect, labelStyle, menuIndicator, menuStyle,
 } from "@expo/ui/swift-ui/modifiers";
 import { shareAsync } from "expo-sharing";
+import { SymbolView } from "expo-symbols";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from "react";
 import {
   ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View,
@@ -113,7 +114,9 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
   const currentFile = files[index]!;
   const disabledActions = !active || loading || exporting;
   const paged = files.length > 1;
-  const swipeEdges = paged && !exporting && active !== undefined && quickLookPages.get(index) === active.uri;
+  const showsQuickLookPaging = paged && active !== undefined &&
+    (active.kind === "quickLook" || quickLookPages.get(index) === active.uri);
+  const swipeEdges = showsQuickLookPaging && !exporting;
   const hasGlass = Number.parseInt(String(Platform.Version), 10) >= 26;
   const control = [
     buttonStyle(hasGlass ? "plain" : "bordered"), buttonBorderShape("circle"), labelStyle("iconOnly"),
@@ -135,8 +138,9 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
               ellipsizeMode="middle" maxFontSizeMultiplier={1.65}
               style={[styles.titleWords, { color: words }]}>{active?.name ?? safeArtifactFilename(currentFile.name)}</Text>
             {paged && (
-              <Text accessibilityRole="adjustable" accessibilityLabel={`Attachment ${index + 1} of ${files.length}`}
-                accessibilityActions={[
+              <Text accessibilityRole={showsQuickLookPaging ? undefined : "adjustable"}
+                accessibilityLabel={`Attachment ${index + 1} of ${files.length}`}
+                accessibilityActions={showsQuickLookPaging ? undefined : [
                   ...(index > 0 ? [{ name: "decrement" }] : []),
                   ...(index + 1 < files.length ? [{ name: "increment" }] : []),
                 ]}
@@ -211,6 +215,18 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
               style={[styles.edge, styles.rightEdge]} testID="artifact-next-edge" />
           )}
         </View>
+        {showsQuickLookPaging && (
+          <View style={[styles.paging, { borderColor: color.lineSubtle[tone] }]}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Previous file" style={styles.control}
+              disabled={index === 0 || exporting} onPress={() => move(index - 1)}>
+              <SymbolView name="chevron.left" size={18} tintColor={index === 0 ? color.inkTertiary[tone] : action} accessible={false} />
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Next file" style={styles.control}
+              disabled={index + 1 === files.length || exporting} onPress={() => move(index + 1)}>
+              <SymbolView name="chevron.right" size={18} tintColor={index + 1 === files.length ? color.inkTertiary[tone] : action} accessible={false} />
+            </Pressable>
+          </View>
+        )}
 
       </SafeAreaView>
     </Modal>
@@ -308,6 +324,7 @@ const styles = StyleSheet.create({
   status: { ...textStyle("caption"), textAlign: "center", padding: space[2] },
   message: { flex: 1, alignItems: "center", justifyContent: "center", padding: space[5], gap: space[3] },
   control: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
+  paging: { flexDirection: "row", justifyContent: "center", gap: space[4], borderTopWidth: StyleSheet.hairlineWidth },
   edge: { position: "absolute", top: 0, bottom: 0, width: 28 },
   leftEdge: { left: 0 },
   rightEdge: { right: 0 },
