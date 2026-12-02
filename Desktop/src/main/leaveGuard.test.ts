@@ -12,7 +12,11 @@ function world() {
     quit() {
       const event = { defaultPrevented: false, preventDefault: () => (event.defaultPrevented = true) };
       app.emit("before-quit", event);
-      if (!event.defaultPrevented) app.quits += 1;
+      if (!event.defaultPrevented) {
+        app.quits += 1;
+        app.emit("will-quit");
+        app.emit("quit", {}, 0);
+      }
     },
   });
   const ipcMain = new EventEmitter();
@@ -85,12 +89,19 @@ describe("guardLeaving", () => {
   it("stays open when a window says no, and asks again on the next Quit", async () => {
     const { app, makeWindow } = world();
     const window = makeWindow();
+    const deadline = vi.fn();
+    app.once("will-quit", () => app.once("quit", deadline));
     app.quit();
+    expect(deadline).not.toHaveBeenCalled();
     window.answer(false);
     await settle();
     expect(app.quits).toBe(0);
+    expect(deadline).not.toHaveBeenCalled();
     app.quit();
     expect(window.webContents.asked).toHaveLength(2);
+    window.answer(true);
+    await settle();
+    expect(deadline).toHaveBeenCalledOnce();
   });
 
   it("never waits on previews, crashed pages, or answers from another page", async () => {

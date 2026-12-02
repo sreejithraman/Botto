@@ -49,10 +49,13 @@ it("cancels a pending download on opt-out and prevents a late native handoff", a
 
 it("retains the channel when macOS already has a beta staged to install", () => {
   const { updater, native, updates } = fixture();
+  expect(updates.installPending()).toBe(false);
   updates.write("beta");
   updater.emit("update-downloaded", { version: "1.0.0-beta.2" });
+  expect(updates.installPending()).toBe(true);
   native.emit("update-downloaded");
   native.emit("error", new Error("Later error"));
+  expect(updates.installPending()).toBe(true);
   expect(() => updates.write("stable")).toThrow(/Restart/);
   expect(updates.read()).toBe("beta");
 });
@@ -63,6 +66,7 @@ it("allows another check and a stable opt-out after macOS rejects a beta ZIP", a
   await vi.waitFor(() => expect(updater.checkForUpdates).toHaveBeenCalledTimes(1));
   updater.emit("update-downloaded", { version: "1.0.0-beta.2" });
   native.emit("error", new Error("Native staging failed"));
+  expect(updates.installPending()).toBe(false);
   updates.check();
   await vi.waitFor(() => expect(updater.checkForUpdates).toHaveBeenCalledTimes(2));
   updates.write("stable");

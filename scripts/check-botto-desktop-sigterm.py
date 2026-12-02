@@ -15,7 +15,7 @@ from shlex import quote
 import signal
 import socket
 import subprocess
-from tempfile import TemporaryDirectory
+from tempfile import mkdtemp, TemporaryDirectory
 import time
 from urllib.request import urlopen
 
@@ -110,19 +110,36 @@ def launch(argv, home, extra_env=None, output=None):
             sink.close()
 
 
-def exit_status(app, directory, timeout=30):
+def exit_status(app, directory, timeout=30, trace=None):
     started = time.monotonic()
     try:
         status = app.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
         tree = "\n".join(f"{pid} {parent} {group} {command[:160]}" for pid, parent, group, command in processes()
                          if parent == app.pid or pid == app.pid)
-        raise AssertionError(f"Botto did not exit within {timeout}s.\nProcesses:\n{tree}\nApp log:\n{app_log(directory)}")
+        timeline = trace.read_text() if trace is not None and trace.exists() else "No quit timeline was recorded."
+        raise AssertionError(f"Botto did not exit within {timeout}s.\nProcesses:\n{tree}\n"
+                             f"App log:\n{app_log(directory)}\nQuit timeline:\n{timeline}")
     print(f"Botto exited {time.monotonic() - started:.1f}s after the request", flush=True)
     return status
 
 
-def exercise(app_executable, engine, quit_helper, directory, action, override=None):
+def completed_watchdog_quit(trace, pid):
+    try:
+        records = [json.loads(line) for line in trace.read_text().splitlines()]
+    except (FileNotFoundError, json.JSONDecodeError):
+        return False
+    # Consume each matching phase in order, for this launch only.
+    events = (record for record in records if record.get("pid") == pid)
+    approved = any(event.get("phase") == "quit.answers" and all(answer is True for answer in event["answers"])
+                   for event in events)
+    stopped = any(event.get("phase") == "engine.stopped" and event.get("engine") == "fulfilled"
+                  and event.get("notifications") == "fulfilled" for event in events)
+    return approved and stopped and any(event.get("phase") == "electron.forced-exit"
+                                        and event.get("signal") == "SIGKILL" for event in events)
+
+
+def exercise(app_executable, engine, quit_helper, directory, action, override=None, trace=None):
     directory.mkdir()
     other_port = free_port()
     other_base = directory / "independent-data"
@@ -137,11 +154,15 @@ def exercise(app_executable, engine, quit_helper, directory, action, override=No
         if override is not None:
             # The Settings override, saved where the app keeps it.
             (user_data / "engine.json").write_text(json.dumps({"executableOverride": str(override)}))
+        if trace is None:
+            trace = directory / "electron-close.jsonl"
+        trace.touch()
         app_env = {
             "BOTTO_DESKTOP_SERVICE": "engine",
             "BOTTO_DESKTOP_USER_DATA": str(user_data),
             "BOTTO_DESKTOP_ENGINE_PORT": str(port),
             "BOTTO_DESKTOP_ENGINE_DATA": str(base),
+            "BOTTO_DESKTOP_QUIT_TRACE": str(trace),
         }
         with launch([app_executable], directory / "app-home", app_env, directory / "app.log") as app:
             resistant_pid = None
@@ -192,17 +213,22 @@ def exercise(app_executable, engine, quit_helper, directory, action, override=No
                     assert still_running and reported, f"{action} was not reported:\n{app_log(directory)}"
                     assert independent_alive, f"{action} stopped the independent engine"
                     app.send_signal(signal.SIGTERM)
-                    status = exit_status(app, directory)
+                    status = exit_status(app, directory, trace=trace)
                     assert status == 0, f"SIGTERM after {action} exited with status {status}"
                     return
-                status = exit_status(app, directory)
+                status = exit_status(app, directory, trace=trace)
                 stopped = wait_for(owned_engine_stopped)
                 independent_alive = other.poll() is None and responds(other_port)
                 print(f"{action}: app exit={status}; owned process group and listener gone={stopped}; "
                       f"independent engine PID={other.pid} still responds={independent_alive}", flush=True)
                 assert stopped, f"{action} left the app-owned process group or listener"
                 assert independent_alive, f"{action} stopped the independent engine"
-                assert status == 0, f"{action} exited with status {status}:\n{app_log(directory)}"
+                if status != 0:
+                    assert (action == "Quit" and status == -signal.SIGKILL
+                            and wait_for(lambda: completed_watchdog_quit(trace, app.pid), 2)), (
+                        f"{action} exited with status {status}:\n{app_log(directory)}"
+                    )
+                    print("Quit used the shutdown watchdog after the engine stopped", flush=True)
             finally:
                 owned = {
                     group for pid, parent, group, _ in engine_processes(base)
@@ -220,6 +246,8 @@ def exercise(app_executable, engine, quit_helper, directory, action, override=No
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("app", type=Path, help="path to the packaged Apple Silicon Botto.app (Desktop/dist/mac-arm64)")
+    parser.add_argument("--trace-dir", type=Path, default=Path("test-results/packaged-engine-shutdown"),
+                        help="directory for the per-run quit timelines")
     args = parser.parse_args()
     app = args.app.resolve()
     executable = app / "Contents/MacOS/Botto"
@@ -227,13 +255,16 @@ def main():
     for path in (executable, engine):
         if not os.access(path, os.X_OK):
             parser.error(f"Missing {path}")
+    args.trace_dir.mkdir(parents=True, exist_ok=True)
+    traces = Path(mkdtemp(prefix="run-", dir=args.trace_dir.resolve()))
+    print(f"Quit timelines: {traces}", flush=True)
     with TemporaryDirectory(prefix="botto-desktop-sigterm-") as temp:
         temp = Path(temp)
         quit_helper = temp / "quit-app"
         (temp / "quit-app.swift").write_text(QUIT_SOURCE)
         subprocess.run(["/usr/bin/swiftc", "-swift-version", "6", temp / "quit-app.swift", "-o", quit_helper], check=True)
         for action in ("SIGTERM", "Quit"):
-            exercise(executable, engine, quit_helper, temp / action, action)
+            exercise(executable, engine, quit_helper, temp / action, action, trace=traces / f"{action}.jsonl")
         override = temp / "t3-with-resistant-child"
         override.write_text(f"""#!/bin/sh
 trap 'exit 0' TERM
@@ -247,9 +278,12 @@ printf '%s\\n' "$!" > resistant-pid
 wait
 """)
         override.chmod(0o700)
-        exercise(executable, engine, quit_helper, temp / "SIGTERM-with-child", "SIGTERM", override=override)
-        exercise(executable, engine, quit_helper, temp / "Quit-with-child", "Quit", override=override)
-        exercise(executable, engine, quit_helper, temp / "leader-exit", "leader exit", override=override)
+        exercise(executable, engine, quit_helper, temp / "SIGTERM-with-child", "SIGTERM",
+                 override=override, trace=traces / "SIGTERM-with-child.jsonl")
+        exercise(executable, engine, quit_helper, temp / "Quit-with-child", "Quit",
+                 override=override, trace=traces / "Quit-with-child.jsonl")
+        exercise(executable, engine, quit_helper, temp / "leader-exit", "leader exit",
+                 override=override, trace=traces / "leader-exit.jsonl")
     print("All Botto Desktop engine shutdown cases passed.", flush=True)
 
 

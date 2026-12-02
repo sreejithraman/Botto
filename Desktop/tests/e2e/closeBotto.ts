@@ -1,5 +1,6 @@
 import type { ElectronApplication } from "@playwright/test";
 import { execFile, execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { basename, relative } from "node:path";
 
 import { quitTraceWriter } from "../../src/main/quitTrace.ts";
@@ -8,9 +9,22 @@ export function traceLaunch(app: ElectronApplication, path: string): void {
   const child = app.process();
   const record = quitTraceWriter(path, child.pid);
   record("playwright.launched");
-  child.once("exit", (code, signal) => record("process.exit", { code, signal }));
+  child.once("exit", (code, signal) => {
+    record("process.exit", { code, signal });
+    if (process.platform === "darwin" && child.pid && (signal === "SIGKILL" || watchdogReachedDeadline(path, child.pid))) {
+      observeHelpersAfterExit(child.pid, record);
+    }
+  });
   app.once("close", () => record("playwright.close-event"));
   launches.set(app, { record, child, path });
+}
+
+function watchdogReachedDeadline(path: string, pid: number): boolean {
+  try {
+    return readFileSync(path, "utf8").includes(`"pid":${pid},"phase":"electron.quit-watchdog-deadline"`);
+  } catch {
+    return false;
+  }
 }
 
 const launches = new WeakMap<ElectronApplication, {
@@ -60,6 +74,29 @@ function sampleMainThread(pid: number, record: ReturnType<typeof quitTraceWriter
     if (main) record("process.main-thread", { stack: main.trimEnd().slice(0, 24_000) });
     else record("process.sample-unavailable", { code: error?.code });
   });
+}
+
+/** Playwright launches Electron in its own group, which still identifies reparented helpers. */
+function observeHelpersAfterExit(pid: number, record: ReturnType<typeof quitTraceWriter>): void {
+  const started = performance.now();
+  const sample = () => {
+    try {
+      const output = execFileSync("ps", ["-axo", "pid=,ppid=,pgid=,stat=,comm="], { encoding: "utf8", timeout: 1_000 });
+      const helpers = output.trimEnd().split("\n").flatMap((line) => {
+        const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/.exec(line);
+        if (!match || Number(match[3]) !== pid) return [];
+        const name = basename(match[5]!);
+        if (!/^(Botto|Electron) Helper(?: \(.+\))?$/.test(name)) return [];
+        return [{ pid: Number(match[1]), parent: Number(match[2]), state: match[4], name }];
+      });
+      const elapsedMs = Math.round(performance.now() - started);
+      record("process.helpers-after-exit", { elapsedMs, helpers });
+      if (helpers.length > 0 && elapsedMs < 2_000) setTimeout(sample, 200).unref();
+    } catch {
+      record("process.helpers-after-exit-unavailable");
+    }
+  };
+  sample();
 }
 
 /** Discover descendants first, then read arguments only for those processes. */
