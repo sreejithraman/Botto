@@ -4,18 +4,11 @@
  * anyway), and links open only through the bridge's `openExternal`.
  */
 import type { Definition, Nodes, Parents, PhrasingContent, RootContent } from "mdast";
-import { fromMarkdown } from "mdast-util-from-markdown";
-import { gfmFromMarkdown } from "mdast-util-gfm";
-import { gfm } from "micromark-extension-gfm";
 import { type ReactNode, useMemo } from "react";
 
 import { cx } from "../../../ui/components/cx.ts";
 import { CodeBlock } from "./CodeBlock.tsx";
-import type { FileReference } from "@botto/core/presentation";
-
-export function parseMarkdown(source: string) {
-  return fromMarkdown(source, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] });
-}
+import { parseReplyMarkdown, type FileReference } from "@botto/core/presentation";
 
 export interface MarkdownProps {
   readonly source: string;
@@ -38,7 +31,7 @@ export function Markdown(props: MarkdownProps): ReactNode {
   const { source, references = [], renderFile, openLink } = props;
   // Each reference reads as one opaque run while Markdown parses, so autolinks,
   // emphasis and link syntax can't split a path. Offsets stay the same.
-  const tree = useMemo(() => parseMarkdown(masked(source, references)), [source, references]);
+  const tree = useMemo(() => parseReplyMarkdown(masked(source, references)), [source, references]);
   const definitions = useMemo(() => {
     const found = new Map<string, Definition>();
     const visit = (node: Nodes) => {
