@@ -1,3 +1,4 @@
+from contextlib import contextmanager, suppress
 import errno
 import importlib
 import os
@@ -6,6 +7,7 @@ import signal
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -20,6 +22,70 @@ def running(pid):
 
 @unittest.skipUnless(os.name == "posix", "requires POSIX process groups")
 class DesktopSmokeCleanupTests(unittest.TestCase):
+    def test_emergency_cleanup_keeps_the_original_failure_and_stops_owned_processes(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            case = root / "case"
+            ready = root / "child.pid"
+            release = root / "release-child"
+            script = r"""
+import pathlib, subprocess, sys, time
+wait = 'import pathlib, sys, time\nwhile not pathlib.Path(sys.argv[1]).exists(): time.sleep(.01)'
+child = subprocess.Popen([sys.executable, '-c', wait, sys.argv[2]])
+pathlib.Path(sys.argv[1]).write_text(str(child.pid))
+time.sleep(60)
+"""
+            engine = subprocess.Popen(
+                [sys.executable, "-c", script, ready, release, "/T3Engine/t3", "serve", "--base-dir", case / "owned-data"],
+                start_new_session=True,
+            )
+            app = SimpleNamespace(pid=os.getpid(), poll=lambda: None)
+            launch = smoke.launch
+
+            @contextmanager
+            def launch_fixture(argv, home, *_args):
+                if home.name == "app-home":
+                    yield app
+                    return
+                independent = [sys.executable, "-c", "import time; time.sleep(60)", "/T3Engine/t3", *argv[1:]]
+                with launch(independent, home) as process:
+                    yield process
+
+            wait_for = smoke.wait_for
+            kill = os.kill
+            refusals = []
+
+            try:
+                self.assertTrue(wait_for(ready.exists))
+                child = int(ready.read_text())
+                self.assertEqual(os.getpgid(child), engine.pid)
+
+                def signal_process(pid, sig):
+                    if pid == child and sig == signal.SIGKILL:
+                        release.touch()
+                        refusals.append(pid)
+                        raise PermissionError(errno.EPERM, "child exited as the signal was rejected")
+                    kill(pid, sig)
+
+                with patch.object(smoke, "launch", launch_fixture), \
+                     patch.object(smoke, "responds", return_value=True), \
+                     patch.object(smoke, "wait_for", side_effect=lambda check, timeout=5: wait_for(check, 0.5)), \
+                     patch.object(smoke.os, "kill", side_effect=signal_process), \
+                     patch.object(smoke.os, "killpg", side_effect=PermissionError(errno.EPERM, "group signal rejected")):
+                    with self.assertRaisesRegex(AssertionError, "Botto never saw the engine running"):
+                        smoke.exercise("Botto", "t3", "quit-app", case, "SIGTERM")
+                self.assertEqual(refusals, [child])
+                self.assertFalse(running(engine.pid))
+                self.assertFalse(running(child))
+            finally:
+                if ready.exists():
+                    child = int(ready.read_text())
+                    with suppress(ProcessLookupError):
+                        if os.getpgid(child) == engine.pid:
+                            os.kill(child, signal.SIGKILL)
+                engine.kill()
+                engine.wait(timeout=5)
+
     def test_cleans_recorded_child_when_group_escalation_returns_eperm(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
