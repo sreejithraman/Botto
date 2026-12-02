@@ -150,6 +150,7 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
       {history ? (
         <RichReplyOriginContext.Provider value={transcriptVisible && (liveConversation || reader.offline) ? { service, spaceId: space.id, conversation: liveConversation } : undefined}>
           <SpaceTranscript
+            artifactSource={{ service, scope: workspaceScope, spaceId: space.id, focused, conversation: liveConversation }}
             messages={history.messages}
             requests={liveConversation?.pendingRequests}
             requestCards={requestCards}

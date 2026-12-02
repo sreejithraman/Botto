@@ -1,0 +1,74 @@
+appId: com.sree.botto
+---
+- runFlow: open-notes.yaml
+- tapOn:
+    id: artifact-actions
+- tapOn: Save to Files
+- extendedWaitUntil:
+    visible: Save
+    timeout: 15000
+- takeScreenshot: native-export-open
+- runFlow:
+    when:
+      visible: Cancel
+    commands:
+      - tapOn: Cancel
+- runFlow:
+    when:
+      visible: Save
+    commands:
+      - swipe:
+          start: 50%,12%
+          end: 50%,76%
+          duration: 450
+- extendedWaitUntil:
+    notVisible: Save
+    timeout: 10000
+- assertVisible:
+    id: artifact-text
+- tapOn:
+    id: artifact-actions
+- tapOn: Save to Files
+- extendedWaitUntil:
+    visible: Save
+    timeout: 15000
+- runFlow:
+    when:
+      visible:
+        id: DOC.sidebar.item.On My iPhone
+    commands:
+      - tapOn:
+          id: DOC.sidebar.item.On My iPhone
+- assertVisible:
+    id: 'DOC\.browsingRoot Source: com\.apple\.FileProvider\.LocalStorage,.*'
+- tapOn: Save
+- extendedWaitUntil:
+    notVisible: Save
+    timeout: 15000
+- assertVisible:
+    id: artifact-text
+- tapOn:
+    id: artifact-done
+- assertVisible:
+    id: chat-transcript
+- launchApp:
+    appId: com.apple.DocumentsApp
+- extendedWaitUntil:
+    visible: Browse
+    timeout: 15000
+- tapOn: Browse
+- runFlow:
+    when:
+      visible:
+        id: DOC.sidebar.item.On My iPhone
+    commands:
+      - tapOn:
+          id: DOC.sidebar.item.On My iPhone
+- extendedWaitUntil:
+    visible: 'notes(\.txt)?'
+    timeout: 15000
+- tapOn: 'notes(\.txt)?'
+- extendedWaitUntil:
+    visible: '(?s).*All sample files stay on this device\..*'
+    timeout: 15000
+- takeScreenshot: saved-original-in-files

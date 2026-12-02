@@ -12,3 +12,4 @@ export * from "./spaceOrder.ts";
 export * from "./spaces.ts";
 export * from "./tunnel.ts";
 export * from "./replyMarkdown.ts";
+export * from "./artifactFile.ts";
