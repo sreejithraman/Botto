@@ -11,7 +11,10 @@ jest.mock("expo-sqlite/kv-store", () => ({
 
 function relaunch() {
   let drafts!: typeof import("./drafts");
-  jest.isolateModules(() => { drafts = require("./drafts"); });
+  jest.isolateModules(() => {
+    jest.doMock("react", () => React);
+    drafts = require("./drafts");
+  });
   return drafts;
 }
 
@@ -25,6 +28,31 @@ test("SwiftUI draft seeds cannot overwrite durable edits or an explicit clear af
   relaunch().seedSpaceDrafts(setup, legacy);
 
   const { Storage } = require("expo-sqlite/kv-store") as typeof import("expo-sqlite/kv-store");
-  const read = (id: string) => Storage.getItemSync(JSON.stringify(["space-draft", setup, id]));
+  const read = (id: string) => JSON.parse(Storage.getItemSync(JSON.stringify(["space-draft", setup, id]))!).text;
   expect([read("cleared"), read("edited"), read("new")]).toEqual(["", "My newer draft", "First import"]);
+});
+import { act, renderHook } from "@testing-library/react-native";
+import type { Unconfirmed } from "@botto/core/presentation";
+import * as React from "react";
+
+
+test.each([undefined, "A newer draft"])("recovers an outstanding submission from storage with edit %s", async (edit) => {
+  const scope = `recovery-${edit}`;
+  const send: Unconfirmed = { text: "Book the train", attachments: [], selection: "opening", queuedBefore: 0 };
+  const first = relaunch();
+  first.setSpaceDraft(scope, "lisbon", send.text);
+  const before = await renderHook(() => first.useSpaceDraft(scope, "lisbon"));
+  await act(() => before.result.current.beginSend(send));
+  if (edit) await act(() => before.result.current.edit(edit));
+  await before.unmount();
+
+  const reopened = relaunch();
+  const after = await renderHook(() => reopened.useSpaceDraft(scope, "lisbon"));
+  expect(after.result.current.draft.pending?.send).toEqual(send);
+  expect(after.result.current.draft.text).toBe(edit ?? send.text);
+  await act(() => {
+    after.result.current.finishSend(after.result.current.draft.pending!.send, true);
+  });
+  expect(after.result.current.draft.pending).toBeUndefined();
+  expect(after.result.current.draft.text).toBe(edit ?? "");
 });

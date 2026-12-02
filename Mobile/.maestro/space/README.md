@@ -21,6 +21,6 @@ through the Expo CI demo launch mode.
 The composer flows use Milo’s demo on a fresh install with
 `EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE=1`. Run each from a clean app state before
 the first launch. The draft flow relaunches with the same app data.
-For the steer flow, give the fake service a 90-second reply delay so the turn is
-still active when the menu opens. Apply the delay only in the simulator proof
-build, in the Milo service constructor in `Mobile/src/shell/Shell.tsx`.
+For the steer flow, also set `EXPO_PUBLIC_BOTTO_COMPOSER_FIXTURE=1` when
+bundling the app. The two flags give Milo a 90-second reply delay so the
+turn is still active when the menu opens.

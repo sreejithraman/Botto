@@ -1,6 +1,7 @@
 import type { BottoEvent, BottoService, Conversation, Space } from "@botto/core/contract";
 import { FakeBottoService, fakeSeeds } from "@botto/core/fake";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { Storage } from "expo-sqlite/kv-store";
 import { AppState, type AppStateStatus } from "react-native";
 import { haptics } from "../haptics";
 import { spaceCache } from "./spaceCache";
@@ -137,14 +138,60 @@ test("a lost send receipt is reconciled against reopened history without replayi
   await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
   const check = await screen.findByRole("button", { name: "Check message" });
   expect(field).toHaveDisplayValue("Keep the receipt");
+  const stored = () => Storage.getItemSync(JSON.stringify(["space-draft", `tests-${testRun}`, lisbon.id]));
+  expect(JSON.parse(stored()!)).toMatchObject({ text: "Keep the receipt", pending: { send: { text: "Keep the receipt" } } });
   await act(() => service.connect());
   expect(dispatch).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("button", { name: "Stop response" })).toBeEnabled();
   await fireEvent.press(check);
   await waitFor(() => expect(field).toHaveDisplayValue(""));
+  expect(JSON.parse(stored()!)).not.toHaveProperty("pending");
   expect(await screen.findByText("Keep the receipt")).toBeVisible();
   expect(dispatch).toHaveBeenCalledTimes(1);
   await act(() => service.reset("default"));
+});
+
+test("checking an unconfirmed send that never arrived keeps the edited draft verbatim", async () => {
+  const service = new FakeBottoService();
+  service.failNext("send", { code: "uncertain", message: "Receipt lost" });
+  await render(page({ service, space: lisbon }));
+  expect(await screen.findByText(lisbonReply)).toBeVisible();
+  const field = screen.getByLabelText("Message Pip");
+  await fireEvent.changeText(field, "Book the train");
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+  const check = await screen.findByRole("button", { name: "Check message" });
+  await fireEvent.changeText(field, "Book the train tomorrow");
+  await fireEvent.press(check);
+  expect(field).toHaveDisplayValue("Book the train tomorrow");
+  expect(screen.queryByRole("button", { name: "Check message" })).toBeNull();
+});
+
+test("can stop the active turn once while a Steer receipt is pending", async () => {
+  const service = new FakeBottoService({ replyDelayMs: 5_000 });
+  const opening = (await service.selectSpace(lisbon.id))!;
+  await service.send({ spaceId: lisbon.id, selection: opening.selection, text: "First", attachments: [] });
+  const steerReceipt = Promise.withResolvers<void>();
+  const stopReceipt = Promise.withResolvers<void>();
+  const steer = jest.spyOn(service, "steer").mockReturnValue(steerReceipt.promise);
+  const stop = jest.spyOn(service, "stopTurn").mockReturnValue(stopReceipt.promise);
+  try {
+    await render(page({ service, space: lisbon }));
+    await fireEvent.changeText(await screen.findByLabelText("Message Pip"), "Follow up");
+    await fireEvent.press(screen.getByRole("button", { name: "Steer message" }));
+    expect(steer).toHaveBeenCalledTimes(1);
+    const action = screen.getByRole("button", { name: "Stop response" });
+    expect(action).toBeEnabled();
+    await fireEvent.press(action);
+    await fireEvent.press(action);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(stop.mock.calls[0]?.[0].turnId).toBe(steer.mock.calls[0]?.[0].turnId);
+  } finally {
+    await act(async () => {
+      stopReceipt.resolve();
+      steerReceipt.resolve();
+      service.reset("default");
+    });
+  }
 });
 
 test("steers the current turn by default and queues through the working action menu", async () => {
@@ -223,7 +270,7 @@ test("keeps local edits when a queued message leaves before Save", async () => {
   }
 });
 
-test("plays Stop feedback only after both the receipt and the matching live turn ending", async () => {
+test.each(["receipt first", "signal first"])("plays Stop feedback only after the receipt and the matching turn ending (%s)", async (order) => {
   const service = new FakeBottoService({ replyDelayMs: 5_000 });
   const selection = (await service.selectSpace(lisbon.id))!.selection;
   await service.send({ spaceId: lisbon.id, selection, text: "First", attachments: [] });
@@ -231,8 +278,10 @@ test("plays Stop feedback only after both the receipt and the matching live turn
   const accepted = Promise.withResolvers<void>();
   const interrupt = service.stopTurn.bind(service);
   const stop = jest.spyOn(service, "stopTurn").mockImplementation(async (input) => {
-    await interrupt(input);
-    await accepted.promise;
+    if (order === "signal first") {
+      await interrupt(input);
+      await accepted.promise;
+    }
   });
   const play = jest.spyOn(haptics, "play").mockImplementation(() => {});
   try {
@@ -242,7 +291,10 @@ test("plays Stop feedback only after both the receipt and the matching live turn
     await fireEvent.press(screen.getByRole("button", { name: "Stop response" }));
     expect(stop).toHaveBeenCalledTimes(1);
     expect(play).not.toHaveBeenCalled();
-    await act(() => accepted.resolve());
+    await act(async () => {
+      if (order === "receipt first") await interrupt(stop.mock.calls[0]![0]);
+      else accepted.resolve();
+    });
     expect(play.mock.calls).toEqual([["stopped"]]);
   } finally {
     play.mockRestore();
@@ -346,6 +398,9 @@ test("uses the selection restored by the paired service before its connected pub
   await render(page({ service, space: lisbon }));
   expect(await screen.findByText(lisbonReply)).toBeVisible();
   const initial = (await service.snapshot()).conversation!;
+  const send = jest.spyOn(service, "send").mockResolvedValue();
+  const field = screen.getByLabelText("Message Pip");
+  await fireEvent.changeText(field, "Draft through recovery");
   await act(() => {
     publish({ type: "connection", connection: { state: "connecting" } });
     publish({ type: "selection", spaceId: lisbon.id });
@@ -354,9 +409,17 @@ test("uses the selection restored by the paired service before its connected pub
         ...initial.messages, { id: "restored-message", text: "Reply from the restored selection.", role: "assistant", attachments: [] },
       ],
     } });
-    publish({ type: "connection", connection: { state: "connected" } });
   });
+  expect(screen.queryByText("Reply from the restored selection.")).toBeNull();
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+  expect(send).not.toHaveBeenCalled();
+  await act(() => publish({ type: "connection", connection: { state: "connected" } }));
   expect(await screen.findByText("Reply from the restored selection.")).toBeVisible();
+  expect(field).toHaveDisplayValue("Draft through recovery");
+  expect(send).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ selection: "restored", text: "Draft through recovery" }));
   expect(service.mutationLog().filter(({ method }) => method === "selectSpace")).toHaveLength(1);
 });
 

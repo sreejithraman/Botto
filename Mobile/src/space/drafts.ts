@@ -1,14 +1,40 @@
+import type { Unconfirmed } from "@botto/core/presentation";
 import { Storage } from "expo-sqlite/kv-store";
 import { useSyncExternalStore } from "react";
 
-export interface Draft {
+interface Draft {
   readonly text: string;
   readonly hasValue: boolean;
+  readonly pending?: { readonly send: Unconfirmed; readonly clearOnArrival: boolean };
 }
 
 const records = new Map<string, Draft>();
 const listeners = new Set<() => void>();
 const draftKey = (scope: string, id: string) => JSON.stringify(["space-draft", scope, id]);
+
+function decode(value: string | null): Draft {
+  if (value === null) return { text: "", hasValue: false };
+  try {
+    const stored = JSON.parse(value) as (Draft & { version: number }) | null;
+    if (stored?.version === 1 && typeof stored.text === "string") {
+      const pending = stored.pending;
+      const send = pending?.send;
+      return {
+        text: stored.text,
+        hasValue: true,
+        pending: send && typeof pending.clearOnArrival === "boolean" && typeof send.text === "string" &&
+          Number.isInteger(send.queuedBefore) && Array.isArray(send.attachments) ? pending : undefined,
+      };
+    }
+  } catch {
+    // Earlier builds kept the draft as plain text.
+  }
+  return { text: value, hasValue: true };
+}
+
+function encode({ text, pending }: Pick<Draft, "text" | "pending">) {
+  return JSON.stringify({ version: 1, text, pending });
+}
 
 function current(key: string): Draft {
   let record = records.get(key);
@@ -17,17 +43,17 @@ function current(key: string): Draft {
   try { text = Storage.getItemSync(key); } catch {
     // Keep the field usable if local storage is temporarily unavailable.
   }
-  record = { text: text ?? "", hasValue: text !== null };
+  record = decode(text);
   records.set(key, record);
   return record;
 }
 
-function write(key: string, text: string) {
+function write(key: string, value: Pick<Draft, "text" | "pending">) {
   // An empty saved value is an explicit clear of any imported text.
-  try { Storage.setItemSync(key, text); } catch {
+  try { Storage.setItemSync(key, encode(value)); } catch {
     // The new text still belongs to this Space for the current app launch.
   }
-  records.set(key, { text, hasValue: true });
+  records.set(key, { ...value, hasValue: true });
   listeners.forEach((listener) => listener());
 }
 
@@ -37,7 +63,9 @@ function subscribe(listener: () => void) {
 }
 
 export function setSpaceDraft(scope: string, id: string, text: string) {
-  write(draftKey(scope, id), text);
+  const key = draftKey(scope, id);
+  const { pending } = current(key);
+  write(key, { text, pending: pending && { ...pending, clearOnArrival: false } });
 }
 
 /** The pairing owner supplies only drafts whose Space identity it verified. */
@@ -48,12 +76,12 @@ export function seedSpaceDrafts(scope: string, drafts: ReadonlyMap<string, strin
     // Leave any existing value, including a clear, in place even when a native
     // read performed by the first render failed.
     try {
-      let seeded = "";
+      let seeded = encode({ text });
       Storage.setItemSync(key, (previous) => {
-        seeded = previous ?? text;
+        seeded = previous ?? seeded;
         return seeded;
       });
-      records.set(key, { text: seeded, hasValue: true });
+      records.set(key, decode(seeded));
     } catch {
       // The legacy source stays available for the next launch.
     }
@@ -80,11 +108,15 @@ export function useSpaceDraft(scope: string, id: string) {
   const draft = useSyncExternalStore(subscribe, () => current(key));
   return {
     draft,
-    edit: (update: string | ((current: string) => string)) => {
-      write(key, typeof update === "string" ? update : update(current(key).text));
+    edit: (text: string) => setSpaceDraft(scope, id, text),
+    beginSend: (send: Unconfirmed) => {
+      const latest = current(key);
+      write(key, { text: latest.text, pending: { send, clearOnArrival: latest === draft } });
     },
-    clear: (accepted: Draft) => {
-      if (current(key) === accepted) write(key, "");
+    finishSend: (send: Unconfirmed, arrived: boolean) => {
+      const latest = current(key);
+      if (latest.pending?.send !== send) return;
+      write(key, { text: arrived && latest.pending.clearOnArrival ? "" : latest.text });
     },
   };
 }

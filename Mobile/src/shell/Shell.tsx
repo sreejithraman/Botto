@@ -293,7 +293,11 @@ export function ShellProvider({
   service, workspaceScope, initialDrafts, notificationConnection, settingsConnection, children,
 }: PropsWithChildren<WorkspaceConnection>) {
   const shell = useShellState(service, workspaceScope);
-  const [demoService] = useState(() => new FakeBottoService({ seed: "milo" }));
+  const [demoService] = useState(() => new FakeBottoService({
+    seed: "milo",
+    replyDelayMs: process.env.EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE === "1" &&
+      process.env.EXPO_PUBLIC_BOTTO_COMPOSER_FIXTURE === "1" ? 90_000 : undefined,
+  }));
   const demo = useShellState(demoService, demoScope);
   const [isDemo, setIsDemo] = useState(false);
   const activeShell = isDemo ? demo : shell;
@@ -306,7 +310,7 @@ export function ShellProvider({
   const notifications = useMemo(() => notificationConnection && {
     ...notificationConnection,
     onForget() {
-      try { forgetSpaceDrafts(workspaceScope); }
+      try { forgetSpaceDrafts(notificationConnection.configuration?.id ?? workspaceScope); }
       finally { notificationConnection.onForget(); }
     },
   }, [notificationConnection, workspaceScope]);

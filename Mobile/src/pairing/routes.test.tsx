@@ -1,9 +1,11 @@
 import { decodeConnectionConfiguration, encodeConnectionConfiguration } from "@botto/core/pairing";
 import { FakeBottoService } from "@botto/core/fake";
 import { act, fireEvent, renderRouter, screen } from "expo-router/testing-library";
+import { Storage } from "expo-sqlite/kv-store";
 import { Alert, Dimensions } from "react-native";
 import { redirectSystemPath } from "../../app/+native-intent";
 import { credentialStore, importLegacyData } from "../../modules/botto-continuity";
+import { setSpaceDraft } from "../space/drafts";
 import { createPairingRuntime } from "./connection";
 import { pairingFixture } from "./fixture";
 import { testConnection as configuration, mockSavedConnection } from "./testConnection";
@@ -129,6 +131,9 @@ test("an older saved setup offers pairing and can be forgotten without connectin
   jest.spyOn(runtime, "service");
   jest.mocked(createPairingRuntime).mockReturnValue(runtime);
   jest.mocked(credentialStore.load).mockResolvedValue(encodeConnectionConfiguration({ ...configuration, t3: undefined }));
+  const draftKey = JSON.stringify(["space-draft", configuration.id, "thread-garden"]);
+  setSpaceDraft(configuration.id, "thread-garden", "Saved with the setup");
+  expect(Storage.getItemSync(draftKey)).not.toBeNull();
   jest.mocked(credentialStore.clear).mockImplementationOnce(async () => {
     jest.mocked(credentialStore.load).mockResolvedValue(undefined);
   });
@@ -141,6 +146,7 @@ test("an older saved setup offers pairing and can be forgotten without connectin
   await act(async () => { await confirm?.(); });
   expect(screen.queryByRole("button", { name: "Forget saved setup" })).toBeNull();
   expect(credentialStore.clear).toHaveBeenCalledTimes(1);
+  expect(Storage.getItemSync(draftKey)).toBeNull();
   expect(runtime.service).not.toHaveBeenCalled();
 });
 
