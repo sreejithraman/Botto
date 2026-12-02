@@ -1,14 +1,9 @@
 import type { SpaceActivitySession } from "../../core/engineService.ts";
-import { approvalKinds, date } from "../../core/projection.ts";
+import { approvalKinds, date, spaceShellVisibility } from "../../core/projection.ts";
 import { asObject, type JsonObject, objects, text } from "../../core/wire.ts";
 import { type PushActivity, type PushScope, sameScope } from "./protocol.ts";
 
 const closedRequests = new Set(["resolved", "expired", "cancelled"]);
-
-function isListed(shell: JsonObject): boolean {
-  const lineage = asObject(shell["lineage"]);
-  return lineage?.["relationshipToParent"] !== "subagent" && lineage?.["sideChat"] !== true && lineage?.["workflowStep"] !== true;
-}
 
 /** Completes work from the Space shells and follows pending requests even in unopened Spaces. */
 export class SpaceActivityObserver {
@@ -76,10 +71,10 @@ export class SpaceActivityObserver {
   }
 
   private observeShell(scope: PushScope, shell: JsonObject): void {
-    if (!isListed(shell)) {
+    const visibility = spaceShellVisibility(shell);
+    if (visibility !== "listed") {
       const request = asObject(shell["pendingRuntimeRequest"]);
-      const lineage = asObject(shell["lineage"]);
-      if (lineage?.["relationshipToParent"] === "subagent" && shell["creationSource"] !== "provider"
+      if (visibility === "subagent"
           && shell["activityRunStatus"] != null && approvalKinds.has(text(request?.["kind"]) ?? "")) {
         this.emit(scope, shell, request?.["id"], "approval", request?.["createdAt"], false);
       }
@@ -114,7 +109,7 @@ export class SpaceActivityObserver {
       const kind = requestKind === "user_input" ? "question" : approvalKinds.has(requestKind ?? "") ? "approval" : undefined;
       if (!kind) continue;
       const cancelled = closedRequests.has(text(request["status"]) ?? "");
-      if (!cancelled && (request["status"] !== "pending" || !isListed(shell)
+      if (!cancelled && (request["status"] !== "pending" || spaceShellVisibility(shell) !== "listed"
           || asObject(request["responseCapability"])?.["type"] === "not_resumable")) continue;
       this.emit(scope, shell, request["id"], kind, request["createdAt"], cancelled);
     }

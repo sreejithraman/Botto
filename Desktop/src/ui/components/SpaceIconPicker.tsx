@@ -12,11 +12,11 @@ import { type CSSProperties, type KeyboardEvent, type ReactNode, useId, useState
 import type { Space, SpaceIcon } from "../../contract/model.ts";
 import { type BottoService, BottoServiceError } from "../../contract/service.ts";
 import { displayTitle } from "../../core/shelf.ts";
-import { readSpaceIcon } from "../../core/spaceIcon.ts";
+import { derivedTileColor, readSpaceIcon, spaceTileColors, tileColorMatching, type SpaceTileColor } from "../../core/spaceIcon.ts";
 import { Button, IconButton } from "./Button.tsx";
 import { cx } from "./cx.ts";
 import { Sheet } from "./Sheet.tsx";
-import { catalogGlyphOf, derivedTileColor, SpaceIconMark, SpaceIconTile, spaceGlyphs, type SpaceTileColor, spaceTileColors, tileColorMatching } from "./SpaceIcon.tsx";
+import { catalogGlyphOf, SpaceIconMark, SpaceIconTile, spaceGlyphs } from "./SpaceIcon.tsx";
 
 export interface SpaceIconPickerProps {
   readonly service: BottoService;

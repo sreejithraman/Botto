@@ -49,6 +49,15 @@ Authorization for one device to receive alerts for a saved workspace.
 **Notification target**
 A provider registration used to deliver alerts for a notification pairing.
 
+**Space icon**:
+The small picture that marks a Space: the bot's drawing, a chosen glyph or its
+first letter. A choice someone makes wins over the bot's first drawing. Main shows
+the bot's face instead.
+
+**One-off model call**:
+A single request that asks the bot's model for one structured answer and adds
+no Space. The bot uses it to draw Space icons.
+
 **Drawn face**:
 An avatar drawn from a look rather than a saved image.
 _Avoid_: Uploaded picture

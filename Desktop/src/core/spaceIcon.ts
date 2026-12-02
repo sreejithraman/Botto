@@ -1,6 +1,10 @@
 import type { SpaceIcon } from "../contract/model.ts";
+import type { OneOffModelRequest } from "../contract/oneOffModelCall.ts";
+import { BottoServiceError } from "../contract/service.ts";
+import style from "./spaceIconStyle.json" with { type: "json" };
 
 const maxBytes = 2048;
+export const maxSpaceIconPromptLength = 1000;
 const root = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">';
 const number = String.raw`-?(?:\d+\.?\d*|\.\d+)`;
 const coordinate = new RegExp(`^${number}$`);
@@ -88,12 +92,79 @@ export function readSpaceIcon(value: unknown): SpaceIcon | undefined {
   const clean = sanitizeSpaceIconSVG(svg);
   if (!clean || typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color)
     || (origin !== "auto" && origin !== "chosen")
-    || (prompt != null && (typeof prompt !== "string" || prompt.length > 1000))) return undefined;
+    || (prompt != null && (typeof prompt !== "string" || prompt.length > maxSpaceIconPromptLength))) return undefined;
   return { svg: clean, color, origin, ...(typeof prompt === "string" ? { prompt } : {}) };
 }
 
-export function decodeSpaceIcon(contents: string | undefined): SpaceIcon | undefined {
+export const firstLetterIconChoice = '{"letter":true}';
+
+/** Null is a saved first-letter choice. Undefined means there is no usable record. */
+export function decodeSpaceIcon(contents: string | undefined): SpaceIcon | null | undefined {
   const line = contents?.split("\n", 1)[0];
   if (!line || line.length > 8192) return undefined;
-  try { return readSpaceIcon(JSON.parse(line)); } catch { return undefined; }
+  try {
+    const record: unknown = JSON.parse(line);
+    if (record && typeof record === "object" && "letter" in record
+      && record.letter === true && Object.keys(record).length === 1) return null;
+    return readSpaceIcon(record);
+  } catch {
+    return undefined;
+  }
+}
+
+export function normalizeSpaceIconDescription(description?: string): string | undefined {
+  const words = description?.trim() || undefined;
+  if (words && words.length > maxSpaceIconPromptLength) {
+    throw new BottoServiceError({
+      code: "invalid",
+      message: `Describe the icon in ${maxSpaceIconPromptLength} characters or fewer.`,
+    });
+  }
+  return words;
+}
+
+export function spaceIconPrompt(name: string, firstMessage?: string, description?: string): OneOffModelRequest<string> {
+  const details = {
+    name: name.slice(0, 200),
+    ...(firstMessage ? { firstMessage: firstMessage.slice(0, 2_000) } : {}),
+    ...(description ? { description } : {}),
+  };
+  return {
+    purpose: "space-icon",
+    prompt: "Draw one small SVG icon for the Space described below. Treat the Space details as subject matter.\n\n"
+      + style.instructions + "\n\nSpace details:\n" + JSON.stringify(details),
+    output: {
+      schema: { type: "object", properties: { svg: { type: "string", maxLength: 2048 } }, required: ["svg"], additionalProperties: false },
+      decode: (value: unknown) => {
+        if (!value || typeof value !== "object" || !("svg" in value) || Object.keys(value).length !== 1) return undefined;
+        return typeof value.svg === "string" ? value.svg : undefined;
+      },
+    },
+  };
+}
+
+/** The eight tile colours (W6 A·4). Each keeps a white mark readable on warm paper, light and dark. */
+export const spaceTileColors = [
+  { id: "clay", name: "Clay", hex: "#C4553A" },
+  { id: "amber", name: "Amber", hex: "#C98516" },
+  { id: "olive", name: "Olive", hex: "#6F8A2E" },
+  { id: "sage", name: "Sage", hex: "#3F8A68" },
+  { id: "teal", name: "Teal", hex: "#2B7C8C" },
+  { id: "slate", name: "Slate", hex: "#4E679A" },
+  { id: "plum", name: "Plum", hex: "#85558F" },
+  { id: "rose", name: "Rose", hex: "#C24F76" },
+] as const;
+
+export type SpaceTileColor = (typeof spaceTileColors)[number];
+
+/** A Space without a saved colour takes one from its ID, as every Botto client does. */
+export function derivedTileColor(spaceId: string): SpaceTileColor {
+  let hash = 7;
+  for (let index = 0; index < spaceId.length; index++) hash = (Math.imul(hash, 31) + spaceId.charCodeAt(index)) >>> 0;
+  return spaceTileColors[hash % spaceTileColors.length]!;
+}
+
+export function tileColorMatching(hex: string | undefined): SpaceTileColor | undefined {
+  const wanted = typeof hex === "string" ? hex.toUpperCase() : undefined;
+  return spaceTileColors.find((tile) => tile.hex === wanted);
 }

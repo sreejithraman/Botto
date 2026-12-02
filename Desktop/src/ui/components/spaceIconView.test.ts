@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
-import { catalogGlyphOf, derivedTileColor, spaceGlyphs, spaceIconShapes } from "./SpaceIcon.tsx";
+import { derivedTileColor } from "../../core/spaceIcon.ts";
+import { catalogGlyphOf, spaceGlyphs, spaceIconShapes } from "./SpaceIcon.tsx";
 
 describe("Space icon views", () => {
   // Expected values come from BottoCore's `SpaceTileColor.derived`: UTF-16 units, seed 7, ×31, wrapping at 32 bits.

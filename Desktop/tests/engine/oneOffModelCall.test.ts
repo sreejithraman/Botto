@@ -1,0 +1,126 @@
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { fileURLToPath } from "node:url";
+import { expect, test } from "vitest";
+import { EngineBottoService } from "../../src/core/engineService.ts";
+import { T3OneOffModelCalls } from "../../src/core/oneOffModelCall.ts";
+import { asObject, Http, openSocket, pairingCode, RpcClient } from "../../src/core/wire.ts";
+import { supervisedAccess, supervisedEngine } from "../../src/main/engine/service.ts";
+import { engineSandbox, MemoryCredentials, startDisposableEngine } from "./disposableEngine.ts";
+
+const execute = promisify(execFile);
+const quote = (value: string) => "'" + value.replaceAll("'", "'\\" + "''") + "'";
+
+test("scripted one-off model calls including a Codex plan item on the pinned T3 engine", { timeout: 90_000 }, async () => {
+  const sandbox = await engineSandbox();
+  const engine = await startDisposableEngine(sandbox);
+  const desktop = new EngineBottoService({
+    access: supervisedAccess(engine.supervisor), engine: supervisedEngine(engine.supervisor),
+    credentials: new MemoryCredentials(), workspaceRoot: engine.workspaceRoot,
+  });
+  let rpc: RpcClient | undefined;
+  try {
+    const provider = join(sandbox.baseDir, "codex-fixture");
+    const log = join(sandbox.baseDir, "fixture-approval.log");
+    const script = fileURLToPath(new URL("./fixtures/oneOffModelProvider.mjs", import.meta.url));
+    await writeFile(provider, "#!/bin/sh\nexec " + [process.execPath, script, log].map(quote).join(" ") + ' "$@"\n', { mode: 0o700 });
+
+    const http = new Http();
+    const token = await http.exchange(engine.origin, pairingCode(await engine.pair()) ?? "", "Botto one-off fixture");
+    const paired = new RpcClient(await openSocket(engine.origin, await http.socketTicket(engine.origin, token)));
+    rpc = paired;
+    const model = { providerInstanceId: "codex", model: "gpt-5.6-sol" };
+    await paired.call("server.updateSettings", {
+      patch: {
+        providerInstances: { codex: { driver: "codex", enabled: true, config: { binaryPath: provider } } },
+        defaultModelSelection: { instanceId: model.providerInstanceId, model: model.model },
+      },
+    } as never);
+    // The settings write can precede the provider probe on a loaded runner.
+    const { providers } = await paired.call("server.refreshProviders", {});
+    expect(providers.find((row) => row.instanceId === "codex")).toMatchObject({ installed: true, status: "ready" });
+    await desktop.connect();
+    const snapshot = await desktop.snapshot();
+    const projectId = snapshot.bot!.id;
+    const parent = snapshot.spaces.find((space) => space.isMain)!;
+    const calls = new T3OneOffModelCalls();
+    const config = await paired.call("server.getConfig", {});
+    const context = { rpc: paired, projectId, parentThreadId: parent.id, config, model };
+    const family = () => paired.call("orchestration.getThreadFamily", { threadId: parent.id } as never);
+    const hidden = async () => (await family()).threads.filter((shell) => shell.lineage.sideChat === true);
+    const fixture = (prompt: string, timeoutMs = 10_000) => ({
+      purpose: "fixture-number", prompt, timeoutMs,
+      output: {
+        schema: { type: "object", properties: { value: { type: "integer" } }, required: ["value"] },
+        decode: (value: unknown) => {
+          const result = asObject(value)?.["value"];
+          return typeof result === "number" ? result : undefined;
+        },
+      },
+    });
+    expect(await calls.run(context, fixture("Return a number."))).toBe(42);
+    expect(await hidden()).toEqual([]);
+    expect(await calls.run(context, fixture("FIXTURE_PROPOSED_PLAN"))).toBe(42);
+    expect(await hidden()).toEqual([]);
+    await expect(calls.run(context, fixture("FIXTURE_MALFORMED"))).rejects.toMatchObject({ code: "malformed" });
+    expect(await hidden()).toEqual([]);
+
+    const approval = calls.run(context, fixture("FIXTURE_APPROVAL"));
+    await expect(approval).rejects.toMatchObject({ code: "refused" });
+    expect(await hidden()).toEqual([]);
+    const answer = JSON.parse((await readFile(log, "utf8")).trim());
+    expect(answer.decision).toBe("decline");
+
+    const slow = calls.run(context, fixture("FIXTURE_HOLD", 3_000));
+    const timedOut = expect(slow).rejects.toMatchObject({ code: "timeout" });
+    await expect.poll(async () => (await hidden()).length).toBe(1);
+    const childId = (await hidden())[0]!.id;
+    expect((await desktop.snapshot()).spaces.some((space) => space.id === childId)).toBe(false);
+    const { stdout } = await execute(engine.wrapper, ["thread", "list", "--base-dir", engine.baseDir, "--project", projectId, "--json"]);
+    expect((JSON.parse(stdout) as { threadId: string }[]).some((thread) => thread.threadId === childId)).toBe(false);
+    await timedOut;
+    await expect.poll(async () => (await hidden()).length).toBe(0);
+
+    const empty = randomUUID();
+    const used = randomUUID();
+    for (const threadId of [empty, used]) {
+      await paired.call("orchestration.dispatchCommand", {
+        type: "thread.fork", commandId: randomUUID(), createdBy: "user", creationSource: "mobile",
+        sourceThreadId: parent.id, targetThreadId: threadId, sideChat: true,
+        sourcePoint: { type: "latest_stable" }, title: "Botto one-off: fixture-number [" + threadId + "@1000000000000]",
+      } as never);
+    }
+    const humanMessage = randomUUID();
+    await paired.call("orchestration.dispatchCommand", {
+      type: "message.dispatch", commandId: randomUUID(), threadId: used, messageId: humanMessage,
+      text: "A person wrote in this side chat.", attachments: [], dispatchMode: { type: "start_immediately" },
+      createdBy: "user", creationSource: "web",
+    } as never);
+    expect((await hidden()).map((row) => row.id)).toEqual(expect.arrayContaining([empty, used]));
+
+    await desktop.disconnect();
+    await desktop.connect();
+    await expect.poll(async () => (await hidden()).map((row) => row.id), { timeout: 5_000 }).toEqual([used]);
+    const kept = await paired.call("orchestration.getThreadProjection", { threadId: used } as never);
+    expect(kept.messages).toEqual(expect.arrayContaining([expect.objectContaining({ id: humanMessage, role: "user" })]));
+
+    const newSpace = await desktop.createSpace({ title: "Garden test" });
+    await expect.poll(async () => (await desktop.snapshot()).spaces.find((space) => space.id === newSpace.id)?.icon?.origin,
+      { timeout: 15_000 }).toBe("auto");
+    await desktop.redrawSpaceIcon(newSpace.id, "A seed tray");
+    expect((await desktop.snapshot()).spaces.find((space) => space.id === newSpace.id)?.icon?.prompt).toBe("A seed tray");
+    await expect(desktop.redrawSpaceIcon(newSpace.id, "FIXTURE_BAD_SVG")).rejects.toMatchObject({ code: "invalid" });
+    expect((await desktop.snapshot()).spaces.find((space) => space.id === newSpace.id)?.icon?.prompt).toBe("A seed tray");
+    await desktop.setSpaceIcon(newSpace.id, null);
+    expect((await desktop.snapshot()).spaces.find((space) => space.id === newSpace.id)?.icon).toBeUndefined();
+    console.log("Pinned engine proof on port " + engine.port + ": decoded reply, malformed reply, denial, timeout, sweep and Space icon flow.");
+  } finally {
+    rpc?.close();
+    await desktop.disconnect();
+    await engine.stop();
+    sandbox.remove();
+  }
+});

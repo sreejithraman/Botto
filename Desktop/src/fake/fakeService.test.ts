@@ -33,6 +33,21 @@ async function rejection(promise: Promise<unknown>): Promise<BottoServiceError> 
 }
 
 describe("FakeBottoService", () => {
+  it("uses the service's description rules when redrawing an icon", async () => {
+    const service = new FakeBottoService({ now });
+    const readIcon = async () => (await service.snapshot()).spaces.find((space) => space.id === "thread-garden")?.icon;
+    await service.redrawSpaceIcon("thread-garden", "  a watering can  ");
+    expect(await readIcon()).toMatchObject({ origin: "auto", prompt: "a watering can" });
+    await service.redrawSpaceIcon("thread-garden", "   ");
+    const drawn = await readIcon();
+    expect(drawn).toMatchObject({ origin: "auto" });
+    expect(drawn).not.toHaveProperty("prompt");
+    await expect(service.redrawSpaceIcon("thread-garden", "x".repeat(1001))).rejects.toMatchObject({
+      code: "invalid", message: "Describe the icon in 1000 characters or fewer.",
+    });
+    expect(await readIcon()).toEqual(drawn);
+  });
+
   it("starts with a set-up bot, its Main Space and a few Spaces", async () => {
     const snapshot = await new FakeBottoService({ now }).snapshot();
     expect(snapshot.connection.state).toBe("connected");

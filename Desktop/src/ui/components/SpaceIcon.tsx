@@ -13,36 +13,10 @@ import type { ReactNode } from "react";
 
 import type { Space, SpaceIcon as SpaceIconData } from "../../contract/model.ts";
 import { displayTitle } from "../../core/shelf.ts";
-import { readSpaceIcon, sanitizeSpaceIconSVG } from "../../core/spaceIcon.ts";
+import { derivedTileColor, readSpaceIcon, sanitizeSpaceIconSVG, tileColorMatching, type SpaceTileColor } from "../../core/spaceIcon.ts";
 import catalog from "../../../../Sources/BottoCore/Resources/SpaceGlyphs.json";
 import type { BotActivity, BotLook } from "../avatar/index.ts";
 import { BotFace } from "./BotFace.tsx";
-
-/** The eight tile colours (W6 A·4). Each keeps a white mark readable on warm paper, light and dark. */
-export const spaceTileColors = [
-  { id: "clay", name: "Clay", hex: "#C4553A" },
-  { id: "amber", name: "Amber", hex: "#C98516" },
-  { id: "olive", name: "Olive", hex: "#6F8A2E" },
-  { id: "sage", name: "Sage", hex: "#3F8A68" },
-  { id: "teal", name: "Teal", hex: "#2B7C8C" },
-  { id: "slate", name: "Slate", hex: "#4E679A" },
-  { id: "plum", name: "Plum", hex: "#85558F" },
-  { id: "rose", name: "Rose", hex: "#C24F76" },
-] as const;
-
-export type SpaceTileColor = (typeof spaceTileColors)[number];
-
-/** A Space without a saved colour takes one from its ID, as every Botto client does (`SpaceTileColor.derived`). */
-export function derivedTileColor(spaceId: string): SpaceTileColor {
-  let hash = 7;
-  for (let index = 0; index < spaceId.length; index += 1) hash = (Math.imul(hash, 31) + spaceId.charCodeAt(index)) >>> 0;
-  return spaceTileColors[hash % spaceTileColors.length]!;
-}
-
-export function tileColorMatching(hex: string | undefined): SpaceTileColor | undefined {
-  const wanted = typeof hex === "string" ? hex.toUpperCase() : undefined;
-  return spaceTileColors.find((tile) => tile.hex === wanted);
-}
 
 /** The shared glyph catalog (`Sources/BottoCore/Resources/SpaceGlyphs.json`): the Pick a glyph grid. */
 export interface SpaceGlyph {
