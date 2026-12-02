@@ -16,31 +16,10 @@ name: Pick two photos, cancel one, cancel another batch, and send the kept photo
     id: open-spaces
 - tapOn:
     id: space-row-demo-milo-research
-- tapOn:
-    id: composer-add-attachment
-- tapOn: Photo library
-- extendedWaitUntil:
-    visible: '^Done$'
-    timeout: 15000
-- takeScreenshot: photo-library
-# Match individual photo labels, then pick the second seeded photo before the first.
-# This keeps the first photo at index 0 even if a selected photo's label changes.
-- tapOn:
-    text: '^Photo, [^,]+, [^,]+(, [^,]+)?$'
-    index: 1
-- tapOn:
-    text: '^Photo, [^,]+, [^,]+(, [^,]+)?$'
-    index: 0
-- extendedWaitUntil:
-    visible:
-      text: '^Done$'
-      enabled: true
-    timeout: 15000
-- takeScreenshot: photos-selected
-- tapOn:
-    text: '^Done$'
-    enabled: true
-    waitToSettleTimeoutMs: 1000
+- runFlow:
+    file: attachments-pick-photos.yaml
+    env:
+      BATCH: first
 - assertVisible: Cancel All
 - takeScreenshot: two-photos-attaching
 - tapOn:
@@ -57,22 +36,10 @@ name: Pick two photos, cancel one, cancel another batch, and send the kept photo
     id: composer-attachment
     index: 1
 - takeScreenshot: kept-photo
-- tapOn:
-    id: composer-add-attachment
-- tapOn: Photo library
-- extendedWaitUntil:
-    visible: '^Done$'
-    timeout: 15000
-- tapOn:
-    text: '^Photo, [^,]+, [^,]+(, [^,]+)?$'
-    index: 1
-- tapOn:
-    text: '^Photo, [^,]+, [^,]+(, [^,]+)?$'
-    index: 0
-- tapOn:
-    text: '^Done$'
-    enabled: true
-    waitToSettleTimeoutMs: 1000
+- runFlow:
+    file: attachments-pick-photos.yaml
+    env:
+      BATCH: second
 - tapOn: Cancel All
 - takeScreenshot: cancelling-batch
 - extendedWaitUntil:

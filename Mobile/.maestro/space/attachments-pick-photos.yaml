@@ -1,0 +1,49 @@
+appId: com.sree.botto
+---
+- extendedWaitUntil:
+    visible:
+      id: composer-add-attachment
+      enabled: true
+    timeout: 10000
+- tapOn:
+    id: composer-add-attachment
+    waitToSettleTimeoutMs: 1000
+- extendedWaitUntil:
+    visible: '^Photo library$'
+    timeout: 10000
+- tapOn:
+    text: '^Photo library$'
+    waitToSettleTimeoutMs: 1000
+- extendedWaitUntil:
+    visible: '^Done$'
+    timeout: 12000
+- extendedWaitUntil:
+    visible:
+      text: '^Photo, [^,]+, [^,]+(, [^,]+)?$'
+      index: 1
+    timeout: 10000
+- takeScreenshot: "${BATCH}-photo-library"
+# Picking the second fixture first keeps the first at index 0 if the selected label changes.
+- tapOn:
+    text: '^Photo, [^,]+, [^,]+(, [^,]+)?$'
+    index: 1
+    waitToSettleTimeoutMs: 1000
+- extendedWaitUntil:
+    visible:
+      text: '^Photo, [^,]+, [^,]+(, [^,]+)?$'
+      index: 0
+    timeout: 10000
+- tapOn:
+    text: '^Photo, [^,]+, [^,]+(, [^,]+)?$'
+    index: 0
+    waitToSettleTimeoutMs: 1000
+- extendedWaitUntil:
+    visible:
+      text: '^Done$'
+      enabled: true
+    timeout: 10000
+- takeScreenshot: "${BATCH}-photos-selected"
+- tapOn:
+    text: '^Done$'
+    enabled: true
+    waitToSettleTimeoutMs: 1000

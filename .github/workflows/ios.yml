@@ -264,6 +264,25 @@ jobs:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: '180000'
           RUN_IPAD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run: |
+          run_bounded() {
+            python3 - "$@" <<'PY'
+          import contextlib, os, signal, subprocess, sys
+
+          seconds = int(sys.argv[1])
+          command = sys.argv[2:]
+          with subprocess.Popen(command, start_new_session=True) as process:
+              try:
+                  status = process.wait(timeout=seconds)
+                  sys.exit(status if status >= 0 else 128 - status)
+              except subprocess.TimeoutExpired:
+                  print(f"Timed out after {seconds}s: {command[0]}", file=sys.stderr, flush=True)
+                  with contextlib.suppress(ProcessLookupError):
+                      os.killpg(process.pid, signal.SIGKILL)
+                  process.wait()
+                  sys.exit(124)
+          PY
+          }
+
           families=(iPhone)
           if [[ "$RUN_IPAD" == true ]]; then families+=(iPad); fi
           for family in "${families[@]}"; do (
@@ -290,6 +309,7 @@ jobs:
               attachment_start=$SECONDS
               attachment_scratch="$RUNNER_TEMP/mobile-attachments"
               attachment_app="$attachment_scratch/Botto.app"
+              echo "Preparing the iPhone Photos smoke fixtures"
               mkdir -p "$attachment_scratch" "$output/attachments"
               python3 - "$attachment_scratch" <<'PY'
           import pathlib, struct, sys, zlib
@@ -304,19 +324,31 @@ jobs:
               image = b'\x89PNG\r\n\x1a\n' + header + chunk(b'IDAT', zlib.compress(pixels)) + chunk(b'IEND', b'')
               (destination / (name + '.png')).write_bytes(image)
           PY
-              xcrun simctl addmedia "$udid" "$attachment_scratch/blue.png" "$attachment_scratch/orange.png"
-              ditto "$APP_PATH" "$attachment_app"
+              echo "Seeding the iPhone photo library"
+              run_bounded 90 xcrun simctl addmedia "$udid" "$attachment_scratch/blue.png" "$attachment_scratch/orange.png"
+              run_bounded 60 ditto "$APP_PATH" "$attachment_app"
               # The paired smoke and welcome-first attachment flow use the same native app.
-              (cd Mobile && EXPO_PUBLIC_BOTTO_DEMO_SMOKE=1 EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE=1 \
+              echo "Embedding the iPhone Photos smoke bundle"
+              (cd Mobile && run_bounded 150 env EXPO_PUBLIC_BOTTO_DEMO_SMOKE=1 EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE=1 \
                 EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE=1 ../node_modules/.bin/expo export:embed \
                 --entry-file index.ts --platform ios --dev false --minify false --bytecode \
                 --bundle-output "$attachment_app/main.jsbundle" --assets-dest "$attachment_app")
               codesign --force --sign - --preserve-metadata=entitlements "$attachment_app"
               codesign --verify --strict "$attachment_app"
-              xcrun simctl install "$udid" "$attachment_app"
+              echo "Installing the iPhone Photos smoke bundle"
+              run_bounded 60 xcrun simctl install "$udid" "$attachment_app"
               attachment_result=0
-              maestro --device "$udid" test --test-output-dir "$output/attachments" --format junit \
+              echo "Running iPhone Photos smoke with a 360s deadline"
+              run_bounded 360 maestro --device "$udid" test --test-output-dir "$output/attachments" --format junit \
                 --output "$output/attachments/results.xml" Mobile/.maestro/space/attachments-photos.yaml || attachment_result=$?
+              if [[ "$attachment_result" -ne 0 ]] && \
+                [[ -z "$(find "$output/attachments" -path '*/screen-hierarchy/*.json' -print -quit)" ]]; then
+                # Assertion failures leave debug artifacts, but startup errors and timeouts may not.
+                run_bounded 30 maestro --device "$udid" test --no-reinstall-driver --test-output-dir "$output/attachments" \
+                  Mobile/.maestro/space/attachments-failure-evidence.yaml > "$output/attachments/failure-screenshot.log" 2>&1 || true
+                run_bounded 30 maestro --device "$udid" hierarchy --no-reinstall-driver \
+                  > "$output/attachments/failure-hierarchy.txt" 2> "$output/attachments/failure-hierarchy.log" || true
+              fi
               echo "iPhone attachment smoke added $((SECONDS - attachment_start)) seconds"
               exit "$attachment_result"
             fi
