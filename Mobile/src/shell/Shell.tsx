@@ -114,6 +114,19 @@ function useShellState(service: BottoService, workspaceScope: string) {
     return open;
   }, [commitSpace, openConversation, service]);
 
+  const withFreshOpening = useCallback((id: string, send: (opened: Conversation) => Promise<void>) => {
+    // Any previous opening is stale once the service selects the fresh Space.
+    // Subsequent navigation queues behind the first message.
+    request.current = undefined;
+    const sent = opens.current.then(async () => {
+      const opened = await service.selectSpace(id);
+      if (!opened || opened.spaceId !== id) throw new Error("Couldn’t open the new Space.");
+      await send(opened);
+    });
+    opens.current = sent.catch(() => {});
+    return sent;
+  }, [service]);
+
   useEffect(() => {
     let active = true;
     // A snapshot can arrive after a subscription update. Keep the newer
@@ -226,7 +239,7 @@ function useShellState(service: BottoService, workspaceScope: string) {
     connected: workspace.connection?.state === "connected", navigationVersion, openNotificationSpace,
     conversation: conversation?.spaceId === selection.id ? conversation : undefined,
     showMoreList: activeTab === "more" && Boolean(selection.moreList),
-    openSpace, openConversation, openMoreSpace, showMore, selectTab, movePin,
+    openSpace, openConversation, withFreshOpening, openMoreSpace, showMore, selectTab, movePin,
     resetWorkspace,
     panelOpen, setPanelOpen, fresh,
     draft: drafts.get(selection.id) ?? "",

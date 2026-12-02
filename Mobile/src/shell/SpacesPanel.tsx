@@ -127,7 +127,7 @@ export function SpacesPanel() {
                 <ShellButton label="Close Spaces" name="xmark" onPress={resetPanel} />
               </View>
               <ScrollView contentContainerStyle={styles.preview}>
-                <OutputPreview service={shell.service} output={output} connected />
+                <OutputPreview service={shell.service} output={output} connected={shell.connected} />
               </ScrollView>
             </>
           ) : (
@@ -143,7 +143,7 @@ export function SpacesPanel() {
                   ref={searchField}
                   autoFocus={!query}
                   testID="t3-drawer-search"
-                  accessibilityLabel="Search Spaces"
+                  accessibilityLabel="Search Spaces and files"
                   placeholder="Search Spaces and files"
                   placeholderTextColor={color.inkTertiary[tone]}
                   value={query}

@@ -34,7 +34,8 @@ function ShellSurface({ wide = false }: { wide?: boolean }) {
   const shell = useShell();
   const tone = useTone();
   const router = useRouter();
-  const focused = useIsFocused() && !shell.panelOpen;
+  const routeFocused = useIsFocused();
+  const focused = routeFocused && !shell.panelOpen;
   const edgeSwipe = usePanGesture({
     runOnJS: true,
     activeOffsetX: 16,
@@ -73,7 +74,7 @@ function ShellSurface({ wide = false }: { wide?: boolean }) {
             focused={focused}
             onOpenBotPage={() => router.push("/bot")}
           />
-        ) : <FreshSpace key={shell.workspaceScope} focused={focused} onOpenBotPage={() => router.push("/bot")} />}
+        ) : <FreshSpace key={shell.workspaceScope} focused={routeFocused} onOpenBotPage={() => router.push("/bot")} />}
         {!wide && (
           <GestureDetector gesture={edgeSwipe}>
             <View style={styles.edge} accessible={false} />

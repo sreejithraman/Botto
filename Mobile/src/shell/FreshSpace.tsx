@@ -20,7 +20,7 @@ import { useTone } from "./ShellControls";
 import { useStillFace } from "./shellIcons";
 
 export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpenBotPage: () => void }) {
-  const { service, workspace, openSpace, fresh, openConversation, opening, openError, ready, groups, setDraft } = useShell();
+  const { service, workspace, openSpace, fresh, openConversation, withFreshOpening, opening, openError, ready, groups, setDraft } = useShell();
   const { draft: { name, text, model, files, pending, error, created, uncertain }, lock, update } = fresh;
   const tone = useTone();
   const [models, setModels] = useState<readonly ModelOption[]>([]);
@@ -72,39 +72,43 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
     }
   }
 
-  async function start() {
+  async function start(existing?: string) {
     const startedHere = exposure.current;
-    if (!startedHere || !canEdit || openError || (needsMain && opening) || lock.held || (!hasMessage && !name.trim())) return;
+    if (!startedHere || lock.held || (existing ? uncertain : !canSend)) return;
     const stillHere = () => exposure.current === startedHere;
     const title = name.trim();
     const messageText = text.trim();
-    let id: string | undefined;
+    let id = existing;
 
     lock.held = true;
     update({ pending: "start", error: undefined });
     Keyboard.dismiss();
     try {
-      const space = await service.createSpace(title ? { title } : undefined);
-      id = space.id;
-      update({ created: id });
+      if (!id) {
+        const space = await service.createSpace(title ? { title } : undefined);
+        id = space.id;
+        update({ created: id });
+      }
       if (!stillHere()) return;
       if (model) await service.setSpaceModel(id, model);
       if (!stillHere()) return;
       if (hasMessage) {
-        const conversation = await service.selectSpace(id);
-        if (!conversation || conversation.spaceId !== id) throw new Error("Couldn’t open the new Space.");
-        const attachments: Attachment[] = [];
-        for (const file of files) {
+        await withFreshOpening(id, async ({ spaceId, selection }) => {
+          const attachments: Attachment[] = [];
+          for (const file of files) {
+            if (!stillHere()) return;
+            const data = await new File(file.uri).bytes();
+            if (!stillHere()) return;
+            attachments.push(await service.uploadAttachment({ spaceId, name: file.name, mimeType: file.mimeType, data }));
+          }
           if (!stillHere()) return;
-          const data = await new File(file.uri).bytes();
-          if (!stillHere()) return;
-          attachments.push(await service.uploadAttachment({ spaceId: id, name: file.name, mimeType: file.mimeType, data }));
-        }
-        if (!stillHere()) return;
-        await service.send({ spaceId: id, selection: conversation.selection, text: messageText, attachments });
+          await service.send({ spaceId, selection, text: messageText, attachments });
+          update(emptyFreshDraft);
+        });
+      } else {
+        update(emptyFreshDraft);
       }
-      update(emptyFreshDraft);
-      if (stillHere()) openSpace(id);
+      if (stillHere()) openSpace(id, { preservePanel: true });
     } catch (failure) {
       const lostAcknowledgment = failure instanceof BottoServiceError && failure.code === "uncertain";
       update({
@@ -120,7 +124,7 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
   }
 
   function recover(id: string) {
-    if (!uncertain) {
+    if (!uncertain && files.length === 0) {
       if (text.trim()) setDraft(text, id);
       update(emptyFreshDraft);
     }
@@ -185,6 +189,9 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
         {(created || uncertain) && pending === undefined && (
           <View style={styles.controls}>
             {created && <RecoveryButton label="Open Space" onPress={() => recover(created)} />}
+            {created && !uncertain && files.length > 0 && (
+              <RecoveryButton label="Retry first message" onPress={() => void start(created)} />
+            )}
             {Boolean(text.trim()) && <RecoveryButton label="Copy Text" onPress={() => void setStringAsync(text)} />}
             <RecoveryButton label="Start Another Space" onPress={() => update({ created: undefined, uncertain: false, error: undefined })} />
           </View>

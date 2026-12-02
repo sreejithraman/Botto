@@ -29,6 +29,7 @@ export function SpaceRow({ item, selected, onPress, actions = [], menuActions = 
   const tone = useTone();
   const title = displayTitle(item);
   const status = item.isArchived ? "Archived" : needsYou(item) ? "Needs you" : item.status === "working" ? "Working" : item.isMain ? "Main Space" : undefined;
+  const secondaryStatus = item.isArchived || (item.isMain && item.status === "idle");
   const available = [...menuActions, ...actions];
   const unread = item.isUnread && !item.isArchived;
   const row = (
@@ -49,7 +50,7 @@ export function SpaceRow({ item, selected, onPress, actions = [], menuActions = 
       <Text numberOfLines={1} style={[item.isMain ? styles.headline : styles.callout, styles.title, { color: color.ink[tone] }]}>
         {title}
       </Text>
-      {status && <Text numberOfLines={1} style={[styles.caption, { color: item.isMain && !needsYou(item) && item.status === "idle" ? color.inkSecondary[tone] : color.action[tone] }]}>{status}</Text>}
+      {status && <Text numberOfLines={1} style={[styles.caption, { color: secondaryStatus ? color.inkSecondary[tone] : color.action[tone] }]}>{status}</Text>}
       {unread && <View style={[styles.dot, { backgroundColor: color.action[tone] }]} />}
     </Pressable>
   );
