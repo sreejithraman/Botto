@@ -77,6 +77,55 @@ def app_log(directory):
     return log.read_text() if log.exists() else ""
 
 
+class SmokeProcess(subprocess.Popen):
+    def __init__(self, *args, **kwargs):
+        self.members = {}
+        super().__init__(*args, **kwargs)
+
+    def live_members(self):
+        output = subprocess.check_output(["/bin/ps", "-axo", "pid=,pgid=,stat=,lstart="], text=True)
+        observed = {}
+        for row in output.splitlines():
+            fields = row.split(maxsplit=3)
+            if len(fields) == 4:
+                pid, group, state, start = fields
+                if int(group) == self.pid:
+                    observed[int(pid)] = (state, start)
+
+        # The unreaped leader reserves the group ID. After reaping, only an
+        # already recorded member can establish that this is still our group.
+        if self.returncode is None or any(self.members.get(pid) == start for pid, (_, start) in observed.items()):
+            self.members.update({pid: start for pid, (_, start) in observed.items()})
+        return [pid for pid, (state, start) in observed.items()
+                if not state.startswith("Z") and self.members.get(pid) == start]
+
+    def poll(self):
+        # Observe the group after the leader exits and before poll reaps it.
+        if self.returncode is None and self.pid in self.live_members():
+            return None
+        return super().poll()
+
+    def wait(self, timeout=None):
+        deadline = float("inf") if timeout is None else time.monotonic() + timeout
+        while (status := self.poll()) is None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(self.args, timeout)
+            time.sleep(min(remaining, 0.05))
+        return status
+
+    def stop(self):
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            for pid in self.live_members():
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.kill(pid, sig)
+            if wait_for(lambda: not self.live_members()):
+                break
+        live = self.live_members()
+        assert not live, f"Smoke process group {self.pid} still has live owned PIDs: {live}"
+        self.wait(timeout=5)
+
+
 @contextlib.contextmanager
 def launch(argv, home, extra_env=None, output=None):
     home.mkdir()
@@ -84,27 +133,13 @@ def launch(argv, home, extra_env=None, output=None):
     env.update(extra_env or {})
     sink = output.open("w") if output else subprocess.DEVNULL
     try:
-        with subprocess.Popen(
+        process = SmokeProcess(
             argv, env=env, start_new_session=True, stdin=subprocess.DEVNULL, stdout=sink, stderr=sink,
-        ) as process:
-            try:
-                yield process
-            finally:
-                # The process leads its own session; end everything in it, children included,
-                # so nothing keeps writing into the temporary folders.
-                group = process.pid
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(group, signal.SIGTERM)
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    pass
-                if not wait_for(lambda: not any(row[2] == group for row in processes())):
-                    with contextlib.suppress(ProcessLookupError):
-                        os.killpg(group, signal.SIGKILL)
-                    wait_for(lambda: not any(row[2] == group for row in processes()))
-                if process.poll() is None:
-                    process.wait(timeout=5)
+        )
+        try:
+            yield process
+        finally:
+            process.stop()
     finally:
         if output:
             sink.close()
