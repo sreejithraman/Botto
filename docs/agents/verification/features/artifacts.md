@@ -73,4 +73,4 @@ run yet.
 | `artifacts.save` | Maestro, demo, with an independent read of the saved bytes in Files. |
 | `artifacts.share` | Maestro, demo. |
 | `artifacts.recovery` | Maestro, engine. |
-| `artifacts.retirement` | Maestro, engine. |
+| `artifacts.retirement` | Maestro, engine, on iPhone and iPad. Signed iPhone and iPad for VoiceOver in `.a3`. |

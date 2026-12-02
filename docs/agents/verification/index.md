@@ -47,12 +47,13 @@ finished, both apps exist and share these recipes:
   with an **In the Expo app** table that names how each workflow is checked
   there.
 
-Some names in the steps change in the Expo app:
+Some names in the steps will change in the Expo app. None of these screens
+exist there yet:
 
-- The **Spaces drawer** becomes the Spaces panel behind the native tab bar on
-  iPhone, and the floating rail and sidebar on iPad.
-- Pasting images and files into the composer uses a **Paste** action. Text
-  still pastes as usual.
+- The **Spaces drawer** will become the Spaces panel behind the native tab bar
+  on iPhone, and the floating rail and sidebar on iPad.
+- Pasting images and files into the composer will use a **Paste** action. Text
+  will still paste as usual.
 - The DEBUG launch options (`--demo`, `--diagram-cache-demo` and the others)
   have no Expo equivalent yet. The Expo app will get development launch
   arguments, limited to what Maestro and Jest need.
@@ -67,8 +68,10 @@ Some names in the steps change in the Expo app:
   or connection yet.
 - Its Jest tests in `Mobile/tests/` and core's Vitest tests run in the
   `mobile-js` CI job ([local checks](../../local-checks.md#expo-app-and-shared-core)).
-- There are no Maestro flows yet. Each flow arrives with the screen it checks.
-  Until then, every Expo row below is untested.
+- There are no Maestro flows yet. [Maestro](https://maestro.dev) is the UI
+  test runner the Expo app will use in a simulator, as Playwright is for Botto
+  Desktop. Each flow arrives with the screen it checks. Until then, every Expo
+  row in the recipes is untested.
 
 ### Expo targets and launch modes
 
@@ -89,9 +92,10 @@ The **In the Expo app** tables use these checks:
 - **Maestro, demo:** a Maestro flow in a simulator on the demo or the fake.
 - **Maestro, engine:** a Maestro flow in a simulator paired to a disposable
   engine.
-- **Signed iPhone:** a device-only check on a signed build. Physical QR
-  scanning, Keychain after lock, pairing over LAN, Tailscale or HTTPS, APNs
-  and haptic feel need one.
+- **Signed iPhone:** a device-only check on a signed build, on an iPad too
+  where the recipe asks for one. Physical QR scanning, Keychain after lock,
+  pairing over LAN, Tailscale or HTTPS, APNs, haptic feel, real pinch gestures
+  and VoiceOver focus and speech need one.
 - **Mac only:** the workflow runs on BottoMac or Botto Desktop. The phone has
   no check for it.
 

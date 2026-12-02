@@ -189,15 +189,15 @@ See [what the Expo app has today](../index.md#what-the-expo-app-has-today)
 and its [check kinds](../index.md#expo-targets-and-launch-modes). No row has
 run yet.
 
-The Expo app keeps the same isolated renderer as a native view. `rich.cache`
-needs a launch argument that replaces Canvas with the diagram fixture, as
-`--diagram-cache-demo` does today.
+The Expo app will host the same isolated renderer as a native view; today its
+module is only a placeholder. `rich.cache` will need a launch argument that
+replaces Canvas with the diagram fixture, as `--diagram-cache-demo` does today.
 
 | Workflow | Check |
 | --- | --- |
 | `rich.read` | Maestro, demo, for Canvas. Maestro, engine, for live replies. |
-| `rich.source-expand` | Maestro, demo. |
-| `rich.zoom` | Maestro, demo. |
+| `rich.source-expand` | Maestro, demo, on iPhone and iPad. Signed iPhone for VoiceOver in `.a2`. |
+| `rich.zoom` | Maestro, demo, for Zoom, Fit and panning. Signed iPhone for a real pinch and VoiceOver. |
 | `rich.boundaries` | Maestro, engine, with owned fixtures. |
 | `rich.scroll-lifetime` | Maestro, demo. |
 | `rich.cache` | Maestro, demo, with the diagram fixture. |

@@ -90,7 +90,7 @@ one testers install, and the one to pair with your Mac. The Expo app has no
 pairing yet. Today it opens on sample Spaces from the in-memory fake service in
 `@botto/core`.
 
-You need Node 22, Xcode with an iOS Simulator runtime, and CocoaPods. From the
+You need Node 22.13 or later, Xcode with an iOS Simulator runtime, and CocoaPods. From the
 repository root, install the shared core and the app:
 
 ```sh
@@ -105,7 +105,8 @@ npx expo run:ios
 ```
 
 This generates `Mobile/ios/` with `expo prebuild`, installs its pods, builds
-the app, installs it in a simulator and starts Metro. `Mobile/ios/` is
+the app, installs it in a simulator and starts Metro, the development server
+that serves the app's JavaScript. `Mobile/ios/` is
 generated, so it isn't committed; `Mobile/app.config.ts` owns its settings. After that first build, `npm start` in `Mobile/` starts Metro
 for the installed development build, and `npm run prebuild` regenerates
 `Mobile/ios/` without building.

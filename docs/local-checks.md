@@ -27,15 +27,15 @@ The two WKWebView material tests need a canvas-capable Mac to compare mounted av
 ## Expo app and shared core
 
 The Expo app in `Mobile/` and the shared TypeScript core in `packages/core/`
-have their own checks. Run them from the repository root with Node 22, as the
-`mobile-js` CI job does:
+have their own checks. Run them from the repository root with Node 22.13 or
+later, as the `mobile-js` CI job does:
 
 ```sh
 npm ci -w @botto/core -w @botto/mobile
 npm run check:test-isolation -w @botto/mobile
-NODE_OPTIONS="--import=$PWD/Mobile/scripts/guard-test-ports.mjs" \
+NODE_OPTIONS="--import=\"$PWD/Mobile/scripts/guard-test-ports.mjs\"" \
   npm run typecheck -w @botto/core -w @botto/mobile
-NODE_OPTIONS="--import=$PWD/Mobile/scripts/guard-test-ports.mjs" \
+NODE_OPTIONS="--import=\"$PWD/Mobile/scripts/guard-test-ports.mjs\"" \
   npm test -w @botto/core -w @botto/mobile
 ```
 
@@ -45,7 +45,8 @@ throw, so unit tests inject their transport instead. Core's tests run in
 Vitest. The app's run in Jest on core's in-memory fake service, with mocks of
 the local native modules in `Mobile/modules/`. Neither needs a simulator.
 
-There are no Maestro flows or simulator builds of the Expo app in CI yet. Until
+There are no Maestro flows or simulator builds of the Expo app in CI yet. A
+macOS `mobile-ios` job is planned for them. Until
 the Expo app replaces the SwiftUI app, the SwiftUI checks below still gate every
 change. [Setup](setup.md#run-the-expo-app) says how to run the app.
 

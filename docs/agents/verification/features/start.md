@@ -39,7 +39,7 @@ run yet.
 
 | Workflow | Check |
 | --- | --- |
-| `start.first-run` | Maestro, demo, on a fresh install. The locked saved setup uses the isolated launch mode. |
+| `start.first-run` | Maestro, demo, on a fresh install. Maestro, demo, in the isolated launch mode, for the recovery screen when the saved setup can't be read. Signed iPhone for recovery after a real lock and unlock. |
 | `start.demo` | Maestro, demo: enter and leave the demo. |
 | `start.pair` | Maestro, engine, for `.a1` and `.a2`. `.a3` is Mac only. |
 | `start.address` | Maestro, engine. |

@@ -26,7 +26,8 @@ See [what the Expo app has today](../index.md#what-the-expo-app-has-today)
 and its [check kinds](../index.md#expo-targets-and-launch-modes). No row has
 run yet.
 
-The Expo app keeps the native notification extension.
+The Expo app will keep a native notification extension. It doesn't have one yet,
+and its remote notifications are off.
 
 | Workflow | Check |
 | --- | --- |

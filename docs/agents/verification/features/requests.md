@@ -63,4 +63,4 @@ run yet.
 | `requests.approval` | Maestro, demo, for the pending approval. Maestro, engine, for the outcome and the lasting grant. |
 | `requests.question` | Maestro, engine. |
 | `requests.recovery` | Maestro, engine. |
-| `requests.stop` | Maestro, engine. |
+| `requests.stop` | Maestro, engine. Signed iPhone for VoiceOver in `.a3`. |
