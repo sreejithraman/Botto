@@ -6,7 +6,7 @@
  * Space's picker shows it still drawing, or how it ended. The icon shown
  * follows the service, so a change made on another device shows here too.
  */
-import { type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 
 import type { Space, SpaceIcon } from "@botto/core/contract";
 import { type BottoService, BottoServiceError } from "@botto/core/contract";
@@ -104,6 +104,14 @@ interface IconSession {
 
 const freshSession: IconSession = { describing: false, words: "" };
 
+function iconPreview(space: Space, { pending, stagedColor }: IconSession) {
+  if (pending?.kind === "letter") return { shown: undefined, letterColor: undefined };
+  return {
+    shown: pending?.kind === "icon" ? pending.icon : readSpaceIcon(space.icon),
+    letterColor: stagedColor,
+  };
+}
+
 /** The Space whose choices are on screen, and what to do just before a described drawing's words are spent. */
 interface OnScreen {
   readonly spaceId: string;
@@ -130,12 +138,13 @@ function useIconSessions(service: BottoService, botName: string, shownId: string
       return copy;
     });
   }, []);
-  // Closing, or moving to another Space, forgets what was settled: a draft, a staged colour, a notice already seen.
+  // Discard settled state during the same commit that unmounts the choices.
+  // A rejection arriving after close must remain available on reopen.
   const lastShown = useRef(shownId);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const left = lastShown.current;
     lastShown.current = shownId;
-    if (left !== undefined && left !== shownId) edit(left, (session) => (session.pending ? session : undefined));
+    if (left !== undefined && left !== shownId && !running.current.has(left)) edit(left, () => undefined);
   }, [shownId, edit]);
 
   const run = (spaceId: string, change: Pending) => {
@@ -262,8 +271,7 @@ function SpaceIconChoices({ space, botName, sessions }: {
   // Each group is one Tab stop: the button last focused, or the selected one.
   const [colorFocus, setColorFocus] = useState<string>();
   const [glyphFocus, setGlyphFocus] = useState<string>();
-  const shown = pending?.kind === "icon" ? pending.icon : pending?.kind === "letter" ? undefined : readSpaceIcon(space.icon);
-  const letterColor = pending?.kind === "letter" ? undefined : stagedColor;
+  const { shown, letterColor } = iconPreview(space, session);
   const color = shown?.color ?? letterColor ?? derivedTileColor(space.id).hex;
   const selectedColor = tileColorMatching(color);
   const chosenGlyph = shown?.origin === "chosen" ? catalogGlyphOf(shown.svg) : undefined;
