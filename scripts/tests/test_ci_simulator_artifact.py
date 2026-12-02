@@ -30,9 +30,10 @@ class SimulatorArtifactTests(unittest.TestCase):
                     "head_branch": "main", "conclusion": "success", **overrides}
 
         artifacts = [artifact(1), artifact(2), artifact(3, expired=True), artifact(4),
-                     artifact(5, name="mobile-ios-app-other-key"), artifact(6)]
+                     artifact(5, name="mobile-ios-app-other-key"), artifact(6),
+                     artifact(7, workflow_run={"id": 7, "head_branch": "main", "head_repository_id": 99})]
         runs = [workflow(1), workflow(2), workflow(3), workflow(4, event="pull_request"),
-                workflow(5), workflow(6, conclusion="failure")]
+                workflow(5), workflow(6, conclusion="failure"), workflow(7)]
         with patch.object(RESTORE, "github_json", side_effect=[{"artifacts": artifacts}, {"workflow_runs": runs}]):
             self.assertEqual(RESTORE.latest_main_artifact("actions", 7, "mobile-ios-app-key")["id"], 2)
 
