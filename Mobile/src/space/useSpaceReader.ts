@@ -38,8 +38,10 @@ export function useSpaceReader(service: BottoService, workspaceScope: string, sp
     let selectedId: string | null | undefined;
     let pending: object | undefined;
     let publications = 0;
+    let connectionPublications = 0;
+    let selectionPublications = 0;
+    let bufferedConversation: Conversation | undefined;
     let sawBot = false;
-    let sawSelection = false;
     let cacheTimer: ReturnType<typeof setTimeout> | undefined;
     let recentHistory: SpaceHistory | undefined;
 
@@ -70,13 +72,16 @@ export function useSpaceReader(service: BottoService, workspaceScope: string, sp
       if (!watching || state.connection !== "connected" || pending || state.liveConversation) return;
       const attempt = {};
       const previousPublication = publications;
+      const previousSelection = selectionPublications;
       pending = attempt;
       publish({ opening: true, failed: false });
       try {
         const result = await service.selectSpace(spaceId);
         if (!watching || pending !== attempt || state.connection !== "connected") return;
         if (publications !== previousPublication) return; // The stream already supplied the current version.
-        if (result?.spaceId !== spaceId) throw new Error("Missing conversation");
+        if (result?.spaceId !== spaceId || (selectionPublications !== previousSelection && selectedId !== spaceId)) {
+          throw new Error("Missing conversation");
+        }
         selectedId = spaceId;
         accept(result);
       } catch {
@@ -87,18 +92,19 @@ export function useSpaceReader(service: BottoService, workspaceScope: string, sp
     }
 
     async function start() {
+      const previousConnection = connectionPublications;
       publish({ opening: true, failed: false });
       try {
         const snapshot = await service.snapshot();
         if (!watching) return;
         if (!sawBot) publish({ bot: snapshot.bot });
         if (state.connection === undefined) publish({ connection: snapshot.connection.state });
-        if (!sawSelection) {
-          selectedId = snapshot.selectedSpaceId;
-          const conversation = snapshot.conversation;
-          if (state.connection === "connected" && selectedId === spaceId && conversation?.spaceId === spaceId) {
-            accept(conversation);
-          }
+        const snapshotOwnsSelection = selectionPublications === 0 && connectionPublications === previousConnection;
+        if (snapshotOwnsSelection) selectedId = snapshot.selectedSpaceId;
+        const conversation = bufferedConversation ?? (snapshotOwnsSelection ? snapshot.conversation : undefined);
+        bufferedConversation = undefined;
+        if (!state.liveConversation && state.connection === "connected" && selectedId === spaceId && conversation?.spaceId === spaceId) {
+          accept(conversation);
         }
         if (state.connection === "connected") void open();
         else publish({ opening: state.connection === "connecting" });
@@ -118,10 +124,12 @@ export function useSpaceReader(service: BottoService, workspaceScope: string, sp
           const previous = state.connection;
           const next = event.connection.state;
           if (previous === next) break;
+          connectionPublications++;
           pending = undefined;
           // A connection retires the old live grant. The history stays readable.
           if (next !== "connected") {
             selectedId = undefined;
+            bufferedConversation = undefined;
             persist();
           }
           publish({ connection: next, liveConversation: undefined, opening: next !== "disconnected", failed: false });
@@ -130,17 +138,24 @@ export function useSpaceReader(service: BottoService, workspaceScope: string, sp
           break;
         }
         case "selection":
-          sawSelection = true;
+          selectionPublications++;
           selectedId = event.spaceId;
-          if (selectedId !== spaceId && state.liveConversation) {
-            persist();
-            publish({ liveConversation: undefined, opening: false, failed: state.connection === "connected" });
+          if (selectedId !== spaceId) {
+            bufferedConversation = undefined;
+            if (state.liveConversation) {
+              persist();
+              publish({ liveConversation: undefined, opening: false, failed: state.connection === "connected" });
+            }
           }
           break;
         case "conversation":
-          if (state.connection === "connected" && selectedId === spaceId && event.conversation.spaceId === spaceId) {
-            sawSelection = true;
+          if (event.conversation.spaceId !== spaceId) break;
+          if (state.connection === "connected" && selectedId === spaceId) {
+            bufferedConversation = undefined;
             accept(event.conversation);
+          } else if (selectedId === undefined || (selectedId === spaceId && state.connection === undefined)) {
+            // A subscription can publish while the first snapshot is still supplying the selection.
+            bufferedConversation = event.conversation;
           }
           break;
       }

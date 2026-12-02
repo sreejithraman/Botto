@@ -107,3 +107,19 @@ test("a covered reader leaves the selection to the focused screen", async () => 
   expect(await screen.findByText(gardenReply)).toBeVisible();
   expect(service.mutationLog().filter(({ method }) => method === "selectSpace")).toHaveLength(1);
 });
+
+test("keeps a stream update that arrives while the initial snapshot is in flight", async () => {
+  const service = new FakeBottoService();
+  await service.selectSpace(lisbon.id);
+  const snapshot = await service.snapshot();
+  let deliver: () => void = () => {};
+  jest.spyOn(service, "snapshot").mockReturnValue(new Promise((resolve) => {
+    deliver = () => resolve(snapshot);
+  }));
+
+  await render(page({ service, space: lisbon, scope: "initial-snapshot" }));
+  await act(() => service.receiveReply(lisbon.id, "A newer reply arrived."));
+  await act(deliver);
+  expect(await screen.findByText("A newer reply arrived.")).toBeVisible();
+  expect(service.mutationLog().filter(({ method }) => method === "selectSpace")).toHaveLength(1);
+});

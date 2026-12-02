@@ -36,10 +36,11 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
   const waiting = (liveConversation?.pendingRequests.length ?? 0) > 0;
   const phase = liveConversation?.activity?.phase;
   const isTyping = working && phase === "replying";
+  const previousStatus = history?.status ?? space.status;
   const status = waiting ? "Needs you" : working ? workCue[phase ?? "working"] :
     reader.offline || reader.failed ? (
-      history?.status === "working" ? "Previously working" :
-        history?.status === "waiting" ? "Previously waiting" : undefined
+      previousStatus === "working" ? "Previously working" :
+        previousStatus === "waiting" ? "Previously waiting" : undefined
     ) : undefined;
   const title = displayTitle(space);
   const botName = reader.bot?.name ?? "Botto";
