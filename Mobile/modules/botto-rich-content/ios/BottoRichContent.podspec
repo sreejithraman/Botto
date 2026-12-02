@@ -9,5 +9,6 @@ Pod::Spec.new do |s|
   s.platform = :ios, '18.0'
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
-  s.source_files = '*.swift'
+  s.source_files = '*.swift', 'Renderer/*.swift'
+  s.resources = 'RichContent'
 end

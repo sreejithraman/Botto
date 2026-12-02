@@ -1,0 +1,34 @@
+appId: com.sree.botto
+name: Read an interactive reply and its original HTML file
+---
+- runFlow: open-project-update.yaml
+- extendedWaitUntil:
+    visible: Update preview
+    timeout: 55000
+- tapOn: Update preview
+- assertVisible: Preview updated
+- tapOn: Show HTML source
+- assertVisible: Preview source
+- tapOn: Close HTML source
+- tapOn: Expand HTML preview
+- extendedWaitUntil:
+    visible: Update preview
+    timeout: 55000
+- tapOn: Update preview
+- assertVisible: Preview updated
+- takeScreenshot: expanded-file
+- tapOn: Close HTML preview
+- scrollUntilVisible:
+    element: Add review
+    direction: UP
+    timeout: 55000
+- tapOn: Add review
+- assertVisible: "^(1|1 reviews)$"
+- takeScreenshot: inline-dashboard
+- tapOn: Expand HTML preview
+- extendedWaitUntil:
+    visible: Add review
+    timeout: 55000
+- tapOn: Show HTML source
+- assertVisible: Preview source
+- tapOn: Close HTML source

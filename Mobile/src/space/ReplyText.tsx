@@ -5,13 +5,14 @@ import type { createLowlight } from "lowlight";
 import { Fragment, memo, type ReactNode } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type StyleProp, type TextStyle } from "react-native";
 import { textStyle } from "../design/fonts";
+import { RichReply } from "./RichReply";
 
 export type SpaceTone = "light" | "dark";
 
 type Markdown = ReturnType<typeof parseReplyMarkdown>;
 type MarkdownNode = Markdown["children"][number];
 type Table = Extract<MarkdownNode, { type: "table" }>;
-type ReplyPart = { kind: "text"; children: ReactNode[] } | { kind: "table"; element: ReactNode };
+type ReplyPart = { kind: "text"; children: ReactNode[] } | { kind: "element"; element: ReactNode };
 type CodeNode = ReturnType<ReturnType<typeof createLowlight>["highlight"]>["children"][number];
 let highlighter: ReturnType<typeof createLowlight> | undefined;
 
@@ -35,10 +36,11 @@ export const ReplyText = memo(function ReplyText({ message, streaming, tone, amb
   if (message.role === "assistant" && !ambiguous) {
     for (const block of replyBlocks(message, streaming)) {
       if (block.kind === "text") {
-        markdown(block.source, tone, streaming, appendText, (element) => parts.push({ kind: "table", element }));
+        markdown(block.source, tone, streaming, appendText, (element) => parts.push({ kind: "element", element }));
+      } else if (block.kind === "code") {
+        appendText(highlightedCode(block.source, block.language, tone));
       } else {
-        appendText(block.kind === "file" ? block.raw : highlightedCode(block.source,
-          block.kind === "preview" ? block.format : block.language, tone));
+        parts.push({ kind: "element", element: <RichReply message={message} block={block} tone={tone} /> });
       }
     }
   } else {
@@ -48,7 +50,7 @@ export const ReplyText = memo(function ReplyText({ message, streaming, tone, amb
 
   // Keep consecutive prose and code in one native selection surface. Tables
   // sit between surfaces because a UITextView can't host a horizontal scroller.
-  const elements = parts.map((part, index) => part.kind === "table" ? (
+  const elements = parts.map((part, index) => part.kind === "element" ? (
     <Fragment key={index}>{part.element}</Fragment>
   ) : (
     <ReadableText key={index} tone={tone} streaming={streaming} detectLinks={!ambiguous}

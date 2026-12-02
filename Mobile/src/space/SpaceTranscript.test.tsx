@@ -1,10 +1,17 @@
+import { FakeBottoService } from "@botto/core/fake";
+import { replyBlocks } from "@botto/core/presentation";
+import { RichReply, RichReplyOriginContext } from "./RichReply";
 import type { Message } from "@botto/core/contract";
 import * as Clipboard from "expo-clipboard";
-import { fireEvent, render, screen, within } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import { performance } from "node:perf_hooks";
 import { StyleSheet } from "react-native";
 import { performanceChunks, performanceHistory } from "./performanceFixture";
 import { SpaceTranscript, type SpaceTranscriptProps } from "./SpaceTranscript";
+
+jest.mock("../../modules/botto-rich-content/BottoRichContent", () => ({
+  __esModule: true, default: require("react-native").View, FileViewport: require("react-native").View,
+}));
 
 const assistant = (id: string, text: string): Message => ({ id, text, role: "assistant", attachments: [] });
 const oldest = assistant("older", "An older reply.");
@@ -247,4 +254,68 @@ test("shows Markdown and JSON sections under the tool and summarizes failed work
   expect(screen.getByTestId("work-details-payload-repair")).toHaveTextContent("Verified text");
   expect(screen.getByRole("header", { name: "Details" })).toBeVisible();
   expect(screen.getByTestId("work-details-payload-repair-part-1")).toHaveTextContent(/"exit_code": 1/u);
+});
+
+test("opens the source of a complete assistant preview and leaves a user's fence as text", async () => {
+  const text = "```html\n<p>Local preview</p>\n```";
+  const messages: Message[] = [assistant("bot", text), { ...assistant("reader", text), role: "user" }];
+  const service = new FakeBottoService({ seed: "milo" });
+  const conversation = (await service.selectSpace("canvas"))!;
+  await render(<RichReplyOriginContext.Provider value={{ service, spaceId: "canvas", conversation: { ...conversation, messages } }}>
+    {renderTranscript({ messages })}
+  </RichReplyOriginContext.Provider>);
+  await fireEvent.press(screen.getByRole("button", { name: "Show HTML source" }));
+  expect(screen.getByLabelText("Preview source")).toHaveTextContent("<p>Local preview</p>");
+  expect(screen.getByTestId("transcript-text-reader")).toHaveTextContent(/```html.*Local preview.*```/);
+});
+
+test("downloads a visible HTML directive from its exact idle reply, and refuses malformed bytes", async () => {
+  const service = new FakeBottoService({ seed: "milo" });
+  const canvas = (await service.selectSpace("canvas"))!;
+  const reply = canvas.messages.at(-1)!;
+  const block = replyBlocks(reply).find((item) => item.kind === "file")!;
+  const viewport = `file-viewport-${reply.id}-${block.id}`;
+  const download = jest.spyOn(service, "downloadAttachment").mockResolvedValueOnce({
+    data: Uint8Array.from([0xc3, 0x28]), name: "bad.html", mimeType: "text/html",
+  });
+  const transcript = (isWorking: boolean) => (
+    <RichReplyOriginContext.Provider value={{ service, spaceId: "canvas", conversation: { ...canvas, isWorking } }}>
+      <RichReply message={reply} block={block} tone="light" />
+    </RichReplyOriginContext.Provider>
+  );
+  const view = await render(transcript(true));
+  expect(screen.queryByTestId(viewport)).toBeNull();
+  await view.rerender(transcript(false));
+  expect(download).not.toHaveBeenCalled();
+  await fireEvent(screen.getByTestId(viewport), "exposure", { nativeEvent: { visible: true } });
+  expect(download).toHaveBeenCalledWith(expect.objectContaining({ path: "/demo/canvas/inline-visual-test.html" }), {
+    spaceId: "canvas", origin: { selection: canvas.selection, messageId: reply.id, text: reply.text },
+  });
+  expect(screen.queryByRole("button", { name: "Show HTML source" })).toBeNull();
+  expect(screen.getByText(/nonempty UTF-8 HTML file/)).toBeVisible();
+  await fireEvent.press(screen.getByRole("button", { name: "Retry file preview" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Show HTML source" }));
+  expect(screen.getByLabelText("Preview source")).toHaveTextContent(/Three milestones/);
+});
+
+test("discards a file arriving after the originating reply was replaced", async () => {
+  const service = new FakeBottoService({ seed: "milo" });
+  const canvas = (await service.selectSpace("canvas"))!;
+  const reply = canvas.messages.at(-1)!;
+  const block = replyBlocks(reply).find((item) => item.kind === "file")!;
+  const file = await service.downloadAttachment(block.file.attachment);
+  let finish!: (value: typeof file) => void;
+  const download = jest.spyOn(service, "downloadAttachment").mockImplementationOnce(() =>
+    new Promise((resolve) => { finish = resolve; }));
+  const row = (message: Message) => (
+    <RichReplyOriginContext.Provider value={{ service, spaceId: "canvas", conversation: { ...canvas, messages: [message] } }}>
+      <RichReply message={message} block={block} tone="light" />
+    </RichReplyOriginContext.Provider>
+  );
+  const view = await render(row(reply));
+  await fireEvent(screen.getByTestId(`file-viewport-${reply.id}-${block.id}`), "exposure", { nativeEvent: { visible: true } });
+  expect(download).toHaveBeenCalledTimes(1);
+  await view.rerender(row({ ...reply, text: reply.text + "\nUpdated." }));
+  await act(() => finish(file));
+  expect(screen.queryByRole("button", { name: "Show HTML source" })).toBeNull();
 });
