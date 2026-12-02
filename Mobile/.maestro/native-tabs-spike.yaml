@@ -7,14 +7,14 @@ name: Native tab hosts preserve selection while slots show and hide
     text: ^Open$
     optional: true
 - assertVisible:
-    id: spike-main
+    text: ^Main$
 - assertVisible: Main screen
 - assertNotVisible:
-    id: spike-pin-2
+    text: ^Pin 2$
 - assertNotVisible:
-    id: spike-more
+    text: ^More$
 - tapOn:
-    id: spike-pin-1
+    text: ^Pin 1$
 - assertVisible: Pin 1 screen
 - tapOn:
     id: spike-draft
@@ -23,30 +23,30 @@ name: Native tab hosts preserve selection while slots show and hide
     id: Done
 - tapOn: Show four pins
 - assertVisible:
-    id: spike-pin-4
+    text: ^Pin 4$
 - assertNotVisible:
-    id: spike-more
+    text: ^More$
 - assertVisible: Pin 1 screen
 - assertVisible: Keep this draft
 - tapOn: Show overflow
 - assertVisible:
-    id: spike-more
+    text: ^More$
 - assertNotVisible:
-    id: spike-pin-4
+    text: ^Pin 4$
 - assertVisible: Pin 1 screen
 - assertVisible: Keep this draft
 - takeScreenshot: native-tabs-spike-overflow
 - tapOn:
-    id: spike-more
+    text: ^More$
 - assertVisible: More screen
 - tapOn:
-    id: spike-pin-1
+    text: ^Pin 1$
 - assertVisible: Pin 1 screen
 - tapOn: Show one pin
 - assertNotVisible:
-    id: spike-pin-2
+    text: ^Pin 2$
 - assertNotVisible:
-    id: spike-more
+    text: ^More$
 - assertVisible: Pin 1 screen
 - assertVisible: Keep this draft
 - takeScreenshot: native-tabs-spike-one-pin
