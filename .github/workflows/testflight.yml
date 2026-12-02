@@ -199,6 +199,11 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: package-lock.json
+      - name: Record setup-node tool directory
+        id: signing-tools
+        run: |
+          node=$(command -v node)
+          echo "node_bin=${node%/*}" >> "$GITHUB_OUTPUT"
       - name: Install core and Mobile workspaces
         run: npm ci -w @botto/core -w @botto/mobile
       - name: Prebuild Expo
@@ -211,9 +216,18 @@ jobs:
           RCT_USE_PREBUILT_RNCORE: '1'
         run: pod install
       - name: Install verified App Store Connect CLI
+        shell: &signing_shell /bin/bash --noprofile --norc -p -e -o pipefail {0}
+        env:
+          PATH: /usr/bin:/bin:/usr/sbin:/sbin
         run: *install_asc
       - name: Sign and verify Expo locally
+        shell: *signing_shell
         env:
+          PATH: /usr/bin:/bin:/usr/sbin:/sbin:${{ runner.temp }}/botto-asc:${{ steps.signing-tools.outputs.node_bin }}
+          BASH_ENV: /dev/null
+          ENV: /dev/null
+          DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+          EXPO_PUBLIC_BOTTO_INTERNAL_TOOLS: '1'
           BOTTO_TEAM_ID: ${{ vars.BOTTO_TEAM_ID }}
           BOTTO_SIGNING_IDENTITY_BASE64: ${{ secrets.BOTTO_SIGNING_IDENTITY_BASE64 }}
           BOTTO_SIGNING_PASSWORD: ${{ secrets.BOTTO_SIGNING_PASSWORD }}
@@ -222,7 +236,7 @@ jobs:
           BUILD_NUMBER: ${{ needs.candidate.outputs.build_number }}
           SOURCE_SHA: ${{ needs.candidate.outputs.source_sha }}
         run: >-
-          python3 scripts/testflight.py --expo --dry-run
+          /usr/bin/python3 -I scripts/testflight.py --expo --dry-run
           --build-number "$BUILD_NUMBER"
           --source-sha "$SOURCE_SHA"
           --output-dir "$RUNNER_TEMP/botto-expo-dry-run-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"

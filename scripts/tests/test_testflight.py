@@ -104,23 +104,28 @@ if Path(sys.argv[0]).name == "codesign":
  p.write_text(json.dumps(s)); sys.stdout.buffer.write(plistlib.dumps(ent)); sys.exit(0)
 if args[:3] == ["signing","keychain","install"]:
  import hashlib
+ for name in ("--identity", "--identity-password-file", "--keychain-password-file"):
+  path=Path(flag(name))
+  assert path.is_file() and path.stat().st_mode & 0o777 == 0o600
  Path(flag("--keychain")).touch()
  done({"teamId":"team","certificateSha256":"wrong" if s.get("bad_certificate") else hashlib.sha256(b"fixture-certificate").hexdigest()})
 if args[:3] == ["signing","keychain","delete"]:
  Path(flag("--keychain")).unlink(); done({})
 if args[:2] == ["xcode","archive"]:
+ archive=Path(flag("--archive-path"))
  if s.get("expo"):
   assert flag("--workspace") == "Mobile/ios/Botto.xcworkspace"
   assert flag("--scheme") == "Botto"
   assert flag("--configuration") == "Release"
   assert "--xcodebuild-flag=BOTTO_APP_PROVISIONING_PROFILE_SPECIFIER=com.sree.botto" in args
   assert "--xcodebuild-flag=BOTTO_NOTIFICATIONS_PROVISIONING_PROFILE_SPECIFIER=com.sree.botto.notifications" in args
+  for name in ("identity.p12", "identity-password", "keychain-password"):
+   assert not list(archive.parent.rglob(name)), name
  else:
   assert flag("--project") == "Botto.xcodeproj"
   assert flag("--scheme") == "Botto Internal"
   assert flag("--configuration") == "Internal"
  import plistlib
- archive=Path(flag("--archive-path"))
  for path,bundle in [(archive/"Products/Applications/Botto.app","com.sree.botto"),
                      (archive/"Products/Applications/Botto.app/PlugIns/BottoNotifications.appex","com.sree.botto.notifications")]:
   path.mkdir(parents=True,exist_ok=True)

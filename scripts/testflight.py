@@ -430,16 +430,6 @@ def package(temp, output, version, number, team, env, build=SWIFTUI_BUILD):
         except ValueError as error:
             raise ReleaseError(f"invalid base64 in {variable}") from error
         profiles[target] = decode_profile(paths[target], BUNDLES[target], team, env)
-    identity = private_file(
-        temp / "identity.p12",
-        base64.b64decode(required("BOTTO_SIGNING_IDENTITY_BASE64"), validate=True),
-    )
-    password = private_file(
-        temp / "identity-password", required("BOTTO_SIGNING_PASSWORD").encode()
-    )
-    keychain_password = private_file(
-        temp / "keychain-password", secrets.token_urlsafe(32).encode()
-    )
     keychain = temp / "signing.keychain-db"
     original = shlex.split(
         command("security", "list-keychains", "-d", "user", env=env).decode()
@@ -449,22 +439,34 @@ def package(temp, output, version, number, team, env, build=SWIFTUI_BUILD):
         Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles"
     )
     try:
-        result = asc(
-            "signing",
-            "keychain",
-            "install",
-            "--identity",
-            str(identity),
-            "--identity-password-file",
-            str(password),
-            "--keychain",
-            str(keychain),
-            "--keychain-password-file",
-            str(keychain_password),
-            "--add-to-search-list",
-            "--confirm",
-            env=env,
-        )
+        with tempfile.TemporaryDirectory(prefix="identity-import-", dir=temp) as directory:
+            signing = Path(directory)
+            identity = private_file(
+                signing / "identity.p12",
+                base64.b64decode(required("BOTTO_SIGNING_IDENTITY_BASE64"), validate=True),
+            )
+            password = private_file(
+                signing / "identity-password", required("BOTTO_SIGNING_PASSWORD").encode()
+            )
+            keychain_password = private_file(
+                signing / "keychain-password", secrets.token_urlsafe(32).encode()
+            )
+            result = asc(
+                "signing",
+                "keychain",
+                "install",
+                "--identity",
+                str(identity),
+                "--identity-password-file",
+                str(password),
+                "--keychain",
+                str(keychain),
+                "--keychain-password-file",
+                str(keychain_password),
+                "--add-to-search-list",
+                "--confirm",
+                env=env,
+            )
         if result.get("teamId") != team:
             raise ReleaseError("signing identity belongs to another team")
         fingerprint = result["certificateSha256"].replace(":", "").lower()
@@ -675,13 +677,15 @@ def dry_run(args, temp, env):
     output = args.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=True)
     ipa = package(temp, output, version, args.build_number, required("BOTTO_TEAM_ID"), env, build)
+    digest = hashlib.sha256()
     with ipa.open("rb") as binary:
-        fingerprint = hashlib.file_digest(binary, "sha256").hexdigest()
+        for block in iter(lambda: binary.read(1024 * 1024), b""):
+            digest.update(block)
     print(
         f"Verified {build.scheme} / {build.configuration} {version} ({args.build_number}) "
         f"from {args.source_sha}. App and embedded notification extension matched their "
         f"bundle IDs, profiles, signatures, and Keychain entitlement order in archive and IPA. "
-        f"IPA SHA-256: {fingerprint}. No upload was attempted."
+        f"IPA SHA-256: {digest.hexdigest()}. No upload was attempted."
     )
 
 
@@ -965,24 +969,24 @@ def main():
     FAILURE_PATH = args.output_dir.resolve() / "failure.json"
     FAILURE_PATH.unlink(missing_ok=True)
     required("GITHUB_RUN_ID")
-    if command("git", "rev-parse", "HEAD").decode().strip() != args.source_sha:
+    env = dict(os.environ)
+    for name in list(env):
+        if name.startswith("BOTTO_") or (args.dry_run and name.startswith("ASC_")) or name in {
+            "ASC_PRIVATE_KEY",
+            "ASC_PRIVATE_KEY_PATH",
+            "ASC_PROFILE",
+            "ASC_CONFIG_PATH",
+        }:
+            env.pop(name)
+    if command("git", "rev-parse", "HEAD", env=env).decode().strip() != args.source_sha:
         raise ReleaseError("source SHA does not match git HEAD")
-    if command("git", "status", "--porcelain", "--untracked-files=no").strip():
+    if command("git", "status", "--porcelain", "--untracked-files=no", env=env).strip():
         raise ReleaseError("tracked source must be clean")
     with tempfile.TemporaryDirectory(
         prefix="botto-testflight-", dir=required("RUNNER_TEMP")
     ) as directory:
         temp = Path(directory)
         os.chmod(temp, 0o700)
-        env = dict(os.environ)
-        for name in list(env):
-            if name.startswith("BOTTO_") or (args.dry_run and name.startswith("ASC_")) or name in {
-                "ASC_PRIVATE_KEY",
-                "ASC_PRIVATE_KEY_PATH",
-                "ASC_PROFILE",
-                "ASC_CONFIG_PATH",
-            }:
-                env.pop(name)
         if args.prepare_notes:
             prepare_notes(args, env)
             return
