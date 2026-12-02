@@ -39,23 +39,30 @@ test("Photos uses only the scoped multi-picker and returns one input per selecti
   expect(localFile.bytes).not.toHaveBeenCalled();
 });
 
-test.each(["payload", "archive.unknownkind", "a/b\\c.txt"])("the copied display name %s never chooses a scratch path", async (name) => {
-  const id = "provider-1";
-  const mimeType = "application/octet-stream";
-  jest.mocked(nativeAttachments.capturePaste).mockResolvedValueOnce({ files: [{ id, name, mimeType }], text: "Keep this link" });
-  jest.mocked(nativeAttachments.copyPastedFile).mockResolvedValueOnce({ uri: scratch, name, mimeType });
-  const { inputs, text } = await pickAttachments({ paste: "confirmed-paste" }, 1);
-  expect(text).toBe("Keep this link");
-  expect(nativeAttachments.capturePaste).toHaveBeenCalledWith("confirmed-paste", 2);
-  const file = inputs[0]!;
-  expect(file.name).toBe(name);
-  expect(await file.read(4)).toMatchObject({ data: bytes, name, mimeType });
-  expect(nativeAttachments.copyPastedFile).toHaveBeenCalledWith(id, 4);
-  expect(jest.mocked(File).mock.calls).toEqual([[scratch]]);
-  expect(localFile.delete).toHaveBeenCalledTimes(1);
-  file.discard();
-  expect(nativeAttachments.discardPastedFile).toHaveBeenCalledWith(id);
-});
+test.each([
+  ["payload", "payload"],
+  ["archive.unknownkind", "archive.unknownkind"],
+  ["a/b\\c.txt", "c.txt"],
+  ["CON.txt", "File.txt"],
+  [`${"é".repeat(125)}.txt`, `${"é".repeat(98)}.txt`],
+])(
+  "the copied display name %s never chooses a scratch path", async (name, safeName) => {
+    const id = "provider-1";
+    const mimeType = "application/octet-stream";
+    jest.mocked(nativeAttachments.capturePaste).mockResolvedValueOnce({ files: [{ id, name, mimeType }], text: "Keep this link" });
+    jest.mocked(nativeAttachments.copyPastedFile).mockResolvedValueOnce({ uri: scratch, name, mimeType });
+    const { inputs, text } = await pickAttachments({ paste: "confirmed-paste" }, 1);
+    expect(text).toBe("Keep this link");
+    expect(nativeAttachments.capturePaste).toHaveBeenCalledWith("confirmed-paste", 2);
+    const file = inputs[0]!;
+    expect(file.name).toBe(safeName);
+    expect(await file.read(4)).toMatchObject({ data: bytes, name: safeName, mimeType });
+    expect(nativeAttachments.copyPastedFile).toHaveBeenCalledWith(id, 4);
+    expect(jest.mocked(File).mock.calls).toEqual([[scratch]]);
+    expect(localFile.delete).toHaveBeenCalledTimes(1);
+    file.discard();
+    expect(nativeAttachments.discardPastedFile).toHaveBeenCalledWith(id);
+  });
 
 test.each([
   ["the app container", "file:///private/var/mobile/Containers/Data/Application/Botto/Library/notes.txt"],
@@ -86,4 +93,20 @@ test("choosing a file reads an owned copy only after its size fits", async () =>
   expect(localFile.bytes).not.toHaveBeenCalled();
   file.discard();
   expect(localFile.delete).toHaveBeenCalledTimes(1);
+});
+
+
+test("choosing a valid text file keeps a bounded preview without altering the upload bytes", async () => {
+  const text = "a".repeat(4095);
+  const data = Uint8Array.from([...Array<number>(4095).fill(97), 195, 169, 98]);
+  jest.mocked(File).mockReturnValueOnce({
+    ...localFile, size: data.byteLength, bytes: async () => data,
+  } as unknown as File);
+  jest.mocked(getDocumentAsync).mockResolvedValueOnce({ canceled: false, assets: [{
+    uri: scratch, name: "notes.txt", size: data.byteLength, lastModified: 0, mimeType: "text/plain",
+  }] });
+  const { inputs: [file] } = await pickAttachments("files", 1);
+  const payload = await file!.read(data.byteLength);
+  expect(payload.data).toBe(data);
+  expect(payload.excerpt).toBe(text);
 });
