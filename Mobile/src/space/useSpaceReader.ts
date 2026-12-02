@@ -1,4 +1,7 @@
-import type { Bot, BottoService, ConnectionState, Conversation } from "@botto/core/contract";
+import {
+  applyEvent, emptySnapshot, type Bot, type BottoEvent, type BottoService, type ConnectionState,
+  type Conversation, type ServiceSnapshot,
+} from "@botto/core/contract";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { spaceCache } from "./spaceCache";
 import { spaceHistory, type SpaceHistory } from "./spaceHistory";
@@ -8,7 +11,15 @@ interface Opening {
   readonly connection?: ConnectionState;
   readonly liveConversation?: Conversation;
   readonly opening: boolean;
-  readonly failed?: boolean;
+  readonly failed: boolean;
+}
+
+function observe(snapshot: ServiceSnapshot, event: BottoEvent): ServiceSnapshot {
+  if (event.type === "connection" && event.connection.state !== "connected" &&
+      event.connection.state !== snapshot.connection.state) {
+    return applyEvent(applyEvent(snapshot, { type: "selection", spaceId: null }), event);
+  }
+  return applyEvent(snapshot, event);
 }
 
 export function useSpaceReader(service: BottoService, workspaceScope: string, spaceId: string, focused: boolean) {
@@ -34,21 +45,14 @@ export function useSpaceReader(service: BottoService, workspaceScope: string, sp
       return;
     }
     let watching = true;
-    let state: Opening = { service, opening: true };
-    let selectedId: string | null | undefined;
-    let pending: object | undefined;
-    let publications = 0;
-    let connectionPublications = 0;
-    let selectionPublications = 0;
-    let bufferedConversation: Conversation | undefined;
-    let sawBot = false;
+    let snapshot = emptySnapshot;
+    let connectionKnown = false;
+    let eventsBeforeSnapshot: BottoEvent[] | undefined;
+    let pending: { superseded: boolean } | undefined;
+    let failed = false;
+    let latest: Conversation | undefined;
     let cacheTimer: ReturnType<typeof setTimeout> | undefined;
     let recentHistory: SpaceHistory | undefined;
-
-    function publish(change: Partial<Opening>) {
-      state = { ...state, ...change };
-      setOpening(state);
-    }
 
     function persist() {
       clearTimeout(cacheTimer);
@@ -58,121 +62,99 @@ export function useSpaceReader(service: BottoService, workspaceScope: string, sp
       recentHistory = undefined;
     }
 
-    function accept(conversation: Conversation) {
-      publications++;
-      publish({ liveConversation: conversation, opening: false, failed: false });
-      const history = spaceHistory(conversation);
-      setSaved(history);
-      recentHistory = history;
-      if (!conversation.isWorking) persist();
-      else cacheTimer ??= setTimeout(persist, 400);
+    function synchronize() {
+      const connection = connectionKnown ? snapshot.connection.state : undefined;
+      const live = connection === "connected" && snapshot.selectedSpaceId === spaceId &&
+        snapshot.conversation?.spaceId === spaceId ? snapshot.conversation : undefined;
+      if (live !== latest) {
+        if (live) {
+          failed = false;
+          recentHistory = spaceHistory(live);
+          setSaved(recentHistory);
+          if (!live.isWorking) persist();
+          else cacheTimer ??= setTimeout(persist, 400);
+        } else {
+          persist();
+          failed = connection === "connected";
+        }
+        latest = live;
+      }
+      setOpening({
+        service, connection, liveConversation: live, failed,
+        opening: !live && (eventsBeforeSnapshot !== undefined || pending !== undefined || connection === "connecting"),
+      });
     }
 
     async function open() {
-      if (!watching || state.connection !== "connected" || pending || state.liveConversation) return;
-      const attempt = {};
-      const previousPublication = publications;
-      const previousSelection = selectionPublications;
+      if (!watching || eventsBeforeSnapshot || snapshot.connection.state !== "connected" || pending || latest) return;
+      const attempt = { superseded: false };
       pending = attempt;
-      publish({ opening: true, failed: false });
+      failed = false;
+      synchronize();
       try {
         const result = await service.selectSpace(spaceId);
-        if (!watching || pending !== attempt || state.connection !== "connected") return;
-        if (publications !== previousPublication) return; // The stream already supplied the current version.
-        if (result?.spaceId !== spaceId || (selectionPublications !== previousSelection && selectedId !== spaceId)) {
-          throw new Error("Missing conversation");
-        }
-        selectedId = spaceId;
-        accept(result);
+        if (!watching || pending !== attempt || latest) return;
+        if (result?.spaceId !== spaceId || attempt.superseded) throw new Error("Missing conversation");
+        snapshot = observe(observe(snapshot, { type: "selection", spaceId }), { type: "conversation", conversation: result });
       } catch {
-        if (watching && pending === attempt && !state.liveConversation) publish({ opening: false, failed: true });
+        if (watching && pending === attempt && !latest) failed = true;
       } finally {
-        if (pending === attempt) pending = undefined;
+        if (watching && pending === attempt) {
+          pending = undefined;
+          synchronize();
+        }
       }
     }
 
     async function start() {
-      const previousConnection = connectionPublications;
-      publish({ opening: true, failed: false });
+      const events: BottoEvent[] = [];
+      eventsBeforeSnapshot = events;
+      failed = false;
+      synchronize();
+      let initial = emptySnapshot;
       try {
-        const snapshot = await service.snapshot();
-        if (!watching) return;
-        if (!sawBot) setBot({ service, value: snapshot.bot });
-        if (state.connection === undefined) publish({ connection: snapshot.connection.state });
-        const snapshotOwnsSelection = selectionPublications === 0 && connectionPublications === previousConnection;
-        if (snapshotOwnsSelection) selectedId = snapshot.selectedSpaceId;
-        const conversation = bufferedConversation ?? (snapshotOwnsSelection ? snapshot.conversation : undefined);
-        bufferedConversation = undefined;
-        if (!state.liveConversation && state.connection === "connected" && selectedId === spaceId && conversation?.spaceId === spaceId) {
-          accept(conversation);
-        }
-        if (state.connection === "connected") void open();
-        else publish({ opening: state.connection === "connecting" });
+        initial = await service.snapshot();
+        connectionKnown = true;
       } catch {
-        if (watching && !state.liveConversation && !pending && state.connection !== "connecting") {
-          publish({ opening: false, failed: state.connection !== "disconnected" });
-        }
+        // An observed connection can still identify the next action if the snapshot failed.
+        connectionKnown = events.some((event) => event.type === "connection");
       }
+      if (!watching) return;
+      eventsBeforeSnapshot = undefined;
+      snapshot = events.reduce(observe, initial);
+      failed = !connectionKnown;
+      setBot({ service, value: snapshot.bot });
+      synchronize();
+      void open();
     }
 
     const unsubscribe = service.subscribe((event) => {
-      if (!watching) return;
-      switch (event.type) {
-        case "bot":
-          sawBot = true;
-          setBot({ service, value: event.bot ?? undefined });
-          break;
-        case "connection": {
-          const previous = state.connection;
-          const next = event.connection.state;
-          if (previous === next) break;
-          connectionPublications++;
-          pending = undefined;
-          // A connection retires the old live grant. The history stays readable.
-          if (next !== "connected") {
-            selectedId = undefined;
-            bufferedConversation = undefined;
-            persist();
-          }
-          publish({ connection: next, liveConversation: undefined, opening: next !== "disconnected", failed: false });
-          if (next === "connected") {
-            // The paired service delivers the restored thread before announcing the connection.
-            if (selectedId === spaceId && bufferedConversation) {
-              accept(bufferedConversation);
-              bufferedConversation = undefined;
-            }
-            // The fake can announce the connection before its shell and thread.
-            void Promise.resolve().then(open);
-          }
-          break;
-        }
-        case "selection":
-          selectionPublications++;
-          selectedId = event.spaceId;
-          if (selectedId !== spaceId) {
-            bufferedConversation = undefined;
-            if (state.liveConversation) {
-              persist();
-              publish({ liveConversation: undefined, opening: false, failed: state.connection === "connected" });
-            }
-          }
-          break;
-        case "conversation":
-          if (event.conversation.spaceId !== spaceId) break;
-          if (state.connection === "connected" && selectedId === spaceId) {
-            bufferedConversation = undefined;
-            accept(event.conversation);
-          } else if (state.connection !== "disconnected" && (selectedId === undefined || selectedId === spaceId)) {
-            // A thread can arrive before the initial snapshot or the connection-ready publication.
-            bufferedConversation = event.conversation;
-          }
-          break;
+      if (!watching || (event.type !== "bot" && event.type !== "connection" &&
+          event.type !== "selection" && event.type !== "conversation")) return;
+      if (eventsBeforeSnapshot) {
+        eventsBeforeSnapshot.push(event);
+        return;
       }
+
+      const previousConnection = connectionKnown ? snapshot.connection.state : undefined;
+      snapshot = observe(snapshot, event);
+      if (event.type === "bot") setBot({ service, value: snapshot.bot });
+      if (event.type === "selection" && pending && event.spaceId !== spaceId) pending.superseded = true;
+      const connectionChanged = event.type === "connection" && previousConnection !== event.connection.state;
+      if (connectionChanged) {
+        connectionKnown = true;
+        pending = undefined;
+        failed = false;
+      }
+      synchronize();
+      // The paired service publishes the restored thread before connecting. The fake publishes it just after.
+      if (connectionChanged && snapshot.connection.state === "connected") void Promise.resolve().then(open);
     });
+
     retry.current = () => {
-      if (state.opening || state.liveConversation) return;
-      if (state.connection === "connected") void open();
-      else if (state.connection === undefined) void start();
+      if (latest || pending || eventsBeforeSnapshot) return;
+      if (!connectionKnown) void start();
+      else if (snapshot.connection.state === "connected") void open();
     };
     void start();
     return () => {
