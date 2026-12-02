@@ -117,11 +117,13 @@ test("keeps requests, Work details, inline previews and original-file cards inde
 
   expect(screen.getAllByRole("button", { name: "Open notes.txt" })).toHaveLength(1);
   expect(screen.getAllByRole("button", { name: "Open dashboard.html" })).toHaveLength(1);
+  expect(screen.getAllByText("dashboard.html", { exact: true })).toHaveLength(1);
   expect(download).not.toHaveBeenCalled();
 
   await fireEvent(screen.getByTestId(/^file-viewport-/u), "exposure", { nativeEvent: { visible: true } });
   const expand = await screen.findByRole("button", { name: "Expand HTML preview" });
   expect(screen.getAllByTestId("inline-rich-preview")).toHaveLength(1);
+  expect(screen.getAllByText("dashboard.html", { exact: true })).toHaveLength(1);
   expect(download).toHaveBeenCalledTimes(1);
   expect(download).toHaveBeenCalledWith(html, { spaceId: context.spaceId, origin });
   await fireEvent.press(expand);
@@ -138,6 +140,10 @@ test("keeps requests, Work details, inline previews and original-file cards inde
   expect(download).toHaveBeenNthCalledWith(2, notes, {
     spaceId: context.spaceId, origin, signal: expect.objectContaining({ aborted: false }),
   });
+  await fireEvent.press(screen.getByRole("button", { name: "Close" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Open dashboard.html" }));
+  expect(await screen.findByTestId("artifact-quick-look")).toBeVisible();
+  expect(screen.queryByTestId("expanded-rich-preview")).toBeNull();
 });
 
 test("opens the selected occurrence, decodes it and exports its unchanged private copy", async () => {

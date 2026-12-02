@@ -276,7 +276,7 @@ const TranscriptRow = memo(function TranscriptRow({ message, ambiguous, streamin
           {message.toolName ?? (message.role === "tool" ? "Tool" : "System")}
         </Text>
       )}
-      <ReplyText message={message} streaming={streaming} tone={tone} ambiguous={ambiguous} />
+      <ReplyText message={message} streaming={streaming} tone={tone} ambiguous={ambiguous} originalFiles={files} />
       {files.length > 0 && (
         <View style={[styles.files, outgoing && styles.outgoingFiles]}>
           {files.map((file, index) => (

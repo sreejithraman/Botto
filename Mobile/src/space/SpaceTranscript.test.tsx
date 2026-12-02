@@ -286,6 +286,7 @@ test("downloads a visible HTML directive from its exact idle reply, and refuses 
   const view = await render(transcript(true));
   expect(screen.queryByTestId(viewport)).toBeNull();
   await view.rerender(transcript(false));
+  expect(screen.getByText(block.file.attachment.name)).toBeVisible();
   expect(download).not.toHaveBeenCalled();
   await fireEvent(screen.getByTestId(viewport), "exposure", { nativeEvent: { visible: true } });
   expect(download).toHaveBeenCalledWith(expect.objectContaining({ path: "/demo/canvas/inline-visual-test.html" }), {

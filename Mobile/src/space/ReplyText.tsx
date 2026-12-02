@@ -1,4 +1,4 @@
-import type { Message } from "@botto/core/contract";
+import type { Attachment, Message } from "@botto/core/contract";
 import { failureWords, parseReplyMarkdown, replyBlocks } from "@botto/core/presentation";
 import { color, radius, space } from "@botto/core/tokens";
 import type { createLowlight } from "lowlight";
@@ -16,11 +16,12 @@ type ReplyPart = { kind: "text"; children: ReactNode[] } | { kind: "element"; el
 type CodeNode = ReturnType<ReturnType<typeof createLowlight>["highlight"]>["children"][number];
 let highlighter: ReturnType<typeof createLowlight> | undefined;
 
-export const ReplyText = memo(function ReplyText({ message, streaming, tone, ambiguous }: {
+export const ReplyText = memo(function ReplyText({ message, streaming, tone, ambiguous, originalFiles }: {
   message: Message;
   streaming: boolean;
   tone: SpaceTone;
   ambiguous: boolean;
+  originalFiles?: readonly Attachment[];
 }) {
   const outgoing = message.role === "user";
   const parts: ReplyPart[] = [];
@@ -40,7 +41,9 @@ export const ReplyText = memo(function ReplyText({ message, streaming, tone, amb
       } else if (block.kind === "code") {
         appendText(highlightedCode(block.source, block.language, tone));
       } else {
-        parts.push({ kind: "element", element: <RichReply message={message} block={block} tone={tone} /> });
+        const hasOriginalCard = block.kind === "file" &&
+          originalFiles?.some(({ path }) => path === block.file.attachment.path);
+        parts.push({ kind: "element", element: <RichReply message={message} block={block} tone={tone} hasOriginalCard={hasOriginalCard} /> });
       }
     }
   } else {
