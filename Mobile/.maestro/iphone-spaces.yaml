@@ -1,0 +1,80 @@
+appId: com.sree.botto
+name: iPhone Spaces tabs and panel
+---
+- launchApp
+- assertVisible: Garden plan
+- assertVisible:
+    id: space-tab-pin-4
+- assertNotVisible:
+    id: space-tab-more
+- takeScreenshot: iphone-spaces-main
+- tapOn:
+    id: space-tab-pin-1
+- assertVisible: Lisbon trip
+- assertVisible: Plan three days in Lisbon\.
+- swipe:
+    start: 2%, 40%
+    end: 45%, 40%
+    duration: 450
+- assertVisible:
+    id: spaces-panel
+- assertVisible: Pinned
+- assertVisible:
+    text: "^(add, )?Create a space$"
+- takeScreenshot: iphone-spaces-panel
+- swipe:
+    from:
+      id: pin-grip-thread-lisbon
+    direction: DOWN
+    duration: 500
+- tapOn: Close Spaces
+- tapOn:
+    id: space-tab-pin-1
+- assertVisible:
+    id: space-title
+    text: ^Studio plans$
+- tapOn:
+    id: open-spaces
+- longPressOn:
+    id: space-row-thread-garden
+- tapOn: Pin
+- assertVisible:
+    id: spaces-panel
+- tapOn: Close Spaces
+- assertVisible:
+    text: ^More$
+    childOf:
+      text: ^Tab Bar$
+- assertNotVisible:
+    text: ^Lisbon trip$
+    childOf:
+      text: ^Tab Bar$
+- tapOn:
+    text: ^More$
+    childOf:
+      text: ^Tab Bar$
+- assertVisible:
+    id: more-spaces
+- assertVisible:
+    id: space-row-thread-lisbon
+- assertVisible:
+    id: space-row-thread-garden
+- takeScreenshot: iphone-spaces-more
+- tapOn:
+    id: space-row-thread-lisbon
+- assertVisible: Plan three days in Lisbon\.
+- tapOn:
+    id: open-spaces
+- longPressOn:
+    id: space-row-thread-garden
+- tapOn: Unpin
+- tapOn: Close Spaces
+- assertNotVisible:
+    text: ^More$
+    childOf:
+      text: ^Tab Bar$
+- assertVisible:
+    text: ^Lisbon trip$
+    childOf:
+      text: ^Tab Bar$
+- assertVisible: Plan three days in Lisbon\.
