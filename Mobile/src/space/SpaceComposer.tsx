@@ -204,14 +204,18 @@ export function SpaceComposer({
           multiline
         />
         <View style={styles.controls}>
-          <Host matchContents>
-            <Menu label={model.label} modifiers={[frame({ minHeight: 44 }), accessibilityLabel(`Model: ${model.label}`)]}>
-              {models.length > 0 ? models.map((option) => (
-                <Button key={option.id} label={option.label} systemImage={option.id === model.option?.id ? "checkmark" : undefined}
-                  onPress={() => void perform(() => service.setSpaceModel(spaceId, option), "The model didn’t change.", { quiet: true })} />
-              )) : <Button label="No models available" modifiers={[disabled(true)]} />}
-            </Menu>
-          </Host>
+          <View style={styles.model}>
+            {models.length > 0 && (
+              <Host matchContents>
+                <Menu label={model.label} modifiers={[frame({ minHeight: 44 }), accessibilityLabel(`Model: ${model.label}`)]}>
+                  {models.map((option) => (
+                    <Button key={option.id} label={option.label} systemImage={option.id === model.option?.id ? "checkmark" : undefined}
+                      onPress={() => void perform(() => service.setSpaceModel(spaceId, option), "The model didn’t change.", { quiet: true })} />
+                  ))}
+                </Menu>
+              </Host>
+            )}
+          </View>
           {working ? (
             <Host matchContents>
               <Menu
@@ -254,5 +258,6 @@ const styles = StyleSheet.create({
   notice: { ...textStyle("footnote"), marginBottom: space[2], marginHorizontal: space[2] },
   check: { alignSelf: "flex-start", minHeight: 44, justifyContent: "center" },
   controls: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space[2] },
+  model: { flex: 1, alignItems: "flex-start" },
   send: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
 });

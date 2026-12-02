@@ -17,3 +17,9 @@ through the Expo CI demo launch mode.
 - `copy-across-paragraphs.yaml` opens the standalone Garden plan route. It needs the emoji reply exposed
   as `transcript-text-native-copy-proof`. The `proof-read-clipboard` action
   displays the system clipboard under `proof-clipboard` for comparison.
+
+The composer flows use Milo’s demo on a fresh install. Run each from a clean app
+state before the first launch. The draft flow relaunches with the same app data.
+For the steer flow, give the fake service a 90-second reply delay so the turn is
+still active when the menu opens. Apply the delay only in the simulator proof
+build, in the Milo service constructor in `Mobile/src/shell/Shell.tsx`.

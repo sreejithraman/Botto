@@ -11,6 +11,7 @@ import { testConnection as configuration, mockSavedConnection } from "./testConn
 jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
 jest.mock("@shopify/react-native-skia", () => ({ Skia: { Surface: { Make: () => null } } }));
 jest.mock("../avatar", () => ({ BotAvatar: () => null }));
+jest.mock("expo-sqlite/kv-store");
 jest.mock("./connection", () => ({ ...jest.requireActual("./connection"), createPairingRuntime: jest.fn() }));
 jest.mock("../../modules/botto-continuity", () => ({
   credentialStore: { load: jest.fn(), save: jest.fn(), clear: jest.fn() },

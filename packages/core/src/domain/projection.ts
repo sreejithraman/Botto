@@ -513,7 +513,7 @@ export class ThreadProjection {
     const eventTime = date(event["occurredAt"]);
     const previousActive = this.activeRunID;
     const id = live ? nonempty(event["id"]) : undefined;
-    this.signal = undefined;
+    let signal: ConversationSignal | undefined;
     let reaction: Reaction | undefined;
     switch (text(event["type"])) {
       case "run.created":
@@ -531,9 +531,9 @@ export class ThreadProjection {
           if (payload["status"] === "completed") reaction = "succeeded";
           else if (payload["status"] === "failed") reaction = "failed";
           if (id && runID) {
-            if (reaction) this.signal = { id, kind: reaction };
+            if (reaction) signal = { id, kind: reaction };
             else if (payload["status"] === "cancelled" || payload["status"] === "interrupted") {
-              this.signal = { id, kind: "stopped", turnId: runID };
+              signal = { id, kind: "stopped", turnId: runID };
             }
           }
         }
@@ -543,7 +543,7 @@ export class ThreadProjection {
         const wasPending = this.runtimeRequests.find((request) => request["id"] === payload["id"])?.["status"] === "pending";
         upsert(payload, this.runtimeRequests);
         if (id && !wasPending && payload["status"] === "pending" && this.pendingRequests.some((request) => request.id === payload["id"])) {
-          this.signal = { id, kind: "request" };
+          signal = { id, kind: "request" };
         }
         break;
       }
@@ -556,7 +556,7 @@ export class ThreadProjection {
           const messagesByID = messageTextLookup(this.messages);
           const nextText = resolvedText(payload, messagesByID);
           if (nextText && (!previous || nextText !== resolvedText(previous, messagesByID))) {
-            this.signal = { id, kind: "replyText" };
+            signal = { id, kind: "replyText" };
           }
         }
         upsert(payload, this.turnItems);
@@ -573,7 +573,8 @@ export class ThreadProjection {
       }
     }
     const active = this.activeRunID;
-    if (id && active && active !== previousActive && !this.signal) this.signal = { id, kind: "turnStarted" };
+    if (id && active && active !== previousActive && !signal) signal = { id, kind: "turnStarted" };
+    if (signal) this.signal = signal;
     this.refreshActivity(eventTime, reaction, previousActive === active);
     return true;
   }

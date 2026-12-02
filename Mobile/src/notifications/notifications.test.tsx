@@ -9,6 +9,7 @@ import type { ConnectionConfiguration } from "@botto/core/pairing";
 jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
 jest.mock("@shopify/react-native-skia", () => ({ Skia: { Surface: { Make: () => null } } }));
 jest.mock("../avatar", () => ({ BotAvatar: () => null }));
+jest.mock("expo-sqlite/kv-store");
 jest.mock("../pairing/connection", () => ({
   ...jest.requireActual("../pairing/connection"), createPairingRuntime: jest.fn(),
 }));

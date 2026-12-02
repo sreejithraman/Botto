@@ -21,15 +21,7 @@ jest.mock("./spaceCache", () => {
   };
 });
 jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
-jest.mock("expo-sqlite/kv-store", () => {
-  const values = new Map<string, string>();
-  return {
-    Storage: {
-      getItemSync: (key: string) => values.get(key) ?? null,
-      setItemSync: (key: string, value: string) => values.set(key, value),
-    },
-  };
-});
+jest.mock("expo-sqlite/kv-store");
 jest.mock("@expo/ui/swift-ui", () => {
   const React = require("react");
   const { Pressable, Text, View } = require("react-native");

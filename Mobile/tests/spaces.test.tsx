@@ -16,6 +16,7 @@ jest.mock("../modules/botto-continuity", () => ({
   credentialStore: { load: jest.fn(), save: jest.fn(), clear: jest.fn() }, importLegacyData: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("../src/avatar", () => ({ BotAvatar: () => null }));
+jest.mock("expo-sqlite/kv-store");
 jest.mock("@expo/ui/swift-ui", () => {
   const React = require("react");
   const { Pressable, Text } = require("react-native");

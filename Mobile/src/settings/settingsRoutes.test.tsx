@@ -14,6 +14,7 @@ import { ShellProvider, useShell } from "../shell/Shell";
 import { useSpaceDraft } from "../space/drafts";
 
 jest.mock("../avatar", () => ({ BotAvatar: () => null }));
+jest.mock("expo-sqlite/kv-store");
 jest.mock("expo-constants", () => ({ __esModule: true, default: { expoConfig: null } }));
 jest.mock("react-native/Libraries/AppState/AppState", () => ({
   __esModule: true,
