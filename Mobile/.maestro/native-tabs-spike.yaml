@@ -27,14 +27,18 @@ name: Native tab hosts preserve selection while slots show and hide
 - assertNotVisible:
     text: ^More$
 - assertVisible: Pin 1 screen
-- assertVisible: Keep this draft
+- assertVisible:
+    id: spike-draft
+- takeScreenshot: spike-draft-four
 - tapOn: Show overflow
 - assertVisible:
     text: ^More$
 - assertNotVisible:
     text: ^Pin 4$
 - assertVisible: Pin 1 screen
-- assertVisible: Keep this draft
+- assertVisible:
+    id: spike-draft
+- takeScreenshot: spike-draft-overflow
 - takeScreenshot: native-tabs-spike-overflow
 - tapOn:
     text: ^More$
@@ -48,5 +52,7 @@ name: Native tab hosts preserve selection while slots show and hide
 - assertNotVisible:
     text: ^More$
 - assertVisible: Pin 1 screen
-- assertVisible: Keep this draft
+- assertVisible:
+    id: spike-draft
+- takeScreenshot: spike-draft-one
 - takeScreenshot: native-tabs-spike-one-pin

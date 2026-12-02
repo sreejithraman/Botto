@@ -1,13 +1,14 @@
 import type { Bot, BottoService, Conversation, Space } from "@botto/core/contract";
 import { initialSpace, shelf } from "@botto/core/domain";
 import { createContext, type PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { useWindowDimensions } from "react-native";
+import { Platform, useWindowDimensions } from "react-native";
 import { type SpaceTabName, spaceTabs, tabForSpace } from "./spaceTabs";
 
 const wideShellWidth = 600;
 
 export function useWideShell() {
-  return useWindowDimensions().width >= wideShellWidth;
+  const { width } = useWindowDimensions();
+  return Platform.OS === "ios" && Platform.isPad && width >= wideShellWidth;
 }
 
 interface Workspace {

@@ -1,6 +1,6 @@
 import { fireEvent, renderRouter, screen, waitFor, within } from "expo-router/testing-library";
 import { FakeBottoService } from "@botto/core/fake";
-import { Dimensions } from "react-native";
+import { Dimensions, Platform } from "react-native";
 import { demoService } from "../src/shell/demoService";
 
 jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
@@ -12,6 +12,11 @@ Object.assign(jest.requireMock("react-native-reanimated"), { isSharedValue: () =
 
 const mockDemoService = jest.mocked(demoService);
 const window = Dimensions.get("window");
+
+function mockIPad(isPad: boolean) {
+  if (Platform.OS !== "ios") throw new Error("Spaces tests require iOS");
+  jest.spyOn(Platform, "isPad", "get").mockReturnValue(isPad);
+}
 
 beforeEach(() => {
   jest.spyOn(Dimensions, "get").mockReturnValue({ ...window, width: 390 });
@@ -98,7 +103,8 @@ test("pinning, dragging and unpinning update the saved pin order", async () => {
   expect(screen.getByDisplayValue("A note for Garden plan")).toBeVisible();
 });
 
-test("uses the rail placeholder at 600 points", async () => {
+test("uses the iPad rail placeholder at 600 points", async () => {
+  mockIPad(true);
   jest.mocked(Dimensions.get).mockReturnValue({ ...window, width: 600 });
   const router = await renderRouter();
   expect(await screen.findByTestId("ipad-shell")).toBeVisible();
@@ -106,10 +112,20 @@ test("uses the rail placeholder at 600 points", async () => {
   expect(router.getPathname()).toBe("/");
 });
 
-test("uses the tabs at 599 points", async () => {
+test("uses the iPad tabs at 599 points", async () => {
+  mockIPad(true);
   jest.mocked(Dimensions.get).mockReturnValue({ ...window, width: 599 });
   const router = await renderRouter();
   await waitFor(() => expect(router.getPathname()).toBe("/main"));
+  expect(screen.queryByTestId("ipad-shell")).toBeNull();
+});
+
+test("keeps the iPhone tabs in landscape", async () => {
+  mockIPad(false);
+  jest.mocked(Dimensions.get).mockReturnValue({ ...window, width: 874, height: 402 });
+  const router = await renderRouter();
+  expect(await screen.findByText("Garden plan")).toBeVisible();
+  expect(router.getPathname()).toBe("/main");
   expect(screen.queryByTestId("ipad-shell")).toBeNull();
 });
 
