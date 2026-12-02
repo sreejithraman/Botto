@@ -13,6 +13,13 @@ export interface HttpRequest {
   readonly redirect?: "manual";
 }
 
+/** The cancellation events understood by core and by native AbortSignal. */
+export interface RequestSignal {
+  readonly aborted: boolean;
+  addEventListener(type: "abort", listener: () => void): void;
+  removeEventListener(type: "abort", listener: () => void): void;
+}
+
 export interface HttpReply {
   readonly redirected?: boolean;
   readonly ok: boolean;
@@ -38,6 +45,6 @@ export interface Platform {
   encodeUTF8(text: string): Uint8Array;
   decodeUTF8(bytes: Uint8Array): string;
   deepEqual(left: unknown, right: unknown): boolean;
-  fetchWithTimeout(url: string, init: HttpRequest, timeoutMs: number): Promise<HttpReply>;
+  fetchWithTimeout(url: string, init: HttpRequest, timeoutMs: number, signal?: RequestSignal): Promise<HttpReply>;
   openSocket(origin: string, ticket: string): Promise<Socket>;
 }

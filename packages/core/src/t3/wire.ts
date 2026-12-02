@@ -9,7 +9,7 @@
  */
 import { attachmentLimits, phonePairingLabel } from "../contract/model.ts";
 import { runtime, parseAddress } from "../runtime.ts";
-import type { HttpReply, HttpRequest, Platform, Socket } from "../platform.ts";
+import type { HttpReply, HttpRequest, Platform, RequestSignal, Socket } from "../platform.ts";
 import { asObject, parseJSON, parseObject, text } from "../json.ts";
 import type * as Rpc from "effect/rpc/Rpc";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
@@ -410,10 +410,15 @@ export interface ClientIdentity {
 
 export const phoneClient: ClientIdentity = { label: phonePairingLabel, deviceType: "mobile", os: "ios" };
 
+interface HttpOptions {
+  readonly timeoutMs?: number;
+  readonly signal?: RequestSignal | undefined;
+}
+
 export class Http {
   constructor(private readonly fetcher: Platform["fetchWithTimeout"]) {}
 
-  async environment(origin: string, options: { timeoutMs?: number; requireDescriptor?: boolean } = {}): Promise<Environment> {
+  async environment(origin: string, options: HttpOptions & { requireDescriptor?: boolean } = {}): Promise<Environment> {
     const body = asObject(await this.json(origin, "/.well-known/t3/environment", options));
     if (options.requireDescriptor && !body) throw new WireError({ kind: "invalidResponse" });
     if (body?.["orchestrationProtocolVersion"] !== Number(orchestrationProtocol)) {
@@ -433,7 +438,7 @@ export class Http {
    * have reached T3 it is never sent again: anything but a token or T3's own
    * refusal ends with `codeMayBeUsed`.
    */
-  async exchange(origin: string, code: string, client: ClientIdentity | string): Promise<string> {
+  async exchange(origin: string, code: string, client: ClientIdentity | string, signal?: RequestSignal): Promise<string> {
     const identity = typeof client === "string" ? { label: client, deviceType: "desktop", os: "macos" } : client;
     const form = new runtime.URLSearchParams({
       grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
@@ -450,7 +455,7 @@ export class Http {
         method: "POST",
         body: form.toString(),
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      });
+      }, { signal });
     } catch (error) {
       if (error instanceof WireError && error.failure.kind === "transport" && !error.failure.sent) throw error;
       throw new WireError({ kind: "codeMayBeUsed" });
@@ -529,13 +534,13 @@ export class Http {
   private async json(
     origin: string,
     path: string,
-    options: { method?: string; token?: string; timeoutMs?: number } = {},
+    options: HttpOptions & { method?: string; token?: string } = {},
   ): Promise<unknown> {
     const response = await this.check(
       await this.send(origin, path, {
         method: options.method ?? "GET",
         ...(options.token ? { headers: { Authorization: `Bearer ${options.token}` } } : {}),
-      }, options.timeoutMs),
+      }, options),
       options.token !== undefined,
     );
     const parsed = parseJSON(await body(() => response.text()));
@@ -550,11 +555,13 @@ export class Http {
     throw new WireError({ kind: "http", status: response.status });
   }
 
-  private async send(origin: string, path: string, init: HttpRequest, timeoutMs = requestTimeoutMs): Promise<HttpReply> {
+  private async send(origin: string, path: string, init: HttpRequest, options: HttpOptions = {}): Promise<HttpReply> {
     const url = endpoint(origin, path);
+    const { timeoutMs = requestTimeoutMs, signal } = options;
+    const request = { ...init, redirect: "manual" } as const;
     let response: HttpReply;
     try {
-      response = await this.fetcher(url, { ...init, redirect: "manual" }, timeoutMs);
+      response = await (signal ? this.fetcher(url, request, timeoutMs, signal) : this.fetcher(url, request, timeoutMs));
     } catch (error) {
       if (asObject(error)?.["name"] === "TimeoutError") throw new WireError({ kind: "timeout" });
       throw new WireError({ kind: "transport", sent: !notSent(error) });

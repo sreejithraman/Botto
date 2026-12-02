@@ -68,9 +68,10 @@ function linkOrigin(link: string): string | undefined {
 export function reviewPairing(input: string, code?: string): PairingReview {
   const link = input.trim();
   let address = link;
-  let items = fragment(link);
-  let credential = first(items, "token") ?? code;
+  let items: Parameter[] = [];
+  let credential = code;
   if (/^t3code:/iu.test(link)) {
+    if (code !== undefined) throw new PhonePairingError("invalidOrigin");
     const deepLink = /^t3code:\/\/pair(?::\d+)?(?:\/[^?#]*)?\?([^#]*)/iu.exec(link);
     if (!deepLink) throw new PhonePairingError("invalidOrigin");
     const query = parameters(deepLink[1]!);
@@ -79,8 +80,9 @@ export function reviewPairing(input: string, code?: string): PairingReview {
     items = nested === undefined ? query : fragment(nested);
     credential = (nested === undefined ? undefined : first(items, "token")) ??
       first(query, "token") ?? first(query, "credential");
-  } else if (first(items, "token") === undefined) {
-    items = [];
+  } else if (code === undefined) {
+    items = fragment(link);
+    credential = first(items, "token");
   }
   const origin = linkOrigin(address);
   if (!origin) {

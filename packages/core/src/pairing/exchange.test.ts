@@ -1,4 +1,5 @@
 import { expect, test, vi } from "vitest";
+import type { RequestSignal } from "../platform.ts";
 import { Http, type HttpRequest, PhonePairingExchange, type Platform } from "../t3/index.ts";
 import { reviewPairing } from "./index.ts";
 
@@ -16,9 +17,9 @@ function review(...routes: string[]) {
   return reviewPairing(primary + "/pair#token=a%2Bb%3Dc" + others.map((route) => "&route=" + encodeURIComponent(route)).join(""));
 }
 
-function transport(reply: (url: URL, init: HttpRequest) => Response | Promise<Response>) {
+function transport(reply: (url: URL, init: HttpRequest, signal?: RequestSignal) => Response | Promise<Response>) {
   const fetchWithTimeout = vi.fn<Platform["fetchWithTimeout"]>(
-    async (url, init) => reply(new URL(url), init),
+    async (url, init, _timeout, signal) => reply(new URL(url), init, signal),
   );
   const pairing = new PhonePairingExchange({ fetchWithTimeout, randomUUID: () => "C75A3620-B1A1-4CEE-8EE1-DE2BAC826FEF" });
   return { pairing, fetchWithTimeout, requested: () => fetchWithTimeout.mock.calls.map(([url]) => url) };
@@ -111,12 +112,12 @@ test("treats T3's own 401 auth_invalid as a terminal refusal", async () => {
   expect(requested()).toEqual([tunnel + probe, tunnel + exchange]);
 });
 
-test.each([probe, exchange])("holds Connect until cancellation at %s settles", async (stage) => {
+test.each([probe, exchange])("settles cancellation at %s even if an adapter only supports deadlines", async (stage) => {
   const controller = new AbortController();
   const entered = Promise.withResolvers<void>();
   const pending = Promise.withResolvers<Response>();
   let held = false;
-  const { pairing, requested } = transport((url) => {
+  const { pairing, requested, fetchWithTimeout } = transport((url) => {
     if (url.pathname === stage && !held) {
       held = true;
       entered.resolve();
@@ -127,10 +128,10 @@ test.each([probe, exchange])("holds Connect until cancellation at %s settles", a
   const input = review(lan, tunnel);
   const attempt = pairing.exchange(input, { allowHTTP: true, signal: controller.signal });
   await entered.promise;
-  controller.abort();
-  await expect(pairing.exchange(input)).rejects.toMatchObject({ code: "inProgress" });
   const failed = expect(attempt).rejects.toMatchObject({ code: stage === probe ? "cancelled" : "codeMayBeUsed" });
-  pending.reject(new DOMException("Cancelled", "AbortError"));
+  await expect(pairing.exchange(input)).rejects.toMatchObject({ code: "inProgress" });
+  expect(fetchWithTimeout.mock.calls.at(-1)?.[3]).toBe(controller.signal);
+  controller.abort();
   await failed;
   if (stage === probe) {
     expect(requested()).toEqual([tunnel + probe]);
@@ -139,6 +140,34 @@ test.each([probe, exchange])("holds Connect until cancellation at %s settles", a
     expect(requested()).toEqual([tunnel + probe, tunnel + exchange]);
     await expect(pairing.exchange(input)).rejects.toMatchObject({ code: "codeMayBeUsed" });
   }
+  // A response that arrives after the cancelled operation settles cannot resume its exchange.
+  pending.resolve(Response.json(stage === probe ? environment : token));
+  await pending.promise;
+  expect(requested()).toEqual(stage === probe
+    ? [tunnel + probe, tunnel + probe, tunnel + exchange]
+    : [tunnel + probe, tunnel + exchange]);
+});
+
+test("an abort-capable adapter can cancel an in-flight exchange", async () => {
+  const controller = new AbortController();
+  const entered = Promise.withResolvers<void>();
+  const aborted = vi.fn();
+  const { pairing } = transport((url, _init, signal) => {
+    if (url.pathname === probe) return Response.json(environment);
+    return new Promise<Response>((_resolve, reject) => {
+      signal?.addEventListener("abort", () => {
+        aborted();
+        reject(new DOMException("Cancelled", "AbortError"));
+      });
+      entered.resolve();
+    });
+  });
+  const attempt = pairing.exchange(review(tunnel), { signal: controller.signal });
+  await entered.promise;
+  const failed = expect(attempt).rejects.toMatchObject({ code: "codeMayBeUsed" });
+  controller.abort();
+  await failed;
+  expect(aborted).toHaveBeenCalledOnce();
 });
 
 test("tries every route with its own probe limit and names every failure", async () => {

@@ -1,4 +1,4 @@
-import type { Platform } from "../platform.ts";
+import type { Platform, RequestSignal } from "../platform.ts";
 import { Http, phoneClient, WireError } from "../t3/wire.ts";
 import type { ConnectionConfiguration } from "./connectionConfiguration.ts";
 import { maximumPairingRoutes, PhonePairingError, type PairingReview } from "./review.ts";
@@ -15,7 +15,7 @@ const routeProblems = {
   wouldNotConnect: "answered but wouldn’t connect",
 };
 
-export class UnreachablePairingRoutes extends Error {
+class UnreachablePairingRoutes extends Error {
   constructor(readonly attempts: readonly RouteFailure[]) {
     const details = attempts.map((attempt) => {
       const problem = attempt.reason === "httpError"
@@ -32,7 +32,7 @@ interface ExchangeOptions {
   /** Applies only to the local HTTP destinations in this review. */
   readonly allowHTTP?: boolean;
   readonly clientLabel?: string;
-  readonly signal?: { readonly aborted: boolean };
+  readonly signal?: RequestSignal;
 }
 
 /** Keep one instance per app session so a code that may have been spent stays retired. */
@@ -46,6 +46,7 @@ export class PhonePairingExchange {
   }
 
   async exchange(review: PairingReview, options: ExchangeOptions = {}): Promise<ConnectionConfiguration> {
+    const { signal } = options;
     if (this.pending) throw new PhonePairingError("inProgress");
     const credential = review.credential.trim();
     if (!credential) throw new PhonePairingError("missingCredential");
@@ -63,18 +64,19 @@ export class PhonePairingExchange {
       const failures: RouteFailure[] = [];
       for (const [index, route] of ordered.entries()) {
         let answered = false;
-        checkCancellation(options);
         try {
-          const environment = await this.http.environment(route, {
+          const environment = await abortable(signal, () => this.http.environment(route, {
             timeoutMs: routeProbeTimeout(route, index === ordered.length - 1),
             requireDescriptor: true,
-          });
-          checkCancellation(options);
+            signal,
+          }));
+          checkCancellation(signal);
           answered = true;
-          const accessToken = await this.http.exchange(route, credential, {
+          const accessToken = await abortable(signal, () => this.http.exchange(route, credential, {
             ...phoneClient,
             label: options.clientLabel ?? phoneClient.label,
-          });
+          }, signal));
+          checkCancellation(signal);
           this.spent.add(credential);
           return {
             id, serverURL, username: "", password: "", connectionHeaders: {},
@@ -90,7 +92,7 @@ export class PhonePairingExchange {
               throw new PhonePairingError(failure?.kind === "credentialRefused" ? "credentialRefused" : "codeMayBeUsed");
             }
           }
-          checkCancellation(options);
+          checkCancellation(signal);
           if (ordered.length === 1) throw error;
           failures.push(routeFailure(route, error, answered));
         }
@@ -102,8 +104,24 @@ export class PhonePairingExchange {
   }
 }
 
-function checkCancellation(options: ExchangeOptions): void {
-  if (options.signal?.aborted) throw new PhonePairingError("cancelled");
+function checkCancellation(signal: RequestSignal | undefined): void {
+  if (signal?.aborted) throw new PhonePairingError("cancelled");
+}
+
+/** Settles cancellation at the pairing boundary even with a deadline-only adapter. */
+async function abortable<T>(signal: RequestSignal | undefined, request: () => Promise<T>): Promise<T> {
+  if (!signal) return request();
+  checkCancellation(signal);
+  let cancel!: () => void;
+  const cancelled = new Promise<never>((_, reject) => {
+    cancel = () => reject(new PhonePairingError("cancelled"));
+  });
+  signal.addEventListener("abort", cancel);
+  try {
+    return await Promise.race([cancelled, request()]);
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
 }
 
 function routeFailure(route: string, error: unknown, answered: boolean): RouteFailure {

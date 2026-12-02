@@ -24,6 +24,13 @@ describe("phone pairing review", () => {
     expect(() => reviewPairing(origin)).toThrow(expect.objectContaining({ code: "missingCredential" }));
   });
 
+  test("a manually typed code uses only the typed web origin", () => {
+    const web = link(lan, [tunnel]);
+    expect(reviewPairing(web, "new-code")).toEqual({ credential: "new-code", routes: [lan] });
+    expect(() => reviewPairing("t3code://pair?pairingUrl=" + encodeURIComponent(web), "new-code"))
+      .toThrow(expect.objectContaining({ code: "invalidOrigin" }));
+  });
+
   test("reviews every route written by Desktop using the shared fixture", () => {
     const { links } = JSON.parse(fixture("Pairing/desktop-pairing.json")) as {
       links: { name: string; link: string | null; code: string | null; routes: { origin?: string }[] }[];
@@ -69,7 +76,7 @@ test.each([
   "https://example.com\\@evil.example", " https://example.com", "https://example.com\n",
   "https://exam\tple.com", "https://example.com\u007f", "https://example.com\u200b",
   "https://%65xample.com", "https://example..com", "https://-example.com", "https://[garbage]",
-  "https://127.1", "https://999.999.999.999", "t3code://pair", "custom://connect",
+  "https://127.1", "https://999.999.999.999", "https://[::ffff:01.2.3.4]", "t3code://pair", "custom://connect",
 ])("rejects an untrusted address without silently normalizing it (%j)", (input) => {
   expect(pairingOrigin(input, { allowHTTP: true })).toBeUndefined();
 });

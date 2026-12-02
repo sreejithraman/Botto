@@ -1235,10 +1235,9 @@ export class EngineBottoService implements BottoService {
     }, [access.origin]);
   }
 
-  private async openRoute(attempt: number, pairing: SavedPairing, origin: string, timeoutMs?: number) {
+  private async openRoute(attempt: number, pairing: SavedPairing, origin: string, timeoutMs: number) {
     // The token goes out only once the engine has answered as the paired environment.
-    const environment = await this.wire(() =>
-      timeoutMs === undefined ? this.http.environment(origin) : this.http.environment(origin, { timeoutMs }));
+    const environment = await this.wire(() => this.http.environment(origin, { timeoutMs }));
     if (environment.environmentId !== pairing.environmentID) throw new DifferentEnvironment();
     this.check(attempt);
     const ticket = await this.wire(() => this.http.socketTicket(origin, pairing.accessToken));
@@ -1265,7 +1264,7 @@ export class EngineBottoService implements BottoService {
     for (const [index, origin] of routes.entries()) {
       this.check(attempt);
       try {
-        const timeoutMs = this.options.access.kind === "remote" ? routeProbeTimeout(origin, index === routes.length - 1) : undefined;
+        const timeoutMs = routeProbeTimeout(origin, index === routes.length - 1);
         return await this.openRoute(attempt, pairing, origin, timeoutMs);
       } catch (error) {
         if (this.options.access.kind === "local") throw error;
