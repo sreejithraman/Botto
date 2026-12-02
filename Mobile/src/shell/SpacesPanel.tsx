@@ -4,7 +4,7 @@ import { color, radius, space } from "@botto/core/tokens";
 import { SymbolView } from "expo-symbols";
 import { type ComponentRef, useRef, useState } from "react";
 import { ActionSheetIOS, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
-import { GestureDetector, GestureHandlerRootView, usePanGesture } from "react-native-gesture-handler";
+import { GestureDetector, GestureHandlerRootView, type NativeGesture, useNativeGesture, usePanGesture } from "react-native-gesture-handler";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { textStyle } from "../design/fonts";
 import { useShell } from "./Shell";
@@ -31,6 +31,7 @@ export function SpacesPanel() {
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const [drag, setDrag] = useState<PinDrag>();
+  const scrollGesture = useNativeGesture({});
   const searchField = useRef<ComponentRef<typeof TextInput>>(null);
   const face = useStillFace(shell.workspace.bot?.look);
   const { main, pinned, spaces } = shell.groups;
@@ -84,6 +85,7 @@ export function SpacesPanel() {
                 ids={pinIds}
                 index={pinIndex}
                 height={rowHeight}
+                scrollGesture={scrollGesture}
                 onChange={setDrag}
                 onMove={(before) => void shell.movePin(item.id, before)}
                 id={item.id}
@@ -143,34 +145,35 @@ export function SpacesPanel() {
                 />
               )}
               {shell.pinError && <Text accessibilityRole="alert" style={[styles.notice, { color: color.error[tone] }]}>{shell.pinError}</Text>}
-              <ScrollView
-                contentContainerStyle={styles.list}
-                scrollEnabled={!drag}
-                keyboardShouldPersistTaps="handled"
-                testID="spaces-panel-list"
-              >
-                {matching ? (
-                  matching.length ? matching.map((item) => row(item)) :
-                    <Text style={[styles.notice, { color: color.inkSecondary[tone] }]}>No matching Spaces</Text>
-                ) : (
-                  <>
-                    {(main || pinned.length > 0) && heading("Pinned")}
-                    {main && row(main)}
-                    {pinned.map(row)}
-                    {drag && drag.from !== drag.to && dropBefore === undefined && (
-                      <View style={styles.endLine}><View style={[styles.dropLine, { backgroundColor: color.action[tone] }]} /></View>
-                    )}
-                    {heading("Spaces")}
-                    {spaces.map((item) => row(item))}
-                    <Pressable accessibilityRole="button" onPress={() => open(null)} style={styles.create}>
-                      <View style={[styles.createIcon, { backgroundColor: color.surface[tone] }]}>
-                        <SymbolView accessible={false} name="plus" size={16} tintColor={color.inkSecondary[tone]} />
-                      </View>
-                      <Text style={[styles.notice, { color: color.ink[tone] }]}>Create a space</Text>
-                    </Pressable>
-                  </>
-                )}
-              </ScrollView>
+              <GestureDetector gesture={scrollGesture}>
+                <ScrollView
+                  contentContainerStyle={styles.list}
+                  keyboardShouldPersistTaps="handled"
+                  testID="spaces-panel-list"
+                >
+                  {matching ? (
+                    matching.length ? matching.map((item) => row(item)) :
+                      <Text style={[styles.notice, { color: color.inkSecondary[tone] }]}>No matching Spaces</Text>
+                  ) : (
+                    <>
+                      {(main || pinned.length > 0) && heading("Pinned")}
+                      {main && row(main)}
+                      {pinned.map(row)}
+                      {drag && drag.from !== drag.to && dropBefore === undefined && (
+                        <View style={styles.endLine}><View style={[styles.dropLine, { backgroundColor: color.action[tone] }]} /></View>
+                      )}
+                      {heading("Spaces")}
+                      {spaces.map((item) => row(item))}
+                      <Pressable accessibilityRole="button" onPress={() => open(null)} style={styles.create}>
+                        <View style={[styles.createIcon, { backgroundColor: color.surface[tone] }]}>
+                          <SymbolView accessible={false} name="plus" size={16} tintColor={color.inkSecondary[tone]} />
+                        </View>
+                        <Text style={[styles.notice, { color: color.ink[tone] }]}>Create a space</Text>
+                      </Pressable>
+                    </>
+                  )}
+                </ScrollView>
+              </GestureDetector>
               <View style={[styles.footer, { borderColor: color.lineSubtle[tone] }]}>
                 <ShellButton label="Settings" name="gearshape" onPress={() => setSettings(true)} />
                 <ShellButton label="Search" name="magnifyingglass" onPress={() => {
@@ -187,11 +190,12 @@ export function SpacesPanel() {
   );
 }
 
-function DragHandle({ ids, index, id, height, onChange, onMove }: {
+function DragHandle({ ids, index, id, height, scrollGesture, onChange, onMove }: {
   ids: readonly string[];
   index: number;
   id: string;
   height: number;
+  scrollGesture: NativeGesture;
   onChange: (drag?: PinDrag) => void;
   onMove: (before?: string) => void;
 }) {
@@ -209,6 +213,7 @@ function DragHandle({ ids, index, id, height, onChange, onMove }: {
     runOnJS: true,
     activeOffsetY: [-5, 5],
     failOffsetX: [-16, 16],
+    block: scrollGesture,
     onActivate: (event) => {
       start.current = { ids, from: index, to: index };
       onChange(moveBy(event.translationY));

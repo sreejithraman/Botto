@@ -44,7 +44,10 @@ export function useStillFace(look?: BotLook) {
         return result.ok ? result.value : undefined;
       },
     });
-    const svg = renderAvatarSvg(definition, { color, mood, size: 28, reducedMotion: true });
+    // Skia's SVG parser resolves reused body paths through xlink:href.
+    const svg = renderAvatarSvg(definition, { color, mood, size: 28, reducedMotion: true })
+      .replace("<svg ", '<svg xmlns:xlink="http://www.w3.org/1999/xlink" ')
+      .replaceAll("<use href=", "<use xlink:href=");
     return rasterize(28, scale, (canvas) => drawSvg(canvas, svg, 28));
   }, [look, scale]);
 }
