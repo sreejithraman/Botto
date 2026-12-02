@@ -43,7 +43,7 @@ name: Send three Files attachments and open the third card
 - tapOn:
     id: t3-space-send
 - extendedWaitUntil:
-    visible: 'Open w107-deck-a\.txt'
+    visible: 'Open w107-deck-a\.png'
     timeout: 20000
 - takeScreenshot: deck-first
 - swipe:
@@ -51,8 +51,9 @@ name: Send three Files attachments and open the third card
     end: 45%,68%
     duration: 300
 - extendedWaitUntil:
-    visible: 'Open w107-deck-b\.txt'
+    visible: 'Open w107-deck-b\.pdf'
     timeout: 5000
+- takeScreenshot: deck-second
 - swipe:
     start: 80%,68%
     end: 45%,68%

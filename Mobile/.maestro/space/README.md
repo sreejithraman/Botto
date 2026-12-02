@@ -47,8 +47,8 @@ until the replay cancels them.
   cancels one upload and keeps its sibling, cancels a second batch, and
   sends the kept photo. The flow waits for Done and taps the first two photo
   accessibility labels, which belong to the new fixtures.
-- `attachments-sent-deck.yaml` starts with three plain-text files in
-  On My iPhone → Downloads. Name them `w107-deck-a.txt`, `w107-deck-b.txt`,
+- `attachments-sent-deck.yaml` starts with three files in
+  On My iPhone → Downloads. Name them `w107-deck-a.png`, `w107-deck-b.pdf`,
   and `w107-deck-c.txt`. The third file contains `W107 third original`.
   Build with the pairing fixture and leave the attachment delay flag unset.
   Replay on an iPhone 17 Pro in portrait. The swipes start on the visible deck
