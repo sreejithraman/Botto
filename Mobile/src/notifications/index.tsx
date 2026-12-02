@@ -2,7 +2,8 @@ import type { ConnectionConfiguration } from "@botto/core/pairing";
 import type { CredentialStore } from "@botto/core/t3";
 import * as Notifications from "expo-notifications";
 import {
-  createContext, type PropsWithChildren, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore,
+  createContext, type PropsWithChildren, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef,
+  useState, useSyncExternalStore,
 } from "react";
 import { AppState } from "react-native";
 import BottoPush, { type PushScope } from "../../modules/botto-push";
@@ -24,20 +25,20 @@ function apnsToken(token: Notifications.DevicePushToken): string | undefined {
 }
 
 async function deviceToken(): Promise<string> {
-  const unavailable = "Botto couldn’t get an APNs device token. Try again.";
   let deadline: ReturnType<typeof setTimeout> | undefined;
   try {
-    const timeout = new Promise<never>((_, reject) => {
-      deadline = setTimeout(() => reject(new Error(unavailable)), 15_000);
+    const timeout = new Promise<undefined>((resolve) => {
+      deadline = setTimeout(() => resolve(undefined), 15_000);
     });
-    const token = apnsToken(await Promise.race([Notifications.getDevicePushTokenAsync(), timeout]));
-    if (!token) throw new Error(unavailable);
-    return token;
+    const received = await Promise.race([Notifications.getDevicePushTokenAsync(), timeout]);
+    const token = received && apnsToken(received);
+    if (token) return token;
   } catch {
-    throw new Error(unavailable);
+    // iOS can reject registration before supplying an APNs address.
   } finally {
     clearTimeout(deadline);
   }
+  throw new Error("Apple hasn’t supplied a notification address yet. Try again when connected.");
 }
 
 function createCoordinator() {
@@ -85,12 +86,13 @@ export function NotificationsProvider({ connection, workspace, children }: Props
   const pairing = connection?.configuration?.t3;
   const environmentID = pairing?.environmentID;
   const projectID = pairing?.projectID;
-  const scope = environmentID && projectID ? { environmentID, projectID } : undefined;
-  const current = useRef({ connection, workspace: { ...workspace, scope, ready: workspace.ready && active } });
+  const scope = useMemo(() => environmentID && projectID ? { environmentID, projectID } : undefined, [environmentID, projectID]);
+  const liveWorkspace = { ...workspace, scope, ready: workspace.ready && active };
+  const current = useRef({ connection, workspace: liveWorkspace });
   useLayoutEffect(() => {
-    current.current = { connection, workspace: { ...workspace, scope, ready: workspace.ready && active } };
+    current.current = { connection, workspace: liveWorkspace };
     return () => {
-      current.current = { connection: undefined, workspace: { ...workspace, scope: undefined, ready: false } };
+      current.current = { connection: undefined, workspace: { ...liveWorkspace, scope: undefined, ready: false } };
     };
   });
 
@@ -133,6 +135,7 @@ export function NotificationsProvider({ connection, workspace, children }: Props
       if (raw) void coordinator.didRegister(raw, current.current.workspace.scope);
     });
     const state = AppState.addEventListener("change", (value) => setActive(value === "active"));
+    setActive(AppState.currentState === "active");
     return () => {
       navigation.cancel();
       state.remove();
@@ -146,12 +149,15 @@ export function NotificationsProvider({ connection, workspace, children }: Props
     if (active) void navigation.resume();
   }, [active, workspace.ready, workspace.service, environmentID, projectID, navigation]);
 
-  const credentials = connection?.credentials;
+  const managesPairings = connection !== undefined;
   useEffect(() => {
-    if (!active || !credentials) return;
+    if (!active) return;
     try { BottoPush.retireLegacyPairing(); } catch { /* The Keychain may still be locked. Retry on activation. */ }
-    void coordinator.resume(current.current.workspace.scope);
-  }, [active, coordinator, credentials, environmentID, projectID]);
+  }, [active]);
+
+  useEffect(() => {
+    if (active && managesPairings) void coordinator.resume(current.current.workspace.scope);
+  }, [active, coordinator, managesPairings, environmentID, projectID]);
 
   const showSpace = useCallback((id: string) => {
     const handle = { id };
@@ -161,12 +167,13 @@ export function NotificationsProvider({ connection, workspace, children }: Props
     };
   }, []);
 
-  async function forgetConnection() {
+  const service = workspace.service;
+  const forgetConnection = useCallback(async () => {
     if (!connection) return false;
     const currentConnection = () => {
       const live = current.current.connection;
       return live?.credentials === connection.credentials && live.configuration === connection.configuration &&
-        current.current.workspace.service === workspace.service ? live : undefined;
+        current.current.workspace.service === service ? live : undefined;
     };
     const forgotten = await coordinator.forgetConnection(
       connection.credentials, Boolean(connection.configuration), () => Boolean(currentConnection()),
@@ -176,10 +183,12 @@ export function NotificationsProvider({ connection, workspace, children }: Props
     navigation.cancel();
     owner.onForget();
     return true;
-  }
+  }, [connection, coordinator, navigation, service]);
 
+  const context = useMemo(() => ({ connection, coordinator, scope, forgetConnection, showSpace }),
+    [connection, coordinator, scope, forgetConnection, showSpace]);
   return (
-    <NotificationContext value={{ connection, coordinator, scope, forgetConnection, showSpace }}>
+    <NotificationContext value={context}>
       {children}
     </NotificationContext>
   );
@@ -194,15 +203,21 @@ function useNotificationContext() {
 export function useNotifications() {
   const { coordinator, connection, scope, forgetConnection } = useNotificationContext();
   const { pairings, busy, notice } = useSyncExternalStore(coordinator.subscribe, coordinator.snapshot);
+  const pairing = pairings.find(({ invitation, registration }) => sameScope(invitation.scope, scope) && registration.target);
   return {
     scope,
     busy: Boolean(connection && busy),
     notice: connection ? notice : undefined,
-    pairing: pairings.find(({ invitation, registration }) => sameScope(invitation.scope, scope) && registration.target),
+    pairingConfirmed: pairing?.confirmed,
     hasPendingRemoval: pairings.some(({ invitation, registration }) => sameScope(invitation.scope, scope) && !registration.target),
     hasOtherMacs: Boolean(connection && pairings.some(({ invitation, registration }) =>
       !sameScope(invitation.scope, scope) && registration.target)),
-    enable: (code: string) => scope ? coordinator.enable(code, scope) : Promise.resolve(false),
+    async enable(code: string) {
+      if (!scope) return false;
+      await coordinator.enable(code, scope);
+      return coordinator.snapshot().pairings.some(({ invitation, registration }) =>
+        sameScope(invitation.scope, scope) && registration.target);
+    },
     disable: () => scope ? coordinator.disable(scope) : Promise.resolve(false),
     updateMacAddress: (code: string) => scope ? coordinator.updateMacAddress(code, scope) : Promise.resolve(false),
     retry: () => connection ? coordinator.resume(scope) : Promise.resolve(false),

@@ -23,7 +23,13 @@ function setup(
   const deviceToken = jest.fn(async () => token);
   const create = () => new NotificationCoordinator({
     load, save, send, requestPermission, deviceToken,
-    parseInvitation: (code) => invitations[code]!,
+    parseInvitation: (code) => {
+      const invitation = invitations[code];
+      if (invitation) return invitation;
+      throw Object.assign(new Error("Calling the 'parseInvitation' function has failed → Caused by: Copy a notification code from Botto on your Mac."), {
+        code: "invalidCode",
+      });
+    },
     registrationTarget: (token) => ({ token, bundleID: "com.sree.botto", environment: "sandbox" }),
   });
   return { coordinator: create(), create, load, save, send, requestPermission, deviceToken };
@@ -91,7 +97,7 @@ test("fresh enrollment can coexist with an older removal, rotate, and be retired
   expect(coordinator.snapshot().notice).toMatch(/no longer active/);
 });
 
-test("Turn Off Other Macs leaves the current Mac active and Forget retires all access even offline", async () => {
+test.each([true, false])("Turn Off Other Macs preserves the current Mac and Forget retires all access (saved setup: %s)", async (hasSavedSetup) => {
   const first = invite("a");
   const other = invite("b", "192.0.2.9", otherScope);
   let reachable = false;
@@ -106,15 +112,17 @@ test("Turn Off Other Macs leaves the current Mac active and Forget retires all a
   expect(send).toHaveBeenLastCalledWith({ scope: otherScope, generation: 2, target: null }, other);
   expect(load().find((item) => item.invitation.deviceID === first.deviceID)?.registration.target).toBeTruthy();
 
+  let setupValue: string | undefined = "saved setup";
   const credentials = {
-    load: jest.fn(async () => "saved setup"),
+    load: jest.fn(async () => setupValue),
     save: jest.fn(async () => {}),
     clear: jest.fn(async () => {
       expect(load().map(({ registration }) => [registration.target, registration.generation]))
         .toEqual([[null, 2], [null, 2]]);
+      setupValue = undefined;
     }),
   };
-  expect(await coordinator.forgetConnection(credentials, true, () => true)).toBe(true);
+  expect(await coordinator.forgetConnection(credentials, hasSavedSetup, () => true)).toBe(true);
   expect(credentials.clear).toHaveBeenCalledTimes(1);
   expect(coordinator.snapshot().notice).toMatch(/retry removal/);
 
@@ -147,4 +155,40 @@ test("Forget from Welcome can clear an unreadable setup when no active notificat
   expect(await coordinator.forgetConnection(credentials, false, () => true)).toBe(true);
   expect(credentials.clear).toHaveBeenCalledTimes(1);
   expect(save).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["activation", "relay"], ["activation", "bridge"], ["token event", "relay"], ["token event", "bridge"],
+])("a confirmed pairing stays on during a transient %s retry at the %s", async (event, unavailable) => {
+  const { coordinator, load, send } = setup();
+  await coordinator.enable("first", scope);
+  if (unavailable === "relay") send.mockResolvedValueOnce({ status: "retry", installationID });
+  else send.mockRejectedValueOnce(Object.assign(new Error("Bridge unavailable"), { code: "bridgeUnavailable" }));
+
+  if (event === "activation") await coordinator.resume(scope);
+  else await coordinator.didRegister(token, scope);
+
+  expect(coordinator.snapshot().notice).toBeUndefined();
+  expect(load()).toEqual([expect.objectContaining({ confirmed: true, installationID })]);
+});
+
+test("Forget checks that the saved setup was cleared before reporting success", async () => {
+  const { coordinator, load } = setup();
+  await coordinator.enable("first", scope);
+  const credentials = {
+    load: jest.fn(async () => "saved setup"),
+    save: jest.fn(async () => {}),
+    clear: jest.fn(async () => {}),
+  };
+
+  expect(await coordinator.forgetConnection(credentials, true, () => true)).toBe(false);
+  expect(load()).toEqual([]);
+  expect(coordinator.snapshot().notice).toMatch(/couldn’t confirm/);
+});
+
+test("a native invitation error uses Botto’s copy without Expo’s wrapper", async () => {
+  const { coordinator, requestPermission } = setup();
+  await coordinator.enable("invalid code", scope);
+  expect(requestPermission).not.toHaveBeenCalled();
+  expect(coordinator.snapshot().notice).toBe("Copy a notification code from Botto on your Mac.");
 });

@@ -173,3 +173,24 @@ test.each(["cold", "warm"])("%s Expo response authenticates the trigger payload 
   expect(actions).toContainEqual({ method: "selectSpace", args: ["thread-lisbon"] });
   expect(actions.every(({ method }) => method === "selectSpace")).toBe(true);
 });
+
+test("a Space chosen through the panel wins over a tap waiting on its host directory", async () => {
+  mockAuthenticatedAlerts();
+  await renderRouter();
+  expect(await screen.findByText("Garden plan")).toBeVisible();
+
+  const snapshot = await service.snapshot();
+  let releaseRead!: (value: typeof snapshot) => void;
+  const directory = new Promise<typeof snapshot>((resolve) => { releaseRead = resolve; });
+  jest.mocked(service.snapshot).mockReturnValueOnce(directory);
+  const receive = jest.mocked(Notifications.addNotificationResponseReceivedListener).mock.lastCall?.[0]!;
+  await act(async () => receive(response("queued", "thread-lisbon")));
+
+  await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Pip, Main Space" }));
+  expect(await screen.findByText("Good morning!")).toBeVisible();
+  await act(async () => { releaseRead(snapshot); await directory; });
+
+  expect(screen.getByText("Good morning!")).toBeVisible();
+  expect(service.mutationLog()).not.toContainEqual({ method: "selectSpace", args: ["thread-lisbon"] });
+});

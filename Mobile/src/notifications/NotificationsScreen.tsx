@@ -1,6 +1,6 @@
 import { color, radius, space } from "@botto/core/tokens";
 import { Stack } from "expo-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { textStyle } from "../design/fonts";
@@ -24,14 +24,11 @@ function NotificationForm({ notifications }: { notifications: ReturnType<typeof 
   const [purpose, setPurpose] = useState<"enable" | "update">();
   const [code, setCode] = useState("");
   const [settingsError, setSettingsError] = useState<string>();
-  const { scope, pairing, busy, hasPendingRemoval } = notifications;
-  const unconfirmed = pairing?.confirmed === false;
+  const { scope, pairingConfirmed, busy, hasPendingRemoval } = notifications;
+  const hasPairing = pairingConfirmed !== undefined;
+  const unconfirmed = pairingConfirmed === false;
   const toggleTitle = "Space notifications";
   const codeLabel = "Notification code from your Mac";
-
-  useEffect(() => {
-    if (purpose === "enable" && pairing) setPurpose(undefined);
-  }, [pairing, purpose]);
 
   function cancel() {
     setPurpose(undefined);
@@ -55,7 +52,7 @@ function NotificationForm({ notifications }: { notifications: ReturnType<typeof 
   }
 
   const footer = !scope ? "Connect to your Mac to set up notifications."
-    : pairing ? "Get alerts when Botto finishes work or needs a response in a Space."
+    : hasPairing ? "Get alerts when Botto finishes work or needs a response in a Space."
     : "Copy a notification code from Botto’s settings on your Mac to get alerts for completions and requests.";
 
   return (
@@ -67,7 +64,7 @@ function NotificationForm({ notifications }: { notifications: ReturnType<typeof 
             <Switch
               accessibilityLabel={toggleTitle}
               disabled={!scope || busy || unconfirmed || purpose !== undefined}
-              value={pairing?.confirmed === true}
+              value={pairingConfirmed === true}
               onValueChange={(enabled) => {
                 if (enabled) setPurpose("enable");
                 else void notifications.disable();
@@ -75,7 +72,7 @@ function NotificationForm({ notifications }: { notifications: ReturnType<typeof 
               testID="t3-push-toggle"
             />
           </View>
-          {(pairing || hasPendingRemoval) && (
+          {(hasPairing || hasPendingRemoval) && (
             <Action title="Update Mac Address" disabled={busy || purpose !== undefined} onPress={() => setPurpose("update")} />
           )}
           {purpose && (

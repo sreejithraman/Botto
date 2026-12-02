@@ -16,8 +16,7 @@ export interface NotificationWorkspace {
 interface Tap {
   readonly payload: Payload;
   readonly navigationVersion: number;
-  scope?: PushScope;
-  service?: BottoService;
+  binding?: { scope: PushScope; service: BottoService };
 }
 
 export class NotificationNavigation {
@@ -32,7 +31,7 @@ export class NotificationNavigation {
   admit(payload: Payload) {
     const { scope, service, navigationVersion } = this.workspace();
     if (scope && !this.authenticate(payload, scope)) return;
-    this.pending = { payload, scope, service: scope ? service : undefined, navigationVersion: navigationVersion() };
+    this.pending = { payload, binding: scope ? { scope, service } : undefined, navigationVersion: navigationVersion() };
   }
 
   cancel() {
@@ -57,17 +56,14 @@ export class NotificationNavigation {
   private async open(tap: Tap) {
     const { scope, service, ready, open, navigationVersion } = this.workspace();
     if (tap.navigationVersion !== navigationVersion() ||
-        (tap.scope && (!sameScope(tap.scope, scope) || tap.service !== service))) {
+        (tap.binding && (!sameScope(tap.binding.scope, scope) || tap.binding.service !== service))) {
       this.cancel();
       return;
     }
     if (!scope || !ready) return;
 
     // Bind a cold tap to the first mounted pairing, including across a reconnect.
-    if (!tap.scope) {
-      tap.scope = scope;
-      tap.service = service;
-    }
+    tap.binding ??= { scope, service };
     const destination = this.authenticate(tap.payload, scope);
     if (!destination || destination.profile_id !== scope.projectID ||
         !destination.stored_id || destination.root_id !== destination.stored_id) {

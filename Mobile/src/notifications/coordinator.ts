@@ -22,13 +22,31 @@ interface NotificationState {
 const removalNotice = "Turned off on this device. Botto will retry removal when it can reach your Mac.";
 const wrongWorkspace = "This code belongs to a different Botto workspace.";
 const freshCode = "Copy a fresh notification code from Botto on your Mac.";
+const relayUnavailable = "Your Mac couldn’t confirm the notification change with the relay. Try again.";
+const pushErrorMessages = new Map([
+  ["invalidCode", "Copy a notification code from Botto on your Mac."],
+  ["wrongMac", wrongWorkspace],
+  ["bridgeUnavailable", "Botto couldn’t reach the notification bridge. Check that your Mac is awake and reachable."],
+  ["relayUnavailable", relayUnavailable],
+  ["expiredCode", freshCode],
+  ["invalidPayload", "Botto couldn’t verify this notification."],
+  ["unavailableStorage", "Botto couldn’t open its secure notification storage. Unlock your device and try again."],
+  ["tokenUnavailable", "Apple hasn’t supplied a notification address yet. Try again when connected."],
+]);
 
 export function sameScope(a: PushScope, b: PushScope | undefined): boolean {
   return a.environmentID === b?.environmentID && a.projectID === b.projectID;
 }
 
 function errorMessage(error: unknown): string {
+  const code = errorCode(error);
+  const message = code && pushErrorMessages.get(code);
+  if (message) return message;
   return error instanceof Error ? error.message : "Botto couldn’t update notifications. Try again.";
+}
+
+function errorCode(error: unknown): string | undefined {
+  if (error && typeof error === "object" && "code" in error && typeof error.code === "string") return error.code;
 }
 
 function sameTarget(a: PushTarget, b: PushTarget): boolean {
@@ -92,17 +110,23 @@ export class NotificationCoordinator {
   }
 
   forgetConnection(credentials: CredentialStore, hasSavedSetup: boolean, isCurrent: () => boolean): Promise<boolean> {
+    if (this.state.busy) {
+      this.publish({ notice: "Finish updating notifications before forgetting this connection." });
+      return Promise.resolve(false);
+    }
     return this.run(async () => {
       if (!isCurrent()) return false;
-      if (hasSavedSetup || this.state.pairings.some(({ registration }) => registration.target)) {
-        await this.retire(() => true);
-      } else {
+      if (!hasSavedSetup && !this.state.pairings.some(({ registration }) => registration.target)) {
         // Welcome also needs to recover an unreadable setup when no active pairing is known.
         try { this.reload(); } catch {}
-        if (this.state.pairings.some(({ registration }) => registration.target)) await this.retire(() => true);
       }
+      if (hasSavedSetup || this.state.pairings.some(({ registration }) => registration.target)) await this.retire(() => true);
       if (!isCurrent()) return false;
       await credentials.clear();
+      if (!isCurrent()) return false;
+      if (await credentials.load() !== undefined) {
+        throw new Error("Botto couldn’t confirm that saved setup was removed. Try again.");
+      }
       return true;
     });
   }
@@ -112,8 +136,9 @@ export class NotificationCoordinator {
       this.reload();
       const removed = await this.retryRemovals(() => true);
       const pairing = this.active(scope);
-      if (pairing) await this.refreshTarget(pairing, await this.dependencies.deviceToken());
-      this.publish({ notice: removed ? undefined : removalNotice });
+      const refreshed = pairing && await this.refreshTarget(pairing, await this.dependencies.deviceToken());
+      if (!removed) this.publish({ notice: removalNotice });
+      else if (refreshed || this.state.notice === removalNotice) this.publish({ notice: undefined });
       return removed;
     });
   }
@@ -122,9 +147,9 @@ export class NotificationCoordinator {
     const pairing = this.active(scope);
     if (!pairing) return Promise.resolve(false);
     return this.run(async () => {
-      await this.refreshTarget(pairing, token);
-      this.publish({ notice: undefined });
-      return true;
+      const refreshed = await this.refreshTarget(pairing, token);
+      if (refreshed) this.publish({ notice: undefined });
+      return refreshed;
     });
   }
 
@@ -198,14 +223,17 @@ export class NotificationCoordinator {
     }
     try {
       await this.reconcile(pairing);
+      return true;
     } catch (error) {
-      const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+      const code = errorCode(error);
       if (!pairing.confirmed || (code !== "bridgeUnavailable" && code !== "relayUnavailable")) throw error;
+      return false;
     }
   }
 
   private async retryRemovals(matching: (scope: PushScope) => boolean, address?: PushInvitation): Promise<boolean> {
     let complete = true;
+    // An acknowledgement removes its tombstone from the shared vault before moving to the next Mac.
     for (const pairing of this.state.pairings) {
       if (pairing.registration.target || !matching(pairing.invitation.scope)) continue;
       try {
@@ -243,6 +271,6 @@ export class NotificationCoordinator {
       return;
     }
     if (status === "differentWorkspace") throw new Error(wrongWorkspace);
-    throw new Error("Your Mac couldn’t confirm the notification change with the relay. Try again.");
+    throw Object.assign(new Error(relayUnavailable), { code: "relayUnavailable" });
   }
 }
