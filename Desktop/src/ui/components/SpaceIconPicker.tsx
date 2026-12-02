@@ -6,7 +6,7 @@
  * Space's picker shows it still drawing, or how it ended. The icon shown
  * follows the service, so a change made on another device shows here too.
  */
-import { type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import { type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import type { Space, SpaceIcon } from "@botto/core/contract";
 import { type BottoService, BottoServiceError } from "@botto/core/contract";
@@ -60,7 +60,7 @@ type Pending =
   | {
     readonly kind: "redraw";
     readonly description?: string | undefined;
-    readonly described?: boolean;
+    readonly described?: boolean | undefined;
     readonly stagedColor?: SpaceTileColor["hex"] | undefined;
   };
 
@@ -246,7 +246,7 @@ function SpaceIconChoices({ space, botName, sessions }: {
   const letterButton = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const { onScreen } = sessions;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const shown: OnScreen = {
       spaceId: space.id,
       // The field closes, and focus inside it goes back to the button that opened it.
@@ -275,13 +275,13 @@ function SpaceIconChoices({ space, botName, sessions }: {
   // A drawing of the letter keeps the colour staged on it.
   const redrawn = (description?: string, described?: boolean): Pending => ({
     kind: "redraw",
-    ...(description !== undefined ? { description } : {}),
-    ...(described ? { described } : {}),
-    ...(!shown && stagedColor ? { stagedColor } : {}),
+    description,
+    described,
+    stagedColor: shown ? undefined : stagedColor,
   });
   const pickColor = (hex: SpaceTileColor["hex"]) => {
     if (pending) return;
-    // A saved icon takes the colour now; a letter keeps it here for the glyph picked next.
+    // A letter keeps the colour until the next glyph or drawing.
     if (!shown) update({ stagedColor: hex });
     else if (shown.color.toUpperCase() !== hex) run({ kind: "icon", icon: { svg: shown.svg, color: hex, origin: "chosen" }, source: "colors" });
   };
@@ -292,17 +292,19 @@ function SpaceIconChoices({ space, botName, sessions }: {
   const redrawDescribed = () => run(redrawn(iconDescription(words), true));
   // Try again leaves the notice it sits in, so focus moves to the control that started the change.
   const retry = (change: Pending) => {
-    if (change.kind === "redraw" && change.described) {
-      (drawButton.current ?? describeButton.current)?.focus();
-      redrawDescribed();
+    if (change.kind === "redraw") {
+      if (change.described) {
+        (drawButton.current ?? describeButton.current)?.focus();
+        redrawDescribed();
+      } else {
+        redrawButton.current?.focus();
+        run(redrawn());
+      }
       return;
     }
-    const control =
-      change.kind === "redraw"
-        ? redrawButton.current
-        : change.kind === "letter"
-          ? letterButton.current
-          : body.current?.querySelector<HTMLButtonElement>(`.b-icon-picker__${change.source} button[tabindex='0']`);
+    const control = change.kind === "letter"
+      ? letterButton.current
+      : body.current?.querySelector<HTMLButtonElement>(`.b-icon-picker__${change.source} button[tabindex='0']`);
     control?.focus();
     run(change);
   };

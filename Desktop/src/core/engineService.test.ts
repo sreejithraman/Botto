@@ -354,6 +354,17 @@ async function connected(
   return { engine, service, events };
 }
 
+const drawsCircle: Pick<EngineServiceOptions, "oneOffModelCalls"> = {
+  oneOffModelCalls: {
+    sweep: async () => {},
+    run: async (_context, request) => {
+      const value = request.output.decode({ svg: '<svg><circle cx="12" cy="12" r="8"/></svg>' });
+      if (value === undefined) throw new Error("Invalid output fixture");
+      return value;
+    },
+  },
+};
+
 describe("the engine service", () => {
   test("keeps side chats, workflow steps and provider subagents out of Space lists", async () => {
     const engine = new ScriptedEngine();
@@ -473,16 +484,7 @@ describe("the engine service", () => {
 
   test("Redraw saves a staged tile colour from a first-letter tile", async () => {
     const engine = new ScriptedEngine();
-    const { service } = await connected(engine, [], undefined, {
-      oneOffModelCalls: {
-        sweep: async () => {},
-        run: async (_context, request) => {
-          const value = request.output.decode({ svg: '<svg><circle cx="12" cy="12" r="8"/></svg>' });
-          if (value === undefined) throw new Error("Invalid output fixture");
-          return value;
-        },
-      },
-    });
+    const { service } = await connected(engine, [], undefined, drawsCircle);
     try {
       await service.setSpaceIcon("garden", null);
       await service.redrawSpaceIcon("garden", undefined, "#85558F");
@@ -496,16 +498,7 @@ describe("the engine service", () => {
 
   test("a lost icon save acknowledgement makes Redraw uncertain", async () => {
     const engine = new ScriptedEngine();
-    const { service } = await connected(engine, [], undefined, {
-      oneOffModelCalls: {
-        sweep: async () => {},
-        run: async (_context, request) => {
-          const value = request.output.decode({ svg: '<svg><circle cx="12" cy="12" r="8"/></svg>' });
-          if (value === undefined) throw new Error("Invalid output fixture");
-          return value;
-        },
-      },
-    });
+    const { service } = await connected(engine, [], undefined, drawsCircle);
     try {
       engine.dropIconWriteReply = true;
       await expect(service.redrawSpaceIcon("garden", "a circle")).rejects.toMatchObject({ code: "uncertain" });
