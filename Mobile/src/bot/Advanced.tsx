@@ -64,9 +64,10 @@ function DefaultModel({ service, bot, connected }: {
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
   const chosen = defaultModelOf(bot.defaultModel, options ?? []);
+  const loadingSavedModel = chosen && connected && options === undefined && !loadError;
 
   useEffect(() => {
-    if (!open || !connected) return;
+    if (!connected) return;
     let current = true;
     setLoadError(undefined);
     void service.listModels().then(
@@ -74,7 +75,7 @@ function DefaultModel({ service, bot, connected }: {
       (failure: unknown) => { if (current) setLoadError(errorMessage(failure)); },
     );
     return () => { current = false; };
-  }, [service, open, connected, attempt]);
+  }, [service, connected, attempt]);
 
   async function choose(model: ModelOption | null) {
     if (submitting.current || !connected) return;
@@ -95,10 +96,19 @@ function DefaultModel({ service, bot, connected }: {
   return (
     <Section title="Default model">
       <Detail>New Spaces start with this model.</Detail>
-      <Action label={chosen?.label ?? "Automatic"} accessibilityLabel="Default model" expanded={open} disabled={saving} onPress={() => setOpen(!open)} />
+      <Action
+        label={loadingSavedModel ? "Loading default model…" : chosen?.label ?? "Automatic"}
+        accessibilityLabel="Default model"
+        expanded={open}
+        disabled={saving}
+        onPress={() => setOpen(!open)}
+      />
       {open && (
         <>
           <Action label="Automatic" selected={!chosen} disabled={!connected || saving} onPress={() => void choose(null)} />
+          {options && chosen && !chosen.option && (
+            <Action label={`${chosen.label} (unavailable)`} selected disabled onPress={() => {}} />
+          )}
           {options?.map((model) => (
             <Action
               key={model.id}

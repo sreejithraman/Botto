@@ -66,11 +66,13 @@ export function BotPage({ service, onClose }: { readonly service: BottoService; 
         contentContainerStyle={styles.scroll}
       >
         <View style={styles.content}>
-          {onClose && <Action label="Done" onPress={onClose} />}
           {bot && snapshot ? (
-            <WorkspacePage key={bot.id} service={service} bot={bot} snapshot={snapshot} />
+            <WorkspacePage key={bot.id} service={service} bot={bot} snapshot={snapshot} onClose={onClose} />
           ) : (
-            <Text accessibilityRole="header" style={[textStyle("largeTitle"), { color: colors.ink }]}>Botto</Text>
+            <>
+              {onClose && <Action label="Done" onPress={onClose} />}
+              <Text accessibilityRole="header" style={[textStyle("largeTitle"), { color: colors.ink }]}>Botto</Text>
+            </>
           )}
           {error && (
             <>
@@ -87,13 +89,13 @@ export function BotPage({ service, onClose }: { readonly service: BottoService; 
 }
 
 function WorkspacePage({
-  service, bot, snapshot,
+  service, bot, snapshot, onClose,
 }: {
   readonly service: BottoService;
   readonly bot: Bot;
   readonly snapshot: ServiceSnapshot;
+  readonly onClose?: () => void;
 }) {
-  const colors = useBotColors();
   const connected = snapshot.connection.state === "connected";
   const prose = proseFor(service);
   const stored = useSyncExternalStore(prose.subscribe, prose.current);
@@ -127,11 +129,7 @@ function WorkspacePage({
 
   return (
     <>
-      <View style={styles.hero}>
-        <Text accessibilityRole="header" style={[textStyle("title2"), { color: colors.ink }]}>Botto’s page</Text>
-        <BotName key={bot.id} bot={bot} service={service} connected={connected} />
-        <Link href="/bot/look" style={[textStyle("headline"), styles.link, { color: colors.action }]}>Change look</Link>
-      </View>
+      <BotHeader bot={bot} service={service} connected={connected} onClose={onClose} />
       {drafts && proseParts.map((part) => (
         <ProseEditor
           key={part}
@@ -156,28 +154,30 @@ function WorkspacePage({
   );
 }
 
-function BotName({ bot, service, connected }: {
+function BotHeader({ bot, service, connected, onClose }: {
   readonly bot: Bot;
   readonly service: BottoService;
   readonly connected: boolean;
+  readonly onClose?: () => void;
 }) {
+  const colors = useBotColors();
   const [draft, setDraft] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const submitting = useRef(false);
   const text = draft ?? bot.name;
 
-  async function commit(value: string) {
-    if (submitting.current) return;
+  async function commit(value: string): Promise<boolean> {
+    if (submitting.current) return false;
     const name = value.trim();
     if (!name || name === bot.name) {
       setDraft(undefined);
       setError(undefined);
-      return;
+      return true;
     }
     if (!connected) {
       setError("Connect to change the name.");
-      return;
+      return false;
     }
     submitting.current = true;
     setSaving(true);
@@ -185,8 +185,10 @@ function BotName({ bot, service, connected }: {
     try {
       await service.renameBot(name);
       setDraft(undefined);
+      return true;
     } catch (failure) {
       setError(errorMessage(failure));
+      return false;
     } finally {
       submitting.current = false;
       setSaving(false);
@@ -194,25 +196,40 @@ function BotName({ bot, service, connected }: {
   }
 
   return (
-    <View style={styles.name}>
-      <Field
-        accessibilityLabel="Name"
-        autoComplete="nickname"
-        editable={!saving}
-        maxLength={40}
-        returnKeyType="done"
-        style={[textStyle("largeTitle"), styles.nameField]}
-        value={text}
-        onChangeText={setDraft}
-        onEndEditing={({ nativeEvent }) => void commit(nativeEvent.text)}
-      />
-      {error && (
-        <>
-          <Detail error>{error}</Detail>
-          <Action label="Retry name change" disabled={!connected || saving} onPress={() => void commit(text)} />
-        </>
+    <>
+      {onClose && (
+        <Action label="Done" disabled={saving} onPress={async () => {
+          if (await commit(text)) onClose();
+        }} />
       )}
-    </View>
+      <View style={styles.hero}>
+        <Text accessibilityRole="header" style={[textStyle("title2"), { color: colors.ink }]}>Botto’s page</Text>
+        <View style={styles.name}>
+          <Field
+            accessibilityLabel="Name"
+            autoComplete="nickname"
+            editable={!saving}
+            maxLength={40}
+            returnKeyType="done"
+            style={[textStyle("largeTitle"), styles.nameField]}
+            value={text}
+            onChangeText={setDraft}
+            onEndEditing={({ nativeEvent }) => void commit(nativeEvent.text)}
+          />
+          {error && (
+            <>
+              <Detail error>{error}</Detail>
+              <Action label="Retry name change" disabled={!connected || saving} onPress={() => void commit(text)} />
+              <Action label="Discard name change" onPress={() => {
+                setDraft(undefined);
+                setError(undefined);
+              }} />
+            </>
+          )}
+        </View>
+        <Link href="/bot/look" style={[textStyle("headline"), styles.link, { color: colors.action }]}>Change look</Link>
+      </View>
+    </>
   );
 }
 

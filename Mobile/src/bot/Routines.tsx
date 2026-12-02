@@ -20,7 +20,7 @@ export function Routines({ service, spaces, connected }: {
   const [workflows, setWorkflows] = useState<readonly WorkflowRoutine[]>();
   const [activity, setActivity] = useState<Readonly<Record<string, readonly WorkflowRoutineActivity[]>>>({});
   const [adding, setAdding] = useState(false);
-  const [deletion, setDeletion] = useState<RoutineEntry>();
+  const [deletionKey, setDeletionKey] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string>();
   const [changeError, setChangeError] = useState<string>();
@@ -74,6 +74,7 @@ export function Routines({ service, spaces, connected }: {
       await load();
     } catch (failure) {
       setChangeError(errorMessage(failure));
+      await load();
     } finally {
       changing.current = false;
       setBusy(false);
@@ -90,7 +91,7 @@ export function Routines({ service, spaces, connected }: {
     await change(async () => {
       if (entry.kind === "scheduled") await service.deleteRoutine(entry.routine.id);
       else await service.deleteWorkflowRoutine(entry.routine);
-      setDeletion(undefined);
+      setDeletionKey(undefined);
     });
   }
 
@@ -109,6 +110,7 @@ export function Routines({ service, spaces, connected }: {
       )}
       {entries.map((entry) => {
         const { routine } = entry;
+        const key = `${entry.kind}:${routine.id}`;
         const definition = entry.kind === "scheduled" ? entry.routine : entry.routine.proposal;
         const target = spaces.find((candidate) => candidate.id === definition.spaceId);
         const questions = entry.kind === "workflow"
@@ -118,7 +120,7 @@ export function Routines({ service, spaces, connected }: {
           : [];
 
         return (
-          <View key={`${entry.kind}:${routine.id}`} style={[styles.routine, { backgroundColor: colors.raised }]}>
+          <View key={key} style={[styles.routine, { backgroundColor: colors.raised }]}>
             <Text style={[textStyle("headline"), { color: colors.ink }]}>{definition.name}</Text>
             <Detail>{scheduleWords(definition.schedule, { chosenDays: true })}</Detail>
             {target && <Detail>{entry.kind === "workflow" ? "Asks in" : "In"} {routineSpaceTitle(target)}</Detail>}
@@ -130,14 +132,14 @@ export function Routines({ service, spaces, connected }: {
                 value={routine.enabled}
                 onValueChange={(enabled) => void toggle(entry, enabled)}
               />
-              <Action label="Delete" accessibilityLabel={`Delete ${definition.name}`} disabled={!ready} onPress={() => setDeletion(entry)} />
+              <Action label="Delete" accessibilityLabel={`Delete ${definition.name}`} disabled={!ready} onPress={() => setDeletionKey(key)} />
             </View>
-            {deletion?.kind === entry.kind && deletion.routine.id === routine.id && (
+            {deletionKey === key && (
               <View style={{ gap: space[2] }}>
                 <Text style={[textStyle("headline"), { color: colors.ink }]}>{`Delete “${definition.name}”?`}</Text>
                 <View style={row}>
-                  <Action label="Cancel" disabled={busy} onPress={() => setDeletion(undefined)} />
-                  <Action label="Delete routine" destructive disabled={!ready} onPress={() => void remove(deletion)} />
+                  <Action label="Cancel" disabled={busy} onPress={() => setDeletionKey(undefined)} />
+                  <Action label="Delete routine" destructive disabled={!ready} onPress={() => void remove(entry)} />
                 </View>
               </View>
             )}
