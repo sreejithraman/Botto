@@ -219,6 +219,7 @@ describe.runIf(live)("Botto's engine service against a disposable pinned T3", { 
       const opened = await phone.selectSpace(space.id);
       if (!opened) throw new Error("The phone did not open its Space.");
       await phone.send({ spaceId: space.id, selection: opened.selection, text: "Sent by Botto phone", attachments: [] });
+      await eventually(async () => expect((await service.snapshot()).spaces.some((item) => item.id === space.id)).toBe(true));
       await service.selectSpace(space.id);
       await eventually(async () => {
         const conversation = (await service.snapshot()).conversation;
