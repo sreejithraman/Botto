@@ -11,6 +11,8 @@ export interface LegacyData {
   readonly drafts: readonly {
     readonly profileID: string;
     readonly spaceID?: string;
+    /** Provisional until the paired Mac confirms this ID as the profile’s Main Space. */
+    readonly candidateSpaceID?: string;
     readonly text: string;
   }[];
 }

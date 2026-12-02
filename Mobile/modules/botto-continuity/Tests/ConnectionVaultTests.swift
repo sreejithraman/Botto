@@ -4,6 +4,11 @@ import Testing
 @testable import BottoContinuityShared
 
 struct ConnectionVaultTests {
+    @Test func invalidUTF8ReportsAnUnreadableConnection() {
+        let vault = ConnectionVault(read: { _ in (errSecSuccess, Data([0xFF])) })
+        #expect(throws: ContinuityError.unreadableConnection) { try vault.load() }
+    }
+
     @Test func operationsMatchTheFrozenVaultAndPreserveBytes() throws {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,

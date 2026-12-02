@@ -6,7 +6,11 @@ final class ContinuityStorage {
     private var memory: String?
 
     init(arguments: [String], vault: ConnectionVault = ConnectionVault()) {
+        #if targetEnvironment(simulator) || SWIFT_PACKAGE
         self.vault = arguments.contains("--isolated-ui-test") ? nil : vault
+        #else
+        self.vault = vault
+        #endif
     }
 
     func load() throws -> String? {

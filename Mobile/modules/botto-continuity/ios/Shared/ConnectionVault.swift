@@ -2,10 +2,11 @@ import Foundation
 import Security
 
 enum ContinuityError: LocalizedError {
-    case unavailableStorage, invalidSetupID, unsupportedHistory
+    case unavailableStorage, unreadableConnection, invalidSetupID, unsupportedHistory
     var errorDescription: String? {
         switch self {
         case .unavailableStorage: "Botto couldn’t open its secure connection storage. Unlock your iPhone and try again."
+        case .unreadableConnection: "Botto couldn’t read the saved connection configuration."
         case .invalidSetupID: "Invalid Botto setup ID."
         case .unsupportedHistory: "Botto couldn’t import the saved drafts."
         }
@@ -35,8 +36,8 @@ struct ConnectionVault {
         request[kSecMatchLimit as String] = kSecMatchLimitOne
         let (status, data) = read(request)
         if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data, let json = String(data: data, encoding: .utf8)
-        else { throw ContinuityError.unavailableStorage }
+        guard status == errSecSuccess, let data else { throw ContinuityError.unavailableStorage }
+        guard let json = String(data: data, encoding: .utf8) else { throw ContinuityError.unreadableConnection }
         return json
     }
 
