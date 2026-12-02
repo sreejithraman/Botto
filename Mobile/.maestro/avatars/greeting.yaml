@@ -1,0 +1,27 @@
+appId: com.sree.botto
+name: Welcome and Settings both show the festival greeting
+---
+- launchApp
+- assertVisible: Explore the demo
+- tapOn:
+    id: botto-greeting
+- assertVisible:
+    id: botto-greeting
+    text: .*ボット.*
+- takeScreenshot: avatar-festival-welcome
+- tapOn:
+    id: botto-greeting
+- tapOn: Explore the demo
+- tapOn:
+    id: open-spaces
+- tapOn: Settings
+- scrollUntilVisible:
+    element:
+      id: botto-greeting
+    direction: DOWN
+- tapOn:
+    id: botto-greeting
+- assertVisible:
+    id: botto-greeting
+    text: .*ボット.*
+- takeScreenshot: avatar-festival-settings

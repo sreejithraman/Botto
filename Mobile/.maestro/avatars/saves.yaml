@@ -1,0 +1,31 @@
+appId: com.sree.botto
+name: Shape and texture save immediately and reopen selected
+---
+- launchApp
+- tapOn: Explore the demo
+- tapOn:
+    id: t3-chat-header
+- tapOn: Change look
+- assertVisible:
+    id: avatar-summary
+    text: ^Bot · Orange · Flat$
+- scrollUntilVisible:
+    element:
+      id: avatar-shape-flame
+    direction: DOWN
+- tapOn:
+    id: avatar-shape-flame
+- scrollUntilVisible:
+    element:
+      id: avatar-texture-glass
+    direction: DOWN
+- tapOn:
+    id: avatar-texture-glass
+- takeScreenshot: avatar-glass-selected
+- tapOn:
+    id: avatar-back
+- tapOn: Change look
+- assertVisible:
+    id: avatar-summary
+    text: ^Flame · Orange · Glass$
+- takeScreenshot: avatar-reopened-glass

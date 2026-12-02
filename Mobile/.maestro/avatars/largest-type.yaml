@@ -1,0 +1,33 @@
+# Set the leased simulator to Accessibility Extra Extra Extra Large and Reduce Motion
+# with the panel's bound driver before replay. Restore both settings after the case.
+appId: com.sree.botto
+name: The largest text and Reduce Motion keep look choices reachable
+---
+- launchApp
+- tapOn: Explore the demo
+- tapOn:
+    id: t3-chat-header
+- tapOn: Change look
+- assertVisible:
+    id: avatar-surprise
+- takeScreenshot: avatar-largest-text-surprise
+- scrollUntilVisible:
+    element:
+      id: avatar-shape-flame
+    direction: DOWN
+- tapOn:
+    id: avatar-shape-flame
+- scrollUntilVisible:
+    element:
+      id: avatar-texture-neon
+    direction: DOWN
+- tapOn:
+    id: avatar-texture-neon
+- takeScreenshot: avatar-largest-text-neon
+- scrollUntilVisible:
+    element:
+      id: avatar-summary
+    direction: UP
+- assertVisible:
+    id: avatar-summary
+    text: ^Flame · Orange · Neon$

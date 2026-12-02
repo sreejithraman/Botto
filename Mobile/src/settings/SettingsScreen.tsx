@@ -1,9 +1,8 @@
-import { chooseLook, palette } from "@botto/core/domain";
 import { color, space } from "@botto/core/tokens";
 import Constants from "expo-constants";
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, StyleSheet, Text, View } from "react-native";
-import { BotAvatar } from "../avatar";
+import { BottoGreeting } from "../avatar/BottoGreeting";
 import { textStyle } from "../design/fonts";
 import { internalHapticsToolsEnabled } from "../haptics/internalTools";
 import { TouchSettingsRows } from "../haptics/TouchSettingsRows";
@@ -11,15 +10,16 @@ import { AppearancePicker, ForgetConnectionRow } from "./SettingsNativeRows";
 import type { SettingsConnection, SettingsNotificationActions } from "./connection";
 import { SettingsDivider, SettingsGroup, SettingsNotice, SettingsPage, SettingsRow, useSettingsTone } from "./SettingsForm";
 
-export type SettingsDestination = "/settings/developer" | "/settings/licenses" | "/notifications";
+export type SettingsDestination = "/settings/developer" | "/settings/licenses" | "/notifications" | "/bot/look";
 
 const status = { connected: "Connected", disconnected: "Offline", connecting: "Connecting…" };
 const touchNote = "Subtle keeps feedback quiet. Playful adds a gentle knock and small celebrations. Streaming pulses are optional.";
 
 export function SettingsScreen({
-  isDemo, onChangeDemo, onDone, onForgotten, onOpen, connection, notifications,
+  isDemo, hasBot, onChangeDemo, onDone, onForgotten, onOpen, connection, notifications,
 }: {
   isDemo: boolean;
+  hasBot?: boolean;
   onChangeDemo: (enabled: boolean) => void;
   onDone: () => void;
   onForgotten: () => void;
@@ -100,6 +100,11 @@ export function SettingsScreen({
       )}
       <SettingsGroup title="Appearance">
         <AppearancePicker />
+        {hasBot && <>
+          <SettingsDivider />
+          <SettingsRow label="Change look" icon="face.smiling" accessory="chevron.right"
+            onPress={() => onOpen("/bot/look")} testID="settings.changeLook" />
+        </>}
       </SettingsGroup>
       <SettingsGroup title="Touch" note={touchNote}>
         <View style={styles.touch}><TouchSettingsRows /></View>
@@ -153,30 +158,12 @@ function serverName(address: string): string {
   }
 }
 
-const brandFaces = [
-  { shape: "bot", swatch: "orange", size: 54, roll: -6 },
-  { shape: "egg", swatch: "blue", size: 42, roll: 6 },
-  { shape: "flame", swatch: "purple", size: 35, roll: -3 },
-].map(({ shape, swatch, size, roll }) => ({
-  look: chooseLook(undefined, { shape, texture: "flat", color: palette.find(({ id }) => id === swatch)!.hex }),
-  size,
-  roll,
-}));
-
 function AboutBotto() {
   const tone = useSettingsTone();
   const version = Constants.expoConfig?.version;
   return (
     <View style={styles.about}>
-      <View style={styles.faces} accessible={false} accessibilityElementsHidden>
-        {brandFaces.map(({ look, size, roll }) => (
-          <View key={look.shape} style={{ transform: [{ rotate: `${roll}deg` }] }}>
-            <BotAvatar look={look} size={size} />
-          </View>
-        ))}
-      </View>
-      <Text style={[textStyle("title2"), { color: color.ink[tone], textAlign: "center" }]}>Botto</Text>
-      <Text style={[textStyle("callout"), { color: color.inkSecondary[tone], textAlign: "center" }]}>Big ideas. Little sidekicks.</Text>
+      <BottoGreeting variant="settings" />
       {version && <Text style={[textStyle("footnote"), { color: color.inkSecondary[tone] }]}>Version {version}</Text>}
     </View>
   );
@@ -185,5 +172,4 @@ function AboutBotto() {
 const styles = StyleSheet.create({
   touch: { paddingHorizontal: space[3] },
   about: { alignItems: "center", gap: space[2], padding: space[3] },
-  faces: { flexDirection: "row", alignItems: "flex-end", gap: space[3] },
 });

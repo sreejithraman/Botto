@@ -1,21 +1,26 @@
-import { Link, Stack } from "expo-router";
-import { Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { needsBotSetup } from "@botto/core/presentation";
+import { useRouter } from "expo-router";
+import { Text } from "react-native";
+import { LookEditor, LookEditorPage } from "../../src/avatar/LookEditor";
 import { useBotColors } from "../../src/bot/ui";
-import { textStyle } from "../../src/design/fonts";
+import { useShell } from "../../src/shell/Shell";
 
 export default function ChangeLookRoute() {
+  const router = useRouter();
   const colors = useBotColors();
+  const { service, ready, workspace, workspaceScope, connected, isDemo } = useShell();
+  const bot = ready && workspace.bot && !needsBotSetup(workspace.bot, workspace.spaces) ? workspace.bot : undefined;
+
+  function back() {
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
+  }
+
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.paper }}>
-      <Stack.Screen options={{ headerShown: false }} />
-      <View style={{ padding: 20, gap: 12 }}>
-        <Text accessibilityRole="header" style={[textStyle("largeTitle"), { color: colors.ink }]}>Change look</Text>
-        <Text style={[textStyle("body"), { color: colors.secondary }]}>The look picker isn’t available yet.</Text>
-        <Link href="/bot" dismissTo style={[textStyle("headline"), { color: colors.action, paddingVertical: 12 }]}>
-          Back to Botto’s page
-        </Link>
-      </View>
-    </SafeAreaView>
+    <LookEditorPage onBack={back}>
+      {bot ? <LookEditor key={JSON.stringify([workspaceScope, bot.id])} service={service} bot={bot}
+        connected={connected} isDemo={isDemo} /> :
+        <Text style={{ color: colors.secondary }}>{ready ? "Open a workspace to change your bot’s look." : "Opening look…"}</Text>}
+    </LookEditorPage>
   );
 }

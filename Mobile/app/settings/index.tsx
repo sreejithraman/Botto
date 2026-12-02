@@ -1,3 +1,4 @@
+import { needsBotSetup } from "@botto/core/presentation";
 import { useNavigation, useRouter } from "expo-router";
 import { useNotifications } from "../../src/notifications";
 import { SettingsScreen } from "../../src/settings/SettingsScreen";
@@ -7,7 +8,7 @@ export default function SettingsRoute() {
   const router = useRouter();
   const navigation = useNavigation();
   const notifications = useNotifications();
-  const { isDemo, setDemoMode, service, settingsConnection, workspace } = useShell();
+  const { isDemo, setDemoMode, service, settingsConnection, workspace, ready } = useShell();
 
   function close() {
     if (!navigation.isFocused()) return;
@@ -18,6 +19,7 @@ export default function SettingsRoute() {
   return (
     <SettingsScreen
       isDemo={isDemo}
+      hasBot={ready && !!workspace.bot && !needsBotSetup(workspace.bot, workspace.spaces)}
       onDone={close}
       onForgotten={() => {
         if (navigation.isFocused()) router.dismissTo("/");

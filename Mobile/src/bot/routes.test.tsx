@@ -7,8 +7,10 @@ import { Text } from "react-native";
 import BotRoute from "../../app/bot";
 import LookRoute from "../../app/bot/look";
 import { ShellProvider } from "../shell/Shell";
+import { DraftPill } from "../shell/ShellControls";
 
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
+jest.mock("../avatar", () => ({ BotAvatar: () => null }));
 
 function WorkspaceLayout() {
   const [service] = useState(() => new FakeBottoService());
@@ -21,20 +23,24 @@ function WorkspaceLayout() {
 
 const botRoutes = { _layout: WorkspaceLayout, "bot/index": BotRoute };
 
-test("opens the Botto page, follows Change look and returns", async () => {
+test("chooses a look from Botto’s page and returns with the Space draft", async () => {
   await renderRouter({
-    index: () => <Link href="/bot">Botto</Link>,
+    index: () => <><DraftPill /><Link href="/bot">Botto</Link></>,
     ...botRoutes,
     "bot/look": LookRoute,
   });
+  await fireEvent.changeText(await screen.findByLabelText("Message Pip"), "A draft for later");
   await fireEvent.press(screen.getByRole("link", { name: "Botto" }));
   expect(await screen.findByDisplayValue("Pip")).toBeVisible();
   await fireEvent.press(screen.getByRole("link", { name: "Change look" }));
   expect(await screen.findByRole("header", { name: "Change look" })).toBeVisible();
-  await fireEvent.press(screen.getByRole("link", { name: "Back to Botto’s page" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Flame shape" }));
+  expect(await screen.findByTestId("avatar-summary")).toHaveTextContent(/^Flame · /);
+  await fireEvent.press(screen.getByRole("button", { name: "Back" }));
   expect(await screen.findByDisplayValue("Pip")).toBeVisible();
   await fireEvent.press(screen.getByRole("button", { name: "Done" }));
   expect(await screen.findByRole("link", { name: "Botto" })).toBeVisible();
+  expect(screen.getByLabelText("Message Pip")).toHaveDisplayValue("A draft for later");
 });
 
 test("copies the host folder and opens Pairing", async () => {
