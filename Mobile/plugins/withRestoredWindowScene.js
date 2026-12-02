@@ -1,6 +1,7 @@
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { withAppDelegate } = require("expo/config-plugins");
+// Expo’s pinned config-plugins package keeps its idempotent template merge helper at this path.
 const { mergeContents } = require("@expo/config-plugins/build/utils/generateCode");
 
 module.exports = function withRestoredWindowScene(config) {
