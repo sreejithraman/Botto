@@ -20,7 +20,8 @@ export function LookEditorPage({ onBack, children }: { onBack: () => void; child
           style={({ pressed }) => [styles.back, { backgroundColor: pressed ? color.surfaceStrong[tone] : color.surface[tone] }]}>
           <SymbolView name="chevron.left" tintColor={color.ink[tone]} size={18} accessible={false} />
         </Pressable>
-        <Text accessibilityRole="header" style={[styles.title, { color: color.ink[tone] }]}>Change look</Text>
+        <Text accessibilityRole="header" maxFontSizeMultiplier={1.8}
+          style={[styles.title, { color: color.ink[tone] }]}>Change look</Text>
       </View>
       <ScrollView contentContainerStyle={styles.content} testID="avatar-editor-scroll">
         {children}
