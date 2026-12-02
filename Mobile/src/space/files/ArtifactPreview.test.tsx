@@ -1,12 +1,24 @@
 import { attachmentLimits, type DownloadedFile, type Message } from "@botto/core/contract";
 import { FakeBottoService, fakeSeeds } from "@botto/core/fake";
 import { shareAsync } from "expo-sharing";
+import { useLayoutEffect } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import BottoFiles from "../../../modules/botto-files";
-import { SpaceTranscript } from "../SpaceTranscript";
+import { RichReplyOriginContext } from "../RichReply";
+import { SpaceTranscript, type SpaceTranscriptProps } from "../SpaceTranscript";
+import { useSpaceRequests } from "../useSpaceRequests";
 import type { ArtifactSource } from "./artifactSource";
 
 jest.mock("expo-sharing", () => ({ shareAsync: jest.fn(async () => {}) }));
+jest.mock("../../../modules/botto-rich-content/BottoRichContent", () => {
+  const { View } = jest.requireActual("react-native");
+  return {
+    __esModule: true,
+    default: ({ expanded }: { expanded: boolean }) =>
+      <View testID={expanded ? "expanded-rich-preview" : "inline-rich-preview"} />,
+    FileViewport: View,
+  };
+});
 jest.mock("../../../modules/botto-files", () => {
   const { Text } = jest.requireActual("react-native");
   const files = new Map<string, Uint8Array>();
@@ -63,9 +75,9 @@ const original: DownloadedFile = { name: notes.name, mimeType: notes.mimeType, d
 let run = 0;
 beforeEach(() => { run++; jest.clearAllMocks(); });
 
-function transcript(message: Message, artifactSource: ArtifactSource) {
+function transcript(message: Message, artifactSource: ArtifactSource, extra: Partial<SpaceTranscriptProps> = {}) {
   return <SpaceTranscript messages={[message]} hasEarlierMessages={false} isWorking={false} isTyping={false}
-    botName="Pip" tone="light" onAtLatestChange={() => {}} onLayout={() => {}} artifactSource={artifactSource} />;
+    botName="Pip" tone="light" onAtLatestChange={() => {}} onLayout={() => {}} artifactSource={artifactSource} {...extra} />;
 }
 
 async function source(message = reply): Promise<ArtifactSource> {
@@ -74,6 +86,59 @@ async function source(message = reply): Promise<ArtifactSource> {
   return { service, scope: `artifact-tests-${run}`, spaceId: garden.id, focused: true,
     conversation: { ...conversation!, messages: [message] } };
 }
+
+test("keeps requests, Work details, inline previews and original-file cards independent in one transcript", async () => {
+  const html = { path: "/demo/dashboard.html", name: "dashboard.html", mimeType: "text/html" };
+  const message = { ...reply, text: '::preview{file="/demo/dashboard.html"}' };
+  const tool: Message = { id: "checked-notes", role: "tool", toolName: "Check notes", text: "All clear", attachments: [] };
+  const opened = await source(message);
+  const conversation = { ...opened.conversation!, messages: [tool, message] };
+  const context = { ...opened, conversation };
+  const origin = { selection: conversation.selection, messageId: message.id, text: message.text };
+  const dashboard = { ...html, data: new TextEncoder().encode("<p>Dashboard</p>") };
+  const download = jest.spyOn(context.service, "downloadAttachment")
+    .mockImplementation(async (file) => file.path === html.path ? dashboard : original);
+
+  function CombinedTranscript() {
+    const requestCards = useSpaceRequests({ ...context, active: true, covered: false, archived: false });
+    const { observeConversation } = requestCards;
+    useLayoutEffect(() => observeConversation(conversation, "connected"), [observeConversation]);
+    return <RichReplyOriginContext.Provider value={context}>
+      {transcript(message, context, { messages: conversation.messages, requests: conversation.pendingRequests, requestCards })}
+    </RichReplyOriginContext.Provider>;
+  }
+
+  await render(<CombinedTranscript />);
+  expect(screen.getByTestId("chat-request-request-trays")).toBeVisible();
+  await fireEvent.press(screen.getByRole("button", { name: "Work details, 1 tool" }));
+  expect(screen.getByTestId("work-details-sheet")).toBeVisible();
+  await fireEvent.press(screen.getByRole("button", { name: "Done" }));
+  expect(screen.queryByTestId("work-details-sheet")).toBeNull();
+
+  expect(screen.getAllByRole("button", { name: "Open notes.txt" })).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: "Open dashboard.html" })).toHaveLength(1);
+  expect(download).not.toHaveBeenCalled();
+
+  await fireEvent(screen.getByTestId(/^file-viewport-/u), "exposure", { nativeEvent: { visible: true } });
+  const expand = await screen.findByRole("button", { name: "Expand HTML preview" });
+  expect(screen.getAllByTestId("inline-rich-preview")).toHaveLength(1);
+  expect(download).toHaveBeenCalledTimes(1);
+  expect(download).toHaveBeenCalledWith(html, { spaceId: context.spaceId, origin });
+  await fireEvent.press(expand);
+  expect(screen.getAllByTestId("expanded-rich-preview")).toHaveLength(1);
+  expect(screen.queryByTestId("artifact-preview")).toBeNull();
+  expect(download).toHaveBeenCalledTimes(1);
+  expect(BottoFiles.stage).not.toHaveBeenCalled();
+
+  await fireEvent.press(screen.getByRole("button", { name: "Close HTML preview" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Open notes.txt" }));
+  expect(await screen.findByText("Original bytes\r\n")).toBeVisible();
+  expect(screen.getByTestId("artifact-preview")).toBeVisible();
+  expect(screen.queryByTestId("expanded-rich-preview")).toBeNull();
+  expect(download).toHaveBeenNthCalledWith(2, notes, {
+    spaceId: context.spaceId, origin, signal: expect.objectContaining({ aborted: false }),
+  });
+});
 
 test("opens the selected occurrence, decodes it and exports its unchanged private copy", async () => {
   const context = await source();
