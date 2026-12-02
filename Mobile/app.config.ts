@@ -63,6 +63,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ["expo-image-picker", { cameraPermission, microphonePermission: false, photosPermission: false }],
     ["expo-notifications", { enableRemoteNotifications: false }],
     ["./plugins/withBottoNotificationService", { deploymentTarget }],
+    "./plugins/withRestoredWindowScene",
     ["expo-font", {
       ios: {
         fonts: readdirSync(join(__dirname, fontDirectory))
