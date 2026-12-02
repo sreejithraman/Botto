@@ -1,6 +1,6 @@
 import type { ElectronApplication } from "@playwright/test";
 import { execFile, execFileSync } from "node:child_process";
-import { basename } from "node:path";
+import { basename, relative } from "node:path";
 
 import { quitTraceWriter } from "../../src/main/quitTrace.ts";
 
@@ -10,22 +10,22 @@ export function traceLaunch(app: ElectronApplication, path: string): void {
   record("playwright.launched");
   child.once("exit", (code, signal) => record("process.exit", { code, signal }));
   app.once("close", () => record("playwright.close-event"));
-  launches.set(app, { record, child });
+  launches.set(app, { record, child, path });
 }
 
 const launches = new WeakMap<ElectronApplication, {
+  path: string;
   record: ReturnType<typeof quitTraceWriter>;
   child: ReturnType<ElectronApplication["process"]>;
 }>();
 
 /** Ask Playwright to quit normally. Sample only a slow close, outside the app's event loop. */
 export async function closeBotto(app: ElectronApplication): Promise<void> {
-  const { record, child } = launches.get(app)!;
+  const { record, child, path } = launches.get(app)!;
   record("playwright.close-start", { exitCode: child.exitCode, signal: child.signalCode });
-  const timer = setTimeout(() => {
+  const inventory = setTimeout(() => {
     record("playwright.waiting", { exitCode: child.exitCode, signal: child.signalCode });
     if (child.exitCode !== null || child.signalCode !== null || !child.pid || process.platform === "win32") return;
-    if (process.platform === "darwin") sampleMainThread(child.pid, record);
     try {
       const children = childProcesses(child.pid);
       record("process.children", { children, enginePresent: children.some((item) => item.type === "t3 serve") });
@@ -33,11 +33,19 @@ export async function closeBotto(app: ElectronApplication): Promise<void> {
       record("process.children-unavailable");
     }
   }, 3_000);
+  const slowClose = setTimeout(() => {
+    record("playwright.slow-close", { exitCode: child.exitCode, signal: child.signalCode });
+    console.info(`[electron close] Still waiting after 8 s for PID ${child.pid}. See ${relative(process.cwd(), path)}`);
+    if (process.platform === "darwin" && child.pid && child.exitCode === null && child.signalCode === null) {
+      sampleMainThread(child.pid, record);
+    }
+  }, 8_000);
   try {
     await app.close();
     record("playwright.close-return");
   } finally {
-    clearTimeout(timer);
+    clearTimeout(inventory);
+    clearTimeout(slowClose);
   }
 }
 
