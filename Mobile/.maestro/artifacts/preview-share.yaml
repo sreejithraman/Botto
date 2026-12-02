@@ -1,0 +1,40 @@
+appId: com.sree.botto
+---
+- runFlow: open-notes.yaml
+- takeScreenshot: text-original
+- tapOn: Previous file
+- extendedWaitUntil:
+    visible: '[\s\S]*Canvas demo[\s\S]*'
+    timeout: 15000
+- takeScreenshot: pdf-page
+- tapOn: Actions
+- tapOn: Share
+- extendedWaitUntil:
+    visible: Copy
+    timeout: 10000
+- takeScreenshot: native-share
+- tapOn:
+    point: 50%,7%
+- extendedWaitUntil:
+    visible:
+      id: artifact-done
+    timeout: 10000
+- tapOn: Close
+- repeat:
+    times: 8
+    while:
+      notVisible: Open chart.png
+    commands:
+      - swipe:
+          start: 85%,76%
+          end: 85%,43%
+          duration: 350
+- tapOn: Open chart.png
+- extendedWaitUntil:
+    visible:
+      id: artifact-image
+    timeout: 15000
+- takeScreenshot: image-preview
+- tapOn: Close
+- assertVisible:
+    id: chat-transcript

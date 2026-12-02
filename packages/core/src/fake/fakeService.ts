@@ -968,6 +968,12 @@ export class FakeBottoService implements BottoService, FakeControls {
   }
 
   async downloadAttachment(attachment: Attachment, options?: AttachmentDownloadOptions): Promise<DownloadedFile> {
+    const signal = options?.signal;
+    if (signal) {
+      // Yield before the in-memory read so callers can cancel a pending download.
+      await Promise.resolve();
+      if (signal.aborted) throw new BottoServiceError({ code: "disconnected", message: "The file download was cancelled." });
+    }
     this.begin("downloadAttachment");
     if (options?.spaceId !== undefined && options.spaceId !== this.selectedSpaceId) throw invalid("That file isn't in the open Space.");
     if (options?.origin !== undefined) requireAttachmentOrigin(this.openConversation(), options.origin);

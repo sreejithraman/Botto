@@ -17,11 +17,14 @@ export interface RichReplyOrigin {
 export const RichReplyOriginContext = createContext<RichReplyOrigin | undefined>(undefined);
 type Block = Extract<ReplyBlock, { kind: "preview" | "file" }>;
 
-export function RichReply({ message, block, tone }: { message: Message; block: Block; tone: SpaceTone }) {
+export function RichReply({ message, block, tone, hasOriginalCard = false }: {
+  message: Message; block: Block; tone: SpaceTone; hasOriginalCard?: boolean;
+}) {
   const origin = useContext(RichReplyOriginContext);
   // Saved transcript text remains readable before the service confirms the open Space.
   const canonical = origin?.conversation?.messages.filter((item) => item.id === message.id);
   if (!origin || (origin.conversation && (canonical?.length !== 1 || canonical[0].role !== "assistant" || canonical[0].text !== message.text))) {
+    if (hasOriginalCard && block.kind === "file") return null;
     return <Text selectable style={{ color: color.ink[tone] }}>{block.raw}</Text>;
   }
 
@@ -30,15 +33,15 @@ export function RichReply({ message, block, tone }: { message: Message; block: B
   const occurrence = JSON.stringify([spaceId, selection, message.id, block.id]);
   if (block.kind === "file") {
     if (!conversation || conversation.isWorking || !block.isComplete || !/\.(?:html?|xhtml)$/iu.test(block.file.attachment.name)) {
-      return <Text selectable style={{ color: color.ink[tone] }}>{block.file.attachment.name}</Text>;
+      return hasOriginalCard ? null : <Text selectable style={{ color: color.ink[tone] }}>{block.file.attachment.name}</Text>;
     }
-    return <FileReply key={JSON.stringify([occurrence, message.text])} block={block} service={origin.service} spaceId={spaceId} selection={conversation.selection} message={message} occurrence={occurrence} tone={tone} />;
+    return <FileReply key={JSON.stringify([occurrence, message.text])} block={block} service={origin.service} spaceId={spaceId} selection={conversation.selection} message={message} occurrence={occurrence} tone={tone} hasOriginalCard={hasOriginalCard} />;
   }
   return <Preview key={JSON.stringify([occurrence, block.raw])} document={{ occurrence, offset: block.id, format: block.format, source: block.source, raw: block.raw }} tone={tone} />;
 }
 
-function FileReply({ block, service, spaceId, selection, message, occurrence, tone }: {
-  block: Extract<Block, { kind: "file" }>; service: BottoService; spaceId: string; selection: string; message: Message; occurrence: string; tone: SpaceTone;
+function FileReply({ block, service, spaceId, selection, message, occurrence, tone, hasOriginalCard }: {
+  block: Extract<Block, { kind: "file" }>; service: BottoService; spaceId: string; selection: string; message: Message; occurrence: string; tone: SpaceTone; hasOriginalCard: boolean;
 }) {
   const [visible, setVisible] = useState(false);
   const [result, setResult] = useState<{ source: string } | { error: string }>();
@@ -66,10 +69,10 @@ function FileReply({ block, service, spaceId, selection, message, occurrence, to
   }, [service, spaceId, selection, messageId, text, attachment, visible, result]);
 
   return (
-    <View style={styles.stack}>
+    <View style={[styles.stack, hasOriginalCard && !result && styles.pendingFile]}>
       <FileViewport style={StyleSheet.absoluteFill} pointerEvents="none" accessible={false}
         testID={`file-viewport-${messageId}-${block.id}`} onExposure={(event) => setVisible(event.nativeEvent.visible)} />
-      <Text selectable style={{ color: color.inkSecondary[tone] }}>{name}</Text>
+      {!hasOriginalCard && <Text selectable style={{ color: color.inkSecondary[tone] }}>{name}</Text>}
       {result && ("source" in result ? (
         <Preview document={{ occurrence, offset: block.id, format: "html", raw: block.raw, source: result.source,
           initialHeight: block.file.height }} tone={tone} />
@@ -120,6 +123,8 @@ function Preview({ document, tone }: { document: PreviewDocument; tone: SpaceTon
 
 const styles = StyleSheet.create({
   stack: { gap: space[2] },
+  // The absolute exposure marker needs nonempty bounds before a preview is loaded.
+  pendingFile: { minHeight: space[4] },
   toolbar: { flexDirection: "row", alignItems: "center", gap: space[2], flexWrap: "wrap" },
   title: { ...textStyle("caption"), flexGrow: 1 },
   action: { minWidth: 44, minHeight: 44, justifyContent: "center", alignItems: "center" },

@@ -1,1 +1,1 @@
-export { default } from "./BottoFiles";
+export { default, QuickLook, TextReader } from "./BottoFiles";

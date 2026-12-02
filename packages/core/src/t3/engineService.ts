@@ -18,7 +18,7 @@
 import { readSavedPairing, type SavedPairing } from "../pairing/savedPairing.ts";
 import type { PairingConfirmation } from "../pairing/connectionRoutes.ts";
 import { routeProbeTimeout } from "../pairing/routes.ts";
-import type { Platform } from "../platform.ts";
+import type { Platform, RequestSignal } from "../platform.ts";
 import { parseAddress, runtime } from "../runtime.ts";
 
 import {
@@ -959,6 +959,7 @@ export class EngineBottoService implements BottoService {
     if (!open?.synchronized) throw stale();
     if (options?.spaceId !== undefined && options.spaceId !== open.spaceId) throw failure("invalid", "That file isn't in the open Space.");
     const origin = options?.origin;
+    const signal = options?.signal;
     const checkOrigin = () => {
       if (origin !== undefined) requireAttachmentOrigin(this.conversationOf(open), origin);
     };
@@ -976,10 +977,11 @@ export class EngineBottoService implements BottoService {
       upload !== undefined
         ? { _tag: "attachment", attachmentId: upload, fileName: attachment.name, mimeType: attachment.mimeType }
         : { _tag: "workspace-file", threadId: open.spaceId, path: attachment.path };
-    const signed = await this.call(session, "assets.createUrl", { resource });
+    const signed = await this.call(session, "assets.createUrl", { resource }, signal);
     this.requireSelection(open.spaceId, open);
     checkOrigin();
-    const data = await this.wire(() => this.http.asset(session.origin, signed.relativeUrl));
+    const data = await this.wire(() => this.http.asset(session.origin, signed.relativeUrl, { signal }));
+    if (signal?.aborted) throw this.serviceError(new WireError({ kind: "interrupted" }));
     this.requireSelection(open.spaceId, open);
     checkOrigin();
     return { name: attachment.name, mimeType: attachment.mimeType, data };
@@ -1950,9 +1952,11 @@ export class EngineBottoService implements BottoService {
     }
   }
 
-  private async call<M extends Method>(session: Session, method: M, payload: Payload<M>): Promise<Reply<M>> {
+  private async call<M extends Method>(
+    session: Session, method: M, payload: Payload<M>, signal?: RequestSignal,
+  ): Promise<Reply<M>> {
     this.checkSession(session);
-    const reply = await this.wire(() => session.rpc.call(method, payload));
+    const reply = await this.wire(() => session.rpc.call(method, payload, signal));
     this.checkSession(session);
     return reply;
   }

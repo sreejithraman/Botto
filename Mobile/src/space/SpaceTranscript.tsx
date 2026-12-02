@@ -9,11 +9,15 @@ import { textStyle } from "../design/fonts";
 import { RequestCards, RequestConfirmation } from "./RequestCard";
 import type { SpaceRequests } from "./useSpaceRequests";
 import { WorkDetailsRow, WorkDetailsSheet } from "./WorkDetails";
+import { ArtifactCard } from "./files/ArtifactCard";
+import { ArtifactReader, type ArtifactSelection } from "./files/ArtifactReader";
+import { messageFiles, type ArtifactSource } from "./files/artifactSource";
 import { ReplyText, type SpaceTone } from "./ReplyText";
 import { attentionChanged, sameMessage, type TranscriptContent, TranscriptScrollPolicy } from "./transcriptPolicy";
 
 export interface SpaceTranscriptProps {
   readonly messages: readonly Message[];
+  readonly artifactSource?: ArtifactSource;
   /** Undefined while the host's current requests are unavailable. */
   readonly requests?: readonly PendingRequest[];
   readonly requestCards?: SpaceRequests;
@@ -42,10 +46,23 @@ const anchorLatest = { minIndexForVisible: 0 };
 const anchorHistory = { minIndexForVisible: 1 };
 
 export function SpaceTranscript({
-  messages, requests, requestCards, canOpenDetails = true, onDetailsChange,
+  messages, artifactSource, requests, requestCards, canOpenDetails = true, onDetailsChange,
   hasEarlierMessages, isWorking, isTyping, botName, tone, onAtLatestChange, onLayout,
 }: SpaceTranscriptProps) {
   const list = useRef<FlatList<Row>>(null);
+  const [fileReader, setFileReader] = useState<{ source: ArtifactSource; selection: ArtifactSelection }>();
+  const fileSource = useRef(artifactSource);
+  useLayoutEffect(() => { fileSource.current = artifactSource; }, [artifactSource]);
+  const openFile = useCallback((selection: ArtifactSelection) => {
+    const source = fileSource.current;
+    if (source?.focused) setFileReader((open) => open ?? { source, selection });
+  }, []);
+  const readerCurrent = artifactSource?.focused && fileReader?.source.service === artifactSource.service &&
+    fileReader.source.scope === artifactSource.scope && fileReader.source.spaceId === artifactSource.spaceId;
+  useLayoutEffect(() => {
+    if (!readerCurrent && fileReader) setFileReader(undefined);
+  }, [readerCurrent, fileReader]);
+
   const policy = useRef(new TranscriptScrollPolicy());
   const previous = useRef<TranscriptContent>({ messages, requests: requests ?? noRequests });
   const previousRoutines = useRef(requestCards?.routines);
@@ -117,8 +134,9 @@ export function SpaceTranscript({
       <WorkDetailsRow messages={item.messages} tone={tone}
         working={item.key === activeWork}
         onOpen={() => { if (canOpenDetails) setDetails(item); }} />
-    ) : <TranscriptRow message={item.message} ambiguous={item.ambiguous} streaming={streamedMessage === item.key} tone={tone} />
-  ), [streamedMessage, tone, activeWork, canOpenDetails]);
+    ) : <TranscriptRow message={item.message} ambiguous={item.ambiguous} streaming={streamedMessage === item.key}
+      tone={tone} openFile={artifactSource?.focused ? openFile : undefined} />
+  ), [artifactSource?.focused, openFile, streamedMessage, tone, activeWork, canOpenDetails]);
 
   return (
     <View style={styles.transcript}>
@@ -189,6 +207,10 @@ export function SpaceTranscript({
           </View>
         ) : <View collapsable={false} />}
       />
+      {readerCurrent && fileReader && artifactSource && (
+        <ArtifactReader selection={fileReader.selection} source={artifactSource} tone={tone}
+          onClose={() => setFileReader(undefined)} />
+      )}
       {showsLatest && (
         <Pressable testID="chat-latest-messages" accessibilityRole="button" onPress={latest}
           style={[styles.latest, { backgroundColor: color.raised[tone], borderColor: color.line[tone] }]}>
@@ -239,11 +261,13 @@ interface TranscriptRowProps {
   readonly ambiguous: boolean;
   readonly streaming: boolean;
   readonly tone: SpaceTone;
+  readonly openFile?: (selection: ArtifactSelection) => void;
 }
 
-const TranscriptRow = memo(function TranscriptRow({ message, ambiguous, streaming, tone }: TranscriptRowProps) {
+const TranscriptRow = memo(function TranscriptRow({ message, ambiguous, streaming, tone, openFile }: TranscriptRowProps) {
   if (!message.text && !message.attachments.length && message.role !== "failure") return null;
   const outgoing = message.role === "user";
+  const files = messageFiles(message, streaming);
   return (
     <View testID={`transcript-message-${message.id}`}
       style={outgoing && [styles.outgoing, { backgroundColor: color.outgoing[tone] }]}>
@@ -252,21 +276,26 @@ const TranscriptRow = memo(function TranscriptRow({ message, ambiguous, streamin
           {message.toolName ?? (message.role === "tool" ? "Tool" : "System")}
         </Text>
       )}
-      <ReplyText message={message} streaming={streaming} tone={tone} ambiguous={ambiguous} />
-      {message.attachments.map((file, index) => (
-        <Text key={`${index}:${file.path}`} style={[styles.caption, { color: outgoing ? color.onOutgoing[tone] : color.inkSecondary[tone] }]}>
-          {file.name}
-        </Text>
-      ))}
+      <ReplyText message={message} streaming={streaming} tone={tone} ambiguous={ambiguous} originalFiles={files} />
+      {files.length > 0 && (
+        <View style={[styles.files, outgoing && styles.outgoingFiles]}>
+          {files.map((file, index) => (
+            <ArtifactCard key={file.path} file={file} tone={tone} outgoing={outgoing}
+              onOpen={!ambiguous && openFile ? () => openFile({ producer: message, files, index, transient: streaming }) : undefined} />
+          ))}
+        </View>
+      )}
     </View>
   );
-}, (a, b) => a.ambiguous === b.ambiguous && a.streaming === b.streaming && a.tone === b.tone && sameMessage(a.message, b.message));
+}, (a, b) => a.ambiguous === b.ambiguous && a.streaming === b.streaming && a.tone === b.tone && a.openFile === b.openFile && sameMessage(a.message, b.message));
 
 const styles = StyleSheet.create({
   transcript: { flex: 1 },
   content: { paddingHorizontal: space[4], paddingVertical: space[3], gap: space[4], width: "100%", maxWidth: 720, alignSelf: "center" },
   outgoing: { alignSelf: "flex-end", maxWidth: "86%", paddingHorizontal: space[4], paddingVertical: space[3], borderRadius: radius.card },
   caption: textStyle("caption"),
+  files: { gap: space[2], marginTop: space[2] },
+  outgoingFiles: { width: 220, maxWidth: "100%" },
   notices: { gap: space[2], paddingVertical: space[3] },
   notice: { ...textStyle("caption"), textAlign: "center" },
   indicator: { borderRadius: radius.pill, alignSelf: "flex-start", paddingHorizontal: space[4], paddingVertical: space[2] },

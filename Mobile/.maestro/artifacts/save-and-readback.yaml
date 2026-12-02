@@ -1,0 +1,52 @@
+appId: com.sree.botto
+---
+- runFlow: open-notes.yaml
+- tapOn: Actions
+- tapOn: Save to Files
+- takeScreenshot: native-export-before-save
+- runFlow:
+    when:
+      visible: Save
+    commands:
+      - tapOn: Save
+- runFlow:
+    when:
+      notVisible:
+        id: artifact-text
+    commands:
+      # The iOS 27 picker is a remote view service. The Device panel's
+      # XCTest fallback omits its toolbar. This is the Save button center
+      # on the iPhone 17 Pro, with On My iPhone open.
+      - tapOn:
+          point: 350,110
+- extendedWaitUntil:
+    visible:
+      id: artifact-text
+    timeout: 15000
+- tapOn: Close
+- assertVisible:
+    id: chat-transcript
+- launchApp:
+    appId: com.apple.DocumentsApp
+- extendedWaitUntil:
+    visible: Browse
+    timeout: 15000
+- tapOn: Browse
+- runFlow:
+    when:
+      visible:
+        id: DOC.sidebar.item.On My iPhone
+    commands:
+      - tapOn:
+          id: DOC.sidebar.item.On My iPhone
+- extendedWaitUntil:
+    visible: 'notes, Text file.*'
+    timeout: 15000
+- takeScreenshot: files-directory
+# The title beneath the thumbnail starts renaming. Tap the thumbnail itself.
+- tapOn:
+    point: 70,225
+- extendedWaitUntil:
+    visible: '[\s\S]*All sample files stay on this device\.[\s\S]*'
+    timeout: 15000
+- takeScreenshot: saved-original-in-files

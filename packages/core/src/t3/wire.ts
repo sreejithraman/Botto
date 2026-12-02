@@ -176,25 +176,35 @@ export class RpcClient {
     return () => this.closeListeners.delete(listener);
   }
 
-  /** Calls a method and resolves with its reply. */
-  call<M extends Method>(method: M, payload: Payload<M>): Promise<Reply<M>> {
+  /** Calls a method and resolves with its reply. A cancelled caller interrupts only its request. */
+  call<M extends Method>(method: M, payload: Payload<M>, signal?: RequestSignal): Promise<Reply<M>> {
+    if (signal?.aborted) return Promise.reject(new WireError({ kind: "interrupted" }));
     return new Promise((resolve, reject) => {
       let settled = false;
-      this.request(method, payload, {
+      let id: string | undefined;
+      const abort = () => { if (id !== undefined) this.interrupt(id); };
+      function settle() {
+        if (settled) return false;
+        settled = true;
+        signal?.removeEventListener("abort", abort);
+        return true;
+      }
+
+      id = this.request(method, payload, {
         stream: false,
         timed: true,
         push: (value) => {
-          if (settled) return true;
-          settled = true;
-          resolve(value as Reply<M>);
+          if (settle()) resolve(value as Reply<M>);
           return true;
         },
         finish: (error) => {
-          if (settled) return;
-          settled = true;
-          reject(error ?? new WireError({ kind: "invalidFrame" }));
+          if (settle()) reject(error ?? new WireError({ kind: "invalidFrame" }));
         },
       });
+      if (!settled && signal) {
+        signal.addEventListener("abort", abort);
+        if (signal.aborted) abort();
+      }
     });
   }
 
@@ -494,41 +504,60 @@ export class Http {
     await this.check(response);
   }
 
-  /** Reads a signed asset path, refusing anything past `maximumDownloadBytes`. */
-  async asset(origin: string, path: unknown): Promise<Uint8Array> {
-    if (typeof path !== "string" || !path.startsWith("/api/assets/")) throw new WireError({ kind: "invalidResponse" });
-    const response = await this.check(await this.send(origin, path, { method: "GET" }));
-    const declared = Number(response.headers.get("content-length") ?? "0");
-    if (declared > maximumDownloadBytes) {
-      await response.body?.cancel?.().catch(() => {});
-      throw new WireError({ kind: "tooLarge" });
-    }
-    const reader = response.body?.getReader?.();
-    if (!reader) {
-      const bytes = new Uint8Array(await body(() => response.arrayBuffer()));
-      if (bytes.byteLength > maximumDownloadBytes) throw new WireError({ kind: "tooLarge" });
-      return bytes;
-    }
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    for (;;) {
-      const chunk = await body(() => reader.read());
-      if (chunk.done) break;
-      const { value } = chunk;
-      total += value.byteLength;
-      if (total > maximumDownloadBytes) {
-        await reader.cancel();
+  /** Reads a signed asset path, stopping the request at `maximumDownloadBytes`. */
+  async asset(origin: string, path: unknown, { signal }: Pick<HttpOptions, "signal"> = {}): Promise<Uint8Array> {
+    const prefix = "/api/assets/";
+    if (typeof path !== "string" || !path.startsWith(prefix)) throw new WireError({ kind: "invalidResponse" });
+    if (signal?.aborted) throw new WireError({ kind: "interrupted" });
+
+    // Cancelling an Expo stream drops its data, but only aborting fetch stops the request.
+    const controller = new runtime.AbortController();
+    const abort = () => controller.abort();
+    signal?.addEventListener("abort", abort);
+    try {
+      const response = await this.send(origin, path, { method: "GET" }, { signal: controller.signal }, prefix);
+      if (!response.ok) throw new WireError({ kind: "http", status: response.status });
+      const declared = Number(response.headers.get("content-length") ?? "0");
+      if (declared > maximumDownloadBytes) {
+        void response.body?.cancel?.().catch(() => {});
         throw new WireError({ kind: "tooLarge" });
       }
-      chunks.push(value);
+
+      const reader = response.body?.getReader?.();
+      if (!reader) {
+        const bytes = new Uint8Array(await body(() => response.arrayBuffer()));
+        if (signal?.aborted) throw new WireError({ kind: "interrupted" });
+        if (bytes.byteLength > maximumDownloadBytes) throw new WireError({ kind: "tooLarge" });
+        return bytes;
+      }
+      let data = new Uint8Array();
+      let length = 0;
+      for (;;) {
+        const chunk = await body(() => reader.read());
+        if (signal?.aborted) throw new WireError({ kind: "interrupted" });
+        if (chunk.done) break;
+        const { value } = chunk;
+        const end = length + value.byteLength;
+        if (end > maximumDownloadBytes) {
+          void reader.cancel().catch(() => {});
+          throw new WireError({ kind: "tooLarge" });
+        }
+        if (end > data.byteLength) {
+          const expanded = new Uint8Array(Math.min(maximumDownloadBytes, Math.max(16_384, data.byteLength * 2, end)));
+          expanded.set(data.subarray(0, length));
+          data = expanded;
+        }
+        data.set(value, length);
+        length = end;
+      }
+      return data.byteLength === length ? data : data.slice(0, length);
+    } catch (error) {
+      controller.abort();
+      if (signal?.aborted) throw new WireError({ kind: "interrupted" });
+      throw error;
+    } finally {
+      signal?.removeEventListener("abort", abort);
     }
-    const data = new Uint8Array(total);
-    let offset = 0;
-    for (const chunk of chunks) {
-      data.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    return data;
   }
 
   private async json(
@@ -555,8 +584,10 @@ export class Http {
     throw new WireError({ kind: "http", status: response.status });
   }
 
-  private async send(origin: string, path: string, init: HttpRequest, options: HttpOptions = {}): Promise<HttpReply> {
-    const url = endpoint(origin, path);
+  private async send(
+    origin: string, path: string, init: HttpRequest, options: HttpOptions = {}, pathPrefix?: string,
+  ): Promise<HttpReply> {
+    const url = endpoint(origin, path, pathPrefix);
     const { timeoutMs = requestTimeoutMs, signal } = options;
     const request = { ...init, redirect: "manual" } as const;
     let response: HttpReply;
@@ -603,11 +634,13 @@ export function socketURL(origin: string, ticket: string): string {
   return `${base}/ws?orchestrationProtocol=${orchestrationProtocol}&wsTicket=${encodeURIComponent(ticket)}`;
 }
 
-function endpoint(origin: string, path: string): string {
+function endpoint(origin: string, path: string, pathPrefix?: string): string {
   if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) throw new WireError({ kind: "invalidResponse" });
   const base = checkedOrigin(origin);
   const url = new runtime.URL(path, base);
-  if (url.origin !== base || url.hash) throw new WireError({ kind: "invalidResponse" });
+  if (url.origin !== base || url.hash || (pathPrefix && !url.pathname.startsWith(pathPrefix))) {
+    throw new WireError({ kind: "invalidResponse" });
+  }
   return url.toString();
 }
 

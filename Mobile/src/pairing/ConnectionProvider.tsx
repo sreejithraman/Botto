@@ -4,6 +4,7 @@ import {
 import type { CredentialStore } from "@botto/core/t3";
 import { createContext, type PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { LegacyData } from "../../modules/botto-continuity";
+import { artifactCaptures } from "../space/files/artifactCaptures";
 import { openPairing, type MountedConnection, type PairingRuntime } from "./connection";
 
 interface Session {
@@ -141,10 +142,13 @@ export function ConnectionProvider({ credentials, runtime, importLegacyData, chi
     }
   }
 
+  const savedID = session.saved?.id;
   const didForget = useCallback(() => {
+    const scope = mounted.current?.configuration.id ?? savedID;
     mount(undefined);
     setSession({ loading: false });
-  }, [mount]);
+    void artifactCaptures.forget(scope).catch(() => {});
+  }, [mount, savedID]);
 
   return (
     <ConnectionContext value={{ ...session, credentials: shellCredentials, runtime, retry, pair, didForget }}>

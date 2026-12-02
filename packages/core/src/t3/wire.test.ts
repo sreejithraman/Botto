@@ -295,3 +295,79 @@ test("a declared oversized response needs no stream to refuse it", async () => {
   }));
   await expect(http.asset("https://mac.test", "/api/assets/file")).rejects.toMatchObject({ failure: { kind: "tooLarge" } });
 });
+
+test("an asset request stays on the signed asset route after URL normalization", async () => {
+  let calls = 0;
+  const http = new Http(async () => { calls++; return new Response(); });
+  await expect(http.asset("https://mac.test", "/api/assets/../projects"))
+    .rejects.toMatchObject({ failure: { kind: "invalidResponse" } });
+  await expect(http.asset("https://mac.test", "/api/assets/%2e%2e/projects"))
+    .rejects.toMatchObject({ failure: { kind: "invalidResponse" } });
+  expect(calls).toBe(0);
+});
+
+test("asset error bodies are never buffered", async () => {
+  let bodyReads = 0;
+  const http = new Http(async () => ({
+    status: 404, ok: false, type: "basic", headers: new Headers(),
+    text: async () => { bodyReads++; throw new Error("The error body was read"); },
+    arrayBuffer: async () => { bodyReads++; throw new Error("The error body was read"); },
+  }));
+  await expect(http.asset("https://mac.test", "/api/assets/signed"))
+    .rejects.toMatchObject({ failure: { kind: "http", status: 404 } });
+  expect(bodyReads).toBe(0);
+});
+
+test("aborting an asset mid-read cancels the underlying request and withholds bytes", async () => {
+  let reading!: () => void;
+  const started = new Promise<void>((resolve) => { reading = resolve; });
+  let stopped = false;
+  const http = new Http(async (_url, _request, _timeout, signal) => new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(Uint8Array.of(65));
+      signal?.addEventListener("abort", () => {
+        stopped = true;
+        controller.error(new Error("aborted"));
+      });
+    },
+    pull() { reading(); },
+  }, { highWaterMark: 0 })));
+  const controller = new AbortController();
+  const download = http.asset("https://mac.test", "/api/assets/signed", { signal: controller.signal });
+  const rejected = expect(download).rejects.toMatchObject({ failure: { kind: "interrupted" } });
+  await started;
+  controller.abort();
+  await rejected;
+  expect(stopped).toBe(true);
+});
+
+test("an over-budget stream stops the request even if the stream's own cancel doesn't stop the transport", async () => {
+  let stopped = false;
+  const http = new Http(async (_url, _request, _timeout, signal) => {
+    signal?.addEventListener("abort", () => { stopped = true; });
+    return new Response(new Uint8Array(26 * 1024 * 1024));
+  });
+  await expect(http.asset("https://mac.test", "/api/assets/signed"))
+    .rejects.toMatchObject({ failure: { kind: "tooLarge" } });
+  expect(stopped).toBe(true);
+});
+
+test("a cancelled RPC interrupts only that request and ignores its late reply", async () => {
+  const socket = new TestSocket();
+  const client = new RpcClient(socket);
+  const controller = new AbortController();
+  try {
+    const cancelled = client.call("server.getConfig", {}, controller.signal);
+    const id = socket.last()["id"];
+    controller.abort();
+    await expect(cancelled).rejects.toMatchObject({ failure: { kind: "interrupted" } });
+    expect(socket.last()).toEqual({ _tag: "Interrupt", requestId: id });
+    socket.push({ _tag: "Exit", requestId: id, exit: { _tag: "Success", value: { cwd: "/retired" } } });
+
+    const next = client.call("server.getConfig", {});
+    socket.push({ _tag: "Exit", requestId: socket.last()["id"], exit: { _tag: "Success", value: { cwd: "/current" } } });
+    expect(await next).toEqual({ cwd: "/current" });
+  } finally {
+    client.close();
+  }
+});

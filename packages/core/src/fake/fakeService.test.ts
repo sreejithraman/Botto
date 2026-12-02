@@ -575,6 +575,17 @@ describe("FakeBottoService", () => {
     await expect(service.downloadAttachment(file, { origin })).rejects.toMatchObject({ code: "invalid" });
   });
 
+  it("can cancel a pending attachment read and still read the same original without a signal", async () => {
+    const service: BottoService = new FakeBottoService({ now });
+    const data = new TextEncoder().encode("hello");
+    const attachment = await service.uploadAttachment({ spaceId: mainSpaceId, name: "a.txt", mimeType: "text/plain", data });
+    const controller = new AbortController();
+    const read = service.downloadAttachment(attachment, { signal: controller.signal });
+    controller.abort();
+    await expect(read).rejects.toBeInstanceOf(BottoServiceError);
+    expect((await service.downloadAttachment(attachment)).data).toEqual(data);
+  });
+
   it("the rich seed holds every file its replies name", async () => {
     const service = new FakeBottoService({ now, seed: "rich" });
     await service.selectSpace(richSpaceId);

@@ -1,0 +1,59 @@
+appId: com.sree.botto
+---
+- launchApp:
+    arguments:
+      --demo: true
+- runFlow:
+    when:
+      visible: Load embedded bundle
+    commands:
+      - tapOn: Load embedded bundle
+- runFlow:
+    when:
+      visible: Explore the demo
+    commands:
+      - tapOn: Explore the demo
+- extendedWaitUntil:
+    visible:
+      id: open-spaces
+    timeout: 30000
+- tapOn:
+    id: open-spaces
+- runFlow:
+    when:
+      notVisible:
+        id: space-row-canvas
+    commands:
+      - tapOn: Settings
+      - scrollUntilVisible:
+          element:
+            id: settings.tryDemo
+          direction: DOWN
+      - tapOn:
+          id: settings.tryDemo
+      - extendedWaitUntil:
+          visible: 'Help me get a handle on tomorrow\.'
+          timeout: 15000
+      - tapOn:
+          id: open-spaces
+- tapOn:
+    id: space-row-canvas
+- extendedWaitUntil:
+    visible:
+      id: chat-transcript
+    timeout: 15000
+- repeat:
+    times: 8
+    while:
+      notVisible: Open notes.txt
+    commands:
+      - swipe:
+          start: 85%,40%
+          end: 85%,84%
+          duration: 350
+- tapOn: Open notes.txt
+- extendedWaitUntil:
+    visible:
+      id: artifact-text
+    timeout: 15000
+- assertVisible: '[\s\S]*All sample files stay on this device\.[\s\S]*'
