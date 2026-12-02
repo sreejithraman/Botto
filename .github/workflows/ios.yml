@@ -134,11 +134,11 @@ jobs:
       - name: Identify native build inputs
         id: native-inputs
         env:
-          NATIVE_INPUTS: ${{ hashFiles('.github/workflows/ios.yml', 'package.json', 'package-lock.json', 'packages/*/package.json', 'Mobile/package.json', 'Mobile/app.config.ts', 'Mobile/modules/**', 'Mobile/plugins/**', 'Mobile/targets/**', 'Mobile/assets/**', 'Mobile/ios/Podfile', 'Mobile/ios/Podfile.properties.json', 'App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png') }}
+          NATIVE_INPUTS: ${{ hashFiles('.github/workflows/ios.yml', 'package.json', 'package-lock.json', 'packages/*/package.json', 'Mobile/package.json', 'Mobile/app.config.ts', 'Mobile/modules/**', 'Mobile/plugins/**', 'Mobile/targets/**', 'Mobile/assets/**', 'Mobile/scripts/*ci-simulator*', 'Mobile/ios/Podfile', 'Mobile/ios/Podfile.properties.json', 'App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png') }}
         run: |
           toolchain=$( (xcodebuild -version; pod --version) | shasum -a 256 | cut -d ' ' -f 1)
           echo "key=$RUNNER_OS-$RUNNER_ARCH-$toolchain-$NATIVE_INPUTS" >> "$GITHUB_OUTPUT"
-          echo "app=$RUNNER_TEMP/botto-mobile/Build/Products/Debug-iphonesimulator/Botto.app" >> "$GITHUB_OUTPUT"
+          echo "app=$RUNNER_TEMP/Botto.app" >> "$GITHUB_OUTPUT"
       - name: Restore CocoaPods lock and downloads
         id: pods
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
@@ -183,54 +183,30 @@ jobs:
             ~/Library/Caches/CocoaPods
             ~/Library/Caches/ReactNative
           key: mobile-pods-${{ steps.native-inputs.outputs.key }}-${{ hashFiles('Mobile/ios/Podfile.lock') }}
-      - name: Restore unsigned Debug simulator app
-        id: native-app
+      - name: Restore simulator build intermediates
+        id: native-build
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
-          path: ${{ steps.native-inputs.outputs.app }}
-          key: mobile-debug-app-${{ steps.native-inputs.outputs.key }}-${{ hashFiles('Mobile/ios/Podfile.lock') }}
+          path: ${{ runner.temp }}/botto-mobile/Build
+          key: mobile-debug-build-${{ steps.native-inputs.outputs.key }}-${{ hashFiles('Mobile/ios/Podfile.lock') }}
       - name: Build the Debug simulator app
-        if: steps.native-app.outputs.cache-hit != 'true'
         env:
           APP_PATH: ${{ steps.native-inputs.outputs.app }}
         run: |
+          node Mobile/scripts/configure-ci-simulator.cjs
           xcodebuild -workspace Mobile/ios/Botto.xcworkspace -scheme Botto \
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/botto-mobile" \
-            CODE_SIGNING_ALLOWED=NO ARCHS="$(uname -m)" -quiet build
-          if [[ -e "$APP_PATH/main.jsbundle" ]]; then
-            echo 'The native simulator app must be cached without JavaScript.' >&2
-            exit 1
-          fi
-      - name: Save the native simulator app before embedding JavaScript
-        if: steps.native-app.outputs.cache-hit != 'true'
+            CODE_SIGN_IDENTITY=- ARCHS="$(uname -m)" -quiet build
+          # Cache the intermediates without the installable app or its embedded JavaScript.
+          mv "$RUNNER_TEMP/botto-mobile/Build/Products/Debug-iphonesimulator/Botto.app" "$APP_PATH"
+          codesign --verify --strict "$APP_PATH"
+      - name: Save simulator build intermediates
+        if: steps.native-build.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
-          path: ${{ steps.native-inputs.outputs.app }}
-          key: ${{ steps.native-app.outputs.cache-primary-key }}
-      - name: Embed JavaScript and assets from this checkout
-        working-directory: Mobile
-        env:
-          APP_PATH: ${{ steps.native-inputs.outputs.app }}
-          EXPO_PUBLIC_BOTTO_DEMO_SMOKE: '1'
-        run: |
-          ../node_modules/.bin/expo export:embed --entry-file index.ts --platform ios \
-            --dev false --minify false --bytecode \
-            --bundle-output "$APP_PATH/main.jsbundle" --assets-dest "$APP_PATH"
-          if ! grep -aFq BottoDemoLaunch "$APP_PATH/main.jsbundle"; then
-            echo 'The simulator bundle is missing the demo launch check.' >&2
-            exit 1
-          fi
-          python3 - "$APP_PATH/Info.plist" <<'PY'
-          import plistlib, sys
-          from pathlib import Path
-
-          path = Path(sys.argv[1])
-          info = plistlib.loads(path.read_bytes())
-          info.update(EXDevClientEmbeddedBundle=True, EXDevMenuIsOnboardingFinished=True,
-                      EXDevMenuShowsAtLaunch=False, EXDevMenuShowFloatingActionButton=False)
-          path.write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
-          PY
+          path: ${{ runner.temp }}/botto-mobile/Build
+          key: ${{ steps.native-build.outputs.cache-primary-key }}
       - name: Run demo smoke on iPhone and on main also on iPad
         env:
           APP_PATH: ${{ steps.native-inputs.outputs.app }}
