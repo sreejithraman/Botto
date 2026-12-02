@@ -19,7 +19,8 @@ name: iPhone Spaces tabs and panel
 - assertVisible:
     id: spaces-panel
 - assertVisible: Pinned
-- assertVisible: Create a space
+- assertVisible:
+    text: "^(add, )?Create a space$"
 - takeScreenshot: iphone-spaces-panel
 - swipe:
     from:
@@ -29,7 +30,9 @@ name: iPhone Spaces tabs and panel
 - tapOn: Close Spaces
 - tapOn:
     id: space-tab-pin-1
-- assertVisible: Studio plans
+- assertVisible:
+    id: space-title
+    text: ^Studio plans$
 - tapOn:
     id: open-spaces
 - longPressOn:
@@ -39,11 +42,17 @@ name: iPhone Spaces tabs and panel
     id: spaces-panel
 - tapOn: Close Spaces
 - assertVisible:
-    id: space-tab-more
+    text: ^More$
+    childOf:
+      text: ^Tab Bar$
 - assertNotVisible:
-    id: space-tab-pin-4
+    text: ^Lisbon trip$
+    childOf:
+      text: ^Tab Bar$
 - tapOn:
-    id: space-tab-more
+    text: ^More$
+    childOf:
+      text: ^Tab Bar$
 - assertVisible:
     id: more-spaces
 - assertVisible:
@@ -61,7 +70,11 @@ name: iPhone Spaces tabs and panel
 - tapOn: Unpin
 - tapOn: Close Spaces
 - assertNotVisible:
-    id: space-tab-more
+    text: ^More$
+    childOf:
+      text: ^Tab Bar$
 - assertVisible:
-    id: space-tab-pin-4
+    text: ^Lisbon trip$
+    childOf:
+      text: ^Tab Bar$
 - assertVisible: Plan three days in Lisbon\.
