@@ -253,3 +253,5 @@ run it and then lose the acknowledgment (optionally with the connection),
 ADR 0014), `phoneScans` (a phone uses the newest pairing link), `pairedPhone`
 (a phone paired before the window opened) and `reset`. `test.use({ fakeReplyMs })` slows the fake bot's replies,
 for a turn that stays running.
+
+<!-- Desktop-only change for CI path selection proof. -->
