@@ -11,7 +11,7 @@ name: Shape and texture save immediately and reopen selected
     direction: DOWN
 - tapOn:
     id: settings.tryDemo
-- tapOn: "^(Open Milo’s page|Main Space)(?:, .*)?$"
+- tapOn: "^(Open Milo’s page|Main Space, Needs you)$"
 - tapOn: Change look
 - assertVisible:
     id: avatar-summary

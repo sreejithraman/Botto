@@ -11,9 +11,9 @@ name: Changing the look from Botto’s page preserves the Space draft
     direction: DOWN
 - tapOn:
     id: settings.tryDemo
-- tapOn: Message Milo
+- tapOn: ".*Message Milo.*"
 - inputText: A draft for later
-- tapOn: "^(Open Milo’s page|Main Space)(?:, .*)?$"
+- tapOn: "^(Open Milo’s page|Main Space, Needs you)$"
 - tapOn: Change look
 - assertVisible:
     id: avatar-summary
@@ -33,6 +33,6 @@ name: Changing the look from Botto’s page preserves the Space draft
 - tapOn:
     id: avatar-back
 - tapOn: "^Done$"
-- assertVisible: Message Milo
+- assertVisible: ".*Message Milo.*"
 # Read the field's value in the panel snapshot and the capture.
 - takeScreenshot: avatar-preserved-draft

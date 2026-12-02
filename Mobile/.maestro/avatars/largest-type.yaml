@@ -13,7 +13,7 @@ name: The largest text and Reduce Motion keep look choices reachable
     direction: DOWN
 - tapOn:
     id: settings.tryDemo
-- tapOn: "^(Open Milo’s page|Main Space)(?:, .*)?$"
+- tapOn: "^(Open Milo’s page|Main Space, Needs you)$"
 - tapOn: Change look
 - assertVisible:
     id: avatar-surprise
