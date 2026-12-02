@@ -8,7 +8,17 @@ appId: com.sree.botto
     timeout: 15000
 - tapOn: Load embedded bundle
 - extendedWaitUntil:
-    visible: Lisbon trip
+    visible:
+      id: open-spaces
     timeout: 15000
-- tapOn: Lisbon trip
-- assertVisible: Plan three days in Lisbon.
+- tapOn:
+    id: open-spaces
+- extendedWaitUntil:
+    visible:
+      id: space-row-thread-lisbon
+    timeout: 15000
+- tapOn:
+    id: space-row-thread-lisbon
+- extendedWaitUntil:
+    visible: 'Plan three days in Lisbon\.'
+    timeout: 15000
