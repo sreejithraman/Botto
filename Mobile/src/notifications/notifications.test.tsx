@@ -1,0 +1,221 @@
+import { act, fireEvent, renderRouter, screen, waitFor } from "expo-router/testing-library";
+import { FakeBottoService } from "@botto/core/fake";
+import * as Notifications from "expo-notifications";
+import { AppState } from "react-native";
+import BottoPush, { type PushPairing } from "../../modules/botto-push";
+import { demoService } from "../shell/demoService";
+import type { NotificationConnection } from "./index";
+
+jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
+jest.mock("@shopify/react-native-skia", () => ({ Skia: { Surface: { Make: () => null } } }));
+jest.mock("../shell/demoService");
+jest.mock("../shell/Shell", () => {
+  const actual = jest.requireActual("../shell/Shell");
+  return {
+    ...actual,
+    ShellProvider: (props: React.ComponentProps<typeof actual.ShellProvider>) =>
+      <actual.ShellProvider {...props} notificationConnection={mockConnection} />,
+  };
+});
+jest.mock("../../modules/botto-push");
+
+Object.assign(jest.requireMock("react-native-reanimated"), { isSharedValue: () => false });
+
+const scope = { environmentID: "studio-id", projectID: "bot-project" };
+const firstDevice = "a".repeat(32);
+const nextDevice = "b".repeat(32);
+const installationID = "f".repeat(64);
+const rawToken = "01ab".repeat(16);
+const mockConnection: NotificationConnection = {
+  configuration: {
+    id: "9e1d7647-8d3f-4038-adf0-5720bf4f99fb",
+    serverURL: "https://example.test",
+    username: "", password: "", connectionHeaders: {},
+    t3: { ...scope, accessToken: "test-credential" },
+  },
+  credentials: { load: jest.fn(), save: jest.fn(), clear: jest.fn() },
+  onForget: jest.fn(),
+};
+
+let saved: PushPairing[];
+let service: FakeBottoService;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  AppState.currentState = "active";
+  saved = [];
+  service = new FakeBottoService();
+  const snapshot = service.snapshot.bind(service);
+  jest.spyOn(service, "snapshot").mockImplementation(async () => {
+    const current = await snapshot();
+    return { ...current, bot: { ...current.bot!, id: scope.projectID } };
+  });
+  jest.mocked(demoService).mockReturnValue(service);
+  jest.mocked(BottoPush.loadPairings).mockImplementation(() => saved);
+  jest.mocked(BottoPush.savePairings).mockImplementation((pairings) => { saved = JSON.parse(JSON.stringify(pairings)); });
+  jest.mocked(BottoPush.parseInvitation).mockImplementation((code) => ({
+    host: "192.0.2.5", port: 24680, scope,
+    deviceID: code === "first code" ? firstDevice : nextDevice,
+    expiresAt: 2000000000, secret: "test-secret",
+  }));
+  jest.mocked(BottoPush.registrationTarget).mockImplementation((token) => ({ token, bundleID: "com.sree.botto", environment: "sandbox" }));
+  jest.mocked(BottoPush.sendRegistration).mockImplementation(async ({ target }) => ({
+    installationID, status: target ? "registered" : "removed",
+  }));
+  jest.mocked(Notifications.requestPermissionsAsync).mockResolvedValue({ granted: true } as Notifications.NotificationPermissionsStatus);
+  jest.mocked(Notifications.getDevicePushTokenAsync).mockResolvedValue({ type: "ios", data: rawToken });
+});
+
+afterEach(() => jest.restoreAllMocks());
+
+async function enterCode(code: string) {
+  await fireEvent(screen.getByTestId("t3-push-toggle"), "valueChange", true);
+  await fireEvent.changeText(screen.getByLabelText("Notification code from your Mac"), code);
+  await fireEvent.press(screen.getByRole("button", { name: "Enable Notifications" }));
+}
+
+test("the Notifications route turns on, off, and back on with a new code", async () => {
+  await renderRouter(undefined, { initialUrl: "/notifications" });
+  await waitFor(() => expect(screen.getByTestId("t3-push-toggle")).toBeEnabled());
+  await enterCode("first code");
+  await waitFor(() => expect(screen.getByTestId("t3-push-toggle")).toBeChecked());
+  expect(Notifications.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+  expect(Notifications.getDevicePushTokenAsync).toHaveBeenCalledTimes(1);
+  expect(saved[0]?.registration).toMatchObject({ generation: 1, target: { token: rawToken } });
+
+  await fireEvent(screen.getByTestId("t3-push-toggle"), "valueChange", false);
+  await waitFor(() => expect(screen.getByTestId("t3-push-toggle")).not.toBeChecked());
+  expect(saved).toEqual([]);
+
+  await enterCode("fresh code");
+  await waitFor(() => expect(screen.getByTestId("t3-push-toggle")).toBeChecked());
+  expect(saved[0]?.invitation.deviceID).toBe(nextDevice);
+  expect(jest.mocked(BottoPush.sendRegistration).mock.calls.map(([registration]) => registration.generation)).toEqual([1, 2, 1]);
+});
+
+test("denied permission keeps notifications off and never fetches or sends a token", async () => {
+  jest.mocked(Notifications.requestPermissionsAsync).mockResolvedValueOnce({ granted: false } as Notifications.NotificationPermissionsStatus);
+  await renderRouter(undefined, { initialUrl: "/notifications" });
+  await waitFor(() => expect(screen.getByTestId("t3-push-toggle")).toBeEnabled());
+  await enterCode("first code");
+  expect(await screen.findByRole("alert")).toHaveTextContent(/Allow notifications/);
+  expect(screen.getByTestId("t3-push-toggle")).not.toBeChecked();
+  expect(Notifications.getDevicePushTokenAsync).not.toHaveBeenCalled();
+  expect(BottoPush.sendRegistration).not.toHaveBeenCalled();
+});
+
+function response(id: string, spaceId: string, valid = true): Notifications.NotificationResponse {
+  return {
+    actionIdentifier: Notifications.DEFAULT_ACTION_IDENTIFIER,
+    notification: {
+      date: 0,
+      request: {
+        identifier: id,
+        trigger: { type: "push", payload: { botto: { spaceId, valid }, aps: {} } },
+        content: {
+          title: null, subtitle: null, body: null, sound: null,
+          categoryIdentifier: null, threadIdentifier: null, data: { bodyOnly: true },
+        },
+      },
+    },
+  };
+}
+
+function mockAuthenticatedAlerts() {
+  jest.mocked(BottoPush.decryptNotification).mockImplementation((payload, requestedScope) => {
+    const envelope = payload.botto as { spaceId: string; valid: boolean } | undefined;
+    if (!envelope?.valid || requestedScope.environmentID !== scope.environmentID) return null;
+    return {
+      installationID, deviceID: firstDevice,
+      destination: { profile_id: scope.projectID, root_id: envelope.spaceId, stored_id: envelope.spaceId },
+    };
+  });
+}
+
+test("the foreground handler authenticates the trigger payload and suppresses only the visible Space", async () => {
+  mockAuthenticatedAlerts();
+  await renderRouter();
+  expect(await screen.findByText("Garden plan")).toBeVisible();
+  const handler = jest.mocked(Notifications.setNotificationHandler).mock.lastCall?.[0]!;
+  const visible = response("visible", "thread-garden").notification;
+  expect(await handler.handleNotification(visible)).toEqual({
+    shouldShowBanner: false, shouldShowList: false, shouldPlaySound: false, shouldSetBadge: false,
+  });
+  expect(BottoPush.decryptNotification).toHaveBeenLastCalledWith(
+    { botto: { spaceId: "thread-garden", valid: true }, aps: {} }, scope, false,
+  );
+  expect(await handler.handleNotification(response("different", "thread-lisbon").notification))
+    .toMatchObject({ shouldShowBanner: true, shouldPlaySound: true });
+  expect(await handler.handleNotification(response("tampered", "thread-garden", false).notification))
+    .toMatchObject({ shouldShowBanner: false });
+  await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
+  expect(await handler.handleNotification(visible)).toMatchObject({ shouldShowBanner: true });
+});
+
+test.each(["cold", "warm"])("%s Expo response authenticates the trigger payload before opening a Space", async (launch) => {
+  mockAuthenticatedAlerts();
+  const tap = response("tap", "thread-lisbon");
+  if (launch === "cold") jest.mocked(Notifications.getLastNotificationResponse).mockReturnValueOnce(tap);
+  await renderRouter();
+  if (launch === "warm") {
+    expect(await screen.findByText("Garden plan")).toBeVisible();
+    const receive = jest.mocked(Notifications.addNotificationResponseReceivedListener).mock.lastCall?.[0]!;
+    await act(async () => receive({ ...response("action", "thread-lisbon"), actionIdentifier: "approve" }));
+    await act(async () => receive(response("tampered", "thread-lisbon", false)));
+    expect(screen.getByText("Garden plan")).toBeVisible();
+    await act(async () => receive(tap));
+  }
+  expect(await screen.findByText("Lisbon trip")).toBeVisible();
+  expect(BottoPush.decryptNotification).toHaveBeenCalledWith(
+    { botto: { spaceId: "thread-lisbon", valid: true }, aps: {} }, scope, true,
+  );
+  const actions = service.mutationLog();
+  expect(actions).toContainEqual({ method: "selectSpace", args: ["thread-lisbon"] });
+  expect(actions.every(({ method }) => method === "selectSpace")).toBe(true);
+});
+
+test("a Space chosen through the panel wins over a tap waiting on its host directory", async () => {
+  mockAuthenticatedAlerts();
+  await renderRouter();
+  expect(await screen.findByText("Garden plan")).toBeVisible();
+
+  const snapshot = await service.snapshot();
+  let releaseRead!: (value: typeof snapshot) => void;
+  const directory = new Promise<typeof snapshot>((resolve) => { releaseRead = resolve; });
+  jest.mocked(service.snapshot).mockReturnValueOnce(directory);
+  const receive = jest.mocked(Notifications.addNotificationResponseReceivedListener).mock.lastCall?.[0]!;
+  await act(async () => receive(response("queued", "thread-lisbon")));
+
+  await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Pip, Main Space" }));
+  expect(await screen.findByText("Good morning!")).toBeVisible();
+  await act(async () => { releaseRead(snapshot); await directory; });
+
+  expect(screen.getByText("Good morning!")).toBeVisible();
+  expect(service.mutationLog()).not.toContainEqual({ method: "selectSpace", args: ["thread-lisbon"] });
+});
+
+test("choosing the same Space during a tap's attachment keeps the service on the visible Space", async () => {
+  mockAuthenticatedAlerts();
+  await renderRouter();
+  expect(await screen.findByText("Garden plan")).toBeVisible();
+  await waitFor(async () => expect((await service.snapshot()).selectedSpaceId).toBe("thread-garden"));
+
+  const select = service.selectSpace.bind(service);
+  let releaseOpen!: () => void;
+  const attachment = new Promise<void>((resolve) => { releaseOpen = resolve; });
+  const open = jest.spyOn(service, "selectSpace").mockImplementationOnce(async (id) => {
+    await attachment;
+    return select(id);
+  });
+  const receive = jest.mocked(Notifications.addNotificationResponseReceivedListener).mock.lastCall?.[0]!;
+  await act(async () => receive(response("opening", "thread-lisbon")));
+  await waitFor(() => expect(open).toHaveBeenCalledWith("thread-lisbon"));
+
+  await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Garden plan, Needs you" }));
+  await act(async () => { releaseOpen(); await attachment; });
+
+  expect(screen.getByText("Garden plan")).toBeVisible();
+  expect((await service.snapshot()).selectedSpaceId).toBe("thread-garden");
+});

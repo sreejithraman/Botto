@@ -1,7 +1,9 @@
-import type { Bot, BottoService, Conversation, Space } from "@botto/core/contract";
+import type { Bot, BottoService, Connection, Conversation, Space } from "@botto/core/contract";
 import { initialSpace, shelf } from "@botto/core/domain";
+import { router } from "expo-router";
 import { createContext, type PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, useWindowDimensions } from "react-native";
+import { type NotificationConnection, NotificationsProvider } from "../notifications";
 import { type SpaceTabName, spaceTabs, tabForSpace } from "./spaceTabs";
 
 const wideShellWidth = 600;
@@ -25,7 +27,9 @@ const emptyWorkspace: Workspace = { spaces: [] };
 
 function useShellState(service: BottoService) {
   const [workspace, setWorkspace] = useState(emptyWorkspace);
-  const [ready, setReady] = useState(false);
+  const [loadedService, setLoadedService] = useState<BottoService>();
+  const ready = loadedService === service;
+  const [connection, setConnection] = useState<Connection["state"]>("disconnected");
   const [selection, setSelection] = useState<Selection>({ id: null });
   const [moreSpaceId, setMoreSpaceId] = useState<string>();
   const [conversation, setConversation] = useState<Conversation>();
@@ -36,12 +40,19 @@ function useShellState(service: BottoService) {
   const [drafts, setDrafts] = useState(new Map<string | null, string>());
   const request = useRef<{ id: string | null } | undefined>(undefined);
   const opens = useRef(Promise.resolve());
+  const navigationRevision = useRef(0);
+  const navigationVersion = useCallback(() => navigationRevision.current, []);
 
-  const openSpace = useCallback((id: string | null) => {
+  const commitSpace = useCallback((id: string | null) => {
     setSelection({ id });
     setPanelOpen(false);
     setOpenError(undefined);
   }, []);
+
+  const openSpace = useCallback((id: string | null) => {
+    navigationRevision.current += 1;
+    commitSpace(id);
+  }, [commitSpace]);
 
   // The demo reader uses this queue above the native tab host. The shared
   // Space screen takes over conversation loading when it replaces the demo.
@@ -70,13 +81,43 @@ function useShellState(service: BottoService) {
     });
   }, [service]);
 
+  const openNotificationSpace = useCallback((id: string, isCurrent: () => boolean) => {
+    const open = opens.current.then(async () => {
+      if (!isCurrent()) return false;
+      const previous = request.current;
+      try {
+        const opened = await service.selectSpace(id);
+        if (!isCurrent() || opened?.spaceId !== id) return false;
+        request.current = { id };
+        setConversation(opened);
+        setOpening(false);
+        commitSpace(id);
+        if (router.canDismiss()) router.dismissAll();
+        return true;
+      } finally {
+        // The service may have switched before the tap lost authority. Restore the
+        // visible conversation unless the user has already queued another open.
+        if (previous && request.current === previous) {
+          request.current = undefined;
+          openConversation(previous.id);
+        }
+      }
+    });
+    opens.current = open.then(() => {}, () => {});
+    return open;
+  }, [commitSpace, openConversation, service]);
+
   useEffect(() => {
     let active = true;
     // A snapshot can arrive after a subscription update. Keep the newer
     // projection for each of the fields the shell displays.
-    const changed = new Set<"spaces" | "bot" | "conversation">();
+    const changed = new Set<"spaces" | "bot" | "conversation" | "connection">();
     const unsubscribe = service.subscribe((event) => {
       switch (event.type) {
+        case "connection":
+          changed.add("connection");
+          setConnection(event.connection.state);
+          break;
         case "spaces":
           changed.add("spaces");
           setWorkspace((current) => ({ ...current, spaces: event.spaces }));
@@ -93,30 +134,31 @@ function useShellState(service: BottoService) {
     });
     void service.snapshot().then((snapshot) => {
       if (!active) return;
+      if (!changed.has("connection")) setConnection(snapshot.connection.state);
       const initial = initialSpace(snapshot.spaces);
       setWorkspace((current) => ({
         spaces: changed.has("spaces") ? current.spaces : snapshot.spaces,
         bot: changed.has("bot") ? current.bot : snapshot.bot,
       }));
       if (initial) {
-        openSpace(initial.id);
+        commitSpace(initial.id);
         if (snapshot.conversation?.spaceId === initial.id && !changed.has("conversation")) {
           request.current = { id: initial.id };
           setConversation(snapshot.conversation);
         }
       }
-      setReady(true);
+      setLoadedService(service);
     }, () => {
       if (!active) return;
       setOpenError("Couldn’t load Spaces.");
-      setReady(true);
+      setLoadedService(service);
     });
     return () => {
       active = false;
       request.current = undefined;
       unsubscribe();
     };
-  }, [openSpace, service]);
+  }, [commitSpace, service]);
 
   const groups = useMemo(() => shelf(workspace.spaces), [workspace.spaces]);
   const tabs = useMemo(() => spaceTabs(workspace.spaces, workspace.bot?.name), [workspace]);
@@ -124,10 +166,11 @@ function useShellState(service: BottoService) {
   const selected = workspace.spaces.find((item) => item.id === selection.id && !item.isArchived);
 
   useEffect(() => {
-    if (ready && selection.id !== null && !selected) openSpace(initialSpace(workspace.spaces)?.id ?? null);
-  }, [openSpace, ready, selected, selection.id, workspace.spaces]);
+    if (ready && selection.id !== null && !selected) commitSpace(initialSpace(workspace.spaces)?.id ?? null);
+  }, [commitSpace, ready, selected, selection.id, workspace.spaces]);
 
   function showMore() {
+    navigationRevision.current += 1;
     setMoreSpaceId(undefined);
     setSelection((current) => ({ ...current, moreList: true }));
   }
@@ -169,6 +212,7 @@ function useShellState(service: BottoService) {
 
   return {
     workspace, groups, tabs, activeTab, selected, ready, opening, openError, pinError,
+    connected: connection === "connected", navigationVersion, openNotificationSpace,
     conversation: conversation?.spaceId === selection.id ? conversation : undefined,
     showMoreList: activeTab === "more" && Boolean(selection.moreList),
     openSpace, openConversation, openMoreSpace, showMore, selectTab, togglePin, movePin,
@@ -181,13 +225,25 @@ function useShellState(service: BottoService) {
 interface WorkspaceConnection {
   readonly service: BottoService;
   readonly workspaceScope: string;
+  readonly notificationConnection?: NotificationConnection;
 }
 
 const ShellContext = createContext<(ReturnType<typeof useShellState> & WorkspaceConnection) | null>(null);
 
-export function ShellProvider({ service, workspaceScope, children }: PropsWithChildren<WorkspaceConnection>) {
+export function ShellProvider({ service, workspaceScope, notificationConnection, children }: PropsWithChildren<WorkspaceConnection>) {
   const shell = useShellState(service);
-  return <ShellContext value={{ ...shell, service, workspaceScope }}>{children}</ShellContext>;
+  return (
+    <ShellContext value={{ ...shell, service, workspaceScope }}>
+      <NotificationsProvider connection={notificationConnection} workspace={{
+        service,
+        ready: shell.ready && shell.connected,
+        navigationVersion: shell.navigationVersion,
+        open: shell.openNotificationSpace,
+      }}>
+        {children}
+      </NotificationsProvider>
+    </ShellContext>
+  );
 }
 
 export function useShell() {
