@@ -21,9 +21,9 @@ export function SettingsPage({ title, closeLabel = "Done", onClose, footer, chil
     <SafeAreaView style={[styles.page, { backgroundColor: color.paper[tone] }]} onAccessibilityEscape={onClose}>
       <View style={[styles.navigation, { borderBottomColor: color.lineSubtle[tone] }]}>
         <View style={styles.navigationSide} />
-        <Text accessibilityRole="header" style={[styles.navigationTitle, { color: color.ink[tone] }]}>{title}</Text>
+        <Text accessibilityRole="header" maxFontSizeMultiplier={1.8} style={[styles.navigationTitle, { color: color.ink[tone] }]}>{title}</Text>
         <Pressable accessibilityRole="button" onPress={onClose} style={styles.navigationAction}>
-          <Text style={[textStyle("body"), { color: color.action[tone] }]}>{closeLabel}</Text>
+          <Text maxFontSizeMultiplier={1.8} style={[textStyle("body"), { color: color.action[tone] }]}>{closeLabel}</Text>
         </Pressable>
       </View>
       <ScrollView testID="settings.form" style={styles.scroll} contentContainerStyle={styles.content}>
@@ -50,11 +50,12 @@ export function SettingsGroup({ title, note, plain = false, children }: {
   );
 }
 
-export function SettingsRow({ label, value, icon, accessory, onPress, disabled, destructive, secondary, testID }: {
+export function SettingsRow({ label, accessibilityLabel, value, icon, accessory, onPress, disabled, destructive, secondary, testID }: {
   label: string;
+  accessibilityLabel?: string;
   value?: string;
   icon?: SFSymbol;
-  accessory?: "chevron.right" | "chevron.up.chevron.down";
+  accessory?: "chevron.right";
   onPress?: () => void;
   disabled?: boolean;
   destructive?: boolean;
@@ -75,11 +76,11 @@ export function SettingsRow({ label, value, icon, accessory, onPress, disabled, 
       {accessory && <SymbolView name={accessory} size={11} tintColor={color.inkTertiary[tone]} accessible={false} />}
     </>
   );
-  if (!onPress) return <View style={row}>{content}</View>;
+  if (!onPress) return <View accessible accessibilityLabel={accessibilityLabel ?? label} accessibilityValue={value ? { text: value } : undefined} style={row}>{content}</View>;
   return (
     <Pressable
       accessibilityRole={accessory === "chevron.right" ? "link" : "button"}
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityValue={value ? { text: value } : undefined}
       accessibilityState={{ disabled }}
       disabled={disabled}
@@ -101,12 +102,13 @@ export function SettingsNotice({ notice, dismiss }: { notice: string; dismiss: (
   const tone = useSettingsTone();
   return (
     <View style={styles.noticeRegion} testID="settings.notice">
-      <View style={[styles.notice, { backgroundColor: color.selection[tone], borderColor: color.selectionLine[tone] }]}>
-        <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.noticeText, { color: color.error[tone] }]}>
+      <View style={[styles.notice, { backgroundColor: color.surface[tone], borderColor: color.line[tone] }]}>
+        <SymbolView name="exclamationmark.circle" size={18} tintColor={color.action[tone]} accessible={false} style={styles.noticeIcon} />
+        <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.noticeText, { color: color.ink[tone] }]}>
           {notice}
         </Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss notice" onPress={dismiss} style={styles.noticeAction}>
-          <SymbolView name="xmark" size={13} tintColor={color.error[tone]} accessible={false} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss message" onPress={dismiss} style={styles.noticeAction}>
+          <SymbolView name="xmark" size={13} tintColor={color.inkSecondary[tone]} accessible={false} />
         </Pressable>
       </View>
     </View>
@@ -121,8 +123,8 @@ const styles = StyleSheet.create({
     gap: space[3], borderBottomWidth: StyleSheet.hairlineWidth,
   },
   navigationTitle: { ...textStyle("headline"), flex: 3, textAlign: "center", paddingVertical: space[2] },
-  navigationSide: { flex: 1 },
-  navigationAction: { flex: 1, minHeight: 44, alignItems: "flex-end", justifyContent: "center" },
+  navigationSide: { width: 56 },
+  navigationAction: { minWidth: 56, minHeight: 44, alignItems: "flex-end", justifyContent: "center" },
   content: {
     width: "100%", maxWidth: 680, alignSelf: "center", gap: space[5],
     paddingTop: space[4], paddingHorizontal: space[4], paddingBottom: space[5],
@@ -140,6 +142,7 @@ const styles = StyleSheet.create({
   rule: { height: StyleSheet.hairlineWidth, marginLeft: space[3] },
   noticeRegion: { width: "100%", maxWidth: 680, alignSelf: "center", padding: space[4] },
   notice: { borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, flexDirection: "row", alignItems: "flex-start" },
-  noticeText: { ...textStyle("callout"), flex: 1, paddingVertical: space[3], paddingLeft: space[3] },
+  noticeIcon: { marginTop: space[3], marginHorizontal: space[3] },
+  noticeText: { ...textStyle("callout"), flex: 1, paddingVertical: space[3] },
   noticeAction: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
 });

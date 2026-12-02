@@ -9,6 +9,7 @@ import LicensesRoute from "../../app/settings/licenses";
 import { ShellProvider, useShell } from "../shell/Shell";
 
 jest.mock("../avatar", () => ({ BotAvatar: () => null }));
+jest.mock("expo-constants", () => ({ __esModule: true, default: { expoConfig: null } }));
 
 function WorkspaceLayout() {
   const [service] = useState(() => new FakeBottoService());
@@ -38,6 +39,8 @@ const routes = {
   "settings/licenses": LicensesRoute,
 };
 
+afterEach(() => jest.restoreAllMocks());
+
 test("opens Settings, tries Milo, and restores the original workspace and draft on leaving", async () => {
   await renderRouter(routes);
   expect(await screen.findByText("Pip")).toBeVisible();
@@ -48,6 +51,7 @@ test("opens Settings, tries Milo, and restores the original workspace and draft 
   await fireEvent.press(screen.getByRole("button", { name: "Try demo" }));
   expect(await screen.findByText("Milo")).toBeVisible();
   expect(screen.getByLabelText("Draft")).toHaveDisplayValue("");
+  await fireEvent.changeText(screen.getByLabelText("Draft"), "Disposable demo draft");
 
   await fireEvent.press(screen.getByRole("link", { name: "Open Settings" }));
   expect(screen.getByText("Demo workspace")).toBeVisible();
@@ -55,10 +59,15 @@ test("opens Settings, tries Milo, and restores the original workspace and draft 
   await fireEvent.press(screen.getByRole("button", { name: "Leave demo" }));
   expect(await screen.findByText("Pip")).toBeVisible();
   expect(screen.getByLabelText("Draft")).toHaveDisplayValue("Save this for my Mac");
+
+  await fireEvent.press(screen.getByRole("link", { name: "Open Settings" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Try demo" }));
+  expect(await screen.findByText("Milo")).toBeVisible();
+  expect(screen.getByLabelText("Draft")).toHaveDisplayValue("");
 });
 
-test("opens the notification route once it is present", async () => {
-  await renderRouter({ ...routes, "notifications/index": () => <Text>Notification destination</Text> },
+test.each(["notifications/index", "(prefs)/notifications/index"])("opens the notification route at %s", async (route) => {
+  await renderRouter({ ...routes, [route]: () => <Text>Notification destination</Text> },
     { initialUrl: "/settings" });
   await fireEvent.press(screen.getByRole("link", { name: "Notifications" }));
   expect(await screen.findByText("Notification destination")).toBeVisible();
@@ -69,5 +78,15 @@ test("About opens the offline licenses, including React Native", async () => {
   await fireEvent.press(screen.getByRole("link", { name: "Open-source licenses" }));
   expect(await screen.findByRole("header", { name: "React Native · MIT License" })).toBeVisible();
   expect(screen.getByRole("header", { name: "Hermes · MIT License" })).toBeVisible();
+  expect(screen.getByRole("header", { name: "Skia · BSD License" })).toBeVisible();
+  expect(screen.getByRole("header", { name: "Folly · Apache License 2.0" })).toBeVisible();
   expect(screen.getAllByText(/Meta Platforms, Inc. and affiliates/).length).toBeGreaterThan(0);
+});
+
+test("a public build returns to Settings when Developer is opened directly", async () => {
+  jest.replaceProperty(globalThis, "__DEV__", false);
+  await renderRouter(routes, { initialUrl: "/settings/developer" });
+  expect(await screen.findByRole("header", { name: "Settings" })).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Developer menu" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Haptics playground" })).toBeNull();
 });

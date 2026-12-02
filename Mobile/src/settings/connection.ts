@@ -7,6 +7,7 @@ export interface SettingsConnectionSource {
   readonly version?: string;
   readonly openDetails: () => void;
   readonly forget?: () => Promise<void>;
+  readonly onEnterDemo?: () => void;
   readonly onLeaveDemo?: () => void;
 }
 

@@ -2,19 +2,18 @@ import { chooseLook, palette } from "@botto/core/domain";
 import { color, space } from "@botto/core/tokens";
 import Constants from "expo-constants";
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, ActionSheetIOS, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, StyleSheet, Text, View } from "react-native";
 import { BotAvatar } from "../avatar";
 import { textStyle } from "../design/fonts";
 import { internalHapticsToolsEnabled } from "../haptics/internalTools";
 import { TouchSettingsRows } from "../haptics/TouchSettingsRows";
-import { appearanceLabels, type AppAppearance, readAppearance, saveAppearance } from "./appearance";
+import { AppearancePicker, ForgetConnectionRow } from "./SettingsNativeRows";
 import type { SettingsConnection, SettingsNotificationActions } from "./connection";
 import { SettingsDivider, SettingsGroup, SettingsNotice, SettingsPage, SettingsRow, useSettingsTone } from "./SettingsForm";
 
 export type SettingsDestination = "/settings/developer" | "/settings/licenses" | "/notifications";
 
 const status = { connected: "Connected", disconnected: "Offline", connecting: "Connecting…" };
-const forgetMessage = "Saved pairing details, drafts, cached messages, and notifications will be removed from this device. Botto’s memory and spaces stay on the Mac.";
 const touchNote = "Subtle keeps feedback quiet. Playful adds a gentle knock and small celebrations. Streaming pulses are optional.";
 
 export function SettingsScreen({
@@ -29,33 +28,24 @@ export function SettingsScreen({
   notificationsAvailable?: boolean;
 }) {
   const tone = useSettingsTone();
-  const [appearance, setAppearance] = useState(readAppearance);
   const [localNotice, setLocalNotice] = useState<string>();
   const [dismissedNotice, setDismissedNotice] = useState<string>();
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
+  const mounted = useRef(false);
   const saved = connection?.saved;
+  const forget = notifications?.forgetConnection ?? connection?.forget;
   const notice = localNotice ?? (!isDemo ? notifications?.notice : undefined);
   const shownNotice = notice !== dismissedNotice ? notice : undefined;
 
   useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  useEffect(() => {
     if (shownNotice) AccessibilityInfo.announceForAccessibility(shownNotice);
   }, [shownNotice]);
-
-  function chooseAppearance() {
-    const choices = Object.entries(appearanceLabels) as [AppAppearance, string][];
-    ActionSheetIOS.showActionSheetWithOptions({
-      title: "Appearance",
-      options: [...choices.map(([, label]) => label), "Cancel"],
-      cancelButtonIndex: choices.length,
-    }, (index) => {
-      const chosen = choices[index]?.[0];
-      if (chosen) {
-        saveAppearance(chosen);
-        setAppearance(chosen);
-      }
-    });
-  }
 
   async function run(action: () => Promise<void | boolean>, error: string, onSuccess?: () => void) {
     if (inFlight.current) return;
@@ -64,27 +54,14 @@ export function SettingsScreen({
     setLocalNotice(undefined);
     setDismissedNotice(undefined);
     try {
-      if (await action() !== false) onSuccess?.();
+      const result = await action();
+      if (result !== false && mounted.current) onSuccess?.();
     } catch (failure) {
-      setLocalNotice(failure instanceof Error && failure.message ? failure.message : error);
+      if (mounted.current) setLocalNotice(failure instanceof Error && failure.message ? failure.message : error);
     } finally {
       inFlight.current = false;
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
-  }
-
-  function confirmForget() {
-    const forget = notifications?.forgetConnection ?? connection?.forget;
-    if (!forget) return;
-    ActionSheetIOS.showActionSheetWithOptions({
-      title: "Forget this connection?",
-      message: forgetMessage,
-      options: ["Cancel", "Forget on this device"],
-      cancelButtonIndex: 0,
-      destructiveButtonIndex: 1,
-    }, (index) => {
-      if (index === 1) void run(forget, "Couldn’t forget this connection.", onDone);
-    });
   }
 
   return (
@@ -93,7 +70,7 @@ export function SettingsScreen({
     }>
       {isDemo ? (
         <SettingsGroup plain>
-          <SettingsRow label="Demo workspace" icon="sparkles" secondary />
+          <SettingsRow label="Demo workspace" accessibilityLabel="Demo workspace. Sample spaces only." icon="sparkles" secondary />
         </SettingsGroup>
       ) : (
         <SettingsGroup title="Your connection">
@@ -123,8 +100,7 @@ export function SettingsScreen({
         <Text style={[textStyle("callout"), { color: color.error[tone] }]}>{connection.reason}</Text>
       )}
       <SettingsGroup title="Appearance">
-        <SettingsRow label="Appearance" value={appearanceLabels[appearance]} accessory="chevron.up.chevron.down"
-          onPress={chooseAppearance} testID="settings.appearance" />
+        <AppearancePicker />
       </SettingsGroup>
       <SettingsGroup title="Touch" note={touchNote}>
         <View style={styles.touch}><TouchSettingsRows /></View>
@@ -148,7 +124,7 @@ export function SettingsScreen({
       )}
       {!isDemo && (
         <SettingsGroup note="Explore sample spaces. Your saved connection and chats stay on this device.">
-          <SettingsRow label="Try demo" icon="play.rectangle" onPress={() => onChangeDemo(true)} testID="settings.tryDemo" />
+          <SettingsRow label="Try demo" icon="play.rectangle" disabled={busy || notifications?.busy} onPress={() => onChangeDemo(true)} testID="settings.tryDemo" />
         </SettingsGroup>
       )}
       <SettingsGroup title="About Botto" plain>
@@ -160,10 +136,10 @@ export function SettingsScreen({
         <SettingsGroup note="Return to your own workspace.">
           <SettingsRow label="Leave demo" onPress={() => onChangeDemo(false)} testID="settings.leaveDemo" />
         </SettingsGroup>
-      ) : saved && (notifications || connection?.forget) ? (
+      ) : saved && forget ? (
         <SettingsGroup note="Removes saved pairing details, drafts, cached spaces, and notification pairings from this device. Botto’s memory and spaces stay on the Mac.">
-          <SettingsRow label="Forget this connection" destructive disabled={busy || notifications?.busy}
-            onPress={confirmForget} testID="settings.forget" />
+          <ForgetConnectionRow busy={busy || notifications?.busy === true}
+            onConfirm={() => { void run(forget, "Couldn’t forget this connection.", onDone); }} />
         </SettingsGroup>
       ) : null}
     </SettingsPage>

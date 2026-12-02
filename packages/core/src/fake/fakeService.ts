@@ -55,6 +55,7 @@ import { pinOrderKeyBetween, planNewPin, planPinnedMove } from "../contract/pinO
 import { compareSpaces } from "../domain/projection.ts";
 import { type FakeSeed, type FakeSeedName, fakeSeeds } from "./seed.ts";
 import type { SeedFile } from "./richSeed.ts";
+import { makeMiloSeed } from "./miloSeed.ts";
 
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 const fakeRoutes: EngineRoutes = { lan: "http://192.168.1.20:3774", tailscale: "http://100.101.102.103:3774" };
@@ -1191,7 +1192,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.lostAcks.clear();
     this.mutations = [];
     this.selection = "";
-    const seed = clone(typeof source === "string" ? fakeSeeds[source] : source);
+    const seed = clone(source === "milo" ? makeMiloSeed(this.now()) : typeof source === "string" ? fakeSeeds[source] : source);
     this.connection = { state: this.startsConnected ? "connected" : "disconnected" };
     this.engine = freshEngine();
     this.portHeldBy = undefined;

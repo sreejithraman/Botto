@@ -213,12 +213,23 @@ function useShellState(service: BottoService) {
     }
   }
 
+  function resetWorkspace(id: string) {
+    request.current = undefined;
+    setConversation(undefined);
+    setOpening(false);
+    setPinError(undefined);
+    setMoreSpaceId(undefined);
+    setDrafts(new Map());
+    openSpace(id);
+  }
+
   return {
     workspace, groups, tabs, activeTab, selected, ready, opening, openError, pinError,
     connected: workspace.connection?.state === "connected", navigationVersion, openNotificationSpace,
     conversation: conversation?.spaceId === selection.id ? conversation : undefined,
     showMoreList: activeTab === "more" && Boolean(selection.moreList),
     openSpace, openConversation, openMoreSpace, showMore, selectTab, togglePin, movePin,
+    resetWorkspace,
     panelOpen, setPanelOpen,
     draft: drafts.get(selection.id) ?? "",
     setDraft: (text: string) => setDrafts((current) => new Map(current).set(selection.id, text)),
@@ -251,8 +262,10 @@ export function ShellProvider({ service, workspaceScope, notificationConnection,
   function setDemoMode(enabled: boolean) {
     if (enabled === isDemo) return;
     if (enabled) {
+      settingsConnection?.onEnterDemo?.();
       shell.setPanelOpen(false);
-      demo.openSpace("milo");
+      demo.resetWorkspace("milo");
+      demoService.reset("milo");
     } else {
       demo.setPanelOpen(false);
     }

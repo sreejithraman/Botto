@@ -11,7 +11,7 @@ import type {
   WorkflowRoutineActivity,
 } from "../contract/model.ts";
 import { chooseLook, mirrorV1 } from "../domain/look.ts";
-import { miloSeed } from "./miloSeed.ts";
+import { makeMiloSeed } from "./miloSeed.ts";
 import { richConversation, richSeedFiles, richSpace, type SeedFile } from "./richSeed.ts";
 
 /** Which starting world the fake holds. */
@@ -354,7 +354,7 @@ export const fakeSeeds: Readonly<Record<FakeSeedName, FakeSeed>> = {
   default: defaultSeed,
   fresh: freshSeed,
   rich: richSeed,
-  milo: miloSeed,
+  get milo() { return makeMiloSeed(new Date()); },
   legacy: {
     ...defaultSeed,
     botFile: { avatar: { shape: "squircle", color: "hsl(180 68% 58%)", custom: true, imageKind: "shape" } },

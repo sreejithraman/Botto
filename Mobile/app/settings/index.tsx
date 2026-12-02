@@ -1,14 +1,16 @@
-import { useRouter, useSitemap } from "expo-router";
+import { useNavigation, useRouter, useSitemap } from "expo-router";
 import { SettingsScreen } from "../../src/settings/SettingsScreen";
 import { useShell } from "../../src/shell/Shell";
 
 export default function SettingsRoute() {
   const router = useRouter();
+  const navigation = useNavigation();
   const sitemap = useSitemap();
   const { isDemo, setDemoMode, service, settingsConnection, settingsNotifications, workspace } = useShell();
-  const hasNotifications = sitemap?.children.some(({ href }) => href === "/notifications") ?? false;
+  const hasNotifications = hasNotificationsRoute(sitemap);
 
   function close() {
+    if (!navigation.isFocused()) return;
     if (router.canGoBack()) router.back();
     else router.replace("/");
   }
@@ -33,4 +35,10 @@ export default function SettingsRoute() {
       notificationsAvailable={hasNotifications}
     />
   );
+}
+
+function hasNotificationsRoute(node: ReturnType<typeof useSitemap>): boolean {
+  if (!node) return false;
+  const path = typeof node.href === "string" ? node.href.replace(/\/\([^/]+\)(?=\/)/gu, "") : undefined;
+  return path === "/notifications" || node.children.some(hasNotificationsRoute);
 }
