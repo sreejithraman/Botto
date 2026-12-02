@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
@@ -15,12 +16,55 @@ import { engineSandbox, MemoryCredentials, startDisposableEngine } from "./dispo
 const execute = promisify(execFile);
 const quote = (value: string) => "'" + value.replaceAll("'", "'\\" + "''") + "'";
 
-test("scripted one-off model calls including a Codex plan item on the pinned T3 engine", { timeout: 90_000 }, async () => {
+test("scripted one-off model calls and archive during drawing cleanup on the pinned T3 engine", { timeout: 90_000 }, async () => {
   const sandbox = await engineSandbox();
   const engine = await startDisposableEngine(sandbox);
+  const drawing = new T3OneOffModelCalls();
+  const cleanupReady = Promise.withResolvers<void>();
+  const releaseCleanup = Promise.withResolvers<void>();
+  let heldChild: string | undefined;
+  let archiveDispatches = 0;
   const desktop = new EngineBottoService({
     access: supervisedAccess(engine.supervisor), engine: supervisedEngine(engine.supervisor),
     credentials: new MemoryCredentials(), workspaceRoot: engine.workspaceRoot,
+    oneOffModelCalls: {
+      sweep: drawing.sweep.bind(drawing),
+      run(context, request) {
+        if (!request.prompt.includes("FIXTURE_HOLD_ARCHIVE")) return drawing.run(context, request);
+        return drawing.run({
+          ...context,
+          rpc: {
+            async call(method, payload) {
+              const command = asObject(payload);
+              if (method === "orchestration.dispatchCommand" && command?.["type"] === "thread.delete"
+                  && command["threadId"] === heldChild) {
+                cleanupReady.resolve();
+                await releaseCleanup.promise;
+              }
+              return context.rpc.call(method, payload);
+            },
+          },
+        }, { ...request, timeoutMs: 3_000 });
+      },
+    },
+  });
+  const archiver = new EngineBottoService({
+    access: supervisedAccess(engine.supervisor), engine: supervisedEngine(engine.supervisor),
+    credentials: new MemoryCredentials(), workspaceRoot: engine.workspaceRoot,
+    async openSocket(origin, ticket) {
+      const socket = await openSocket(origin, ticket);
+      const send = socket.send.bind(socket);
+      socket.send = (frame) => {
+        send(frame);
+        const command = asObject(JSON.parse(frame).payload);
+        if (command?.["type"] === "thread.archive") {
+          archiveDispatches += 1;
+          // Let the archive read its cascade while the drawing cleanup is ready to delete.
+          void delay(1).then(releaseCleanup.resolve);
+        }
+      };
+      return socket;
+    },
   });
   let rpc: RpcClient | undefined;
   try {
@@ -117,9 +161,35 @@ test("scripted one-off model calls including a Codex plan item on the pinned T3 
     expect((await desktop.snapshot()).spaces.find((space) => space.id === newSpace.id)?.icon?.prompt).toBe("A seed tray");
     await desktop.setSpaceIcon(newSpace.id, null);
     expect((await desktop.snapshot()).spaces.find((space) => space.id === newSpace.id)?.icon).toBeUndefined();
-    console.log("Pinned engine proof on port " + engine.port + ": decoded reply, malformed reply, denial, timeout, sweep and Space icon flow.");
+
+    await archiver.connect();
+    const draw = desktop.redrawSpaceIcon(newSpace.id, "FIXTURE_HOLD_ARCHIVE").catch((error: unknown) => error);
+    const spaceSideChats = async () => (await paired.call("orchestration.getThreadFamily", { threadId: newSpace.id } as never))
+      .threads.filter((thread) => thread.lineage.sideChat === true);
+    await expect.poll(async () => (await spaceSideChats()).length).toBe(1);
+    heldChild = (await spaceSideChats())[0]!.id;
+    await expect.poll(async () => (await paired.call("orchestration.getThreadProjection", { threadId: heldChild } as never))
+      .runs.some((run) => run.status === "running")).toBe(true);
+    // Give archive sibling chats to inspect after it reads the drawing child.
+    for (let index = 0; index < 24; index++) {
+      await paired.call("orchestration.dispatchCommand", {
+        type: "thread.fork", commandId: randomUUID(), createdBy: "user", creationSource: "web",
+        sourceThreadId: newSpace.id, targetThreadId: randomUUID(), sideChat: true,
+        sourcePoint: { type: "latest_stable" }, title: "Archive race fixture " + index,
+      } as never);
+    }
+    await expect.poll(() => Promise.race([cleanupReady.promise.then(() => true), delay(50, false)]),
+      { timeout: 5_000 }).toBe(true);
+    await archiver.setSpaceArchived(newSpace.id, true);
+    expect(await draw).toMatchObject({ message: expect.stringMatching(/too long|timed out/i) });
+    await expect.poll(async () => (await desktop.snapshot()).spaces.find((space) => space.id === newSpace.id)?.isArchived).toBe(true);
+    await expect.poll(async () => (await spaceSideChats()).map((thread) => thread.id)).not.toContain(heldChild);
+    console.log("Pinned engine proof on port " + engine.port + ": decoded reply, malformed reply, denial, timeout, sweep and Space icon flow. "
+      + "Archived during cleanup in " + archiveDispatches + " dispatches.");
   } finally {
+    releaseCleanup.resolve();
     rpc?.close();
+    await archiver.disconnect();
     await desktop.disconnect();
     await engine.stop();
     sandbox.remove();
