@@ -44,6 +44,7 @@ export function materialBootstrap(still: boolean) {
   };
 
   let avatar;
+  let host;
   window.bottoMaterial = {
     async still({ id, input }) {
       try {
@@ -51,16 +52,22 @@ export function materialBootstrap(still: boolean) {
         if (!broken) post("still", { id, png });
       } catch { fail(); }
     },
-    live({ input }) {
+    live({ input: { size, ...look } }) {
       try {
+        if (!host) {
+          host = document.createElement("div");
+          host.style.cssText = "position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)";
+          document.body.appendChild(host);
+        }
+        host.style.width = host.style.height = size + "px";
         if (avatar) {
-          avatar.update(input);
+          avatar.update(look);
           return;
         }
-        avatar = BottoAvatarMaterial.mount(document.body, input);
+        avatar = BottoAvatarMaterial.mount(host, look);
         const painted = () => {
           if (broken) return;
-          const canvas = document.body.querySelector("canvas");
+          const canvas = host.querySelector("canvas");
           if (canvas?.style.width) post("live");
           else requestAnimationFrame(painted);
         };
@@ -77,7 +84,7 @@ type MaterialInput = Omit<MaterialRequest, "pixels">;
 
 type Command =
   | { kind: "still"; id: number; input: MaterialInput & { size: number } }
-  | { kind: "live"; input: MaterialInput };
+  | { kind: "live"; input: MaterialInput & { size: number } };
 
 export function materialCommand({ kind, ...payload }: Command) {
   // Data is parsed as JSON inside the page. Even valid custom names and path

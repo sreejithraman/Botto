@@ -69,6 +69,7 @@ export function useMaterialStill(request: MaterialRequest | undefined, enabled: 
     rendererChanged();
     return () => {
       renderers.delete(bridge);
+      bridge.close();
       rendererChanged();
     };
   }, [bridge, enabled]);
@@ -162,9 +163,10 @@ export function HiddenMaterialRenderer({ bridge }: { bridge: StillBridge }) {
 type LiveInput = Omit<MaterialRequest, "pixels">;
 
 export function LiveMaterialFace({
-  input, fallback, onFailure,
+  input, size, fallback, onFailure,
 }: {
   input: LiveInput;
+  size: number;
   fallback: ReactNode;
   onFailure: () => void;
 }) {
@@ -174,8 +176,8 @@ export function LiveMaterialFace({
 
   useEffect(() => {
     if (!loaded) return;
-    web.current?.injectJavaScript(materialCommand({ kind: "live", input }));
-  }, [input, loaded]);
+    web.current?.injectJavaScript(materialCommand({ kind: "live", input: { ...input, size } }));
+  }, [input, loaded, size]);
 
   useEffect(() => {
     if (painted) return;
@@ -183,10 +185,12 @@ export function LiveMaterialFace({
     return () => clearTimeout(timeout);
   }, [painted, onFailure]);
 
+  const pad = Math.ceil(size * 0.5);
+  const viewport = { left: -pad, top: -pad, width: size + 2 * pad, height: size + 2 * pad };
   return (
     <>
       {!painted && fallback}
-      <View style={[StyleSheet.absoluteFill, !painted && styles.transparent]} pointerEvents="none" accessibilityElementsHidden>
+      <View style={[styles.liveViewport, viewport, !painted && styles.transparent]} pointerEvents="none" accessibilityElementsHidden>
         <MaterialPage web={web} still={false} style={styles.livePage} onFailure={onFailure} onMessage={(message) => {
           if (message.type === "ready") setLoaded(true);
           if (message.type === "live") setPainted(true);
@@ -201,6 +205,7 @@ const styles = StyleSheet.create({
   web: { backgroundColor: "transparent" },
   hidden: { position: "absolute", width: 1, height: 1, opacity: 0 },
   hiddenPage: { width: 1, height: 1 },
+  liveViewport: { position: "absolute" },
   livePage: { flex: 1 },
   transparent: { opacity: 0 },
 });

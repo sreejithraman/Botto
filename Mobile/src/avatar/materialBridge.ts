@@ -30,12 +30,14 @@ export class StillBridge {
 
   attach(page: { inject: (script: string) => void; reload: () => void }) {
     this.page = page;
-    return () => {
-      this.page = undefined;
-      this.ready = false;
-      this.demanded = false;
-      this.finish(null);
-    };
+    return () => this.close();
+  }
+
+  close() {
+    this.page = undefined;
+    this.ready = false;
+    this.demanded = false;
+    this.finish(null);
   }
 
   draw(input: MaterialRequest): Promise<string | null> {

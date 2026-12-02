@@ -123,7 +123,7 @@ export function BotAvatar({
       accessibilityValue={accessibilityLabel && presentation.activity === "offline" ? { text: "Offline" } : undefined}>
       <View accessibilityElementsHidden style={{ width: size, height: size }}>
         {playing && liveInput
-          ? <LiveMaterialFace key={liveKey} input={liveInput} fallback={fallback} onFailure={markFailed} />
+          ? <LiveMaterialFace key={liveKey} input={liveInput} size={size} fallback={fallback} onFailure={markFailed} />
           : fallback}
         {anchor && (
           <ActivityCue activity={presentation.activity} anchor={anchor} size={size} appearance={appearance}

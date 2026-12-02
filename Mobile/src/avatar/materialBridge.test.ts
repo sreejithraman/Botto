@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import { StillBridge } from "./materialBridge";
 import bundle from "./materialBundle.generated";
 import type { MaterialRequest } from "./materialCache";
-import { materialCommand, materialSource, parseMaterialMessage } from "./materialPage";
+import { materialBootstrap, materialCommand, materialSource, parseMaterialMessage } from "./materialPage";
 
 const material: MaterialRequest = {
   definition: placeholderLook.definition!, color: "#ffcc00", texture: "glass", state: "idle", mood: "neutral", pixels: 128,
@@ -20,7 +20,7 @@ test("uses the pinned material bundle on a local page with a no-network CSP", ()
 
 test("custom definitions reach the page as data", () => {
   const { pixels, ...input } = material;
-  const custom = { ...input, definition: {
+  const custom = { ...input, size: 120, definition: {
     ...input.definition,
     name: 'Quotes " and \' with </script> and a newline\n',
   } };
@@ -57,4 +57,36 @@ test("the render timeout starts at page readiness and a late answer cannot satis
   const remaining = bridge.draw(material);
   detach();
   await expect(remaining).resolves.toBeNull();
+});
+
+test("a host that disappears before its page attaches releases the queued render", async () => {
+  jest.useFakeTimers();
+  const bridge = new StillBridge();
+  const abandoned = bridge.draw(material);
+  expect(bridge.hasDemand()).toBe(true);
+  bridge.close();
+  expect(bridge.hasDemand()).toBe(false);
+  await expect(abandoned).resolves.toBeNull();
+  expect(jest.getTimerCount()).toBe(0);
+});
+
+test("the live engine mounts in a centered face with room in the WebView for overflow", () => {
+  const host = { style: { cssText: "", width: "", height: "" }, querySelector: () => undefined };
+  const body = { style: {}, appendChild: jest.fn() };
+  const document = { documentElement: { style: {} }, body, createElement: () => host };
+  const mount = jest.fn();
+  const window = { ReactNativeWebView: { postMessage: jest.fn() } };
+  const context = {
+    document, window, requestAnimationFrame: jest.fn(),
+    HTMLCanvasElement: class {},
+    BottoAvatarMaterial: { mount },
+  };
+  runInNewContext(materialBootstrap(false).slice(bundle.length), context);
+  const { pixels, ...input } = material;
+  runInNewContext(materialCommand({ kind: "live", input: { ...input, size: 120 } }), context);
+  expect(body.appendChild).toHaveBeenCalledWith(host);
+  expect(mount).toHaveBeenCalledWith(host, expect.objectContaining({ texture: "glass" }));
+  expect(host.style.width).toBe("120px");
+  expect(host.style.height).toBe("120px");
+  expect(host.style.cssText).toContain("left:50%;top:50%");
 });
