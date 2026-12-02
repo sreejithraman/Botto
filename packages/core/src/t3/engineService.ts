@@ -1968,6 +1968,7 @@ export class EngineBottoService implements BottoService {
     if (session.drawingIcons.has(id)) throw failure("conflict", "An icon is already being drawn for this Space.");
     session.drawingIcons.add(id);
     try {
+      this.sync();
       const choicePath = spaceIconPath(id);
       const generatedPath = spaceIconPath(id, true);
       const original = (await this.readFile(session, choicePath, true))?.split("\n", 1)[0];
@@ -2015,6 +2016,7 @@ export class EngineBottoService implements BottoService {
       throw this.serviceError(error);
     } finally {
       session.drawingIcons.delete(id);
+      if (this.session === session) this.sync();
     }
   }
 
@@ -2151,7 +2153,9 @@ export class EngineBottoService implements BottoService {
       engine: this.options.engine?.engine ?? externalEngine,
       connection: this.connection,
       bot: this.lastBot,
-      spaces: this.lastSpaces,
+      spaces: this.lastSpaces.map((space) => session.drawingIcons.has(space.id)
+        ? { ...space, isDrawingIcon: true }
+        : space),
       ...(selected ? { selectedSpaceId: selected } : {}),
       ...(conversation ? { conversation } : {}),
     };

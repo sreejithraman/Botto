@@ -103,6 +103,8 @@ export interface FakeOptions {
   readonly connected?: boolean;
   /** The clock; tests pass a fixed one. */
   readonly now?: () => Date;
+  /** Optional scripted drawing response, including delays and invalid SVGs. */
+  readonly drawSpaceIcon?: (title: string, description?: string) => Promise<string>;
 }
 
 /**
@@ -269,11 +271,15 @@ export class FakeBottoService implements BottoService, FakeControls {
    * what differs, so the windows match the host whenever the fake is connected.
    */
   private readonly delivered = new Map<BottoEvent["type"], string>();
+  private readonly drawSpaceIcon: FakeOptions["drawSpaceIcon"];
+  private readonly iconDrawings = new Map<string, object>();
+  private readonly iconChoices = new Map<string, SpaceIcon | null>();
 
   constructor(options: FakeOptions = {}) {
     this.replyDelayMs = options.replyDelayMs ?? 400;
     this.startsConnected = options.connected ?? true;
     this.now = options.now ?? (() => new Date());
+    this.drawSpaceIcon = options.drawSpaceIcon;
     this.load(options.seed ?? "default");
     this.sync();
     this.recordCalls();
@@ -699,7 +705,9 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   async createSpace(options?: { readonly title?: string }): Promise<Space> {
     this.begin("createSpace");
-    return clone(this.addSpace(options?.title));
+    const created = this.addSpace(options?.title);
+    if (options?.title?.trim()) void this.drawIcon(created.id, undefined, undefined, true).catch(() => {});
+    return clone(created);
   }
 
   private addSpace(title: string | undefined): Space {
@@ -745,6 +753,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     if (icon !== null && clean?.origin !== "chosen") throw invalid("Choose a valid Space icon.");
     const space = this.space(spaceId);
     if (space.isMain) throw invalid("The Main Space uses the bot's face.");
+    this.iconChoices.set(spaceId, clean ?? null);
     if (JSON.stringify(space.icon) === JSON.stringify(clean)) return;
     if (clean) this.updateSpace(spaceId, { icon: clean });
     else {
@@ -757,18 +766,43 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   async redrawSpaceIcon(spaceId: string, description?: string, stagedColor?: SpaceIcon["color"]): Promise<void> {
     this.begin("redrawSpaceIcon");
-    const words = normalizeSpaceIconDescription(description);
+    await this.drawIcon(spaceId, normalizeSpaceIconDescription(description), stagedColor);
+  }
+
+  private async drawIcon(spaceId: string, words?: string, stagedColor?: SpaceIcon["color"], automatic = false): Promise<void> {
     this.listed(spaceId);
     const space = this.space(spaceId);
     if (space.isMain) throw invalid("The Main Space uses the bot's face.");
-    const icon = readSpaceIcon({
-      svg: '<svg><path d="M5 20V8L12 3L19 8V20Z"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>',
-      color: tileColorMatching(stagedColor)?.hex ?? space.icon?.color ?? derivedTileColor(spaceId).hex,
-      origin: "auto", prompt: words,
+    const original = this.iconChoices.get(spaceId);
+    if (automatic && (original !== undefined || space.icon)) return;
+    if (this.iconDrawings.has(spaceId)) throw new BottoServiceError({
+      code: "conflict", message: "An icon is already being drawn for this Space.",
     });
-    if (!icon) throw invalid("The drawing could not be used as a Space icon.");
-    this.updateSpace(spaceId, { icon });
-    for (const listener of this.listeners) listener({ type: "spaceIconChanged", spaceId, icon });
+    const drawing = {};
+    this.iconDrawings.set(spaceId, drawing);
+    try {
+      this.sync();
+      const svg = this.drawSpaceIcon ? await this.drawSpaceIcon(space.title, words)
+        : '<svg><path d="M5 20V8L12 3L19 8V20Z"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>';
+      if (this.iconDrawings.get(spaceId) !== drawing) return;
+      if (this.iconChoices.get(spaceId) !== original) {
+        if (automatic) return;
+        throw new BottoServiceError({ code: "conflict", message: "Someone changed this Space's icon while it was being drawn." });
+      }
+      const icon = readSpaceIcon({
+        svg, color: tileColorMatching(stagedColor)?.hex ?? space.icon?.color ?? derivedTileColor(spaceId).hex,
+        origin: "auto", prompt: words,
+      });
+      if (!icon) throw invalid("The drawing could not be used as a Space icon.");
+      if (!automatic) this.iconChoices.set(spaceId, icon);
+      this.updateSpace(spaceId, { icon });
+      for (const listener of this.listeners) listener({ type: "spaceIconChanged", spaceId, icon });
+    } finally {
+      if (this.iconDrawings.get(spaceId) === drawing) {
+        this.iconDrawings.delete(spaceId);
+        this.sync();
+      }
+    }
   }
 
   async setSpacePinned(spaceId: string, pinned: boolean, options: { readonly before?: string } = {}): Promise<readonly PinWrite[]> {
@@ -1187,6 +1221,8 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.notificationBridge = undefined;
     this.cancelReplies();
     this.queuedAttachments.clear();
+    this.iconDrawings.clear();
+    this.iconChoices.clear();
     this.turnFailures = [];
     this.failures.clear();
     this.lostAcks.clear();
@@ -1277,6 +1313,9 @@ export class FakeBottoService implements BottoService, FakeControls {
         ? { title: Array.from(firstLine).slice(0, 40).join("") }
         : {};
     this.updateSpace(spaceId, { ...title, status: "working", hasMessages: true, preview: text, updatedAt: timestamp });
+    if (!space.isMain && space.title === "New thread" && !space.hasMessages) {
+      void this.drawIcon(spaceId, undefined, undefined, true).catch(() => {});
+    }
     const failure = this.turnFailures.shift();
     this.replies.set(
       spaceId,
@@ -1495,7 +1534,8 @@ export class FakeBottoService implements BottoService, FakeControls {
   }
 
   private listedSpaces(): Space[] {
-    return this.spaces.filter((space) => !this.away.has(space.id)).sort(compareSpaces);
+    return this.spaces.filter((space) => !this.away.has(space.id)).sort(compareSpaces).map((space) =>
+      this.connection.state === "connected" && this.iconDrawings.has(space.id) ? { ...space, isDrawingIcon: true } : space);
   }
 
   private deliver(event: BottoEvent): boolean {
