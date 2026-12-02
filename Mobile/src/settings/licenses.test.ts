@@ -15,3 +15,10 @@ test.each([
   const source = readFileSync(resolve(__dirname, "../../..", path), "utf8");
   expect(licenses.find((license) => license.title === title)?.text).toBe(source.trimEnd());
 });
+
+test.each(licenses.filter(({ source }) => source.startsWith("node_modules/")))(
+  "bundles the installed dependency's notice for $title",
+  ({ source, text }) => {
+    expect(text).toBe(readFileSync(resolve(__dirname, "../../..", source), "utf8").trimEnd());
+  },
+);
