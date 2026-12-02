@@ -39,6 +39,12 @@ function useShellState(service: BottoService) {
   const openSpace = useCallback((id: string | null) => {
     setSelection({ id });
     setPanelOpen(false);
+    setOpenError(undefined);
+  }, []);
+
+  // The demo reader uses this queue above the native tab host. The shared
+  // Space screen takes over conversation loading when it replaces the demo.
+  const openConversation = useCallback((id: string | null) => {
     if (request.current?.id === id) return;
     const next = { id };
     request.current = next;
@@ -92,12 +98,10 @@ function useShellState(service: BottoService) {
         bot: changed.has("bot") ? current.bot : snapshot.bot,
       }));
       if (initial) {
+        openSpace(initial.id);
         if (snapshot.conversation?.spaceId === initial.id && !changed.has("conversation")) {
           request.current = { id: initial.id };
-          setSelection({ id: initial.id });
           setConversation(snapshot.conversation);
-        } else {
-          openSpace(initial.id);
         }
       }
       setReady(true);
@@ -166,18 +170,23 @@ function useShellState(service: BottoService) {
     workspace, groups, tabs, activeTab, selected, ready, opening, openError, pinError,
     conversation: conversation?.spaceId === selection.id ? conversation : undefined,
     showMoreList: activeTab === "more" && Boolean(selection.moreList),
-    openSpace, openMoreSpace, showMore, selectTab, togglePin, movePin,
+    openSpace, openConversation, openMoreSpace, showMore, selectTab, togglePin, movePin,
     panelOpen, setPanelOpen,
     draft: drafts.get(selection.id) ?? "",
     setDraft: (text: string) => setDrafts((current) => new Map(current).set(selection.id, text)),
   };
 }
 
-const ShellContext = createContext<ReturnType<typeof useShellState> | null>(null);
+interface WorkspaceConnection {
+  readonly service: BottoService;
+  readonly workspaceScope: string;
+}
 
-export function ShellProvider({ service, children }: PropsWithChildren<{ service: BottoService }>) {
+const ShellContext = createContext<(ReturnType<typeof useShellState> & WorkspaceConnection) | null>(null);
+
+export function ShellProvider({ service, workspaceScope, children }: PropsWithChildren<WorkspaceConnection>) {
   const shell = useShellState(service);
-  return <ShellContext value={shell}>{children}</ShellContext>;
+  return <ShellContext value={{ ...shell, service, workspaceScope }}>{children}</ShellContext>;
 }
 
 export function useShell() {

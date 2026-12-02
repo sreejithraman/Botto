@@ -3,7 +3,7 @@ import { useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ShellProvider, useWideShell } from "../src/shell/Shell";
 import { SpacesPanel } from "../src/shell/SpacesPanel";
-import { demoService } from "../src/shell/demoService";
+import { demoService, demoWorkspaceScope } from "../src/shell/demoService";
 
 export default function RootLayout() {
   const [service] = useState(demoService);
@@ -11,7 +11,7 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <ShellProvider service={service}>
+      <ShellProvider service={service} workspaceScope={demoWorkspaceScope}>
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Screen name="index" options={{ animation: "none" }} />
           <Stack.Protected guard={!wide}>
