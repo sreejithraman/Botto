@@ -84,18 +84,28 @@ function useShellState(service: BottoService) {
   const openNotificationSpace = useCallback((id: string, isCurrent: () => boolean) => {
     const open = opens.current.then(async () => {
       if (!isCurrent()) return false;
-      const opened = await service.selectSpace(id);
-      if (!isCurrent() || opened?.spaceId !== id) return false;
-      request.current = { id };
-      setConversation(opened);
-      setOpening(false);
-      commitSpace(id);
-      if (router.canDismiss()) router.dismissAll();
-      return true;
+      const previous = request.current;
+      try {
+        const opened = await service.selectSpace(id);
+        if (!isCurrent() || opened?.spaceId !== id) return false;
+        request.current = { id };
+        setConversation(opened);
+        setOpening(false);
+        commitSpace(id);
+        if (router.canDismiss()) router.dismissAll();
+        return true;
+      } finally {
+        // The service may have switched before the tap lost authority. Restore the
+        // visible conversation unless the user has already queued another open.
+        if (previous && request.current === previous) {
+          request.current = undefined;
+          openConversation(previous.id);
+        }
+      }
     });
     opens.current = open.then(() => {}, () => {});
     return open;
-  }, [commitSpace, service]);
+  }, [commitSpace, openConversation, service]);
 
   useEffect(() => {
     let active = true;

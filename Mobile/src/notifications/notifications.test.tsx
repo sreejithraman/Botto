@@ -194,3 +194,28 @@ test("a Space chosen through the panel wins over a tap waiting on its host direc
   expect(screen.getByText("Good morning!")).toBeVisible();
   expect(service.mutationLog()).not.toContainEqual({ method: "selectSpace", args: ["thread-lisbon"] });
 });
+
+test("choosing the same Space during a tap's attachment keeps the service on the visible Space", async () => {
+  mockAuthenticatedAlerts();
+  await renderRouter();
+  expect(await screen.findByText("Garden plan")).toBeVisible();
+  await waitFor(async () => expect((await service.snapshot()).selectedSpaceId).toBe("thread-garden"));
+
+  const select = service.selectSpace.bind(service);
+  let releaseOpen!: () => void;
+  const attachment = new Promise<void>((resolve) => { releaseOpen = resolve; });
+  const open = jest.spyOn(service, "selectSpace").mockImplementationOnce(async (id) => {
+    await attachment;
+    return select(id);
+  });
+  const receive = jest.mocked(Notifications.addNotificationResponseReceivedListener).mock.lastCall?.[0]!;
+  await act(async () => receive(response("opening", "thread-lisbon")));
+  await waitFor(() => expect(open).toHaveBeenCalledWith("thread-lisbon"));
+
+  await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Garden plan, Needs you" }));
+  await act(async () => { releaseOpen(); await attachment; });
+
+  expect(screen.getByText("Garden plan")).toBeVisible();
+  expect((await service.snapshot()).selectedSpaceId).toBe("thread-garden");
+});
