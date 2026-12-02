@@ -246,7 +246,9 @@ Safari-style switching on iPhone).
   has none, the section is rewritten. Keys that archived pins keep for a
   restore are kept clear of. Each move, and each pin made by dragging, is
   announced once the service has written it and the Spaces show its keys; one
-  that a later change has overtaken by then is never announced. The
+  that a later change has overtaken by then is never announced. Changes made
+  while another is still on its way are announced together, each Space once,
+  at the place it shows by the latest reply that announced something. The
   other Spaces come in the order they were made (`Space.createdAt`), so a new
   one appears at the end. Any whose host gives no creation time follow, in
   the service's order.
