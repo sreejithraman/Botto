@@ -3,7 +3,7 @@
 import sys
 
 
-paths = sys.stdin.buffer.read().split(b"\0")
+paths = tuple(path for path in sys.stdin.buffer.read().split(b"\0") if path)
 swift_package_files = (b"Package.swift", b"Package.resolved")
 swift_fixtures = b"Tests/BottoCoreTests/Fixtures/"
 push_fixtures = b"Push/fixtures/"
@@ -37,3 +37,15 @@ mobile = shared_js or any(path.startswith(b"Mobile/") or path == expo_icon for p
 
 for job, selected in (("native", native), ("desktop", desktop), ("mobile", mobile)):
     print(f"{job}={'true' if run_all or selected else 'false'}")
+
+# Reuse an app only when every changed path is known to be JavaScript-only.
+js_directories = (b"Mobile/app/", b"Mobile/src/", b"Mobile/tests/", b"Mobile/__mocks__/",
+                  b"packages/core/src/", b"packages/core/test/", b"packages/core/tests/")
+js_extensions = (b".ts", b".tsx", b".js", b".jsx", b".mjs", b".cjs", b".json")
+reuse_mobile_app = mobile and all(
+    path == b"Mobile/index.ts"
+    or (path.startswith(js_directories) and path.endswith(js_extensions)
+        and path.rsplit(b"/", 1)[-1] not in (b"package.json", b"package-lock.json", b"expo-module.config.json"))
+    for path in paths
+)
+print(f"reuse_mobile_app={'true' if reuse_mobile_app else 'false'}")
