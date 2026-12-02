@@ -26,7 +26,7 @@ export function SpaceIcon({ space, size, selected = false, drawing = false, lett
         <SvgXml xml={selected ? selectedSpaceIconSVG(icon.svg) : icon.svg} color="#FFFFFF" width={mark} height={mark} />
       ) : (
         <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5}
-          style={[styles.letter, { fontSize: size * 0.5, lineHeight: size }]}>{letter}</Text>
+          style={[styles.letter, { fontSize: size * 0.5 }]}>{letter}</Text>
       )}
       {drawing && <SpaceIconShimmer size={size} />}
     </View>
