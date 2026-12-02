@@ -17,15 +17,15 @@ const status = { connected: "Connected", disconnected: "Offline", connecting: "C
 const touchNote = "Subtle keeps feedback quiet. Playful adds a gentle knock and small celebrations. Streaming pulses are optional.";
 
 export function SettingsScreen({
-  isDemo, onChangeDemo, onDone, onOpen, connection, notifications, notificationsAvailable = false,
+  isDemo, onChangeDemo, onDone, onForgotten, onOpen, connection, notifications,
 }: {
   isDemo: boolean;
   onChangeDemo: (enabled: boolean) => void;
   onDone: () => void;
+  onForgotten: () => void;
   onOpen: (destination: SettingsDestination) => void;
   connection?: SettingsConnection;
-  notifications?: SettingsNotificationActions;
-  notificationsAvailable?: boolean;
+  notifications: SettingsNotificationActions;
 }) {
   const tone = useSettingsTone();
   const [localNotice, setLocalNotice] = useState<string>();
@@ -34,8 +34,7 @@ export function SettingsScreen({
   const inFlight = useRef(false);
   const mounted = useRef(false);
   const saved = connection?.saved;
-  const forget = notifications?.forgetConnection ?? connection?.forget;
-  const notice = localNotice ?? (!isDemo ? notifications?.notice : undefined);
+  const notice = localNotice ?? (!isDemo ? notifications.notice : undefined);
   const shownNotice = notice !== dismissedNotice ? notice : undefined;
 
   useEffect(() => {
@@ -107,9 +106,9 @@ export function SettingsScreen({
       </SettingsGroup>
       {!isDemo && (
         <SettingsGroup>
-          <SettingsRow label="Notifications" icon="bell.badge" accessory="chevron.right" disabled={!notificationsAvailable}
+          <SettingsRow label="Notifications" icon="bell.badge" accessory="chevron.right"
             onPress={() => onOpen("/notifications")} testID="settings.notifications" />
-          {notifications?.hasOtherMacs && <>
+          {notifications.hasOtherMacs && <>
             <SettingsDivider />
             <SettingsRow label="Turn Off Notifications from Other Macs" destructive disabled={busy || notifications.busy}
               onPress={() => { void run(notifications.turnOffOtherMacs, "Couldn’t turn off notifications from other Macs."); }} />
@@ -124,7 +123,7 @@ export function SettingsScreen({
       )}
       {!isDemo && (
         <SettingsGroup note="Explore sample spaces. Your saved connection and chats stay on this device.">
-          <SettingsRow label="Try demo" icon="play.rectangle" disabled={busy || notifications?.busy} onPress={() => onChangeDemo(true)} testID="settings.tryDemo" />
+          <SettingsRow label="Try demo" icon="play.rectangle" disabled={busy || notifications.busy} onPress={() => onChangeDemo(true)} testID="settings.tryDemo" />
         </SettingsGroup>
       )}
       <SettingsGroup title="About Botto" plain>
@@ -136,10 +135,10 @@ export function SettingsScreen({
         <SettingsGroup note="Return to your own workspace.">
           <SettingsRow label="Leave demo" onPress={() => onChangeDemo(false)} testID="settings.leaveDemo" />
         </SettingsGroup>
-      ) : saved && forget ? (
+      ) : saved ? (
         <SettingsGroup note="Removes saved pairing details, drafts, cached spaces, and notification pairings from this device. Botto’s memory and spaces stay on the Mac.">
-          <ForgetConnectionRow busy={busy || notifications?.busy === true}
-            onConfirm={() => { void run(forget, "Couldn’t forget this connection.", onDone); }} />
+          <ForgetConnectionRow busy={busy || notifications.busy}
+            onConfirm={() => { void run(notifications.forgetConnection, "Couldn’t forget this connection.", onForgotten); }} />
         </SettingsGroup>
       ) : null}
     </SettingsPage>

@@ -6,7 +6,7 @@ import { createContext, type PropsWithChildren, useCallback, useContext, useEffe
 import { Platform, useWindowDimensions } from "react-native";
 import { type NotificationConnection, NotificationsProvider } from "../notifications";
 import { applyAppearance, readAppearance } from "../settings/appearance";
-import type { SettingsConnectionSource, SettingsNotificationActions } from "../settings/connection";
+import type { SettingsConnectionSource } from "../settings/connection";
 import { type SpaceTabName, spaceTabs, tabForSpace } from "./spaceTabs";
 
 const wideShellWidth = 600;
@@ -241,7 +241,6 @@ interface WorkspaceConnection {
   readonly workspaceScope: string;
   readonly notificationConnection?: NotificationConnection;
   readonly settingsConnection?: SettingsConnectionSource;
-  readonly settingsNotifications?: SettingsNotificationActions;
 }
 
 interface DemoMode {
@@ -251,11 +250,13 @@ interface DemoMode {
 
 const ShellContext = createContext<(ReturnType<typeof useShellState> & WorkspaceConnection & DemoMode) | null>(null);
 
-export function ShellProvider({ service, workspaceScope, notificationConnection, settingsConnection, settingsNotifications, children }: PropsWithChildren<WorkspaceConnection>) {
+export function ShellProvider({ service, workspaceScope, notificationConnection, settingsConnection, children }: PropsWithChildren<WorkspaceConnection>) {
   const shell = useShellState(service);
   const [demoService] = useState(() => new FakeBottoService({ seed: "milo" }));
   const demo = useShellState(demoService);
   const [isDemo, setIsDemo] = useState(false);
+  const activeShell = isDemo ? demo : shell;
+  const activeService = isDemo ? demoService : service;
 
   useEffect(() => { applyAppearance(readAppearance()); }, []);
 
@@ -274,17 +275,16 @@ export function ShellProvider({ service, workspaceScope, notificationConnection,
 
   return (
     <ShellContext value={{
-      ...(isDemo ? demo : shell),
-      service: isDemo ? demoService : service,
+      ...activeShell,
+      service: activeService,
       workspaceScope: isDemo ? "demo:milo" : workspaceScope,
       isDemo, setDemoMode, settingsConnection,
-      settingsNotifications: isDemo ? undefined : settingsNotifications,
     }}>
       <NotificationsProvider connection={isDemo ? undefined : notificationConnection} workspace={{
-        service: isDemo ? demoService : service,
-        ready: !isDemo && shell.ready && shell.connected,
-        navigationVersion: shell.navigationVersion,
-        open: shell.openNotificationSpace,
+        service: activeService,
+        ready: !isDemo && activeShell.ready && activeShell.connected,
+        navigationVersion: activeShell.navigationVersion,
+        open: activeShell.openNotificationSpace,
       }}>
         {children}
       </NotificationsProvider>
