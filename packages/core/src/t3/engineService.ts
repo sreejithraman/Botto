@@ -15,7 +15,7 @@
  * `EngineHost`: its operations and events pass straight through, and the
  * service connects whenever it reports `running`, a restart included.
  */
-import { readSavedPairing, type SavedPairing } from "@botto/core/pairing";
+import { readSavedPairing, type SavedPairing } from "../pairing/index.ts";
 import { fetchWithTimeout, openSocket } from "./network.ts";
 import { isDeepStrictEqual } from "node:util";
 
@@ -57,7 +57,7 @@ import {
   type UpdateStatus,
   validateUpdateChannel,
   type PinWrite,
-} from "@botto/core/contract";
+} from "../contract/index.ts";
 import {
   type ValidateDefinition,
   mergeLook,
@@ -92,9 +92,9 @@ import {
   titleSeed,
   untitledWireTitle,
   uploadedAttachmentPrefix,
-} from "@botto/core/domain";
-import { changeArchiveWithOneOffCleanup, T3OneOffModelCalls } from "./oneOffModelCall.ts";
-import { hasPhoneSession, PhonePairingWatch } from "./phonePairing.ts";
+} from "../domain/index.ts";
+import { T3OneOffModelCalls } from "./oneOffModelCall.ts";
+import { hasPhoneSession, PhonePairingWatch } from "../pairing/phonePairing.ts";
 import { agentsMarkdown, failure, providerStatuses, requireName as name, Workspace } from "./workspace.ts";
 import {
   asObject,
@@ -113,7 +113,7 @@ import {
   type Subscription,
   text,
   WireError,
-} from "@botto/core/t3";
+} from "../t3/wire.ts";
 
 /** How the service reaches Botto's own engine. The engine's lifecycle is the host's (W2). */
 export interface EngineAccess {
@@ -2449,4 +2449,20 @@ function deferred<T>(): PromiseWithResolvers<T> {
 
 function sameLookSource(left: Manifest, right: Manifest): boolean {
   return isDeepStrictEqual(left.raw.look, right.raw.look) && isDeepStrictEqual(left.raw.avatar, right.raw.avatar);
+}
+
+/** The pinned engine reads its archive or restore cascade before locking each child. */
+async function changeArchiveWithOneOffCleanup(spaceId: string, change: () => Promise<void>): Promise<void> {
+  try {
+    await change();
+  } catch (error) {
+    const wire = error instanceof Error ? error.cause : undefined;
+    if (!(wire instanceof WireError) || wire.failure.kind !== "remote"
+        || wire.failure.tag !== "OrchestrationV2DispatchCommandError") throw error;
+    const deleted = /^Thread ([^\s]+) is deleted\.$/.exec(wire.failure.message)?.[1];
+    if (!deleted || deleted === spaceId) throw error;
+    // Only a confirmed rejection naming a different thread can be the cascade losing a
+    // child. Another Botto may own the cleanup, so let the host rebuild the cascade once.
+    await change();
+  }
 }

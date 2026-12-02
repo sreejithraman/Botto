@@ -1,4 +1,4 @@
-import { type BottoService, BottoServiceError } from "@botto/core/contract";
+import { type BottoService, BottoServiceError } from "../contract/index.ts";
 
 export interface PairedPhoneWatch {
   /** Reads again now that the service is connected. Call the result when the connection ends. */

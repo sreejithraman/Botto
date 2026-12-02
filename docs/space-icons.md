@@ -52,7 +52,7 @@ The adapter retries the change once after that explicit child rejection.
    polling and plan-item fallback. Remove the cleanup marker, lease, sweep and
    transcript ownership code. Remove the parent thread from the adapter context
    if the prompt API only needs the model.
-3. In [engineService.ts](../Desktop/src/core/engineService.ts), remove the
+3. In [engineService.ts](../packages/core/src/t3/engineService.ts), remove the
    sweep on connect, `Session.iconSweep` and its teardown. Narrow the
    injected adapter to the one-off call interface. Remove the
    `changeArchiveWithOneOffCleanup` wrapper from the archive and restore dispatch.
