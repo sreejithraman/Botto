@@ -8,7 +8,7 @@ public final class BottoFilesModule: Module {
     private let staging = FileManager.default.temporaryDirectory
         .appendingPathComponent("BottoArtifactReaders", isDirectory: true)
         .appendingPathComponent(UUID().uuidString, isDirectory: true)
-    private var export: ArtifactExport?
+    @MainActor private var export: ArtifactExport?
 
     public func definition() -> ModuleDefinition {
         Name("BottoFiles")
@@ -38,41 +38,53 @@ public final class BottoFilesModule: Module {
         }
 
         AsyncFunction("canPreview") { (uri: URL) in
-            guard let file = self.stagedFile(uri) else { return false }
-            return QLPreviewController.canPreview(file as NSURL)
+            MainActor.assumeIsolated {
+                guard let file = self.stagedFile(uri) else { return false }
+                return QLPreviewController.canPreview(file as NSURL)
+            }
         }
         .runOnQueue(.main)
 
         AsyncFunction("save") { (uri: URL, promise: Promise) in
-            guard let file = self.stagedFile(uri) else { throw FilePresentationError.missingFile }
-            guard self.export == nil,
-                  let presenter = self.appContext?.utilities?.currentViewController(),
-                  presenter.viewIfLoaded?.window != nil,
-                  !presenter.isBeingDismissed, presenter.presentedViewController == nil
-            else { throw FilePresentationError.unavailable }
-            let action = ArtifactExport(file: file) { [weak self] saved in
-                self?.export = nil
-                promise.resolve(saved)
-            }
-            self.export = action
-            presenter.present(action.picker, animated: true)
-            action.picker.presentationController?.delegate = action
+            try MainActor.assumeIsolated { try self.presentExport(uri: uri, promise: promise) }
         }
         .runOnQueue(.main)
 
         AsyncFunction("cancelSave") { (uri: URL) in
-            guard let action = self.export, action.file == self.stagedFile(uri) else { return }
-            guard action.picker.presentingViewController != nil else {
-                action.finish(saved: false)
-                return
-            }
-            action.picker.dismiss(animated: false) { action.finish(saved: false) }
+            MainActor.assumeIsolated { self.cancelExport(uri: uri) }
         }
         .runOnQueue(.main)
 
         View(ArtifactQuickLookView.self) {
             Prop("uri") { (view, uri: URL) in view.show(self.stagedFile(uri)) }
         }
+    }
+
+    @MainActor
+    private func presentExport(uri: URL, promise: Promise) throws {
+        guard let file = stagedFile(uri) else { throw FilePresentationError.missingFile }
+        guard export == nil,
+              let presenter = appContext?.utilities?.currentViewController(),
+              presenter.viewIfLoaded?.window != nil,
+              !presenter.isBeingDismissed, presenter.presentedViewController == nil
+        else { throw FilePresentationError.unavailable }
+        let action = ArtifactExport(file: file) { [weak self] saved in
+            self?.export = nil
+            promise.resolve(saved)
+        }
+        export = action
+        presenter.present(action.picker, animated: true)
+        action.picker.presentationController?.delegate = action
+    }
+
+    @MainActor
+    private func cancelExport(uri: URL) {
+        guard let action = export, action.file == stagedFile(uri) else { return }
+        guard action.picker.presentingViewController != nil else {
+            action.finish(saved: false)
+            return
+        }
+        action.picker.dismiss(animated: false) { action.finish(saved: false) }
     }
 
     private func stagedFile(_ uri: URL) -> URL? {
