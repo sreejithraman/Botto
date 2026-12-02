@@ -29,10 +29,10 @@ const maxTimeoutMs = 120_000;
 const maxConcurrentCalls = 2;
 const terminalFailures = new Set(["failed", "interrupted", "cancelled", "rolled_back"]);
 
-/** The pinned engine reads its archive cascade before locking each child. */
-export async function archiveWithOneOffCleanup(spaceId: string, archive: () => Promise<void>): Promise<void> {
+/** The pinned engine reads its archive or restore cascade before locking each child. */
+export async function changeArchiveWithOneOffCleanup(spaceId: string, change: () => Promise<void>): Promise<void> {
   try {
-    await archive();
+    await change();
   } catch (error) {
     const wire = error instanceof Error ? error.cause : undefined;
     if (!(wire instanceof WireError) || wire.failure.kind !== "remote"
@@ -41,7 +41,7 @@ export async function archiveWithOneOffCleanup(spaceId: string, archive: () => P
     if (!deleted || deleted === spaceId) throw error;
     // Only a confirmed rejection naming a different thread can be the cascade losing a
     // child. Another Botto may own the cleanup, so let the host rebuild the cascade once.
-    await archive();
+    await change();
   }
 }
 

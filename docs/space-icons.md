@@ -38,9 +38,9 @@ replaces this route.
 
 T3 keeps side chats out of its thread lists. The parent can show the child
 in Thread details while the call runs. Deletion leaves a host tombstone.
-When Botto archives the Space during cleanup, the pinned engine can
-reject the archive because its child list still includes the deleted chat.
-The adapter retries the archive once after that explicit child rejection.
+When Botto archives or restores the Space during cleanup, the pinned engine
+can reject the change because its child list still includes the deleted chat.
+The adapter retries the change once after that explicit child rejection.
 
 ## Replace the Desktop adapter when T3 offers a prompt API
 
@@ -55,7 +55,7 @@ The adapter retries the archive once after that explicit child rejection.
 3. In [engineService.ts](../Desktop/src/core/engineService.ts), remove the
    sweep on connect, `Session.iconSweep` and its teardown. Narrow the
    injected adapter to the one-off call interface. Remove the
-   `archiveWithOneOffCleanup` wrapper from the archive dispatch.
+   `changeArchiveWithOneOffCleanup` wrapper from the archive and restore dispatch.
 4. Update [the adapter tests](../Desktop/src/core/oneOffModelCall.test.ts)
    and [the pinned-engine test](../Desktop/tests/engine/oneOffModelCall.test.ts)
    for the new API. Keep decoding, malformed reply, unavailability, timeout,

@@ -16,19 +16,38 @@ import { engineSandbox, MemoryCredentials, startDisposableEngine } from "./dispo
 const execute = promisify(execFile);
 const quote = (value: string) => "'" + value.replaceAll("'", "'\\" + "''") + "'";
 
-test("scripted one-off model calls and archive during drawing cleanup on the pinned T3 engine", { timeout: 90_000 }, async () => {
+test("scripted one-off model calls, archive during cleanup, and restore during sweep on the pinned T3 engine", { timeout: 90_000 }, async () => {
   const sandbox = await engineSandbox();
   const engine = await startDisposableEngine(sandbox);
   const drawing = new T3OneOffModelCalls();
   const cleanupReady = Promise.withResolvers<void>();
   const releaseCleanup = Promise.withResolvers<void>();
+  const sweepReady = Promise.withResolvers<void>();
+  const releaseSweep = Promise.withResolvers<void>();
   let heldChild: string | undefined;
+  let sweptChild: string | undefined;
   let archiveDispatches = 0;
+  let restoreDispatches = 0;
   const desktop = new EngineBottoService({
     access: supervisedAccess(engine.supervisor), engine: supervisedEngine(engine.supervisor),
     credentials: new MemoryCredentials(), workspaceRoot: engine.workspaceRoot,
     oneOffModelCalls: {
-      sweep: drawing.sweep.bind(drawing),
+      sweep(context, first, signal) {
+        return drawing.sweep({
+          ...context,
+          rpc: {
+            async call(method, payload) {
+              const command = asObject(payload);
+              if (method === "orchestration.dispatchCommand" && command?.["type"] === "thread.delete"
+                  && command["threadId"] === sweptChild) {
+                sweepReady.resolve();
+                await releaseSweep.promise;
+              }
+              return context.rpc.call(method, payload);
+            },
+          },
+        }, first, signal);
+      },
       run(context, request) {
         if (!request.prompt.includes("FIXTURE_HOLD_ARCHIVE")) return drawing.run(context, request);
         return drawing.run({
@@ -61,6 +80,10 @@ test("scripted one-off model calls and archive during drawing cleanup on the pin
           archiveDispatches += 1;
           // Let the archive read its cascade while the drawing cleanup is ready to delete.
           void delay(1).then(releaseCleanup.resolve);
+        }
+        if (command?.["type"] === "thread.unarchive") {
+          restoreDispatches += 1;
+          void delay(1).then(releaseSweep.resolve);
         }
       };
       return socket;
@@ -171,10 +194,11 @@ test("scripted one-off model calls and archive during drawing cleanup on the pin
     await expect.poll(async () => (await paired.call("orchestration.getThreadProjection", { threadId: heldChild } as never))
       .runs.some((run) => run.status === "running")).toBe(true);
     // Give archive sibling chats to inspect after it reads the drawing child.
+    const leftover = randomUUID();
     for (let index = 0; index < 24; index++) {
       await paired.call("orchestration.dispatchCommand", {
         type: "thread.fork", commandId: randomUUID(), createdBy: "user", creationSource: "web",
-        sourceThreadId: newSpace.id, targetThreadId: randomUUID(), sideChat: true,
+        sourceThreadId: newSpace.id, targetThreadId: index === 0 ? leftover : randomUUID(), sideChat: true,
         sourcePoint: { type: "latest_stable" }, title: "Archive race fixture " + index,
       } as never);
     }
@@ -184,10 +208,28 @@ test("scripted one-off model calls and archive during drawing cleanup on the pin
     expect(await draw).toMatchObject({ message: expect.stringMatching(/too long|timed out/i) });
     await expect.poll(async () => (await desktop.snapshot()).spaces.find((space) => space.id === newSpace.id)?.isArchived).toBe(true);
     await expect.poll(async () => (await spaceSideChats()).map((thread) => thread.id)).not.toContain(heldChild);
+
+    // Mark the oldest surviving sibling as an expired drawing chat. Both the
+    // Space and this chat were archived in the same cascade.
+    await paired.call("orchestration.dispatchCommand", {
+      type: "thread.metadata.update", commandId: randomUUID(), threadId: leftover,
+      title: "Botto one-off: space-icon [" + leftover + "@1000000000000]",
+    } as never);
+    const archived = await paired.call("orchestration.getArchivedShellSnapshot", {});
+    expect(archived.threads.find((thread) => thread.id === leftover)?.archivedAt).toBeTruthy();
+    sweptChild = leftover;
+    await desktop.disconnect();
+    await desktop.connect();
+    await expect.poll(() => Promise.race([sweepReady.promise.then(() => true), delay(50, false)]),
+      { timeout: 5_000 }).toBe(true);
+    await archiver.setSpaceArchived(newSpace.id, false);
+    await expect.poll(async () => (await desktop.snapshot()).spaces.find((space) => space.id === newSpace.id)?.isArchived).toBe(false);
+    await expect.poll(async () => (await spaceSideChats()).map((thread) => thread.id)).not.toContain(leftover);
     console.log("Pinned engine proof on port " + engine.port + ": decoded reply, malformed reply, denial, timeout, sweep and Space icon flow. "
-      + "Archived during cleanup in " + archiveDispatches + " dispatches.");
+      + "Archived during cleanup in " + archiveDispatches + " dispatches. Restored during sweep in " + restoreDispatches + " dispatches.");
   } finally {
     releaseCleanup.resolve();
+    releaseSweep.resolve();
     rpc?.close();
     await archiver.disconnect();
     await desktop.disconnect();
