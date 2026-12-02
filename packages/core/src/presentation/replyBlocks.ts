@@ -7,10 +7,10 @@
  * text is never rewritten: joining every block's `raw` gives it back.
  */
 import { fromMarkdown } from "mdast-util-from-markdown";
-import type { Node, Parent } from "mdast";
 
-import type { Attachment, Message } from "@botto/core/contract";
-import { attachmentFor, localPath } from "@botto/core/presentation";
+import type { Attachment, Message } from "../contract/index.ts";
+import { runtime } from "../runtime.ts";
+import { attachmentFor, localPath } from "./references.ts";
 
 export type PreviewFormat = "html" | "svg" | "mermaid";
 
@@ -39,8 +39,6 @@ export type ReplyBlock = {
   | { readonly kind: "preview"; readonly format: PreviewFormat }
   | { readonly kind: "file"; readonly file: FilePreviewDirective }
 );
-
-const utf8 = new TextEncoder();
 
 /**
  * The blocks of a message. Only assistant replies parse; every other role is
@@ -94,7 +92,7 @@ function parse(text: string, isStreaming: boolean, filesSettled: boolean): reado
         const named = language === "htm" ? "html" : language;
         const format =
           (named === "html" || named === "svg" || named === "mermaid") &&
-          utf8.encode(source).length <= previewByteLimit(named)
+          new runtime.TextEncoder().encode(source).byteLength <= previewByteLimit(named)
             ? named
             : undefined;
         const raw = text.slice(opened.start, offset);
@@ -134,6 +132,9 @@ function parse(text: string, isStreaming: boolean, filesSettled: boolean): reado
   return blocks;
 }
 
+type MarkdownRoot = ReturnType<typeof fromMarkdown>;
+type MarkdownNode = MarkdownRoot | MarkdownRoot["children"][number];
+
 type Range = readonly [start: number, end: number];
 const inside = ([start, end]: Range, offset: number) => offset >= start && offset < end;
 
@@ -146,14 +147,16 @@ function codeRegions(text: string): { readonly directives: readonly Range[]; rea
   if (!text.includes("::preview{")) return { directives: [], fences: [] };
   const directives: Range[] = [];
   const fences: Range[] = [];
-  const visit = (node: Node, depth: number) => {
+  const visit = (node: MarkdownNode, depth: number) => {
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;
     if ((node.type === "inlineCode" || node.type === "code") && start !== undefined && end !== undefined) {
       directives.push([start, end]);
       if (node.type === "inlineCode" || depth > 1) fences.push([start, end]);
     }
-    for (const child of (node as Partial<Parent>).children ?? []) visit(child, depth + 1);
+    if ("children" in node) {
+      for (const child of node.children) visit(child, depth + 1);
+    }
   };
   try {
     visit(fromMarkdown(text), 0);

@@ -24,16 +24,14 @@ import {
 } from "../../../../ui/components/index.ts";
 import { Icon } from "../../../../ui/icons.tsx";
 import { displayTitle } from "@botto/core/domain";
+import { failureWords, guideForInstance, pointsToProviderHelp, repeatedIds } from "@botto/core/presentation";
 import { home, type ScreenRoute, useShell } from "../../../../ui/shell/index.ts";
 import { FileCards, type FileActions, useFileActions } from "../../replies/index.ts";
 import { ReplyContent } from "../../slots/ReplyContent.tsx";
-import { guideForInstance } from "../first-run/rules.ts";
 import { ProviderBanner, ProviderGuidePanel, ProviderSheet, useProviderHelp } from "../providers/ProviderHelp.tsx";
 import { useWindowProviders } from "../providers/useProviders.tsx";
-import { failureWords, pointsToProviderHelp } from "./failure.ts";
 import { RoutineRuns } from "./RoutineRuns.tsx";
 import { SpaceComposer, useComposer } from "./SpaceComposer.tsx";
-import { repeatedIds } from "./sending.ts";
 import "./space.css";
 
 /** How long a Space that left the list keeps showing before the screen says it's gone. */

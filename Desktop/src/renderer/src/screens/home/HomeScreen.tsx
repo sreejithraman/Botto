@@ -11,7 +11,7 @@ import { displayTitle, greeting, placeOrder } from "@botto/core/domain";
 import { Beads, BotFace, BotSays, Button, ListRow, Section } from "../../../../ui/components/index.ts";
 import { type ScreenRoute, spacePlace, useShell } from "../../../../ui/shell/index.ts";
 import { ProviderBanner } from "../providers/ProviderHelp.tsx";
-import { awayNotes, homeSummary, needsYouItems, shortTime } from "../spaces/order.ts";
+import { awayNotes, homeSummary, needsYouItems, shortTime } from "@botto/core/presentation";
 import { SpaceCards } from "../spaces/SpaceCards.tsx";
 import { NeedsYou } from "./NeedsYou.tsx";
 import { TakeAlong } from "./TakeAlong.tsx";

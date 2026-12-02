@@ -13,9 +13,9 @@ import { createRoot } from "react-dom/client";
 
 import type { LeaveReason } from "../../../../contract/bridge.ts";
 import { BottoServiceError } from "@botto/core/contract";
-import type { ProseSaveState } from "@botto/core/presentation";
+import { type ProseDrafts, type ProsePart, type ProseSaveState, proseTitle } from "@botto/core/presentation";
 import { Button, Dialog, LinkButton } from "../../../../ui/components/index.ts";
-import { botProse, type ProseDrafts, type ProsePart, proseTitle } from "./prose.ts";
+import { botProse } from "./proseDrafts.ts";
 
 /** What would stop this window's prose from saving: quitting, closing the window, or restarting the engine. */
 export type Leaving = LeaveReason | "restart";

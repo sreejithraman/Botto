@@ -43,6 +43,7 @@
   },
   "dependencies": {
     "@noble/hashes": "2.4.0",
+    "mdast-util-from-markdown": "2.1.0",
     "open-bot-avatar": "0.5.2"
   },
   "devDependencies": {

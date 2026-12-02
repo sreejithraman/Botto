@@ -11,8 +11,7 @@ import type { Space } from "@botto/core/contract";
 import { Button, NeedsYouCard, Section, useToast } from "../../../../ui/components/index.ts";
 import { displayTitle } from "@botto/core/domain";
 import { spacePlace, useShell } from "../../../../ui/shell/index.ts";
-import { repeatedIds } from "../space/sending.ts";
-import { type NeedsYouItem, shortTime } from "../spaces/order.ts";
+import { type NeedsYouItem, repeatedIds, shortTime } from "@botto/core/presentation";
 
 export function NeedsYou(props: { readonly items: readonly NeedsYouItem[]; readonly now: Date }): ReactNode {
   const { items, now } = props;

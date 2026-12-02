@@ -3,8 +3,8 @@
  * uses too (`placeOrder`). Pure, so the sidebar, the shell's shortcuts and
  * their tests agree.
  */
-import type { Space } from "@botto/core/contract";
-import { placeOrder } from "@botto/core/domain";
+import type { Space } from "../contract/index.ts";
+import { placeOrder } from "../domain/shelf.ts";
 
 export interface SpaceGroups {
   /** The Main Space and then pinned Spaces in pin order. ⌘1–9 reach these. */

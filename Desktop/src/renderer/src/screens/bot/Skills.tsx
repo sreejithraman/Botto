@@ -5,7 +5,7 @@ import { Button, ListRow, LoadingState, Sheet } from "../../../../ui/components/
 import { Icon } from "../../../../ui/icons.tsx";
 import { useShell } from "../../../../ui/shell/index.ts";
 import { Markdown } from "../../replies/index.ts";
-import { skillFile, skillName } from "./words.ts";
+import { skillFile, skillName } from "@botto/core/presentation";
 
 export function Skills(props: { readonly skills: readonly string[] }): ReactNode {
   const { skills } = props;

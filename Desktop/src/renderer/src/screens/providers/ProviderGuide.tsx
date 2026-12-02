@@ -6,7 +6,7 @@
 import { type ReactNode, useEffect, useId, useState } from "react";
 
 import { Button, Card } from "../../../../ui/components/index.ts";
-import { type ProviderCard, providerStatusWords, providerStep } from "../first-run/rules.ts";
+import { type ProviderCard, providerStatusWords, providerStep } from "@botto/core/presentation";
 import type { ProviderHost } from "./useProviders.tsx";
 import "./providers.css";
 

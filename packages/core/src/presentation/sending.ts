@@ -1,9 +1,8 @@
 /**
- * The conversation's rules that don't need a window: what a Space's composer
- * keeps while the person is elsewhere, and how a send whose acknowledgment was
- * lost is reconciled with what the host shows (ADR 0005). Nothing here sends.
+ * Conversation presentation and reconciliation of a send whose acknowledgment
+ * was lost (ADR 0005).
  */
-import type { Attachment, Conversation, ModelOption, ModelRef } from "@botto/core/contract";
+import type { Attachment, Conversation, ModelOption, ModelRef } from "../contract/index.ts";
 
 /** A send that may or may not have arrived. Only the person sends it again. */
 export interface Unconfirmed {
@@ -16,35 +15,6 @@ export interface Unconfirmed {
   /** The opening it was sent in. Its uploads belong to that opening. */
   readonly selection: string;
 }
-
-/**
- * Kept per Space for as long as the window is open, so leaving a Space loses
- * neither. A store, so a send that settles after its room has gone still
- * reaches the room that shows the Space now.
- */
-const drafts = new Map<string, string>();
-const unconfirmed = new Map<string, Unconfirmed>();
-const listeners = new Set<() => void>();
-const changed = () => listeners.forEach((listener) => listener());
-
-export const kept = {
-  subscribe: (listener: () => void): (() => void) => {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-  },
-  draft: (spaceId: string): string => drafts.get(spaceId) ?? "",
-  setDraft: (spaceId: string, text: string): void => {
-    if (text) drafts.set(spaceId, text);
-    else drafts.delete(spaceId);
-    changed();
-  },
-  unconfirmed: (spaceId: string): Unconfirmed | undefined => unconfirmed.get(spaceId),
-  setUnconfirmed: (spaceId: string, value: Unconfirmed | undefined): void => {
-    if (value) unconfirmed.set(spaceId, value);
-    else unconfirmed.delete(spaceId);
-    changed();
-  },
-};
 
 /** What the conversation held before a send, for telling later whether it arrived. */
 export function unconfirmedSend(text: string, attachments: readonly Attachment[], before: Conversation): Unconfirmed {

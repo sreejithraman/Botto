@@ -11,7 +11,7 @@ import {
   providersNeedingSetup,
   setupMessage,
   showsProviderHelp,
-} from "./rules.ts";
+} from "./firstRun.ts";
 
 const fresh: Bot = { id: "project-fresh", name: "Botto", description: "", status: "idle", needsSetup: true };
 const named: Bot = { id: "project-fresh", name: "Pip", description: "", status: "idle" };

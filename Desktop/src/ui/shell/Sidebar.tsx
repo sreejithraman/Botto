@@ -41,7 +41,7 @@ import { SpaceIcon } from "../components/SpaceIcon.tsx";
 import { Icon } from "../icons.tsx";
 import type { Place } from "./routes.ts";
 import { home, spacePlace } from "./routes.ts";
-import type { SpaceNeighbourhood } from "./spaces.ts";
+import type { SpaceNeighbourhood } from "@botto/core/presentation";
 
 export interface SidebarProps {
   /** Live Spaces in their groups and order, the current one, and its neighbours. */

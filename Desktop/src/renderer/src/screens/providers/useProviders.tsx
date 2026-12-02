@@ -11,7 +11,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useR
 
 import type { ProviderStatus } from "@botto/core/contract";
 import type { BottoService } from "@botto/core/contract";
-import { providersNeedingSetup } from "../first-run/rules.ts";
+import { providersNeedingSetup } from "@botto/core/presentation";
 
 /** What the provider guide needs from the desktop beyond the service. */
 export interface ProviderHost {

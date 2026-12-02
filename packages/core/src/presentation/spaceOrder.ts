@@ -3,8 +3,8 @@
  * while they were away. Pure, on top of the shelf rules both clients share
  * (`@botto/core/domain`), whose `placeOrder` orders Home's cards and the sidebar.
  */
-import type { Conversation, PendingRequest, PendingRequestSummary, Space } from "@botto/core/contract";
-import { displayTitle, needsYou, whileYouWereAway } from "@botto/core/domain";
+import type { Conversation, PendingRequest, PendingRequestSummary, Space } from "../contract/index.ts";
+import { displayTitle, needsYou, whileYouWereAway } from "../domain/shelf.ts";
 
 /** One thing on Home that waits on the person. */
 export type NeedsYouItem =

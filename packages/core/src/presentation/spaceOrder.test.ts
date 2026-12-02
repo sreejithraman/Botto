@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import type { Conversation, PendingRequest, Space } from "@botto/core/contract";
-import { awayNotes, homeSummary, needsYouItems, shortTime } from "./order.ts";
+import { awayNotes, homeSummary, needsYouItems, shortTime } from "./spaceOrder.ts";
 
 const space = (id: string, fields: Partial<Space> = {}): Space => ({
   id,
@@ -25,6 +25,7 @@ describe("Needs you", () => {
   const quiet = space("quiet", { status: "waiting" });
   const conversation = (spaceId: string, pendingRequests: PendingRequest[]): Conversation => ({
     spaceId,
+    selection: `${spaceId}-1`,
     messages: [],
     hasEarlierMessages: false,
     pendingRequests,
@@ -38,7 +39,7 @@ describe("Needs you", () => {
       "waiting:quiet",
     ]);
     const open = needsYouItems([garden], conversation("garden", [approval]));
-    expect(open).toEqual([{ kind: "request", space: garden, request: approval }]);
+    expect(open).toEqual([{ kind: "request", space: garden, request: approval, selection: "garden-1" }]);
   });
 
   test("an answered request leaves the card at once, before the Space list catches up", () => {
