@@ -196,10 +196,12 @@ test("a notification that opens during a fresh start keeps its Space selected", 
   await act(async () => receive(response("during-fresh-start", "thread-lisbon")));
   await waitFor(() => expect(open).toHaveBeenCalledWith("thread-lisbon"));
   await act(async () => creating.resolve());
-  expect((await service.snapshot()).spaces).toContainEqual(expect.objectContaining({ title: "Kyoto trip" }));
+  const createdSpaceId = (await service.snapshot()).spaces.find(({ title }) => title === "Kyoto trip")?.id;
+  expect(createdSpaceId).toBeDefined();
   await act(async () => opening.resolve());
 
-  expect(await screen.findByRole("header", { name: "Lisbon trip" })).toBeVisible();
+  expect(open).not.toHaveBeenCalledWith(createdSpaceId);
+  expect(await screen.findByTestId("space-title")).toHaveTextContent("Lisbon trip");
   expect((await service.snapshot()).selectedSpaceId).toBe("thread-lisbon");
   expect(service.mutationLog().filter(({ method }) => method === "send")).toEqual([]);
 
