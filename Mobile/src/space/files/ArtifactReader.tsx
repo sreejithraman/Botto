@@ -115,7 +115,9 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
     ...(hasGlass ? [glassEffect({ glass: { variant: "regular" }, shape: "circle" })] : []),
   ];
   return (
-    <Modal visible presentationStyle="pageSheet" animationType="slide" onRequestClose={() => { if (!output.current) onClose(); }}>
+    <Modal visible presentationStyle="pageSheet" animationType="slide"
+      supportedOrientations={["portrait", "portrait-upside-down", "landscape"]}
+      onRequestClose={() => { if (!output.current) onClose(); }}>
       <SafeAreaView edges={["top", "bottom", "left", "right"]} style={[styles.reader, { backgroundColor: color.paper[tone] }]}>
         <View style={styles.header} testID="artifact-preview">
           <Host matchContents>
