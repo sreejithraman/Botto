@@ -81,6 +81,7 @@ function* artifactTextParts(bytes: Uint8Array, mimeType: string): Generator<stri
     }
   }
   if (codePoints.length) yield String.fromCodePoint(...codePoints);
+  return undefined;
 }
 
 export function decodeArtifactText(bytes: Uint8Array, mimeType: string): DecodedText {
