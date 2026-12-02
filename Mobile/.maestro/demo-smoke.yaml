@@ -22,3 +22,5 @@ appId: com.sree.botto
 - extendedWaitUntil:
     visible: 'Plan three days in Lisbon\.'
     timeout: 15000
+- assertVisible:
+    id: w103-intentional-maestro-failure
