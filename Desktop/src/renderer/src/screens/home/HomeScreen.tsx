@@ -6,8 +6,8 @@
  */
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { BottoService } from "../../../../contract/service.ts";
-import { displayTitle, greeting, placeOrder } from "../../../../core/shelf.ts";
+import type { BottoService } from "@botto/core/contract";
+import { displayTitle, greeting, placeOrder } from "@botto/core/domain";
 import { Beads, BotFace, BotSays, Button, ListRow, Section } from "../../../../ui/components/index.ts";
 import { type ScreenRoute, spacePlace, useShell } from "../../../../ui/shell/index.ts";
 import { ProviderBanner } from "../providers/ProviderHelp.tsx";

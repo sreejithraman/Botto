@@ -6,8 +6,8 @@
  */
 import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import type { Conversation, Message, RunFailure, Space } from "../../../../contract/model.ts";
-import { BottoServiceError } from "../../../../contract/service.ts";
+import type { Conversation, Message, RunFailure, Space } from "@botto/core/contract";
+import { BottoServiceError } from "@botto/core/contract";
 import {
   activityWords,
   BotFace,
@@ -23,7 +23,7 @@ import {
   useToast,
 } from "../../../../ui/components/index.ts";
 import { Icon } from "../../../../ui/icons.tsx";
-import { displayTitle } from "../../../../core/shelf.ts";
+import { displayTitle } from "@botto/core/domain";
 import { home, type ScreenRoute, useShell } from "../../../../ui/shell/index.ts";
 import { FileCards, type FileActions, useFileActions } from "../../replies/index.ts";
 import { ReplyContent } from "../../slots/ReplyContent.tsx";

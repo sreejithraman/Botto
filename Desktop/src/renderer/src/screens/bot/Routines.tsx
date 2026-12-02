@@ -12,7 +12,7 @@ import type {
   WorkflowRoutine,
   WorkflowRoutineActivity,
   WorkflowRoutineProposal,
-} from "../../../../contract/model.ts";
+} from "@botto/core/contract";
 import {
   Button,
   Card,
@@ -25,7 +25,7 @@ import {
   TextArea,
   TextField,
 } from "../../../../ui/components/index.ts";
-import { displayTitle } from "../../../../core/shelf.ts";
+import { displayTitle } from "@botto/core/domain";
 import { useShell } from "../../../../ui/shell/index.ts";
 import { asRequest } from "../space/RoutineRuns.tsx";
 import { dayName, everyDay, scheduleWords, weekdays, weekends } from "./words.ts";

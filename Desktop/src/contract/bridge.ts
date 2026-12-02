@@ -1,15 +1,6 @@
-import type { DownloadedFile } from "./model.ts";
-import type {
-  BottoEvent,
-  BottoService,
-  BottoServiceErrorInfo,
-  BottoServiceMethod,
-} from "./service.ts";
-
-/** A call's outcome as it crosses IPC. Errors travel as data so their code survives. */
-export type ServiceResult<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly error: BottoServiceErrorInfo };
+import type { ServiceResult } from "@botto/core/contract";
+export type { ServiceResult } from "@botto/core/contract";
+import type { DownloadedFile, BottoEvent, BottoService, BottoServiceMethod } from "@botto/core/contract";
 
 export type ServiceArgs<M extends BottoServiceMethod> = Parameters<BottoService[M]>;
 export type ServiceValue<M extends BottoServiceMethod> = Awaited<ReturnType<BottoService[M]>>;

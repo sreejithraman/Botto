@@ -3,15 +3,15 @@ import { homedir, networkInterfaces } from "node:os";
 import { delimiter } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import type { Engine, EnginePortHolder, EngineRoutes, EngineState } from "../../contract/model.ts";
-import type { BottoEvent } from "../../contract/service.ts";
+import type { Engine, EnginePortHolder, EngineRoutes, EngineState, BottoEvent } from "@botto/core/contract";
 import type { EnginePlatform } from "../../platform/index.ts";
 import { EngineCommand } from "./command.ts";
 import { EngineError } from "./errors.ts";
 import { describeEngine, executableSearchPath, findExecutable, resolveEngineExecutable } from "./executable.ts";
 import { isLeftoverEngine, portAnswers, portHolder, portInUseReason, stopLeftover } from "./leftover.ts";
 import { ServerLog, stripColors } from "./log.ts";
-import { pairingOrigin, PairingOutput, routePairingURL } from "./pairing.ts";
+import { PairingOutput } from "./pairing.ts";
+import { pairingOrigin, routePairingURL } from "@botto/core/pairing";
 import { discoverRoutes, engineOrigin, type NetworkInterfaces, tailscaleAddress } from "./routes.ts";
 import type { EngineSettings } from "./settings.ts";
 

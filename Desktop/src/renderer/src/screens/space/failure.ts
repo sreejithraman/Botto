@@ -3,7 +3,7 @@
  * next step. The engine's own words are diagnostics, kept behind Show details
  * and never the main text. Pure, so Vitest checks each reason.
  */
-import type { RunFailure } from "../../../../contract/model.ts";
+import type { RunFailure } from "@botto/core/contract";
 
 export interface FailureWords {
   readonly title: string;

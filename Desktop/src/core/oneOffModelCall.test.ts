@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { T3OneOffModelCalls } from "./oneOffModelCall.ts";
-import { asObject, type Reply, type RpcClient } from "./wire.ts";
+import { asObject, type Reply, type RpcClient } from "@botto/core/t3";
 
 const numberRequest = {
   purpose: "fixture-number",

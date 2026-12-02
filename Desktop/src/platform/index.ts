@@ -4,7 +4,7 @@ import type { DesktopOS, MenuAnchor, MenuCommand } from "../contract/bridge.ts";
 import { darwinPlatform } from "./darwin.ts";
 import { otherPlatform } from "./other.ts";
 
-import type { UpdateChannel } from "../contract/service.ts";
+import type { UpdateChannel } from "@botto/core/contract";
 
 export interface UpdatePreferences {
   read(): UpdateChannel;

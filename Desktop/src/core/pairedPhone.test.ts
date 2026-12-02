@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { type BottoEvent, type BottoService, BottoServiceError } from "../contract/service.ts";
+import { type BottoEvent, type BottoService, BottoServiceError } from "@botto/core/contract";
 import { watchPairedPhone } from "./pairedPhone.ts";
 
 /** A service whose `hasPairedPhone` reads wait until the test settles them. */

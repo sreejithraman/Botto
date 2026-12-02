@@ -9,7 +9,7 @@ import { mountAvatar, type AvatarMaterial } from "open-bot-avatar/dom";
 import { fluffy } from "open-bot-avatar/materials/fluffy";
 import { glass } from "open-bot-avatar/materials/glass";
 
-import type { BotLook, TextureId } from "../../../contract/model.ts";
+import type { BotLook, TextureId } from "@botto/core/contract";
 import { avatarLook, botActivities, type BotActivity } from "../activity.ts";
 import { BotAvatar } from "../BotAvatar.tsx";
 import { type CatalogShape, type MaterialName, shapes, swatch, textureIds } from "../catalog.ts";

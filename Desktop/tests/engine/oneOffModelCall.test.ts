@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import { EngineBottoService } from "../../src/core/engineService.ts";
 import { T3OneOffModelCalls } from "../../src/core/oneOffModelCall.ts";
-import { asObject, Http, openSocket, pairingCode, RpcClient } from "../../src/core/wire.ts";
+import { fetchWithTimeout, openSocket } from "../../src/core/network.ts";
+import { asObject, Http, pairingCode, RpcClient } from "@botto/core/t3";
 import { supervisedAccess, supervisedEngine } from "../../src/main/engine/service.ts";
 import { engineSandbox, MemoryCredentials, startDisposableEngine } from "./disposableEngine.ts";
 
@@ -28,7 +29,7 @@ test("scripted one-off model calls including a Codex plan item on the pinned T3 
     const script = fileURLToPath(new URL("./fixtures/oneOffModelProvider.mjs", import.meta.url));
     await writeFile(provider, "#!/bin/sh\nexec " + [process.execPath, script, log].map(quote).join(" ") + ' "$@"\n', { mode: 0o700 });
 
-    const http = new Http();
+    const http = new Http(fetchWithTimeout);
     const token = await http.exchange(engine.origin, pairingCode(await engine.pair()) ?? "", "Botto one-off fixture");
     const paired = new RpcClient(await openSocket(engine.origin, await http.socketTicket(engine.origin, token)));
     rpc = paired;

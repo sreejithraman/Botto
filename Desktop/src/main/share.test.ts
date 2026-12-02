@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { BottoServiceError } from "../contract/service.ts";
+import { BottoServiceError } from "@botto/core/contract";
 import { type FileCopyHost, fileCopies, safeFileName } from "./share.ts";
 
 vi.mock(import("node:fs/promises"), { spy: true });

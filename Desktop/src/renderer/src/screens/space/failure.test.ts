@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { RunFailure } from "../../../../contract/model.ts";
+import type { RunFailure } from "@botto/core/contract";
 import { type FailureInput, failureWords, pointsToProviderHelp } from "./failure.ts";
 
 const now = new Date("2026-11-30T12:00:00Z");

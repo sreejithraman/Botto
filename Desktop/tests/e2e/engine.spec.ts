@@ -1,4 +1,4 @@
-import type { BottoEvent } from "../../src/contract/service.ts";
+import type { BottoEvent } from "@botto/core/contract";
 import { expect, test, withFake } from "./fixtures.ts";
 
 test("the window reaches the engine's state, routes and log through the bridge", async ({ app, page }) => {

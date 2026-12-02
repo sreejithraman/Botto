@@ -3,7 +3,7 @@ import UIKit
 
 /// Botto's text styles in Allo (SIL OFL 1.1, LICENSES/Allo.txt), the typeface Botto Desktop uses.
 /// One variable file is drawn at two roundnesses, as Desktop's tokens set them (`typeface` and
-/// `type` in `Desktop/src/ui/tokens/tokens.json`): rounder for display styles, calmer for text.
+/// `type` in `packages/core/src/tokens/tokens.json`): rounder for display styles, calmer for text.
 /// Sizes follow Dynamic Type by the same style names; weights and roundness mirror the tokens.
 enum BottoTextStyle: CaseIterable {
     case largeTitle, title1, title2, title3, headline, body, callout, subheadline, footnote, caption

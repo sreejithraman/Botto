@@ -1,0 +1,9 @@
+{
+  "name": "botto",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "Desktop",
+    "Mobile"
+  ]
+}

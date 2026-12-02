@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { pairingOrigin } from "../../../../main/engine/pairing.ts";
+import { pairingOrigin } from "@botto/core/pairing";
 import { tunnelProblem } from "./tunnel.ts";
 
 describe("a typed tunnel address", () => {

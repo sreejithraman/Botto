@@ -4,8 +4,8 @@
 // engine problem's Open Settings (W16-F14). Each state is shot in light and dark.
 import type { Locator, Page, TestInfo } from "@playwright/test";
 
-import type { RunFailure } from "../../src/contract/model.ts";
-import type { FakeBottoService } from "../../src/fake/fakeService.ts";
+import type { RunFailure } from "@botto/core/contract";
+import type { FakeBottoService } from "@botto/core/fake";
 import { expect, test, withFake } from "./fixtures.ts";
 
 async function shoot(page: Page, testInfo: TestInfo, name: string): Promise<void> {

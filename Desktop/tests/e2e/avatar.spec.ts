@@ -1,8 +1,8 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 
-import type { TextureId } from "../../src/contract/model.ts";
-import { shapes, textureIds } from "../../src/core/look.ts";
+import type { TextureId } from "@botto/core/contract";
+import { shapes, textureIds } from "@botto/core/domain";
 import { avatarLook, botActivities, type BotActivity } from "../../src/ui/avatar/activity.ts";
 import { expect, test } from "./fixtures.ts";
 

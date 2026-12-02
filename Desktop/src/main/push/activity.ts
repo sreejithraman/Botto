@@ -1,6 +1,6 @@
 import type { SpaceActivitySession } from "../../core/engineService.ts";
-import { approvalKinds, date, spaceShellVisibility } from "../../core/projection.ts";
-import { asObject, type JsonObject, objects, text } from "../../core/wire.ts";
+import { approvalKinds, date, spaceShellVisibility } from "@botto/core/domain";
+import { asObject, type JsonObject, objects, text } from "@botto/core/t3";
 import { type PushActivity, type PushScope, sameScope } from "./protocol.ts";
 
 const closedRequests = new Set(["resolved", "expired", "cancelled"]);

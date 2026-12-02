@@ -3,7 +3,7 @@ import Testing
 @testable import BottoCore
 
 /// Rules Botto Desktop's TypeScript client shares with BottoCore read these fixtures on both sides
-/// (Desktop/src/core/sharedFixtures.test.ts).
+/// (packages/core/test/sharedFixtures.test.ts).
 @Suite struct T3SharedFixtureTests {
     private func fixture(_ name: String) throws -> Data {
         let url = try #require(Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Fixtures/T3"))

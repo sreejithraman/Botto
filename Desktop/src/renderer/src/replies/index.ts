@@ -10,6 +10,6 @@ export {
   type ReplyFile,
 } from "./FileCards.tsx";
 export { KindGlyph } from "./KindGlyph.tsx";
-export { kindLabels, previewKind, sizeLabel, type PreviewKind } from "./fileKinds.ts";
+export { kindLabels, previewKind, sizeLabel, type PreviewKind } from "@botto/core/presentation";
 export { Markdown, type MarkdownProps } from "./Markdown.tsx";
 export { RichReply, RichReplyContent, type RichReplyProps } from "./RichReply.tsx";

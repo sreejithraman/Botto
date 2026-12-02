@@ -11,8 +11,8 @@
  */
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import type { Bot, ProviderStatus } from "../../../../contract/model.ts";
-import type { BottoService } from "../../../../contract/service.ts";
+import type { Bot, ProviderStatus } from "@botto/core/contract";
+import type { BottoService } from "@botto/core/contract";
 import { BotSays, Button, TextField } from "../../../../ui/components/index.ts";
 import type { ShellState } from "../../../../ui/shell/index.ts";
 import { ProviderGuide } from "../providers/ProviderGuide.tsx";

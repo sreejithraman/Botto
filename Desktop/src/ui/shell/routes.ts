@@ -6,7 +6,7 @@
  */
 import type { ReactNode } from "react";
 
-import type { ServiceSnapshot } from "../../contract/model.ts";
+import type { ServiceSnapshot } from "@botto/core/contract";
 
 export type RouteParams = Readonly<Record<string, string>>;
 

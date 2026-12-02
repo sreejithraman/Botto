@@ -1,0 +1,114 @@
+{
+  "between": [
+    {"before": null, "after": null, "key": "n"},
+    {"before": "b", "after": "c", "key": "bn"},
+    {"before": "g", "after": "h", "key": "gn"},
+    {"before": "g", "after": "gb", "key": "gan"},
+    {"before": "0z", "after": "b", "key": "0zn"},
+    {"before": null, "after": "b", "key": "an"},
+    {"before": "y", "after": null, "key": "z"},
+    {"before": "m", "after": "m", "key": null},
+    {"before": "t", "after": "m", "key": null},
+    {"before": "NOT-A-KEY", "after": null, "key": null},
+    {"before": null, "after": "ba", "key": null},
+    {"before": "0b", "after": "0c", "key": "0bn"},
+    {"before": null, "after": "0b", "key": "0an"},
+    {"before": "0z", "after": null, "key": "0zn"}
+  ],
+  "inserts": {"count": 200, "gapBefore": "g", "gapAfter": "h"},
+  "spread": [
+    {"count": 0, "width": 2, "keys": []},
+    {"count": 3, "width": 2, "keys": ["gn", "nb", "tn"]},
+    {"count": 30, "width": 2, "keys": [
+      "aw", "bs", "cn", "dj", "ef", "fb", "fx", "gs", "ho", "ik",
+      "jg", "kc", "kx", "lt", "mp", "nl", "oh", "pd", "py", "qu",
+      "rq", "sm", "ti", "ud", "uz", "vv", "wr", "xn", "yi", "ze"
+    ]},
+    {"count": 337, "width": 3}
+  ],
+  "reorders": [
+    {
+      "orderedIds": ["a", "moved", "b"],
+      "keysById": {"a": "g", "moved": "x", "b": "i", "hidden": "h"},
+      "movedId": "moved",
+      "assignments": [{"id": "moved", "orderKey": "hn"}]
+    },
+    {
+      "orderedIds": ["a", "moved", "b"],
+      "keysById": {"a": "gn", "moved": "x", "b": null},
+      "movedId": "moved",
+      "assignments": [{"id": "moved", "orderKey": "nb"}, {"id": "b", "orderKey": "tn"}]
+    }
+  ],
+  "moves": {
+    "spaces": [
+      {"id": "main", "isMain": true, "pinOrder": "d"},
+      {"id": "a", "pinOrder": "g"},
+      {"id": "b", "pinOrder": "m"},
+      {"id": "c", "pinOrder": "t"},
+      {"id": "loose", "isPinned": false},
+      {"id": "archived", "isArchived": true, "pinOrder": "f"}
+    ],
+    "cases": [
+      {"moving": "c", "before": "a", "assignments": [{"id": "c", "orderKey": "fn"}]},
+      {"moving": "a", "before": null, "assignments": [{"id": "a", "orderKey": "x"}]},
+      {"moving": "main", "before": null, "error": "Only a pinned Space can move."},
+      {"moving": "a", "before": "main", "error": "A pinned Space can only move before another pinned Space."},
+      {"moving": "a", "before": "loose", "error": "A pinned Space can only move before another pinned Space."},
+      {"moving": "a", "before": "a", "error": "A pinned Space can only move before another pinned Space."},
+      {"moving": "archived", "before": "a", "error": "Only a pinned Space can move."}
+    ]
+  },
+  "newPins": [
+    {"spaces": [{"id": "a", "pinOrder": "g"}, {"id": "b", "pinOrder": "m"}], "pinning": "new", "keyFirst": [], "orderKey": "t"},
+    {"spaces": [{"id": "a", "pinOrder": "zz-bad"}], "pinning": "new", "keyFirst": [], "orderKey": null},
+    {"spaces": [{"id": "keyless"}], "pinning": "new", "keyFirst": [{"id": "keyless", "orderKey": "ir"}], "orderKey": "rj"},
+    {"spaces": [{"id": "a", "pinOrder": "g"}, {"id": "b", "pinOrder": "m"}], "pinning": "b", "keyFirst": [], "orderKey": "q"},
+    {
+      "spaces": [
+        {"id": "main", "isMain": true, "pinOrder": "d"},
+        {"id": "keyed", "pinOrder": "g"},
+        {"id": "older", "createdAt": "2026-01-01T00:00:00Z"},
+        {"id": "newer", "createdAt": "2026-02-01T00:00:00Z"},
+        {"id": "new", "isPinned": false}
+      ],
+      "pinning": "new",
+      "keyFirst": [{"id": "keyed", "orderKey": "ej"}, {"id": "newer", "orderKey": "ir"}, {"id": "older", "orderKey": "nb"}],
+      "orderKey": "rj"
+    },
+    {
+      "spaces": [
+        {"id": "main", "isMain": true, "pinOrder": "d"},
+        {"id": "a", "pinOrder": "g"},
+        {"id": "b", "pinOrder": "m"}
+      ],
+      "pinning": "new",
+      "before": "a",
+      "keyFirst": [],
+      "orderKey": "f"
+    },
+    {
+      "spaces": [{"id": "a", "pinOrder": "g"}, {"id": "b", "pinOrder": "m"}],
+      "pinning": "new",
+      "before": "b",
+      "keyFirst": [],
+      "orderKey": "j"
+    },
+    {
+      "spaces": [{"id": "a", "pinOrder": "g"}, {"id": "b", "pinOrder": "m"}, {"id": "keyless"}],
+      "pinning": "new",
+      "before": "b",
+      "keyFirst": [{"id": "a", "orderKey": "ff"}, {"id": "b", "orderKey": "pq"}, {"id": "keyless", "orderKey": "uv"}],
+      "orderKey": "kk"
+    }
+  ],
+  "sort": {
+    "spaces": [
+      {"id": "old", "createdAt": "2026-01-01T00:00:00Z"},
+      {"id": "b", "pinOrder": "m"},
+      {"id": "new", "createdAt": "2026-06-01T00:00:00Z"},
+      {"id": "a", "pinOrder": "g"}
+    ],
+    "ids": ["a", "b", "new", "old"]
+  }
+}

@@ -3,8 +3,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 
-import type { Message } from "../../../contract/model.ts";
-import type { BottoService } from "../../../contract/service.ts";
+import type { Message } from "@botto/core/contract";
+import type { BottoService } from "@botto/core/contract";
 import { RichReply } from "./RichReply.tsx";
 
 const service = {} as BottoService;

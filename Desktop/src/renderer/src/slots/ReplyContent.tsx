@@ -1,6 +1,6 @@
 import { createContext, type ReactNode, useContext } from "react";
 
-import type { Message } from "../../../contract/model.ts";
+import type { Message } from "@botto/core/contract";
 
 export interface ReplyContentProps {
   readonly message: Message;

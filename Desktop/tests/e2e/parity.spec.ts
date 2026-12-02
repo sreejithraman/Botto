@@ -13,7 +13,7 @@ import { join } from "node:path";
 import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
 
 import { EngineBottoService } from "../../src/core/engineService.ts";
-import { routePairingURL } from "../../src/main/engine/pairing.ts";
+import { routePairingURL } from "@botto/core/pairing";
 import type { MenuBarItem } from "../../src/main/menuBar/index.ts";
 import { type EngineSandbox, MemoryCredentials } from "../engine/disposableEngine.ts";
 import { expect as baseExpect, chooseFromMenuBar, launchBotto, menuBarLabels, shootMenuBar, test } from "./fixtures.ts";

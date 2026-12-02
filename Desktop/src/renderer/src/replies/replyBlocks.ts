@@ -9,8 +9,8 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
 import type { Node, Parent } from "mdast";
 
-import type { Attachment, Message } from "../../../contract/model.ts";
-import { attachmentFor, localPath } from "./references.ts";
+import type { Attachment, Message } from "@botto/core/contract";
+import { attachmentFor, localPath } from "@botto/core/presentation";
 
 export type PreviewFormat = "html" | "svg" | "mermaid";
 

@@ -1,7 +1,7 @@
 /** The sidebar's search (W9's find-or-start field), wired to the service and the preview window. ⌘K focuses it. */
 import type { ReactNode } from "react";
 
-import { BottoServiceError } from "../../../../contract/service.ts";
+import { BottoServiceError } from "@botto/core/contract";
 import { FindOrStart } from "../../../../ui/components/index.ts";
 import { spacePlace, useShell } from "../../../../ui/shell/index.ts";
 

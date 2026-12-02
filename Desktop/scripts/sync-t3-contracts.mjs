@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const pinPath = join(desktop, "../scripts/t3-engine-pin.json");
-const vendor = join(desktop, "vendor/t3-contracts");
+const vendor = join(desktop, "../packages/core/vendor/t3-contracts");
 const packagePath = "packages/contracts";
 const check = process.argv.includes("--check");
 
@@ -52,7 +52,7 @@ try {
   writeFileSync(join(staged, "PIN.json"), `${JSON.stringify(provenance, null, 2)}\n`);
 
   const catalog = readFileSync(join(scratch, "t3", "pnpm-workspace.yaml"), "utf8").match(/^\s+effect:\s*"?([^"\s]+)"?\s*$/mu)?.[1];
-  const ours = JSON.parse(readFileSync(join(desktop, "package.json"), "utf8")).devDependencies?.effect;
+  const ours = JSON.parse(readFileSync(join(desktop, "../packages/core/package.json"), "utf8")).devDependencies?.effect;
   if (catalog !== ours) {
     console.error(`T3 builds its contracts with effect ${catalog}; package.json has ${ours}. Install effect@${catalog} as an exact dev dependency.`);
     process.exitCode = 1;

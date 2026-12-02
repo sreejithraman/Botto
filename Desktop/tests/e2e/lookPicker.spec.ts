@@ -2,7 +2,7 @@
 // look v2 it writes to bot.json, with the v1 mirror older clients draw.
 import type { Locator, Page } from "@playwright/test";
 
-import { catalogShape, decodeRecipe } from "../../src/core/look.ts";
+import { catalogShape, decodeRecipe } from "@botto/core/domain";
 import { expect, test, withFake } from "./fixtures.ts";
 
 const lab = "botto-app://app/look-lab.html";

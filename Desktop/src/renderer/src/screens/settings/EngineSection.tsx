@@ -1,8 +1,7 @@
 /** The engine: whether it runs, which t3 it runs, its port and data folder, choosing another t3, restarting, and its log. */
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import type { Engine } from "../../../../contract/model.ts";
-import { unwrap } from "../../../../contract/transport.ts";
+import { type Engine, unwrap } from "@botto/core/contract";
 import { Button, Dot, Sheet } from "../../../../ui/components/index.ts";
 import { useShell } from "../../../../ui/shell/index.ts";
 import { showInFolderLabel, showLocalFile } from "../../previews/host.ts";

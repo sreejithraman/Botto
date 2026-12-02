@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { pairingOrigin } from "./pairing.ts";
+import { pairingOrigin } from "@botto/core/pairing";
 
 /** The engine's saved settings. BottoMac kept the same values in `t3ExecutableOverride` and `t3CustomTunnelOrigin`. */
 export interface EngineSettings {

@@ -1,7 +1,7 @@
 import { nativeImage, type NativeImage } from "electron";
 import { avatarFrame } from "open-bot-avatar";
 
-import type { BotLook } from "../../contract/model.ts";
+import type { BotLook } from "@botto/core/contract";
 import { resolveLook } from "../../ui/avatar/catalog.ts";
 import { paintFace } from "./paint.ts";
 

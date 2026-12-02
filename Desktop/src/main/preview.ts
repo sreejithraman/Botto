@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { extname, relative, resolve, sep } from "node:path";
 
 import type { DesktopOS, PreviewRequest } from "../contract/bridge.ts";
-import type { DownloadedFile } from "../contract/model.ts";
+import type { DownloadedFile } from "@botto/core/contract";
 import {
   type PreviewDocumentKind,
   type PreviewMeta,
@@ -12,7 +12,7 @@ import {
   previewPaths,
   previewScheme,
 } from "../contract/preview.ts";
-import { BottoServiceError } from "../contract/service.ts";
+import { BottoServiceError } from "@botto/core/contract";
 import { rendererWebPreferences } from "./window.ts";
 
 /** Shows a file in an isolated preview window (ADR 0004). */

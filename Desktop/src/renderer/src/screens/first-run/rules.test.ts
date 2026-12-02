@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { Bot, ProviderStatus, Space } from "../../../../contract/model.ts";
-import { BottoServiceError } from "../../../../contract/service.ts";
+import type { Bot, ProviderStatus, Space } from "@botto/core/contract";
+import { BottoServiceError } from "@botto/core/contract";
 import {
   firstRunStep,
   guideForInstance,

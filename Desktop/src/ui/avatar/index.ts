@@ -22,4 +22,4 @@ export {
   type TextureInfo,
 } from "./catalog.ts";
 export { texturePolicy } from "./texture.ts";
-export type { BotLook, TextureId } from "../../contract/model.ts";
+export type { BotLook, TextureId } from "@botto/core/contract";

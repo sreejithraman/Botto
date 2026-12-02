@@ -3,9 +3,13 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { ipcChannels, menuAnchorIn, opensWithDefaultApp, type PreviewRequest, type ServiceResult } from "../contract/bridge.ts";
-import type { DownloadedFile } from "../contract/model.ts";
-import { type BottoService, BottoServiceError } from "../contract/service.ts";
-import { dispatchServiceCall, toErrorInfo } from "../contract/transport.ts";
+import {
+  type DownloadedFile,
+  type BottoService,
+  BottoServiceError,
+  dispatchServiceCall,
+  toErrorInfo,
+} from "@botto/core/contract";
 import type { DesktopPlatform } from "../platform/index.ts";
 import { findLocalFile } from "./localFiles.ts";
 import type { PreviewHost } from "./preview.ts";

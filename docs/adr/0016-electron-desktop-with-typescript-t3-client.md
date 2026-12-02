@@ -71,3 +71,5 @@ actions. Loading a file through an authenticated chat grants it nothing more.
   keeping the same data folder, engine port and bundle identifier.
 - Once Botto Desktop ships, the README and glossary stop describing a native
   Mac app, and BottoMac is removed only after users have moved over.
+
+The Expo decision for iPhone and iPad is recorded in [ADR 0019](0019-expo-iphone-and-ipad.md).

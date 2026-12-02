@@ -1,6 +1,6 @@
 import type { AppUpdater, UpdateCheckResult } from "electron-updater";
 
-import { BottoServiceError, type UpdateChannel, type UpdateCheck } from "../../contract/service.ts";
+import { BottoServiceError, type UpdateChannel, type UpdateCheck } from "@botto/core/contract";
 import type { UpdatePreferences } from "../../platform/index.ts";
 
 type Updater = Pick<AppUpdater, "channel" | "allowPrerelease" | "allowDowngrade" | "autoDownload" |

@@ -5,8 +5,7 @@
  * `BottoServiceError`, as service calls do.
  */
 import type { LocalFile, MenuAnchor } from "../../../contract/bridge.ts";
-import type { DownloadedFile } from "../../../contract/model.ts";
-import { unwrap } from "../../../contract/transport.ts";
+import { type DownloadedFile, unwrap } from "@botto/core/contract";
 
 export async function previewFile(title: string, file: DownloadedFile): Promise<void> {
   unwrap(await window.botto.openPreview({ title, file }));

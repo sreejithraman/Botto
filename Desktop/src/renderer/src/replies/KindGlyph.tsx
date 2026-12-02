@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { cx } from "../../../ui/components/cx.ts";
-import type { PreviewKind } from "./fileKinds.ts";
+import type { PreviewKind } from "@botto/core/presentation";
 
 /** The little picture of a file's kind on its card. Drawn, never the file itself. */
 export function KindGlyph(props: { readonly kind: PreviewKind; readonly large?: boolean }): ReactNode {

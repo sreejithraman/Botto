@@ -1,7 +1,7 @@
 # Botto Desktop
 
 The Electron app that will replace BottoMac. It is built in TypeScript (strict),
-React and Vite, with its own `package-lock.json`. Why, and how it is isolated:
+React and Vite, in the root npm workspace. Why, and how it is isolated:
 [ADR 0016](../docs/adr/0016-electron-desktop-with-typescript-t3-client.md).
 
 The window is the design system's shell. It opens on Home: the bot's face and
@@ -32,7 +32,7 @@ Run these in `Desktop/` with Node 22.12 or later.
 | `npm run check:live` | The T3 client against a disposable pinned engine (pair, Spaces, send, upload, download, reconnect). |
 | `npm run test:e2e:engine` | Build, then run the window's smoke on a disposable pinned engine. |
 | `npm run test:e2e:parity` | Build, then run the [BottoMac parity checklist](../docs/agents/verification/features/desktop.md) on a disposable pinned engine. |
-| `npm run sync:t3-contracts` | Copy T3's contracts from the engine pin into `vendor/`; `-- --check` compares instead. |
+| `npm run sync:t3-contracts` | Copy T3's contracts from the engine pin into `../packages/core/vendor/`; `-- --check` compares instead. |
 
 CI runs the first group (through `package:smoke`) in the `desktop` job of
 `.github/workflows/ios.yml`, which the required `verify` check waits on. The
@@ -45,15 +45,15 @@ They start `t3` on a free loopback port with a temporary data folder, never
 
 | Folder | Holds | May import |
 | --- | --- | --- |
-| `src/contract` | `BottoService`, its events and values, the preload bridge type, and the transport. | Nothing but itself: no Node, DOM or Electron. |
-| `src/core` | The TypeScript T3 client: the engine-backed `BottoService` and the rules it shares with BottoCore. | `contract`, Node built-ins; T3's contracts only through `wire.ts` |
-| `src/fake` | The in-memory `BottoService` and its seeds. | `contract` |
+| `src/contract` | The Desktop preload bridge, preview and IPC client. | `@botto/core/contract` |
+| `src/core` | The TypeScript T3 client: the engine-backed `BottoService` and the rules it shares with BottoCore. | `contract`, Node built-ins, `@botto/core/t3` |
+| `@botto/core/fake` | The in-memory `BottoService` and its seeds. | `contract` |
 | `src/main` | The main process: window, `botto-app:` scheme, CSP, hardening, IPC, service host, and the engine supervisor in `src/main/engine`. | `contract`, `core`, `fake`, `platform`, Electron, Node |
 | `src/preload` | Exposes the bridge as `window.botto`. | `contract`, Electron's renderer APIs |
 | `src/platform` | The only code that may differ by operating system. | Electron |
-| `src/renderer` | The window's entry, its route registry and its screens (`src/renderer/src/screens`). No Node. | `contract`, `ui`, `core/shelf.ts` (pure Space rules), browser APIs |
-| `src/ui` | The design system: tokens, components, the app shell, the avatar. No Node. | `contract`, `core/shelf.ts` (pure Space rules), browser APIs |
-| `vendor/t3-contracts` | `@t3tools/contracts` from the engine pin, unmodified. Never edit it. | `effect` (types only) |
+| `src/renderer` | The window's entry, its route registry and its screens (`src/renderer/src/screens`). No Node. | `contract`, `ui`, `@botto/core/domain`, browser APIs |
+| `src/ui` | The design system’s components, app shell and avatar. No Node. | `contract`, `@botto/core/domain`, `@botto/core/tokens`, browser APIs |
+| `../packages/core/vendor/t3-contracts` | `@t3tools/contracts` from the engine pin, unmodified. Never edit it. | `effect` (types only) |
 
 ## The design system
 
@@ -62,7 +62,7 @@ says how to use it and where desktop and iPhone differ.
 
 | Folder | Holds |
 | --- | --- |
-| `tokens` | `tokens.ts`, the one source for colour, type, spacing, radius, elevation and motion. `tokens.css` and `tokens.json` are generated from it: `npm test -- -u` rewrites them. |
+| `@botto/core/tokens` | `tokens.ts`, the one source for colour, type, spacing, radius, elevation and motion. `tokens.css` and `tokens.json` are generated from it: `npm test -w @botto/core -- -u` rewrites them. |
 | `components` | Buttons, fields, cards, the Needs-you card, rows and tiles, sheets and dialogs, menus, the toast, the composer frame, the find-or-start field, the bot's face and speech, and the shared problem and state screens. |
 | `shell` | The window: the sidebar of Home and Spaces, a Space's floating header, routes, the current Space and its neighbours, and the window-wide states. |
 | `gallery` | `ui-gallery.html` in the built app: every token and component, light and dark (`?theme=dark`). |
@@ -92,13 +92,13 @@ rejects with `uncertain` and is never replayed (ADR 0005). The bot workspace,
 elsewhere), its skills, outputs, routines and workflow routines, providers and
 models, setup, name and look.
 
-T3's wire lives in one module, `src/core/wire.ts`: the RPC socket, the HTTP
+T3's wire lives in one module, `../packages/core/src/t3/wire.ts`: the RPC socket, the HTTP
 calls and the wire shapes, typed against the vendored contracts. To adopt a new
 T3 release, bump `scripts/t3-engine-pin.json`, run `npm run sync:t3-contracts`,
 and let typecheck show what changed. A Vitest check fails while the vendored
 commit and the pin differ. The contracts' sources are checked with two of their
-own compiler options (`tsconfig.node.json`), and `effect` is a dev dependency
-for their types only; nothing from T3 is bundled.
+own compiler options in `../packages/core/tsconfig.vendor.json`. Core keeps
+`effect` as a development dependency for their types.
 
 `projection.ts` and `shelf.ts` port BottoCore's `T3ProjectionMapper`,
 `T3ThreadProjection` and `T3ChatShelf`. Rules both clients must agree on (the
@@ -108,8 +108,8 @@ shape) read the same fixtures as the Swift tests in
 
 ## The service contract
 
-`src/contract/service.ts` is everything the UI asks of a bot host, mirroring
-`Mac/MacBottoStore.swift`. Each value in `src/contract/model.ts` names the
+`../packages/core/src/contract/service.ts` is everything the UI asks of a bot host, mirroring
+`Mac/MacBottoStore.swift`. Each value in `../packages/core/src/contract/model.ts` names the
 BottoCore type it mirrors. Live changes arrive through `subscribe` as whole new
 values. Failures reject with a `BottoServiceError`; code `uncertain` means the
 change may have happened and must not be replayed (ADR 0005).

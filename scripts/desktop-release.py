@@ -72,7 +72,7 @@ def package(args, plan):
         config_path = Path(temp) / "release.json"
         config_path.write_text(json.dumps(config))
         mac.run_cmd(["npm", "run", "build"], cwd=DESKTOP)
-        mac.run_cmd([str(DESKTOP / "node_modules/.bin/electron-builder"), "--config", str(config_path),
+        mac.run_cmd([str(DESKTOP.parent / "node_modules/.bin/electron-builder"), "--config", str(config_path),
                      "--mac", "zip", "--arm64", "--publish", "never"], cwd=DESKTOP)
 
     archive = output / plan["assets"][0]

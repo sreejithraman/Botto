@@ -6,8 +6,8 @@
  */
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
-import type { PairingRoute, PairingRouteKind, PhonePairing } from "../../../../contract/model.ts";
-import { BottoServiceError } from "../../../../contract/service.ts";
+import type { PairingRoute, PairingRouteKind, PhonePairing } from "@botto/core/contract";
+import { BottoServiceError } from "@botto/core/contract";
 import { BotFace, Button, LinkButton, LoadingState, TextField, useToast } from "../../../../ui/components/index.ts";
 import { Icon } from "../../../../ui/icons.tsx";
 import { home, type Place, type ScreenRoute, useShell } from "../../../../ui/shell/index.ts";

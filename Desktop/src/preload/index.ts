@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 
 import { type BottoDesktopBridge, ipcChannels, type LeaveReason, localFileIn, menuAnchorIn } from "../contract/bridge.ts";
-import type { BottoEvent } from "../contract/service.ts";
+import type { BottoEvent } from "@botto/core/contract";
 import { onMenuCommand } from "./menuCommands.ts";
 
 let leaveHandler: ((reason: LeaveReason) => Promise<boolean>) | undefined;

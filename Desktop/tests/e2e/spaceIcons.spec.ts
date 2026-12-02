@@ -5,8 +5,8 @@
 import type { ElectronApplication, Locator, Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
-import type { Space, SpaceIcon } from "../../src/contract/model.ts";
-import type { FakeBottoService } from "../../src/fake/fakeService.ts";
+import type { Space, SpaceIcon } from "@botto/core/contract";
+import type { FakeBottoService } from "@botto/core/fake";
 import { expect, shootThemes, test, withFake } from "./fixtures.ts";
 
 const catalog = JSON.parse(

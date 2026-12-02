@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import type { Engine } from "../../../../contract/model.ts";
+import type { Engine } from "@botto/core/contract";
 import { describeEngine } from "../../../../main/engine/executable.ts";
 import { engineInUse, restartChangesEngine } from "./engine.ts";
 

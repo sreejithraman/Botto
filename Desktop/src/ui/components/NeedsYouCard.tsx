@@ -8,8 +8,8 @@
  */
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
-import type { PendingRequest, RequestChoice, RequestResponse } from "../../contract/model.ts";
-import { allowsFutureActions, hasSameWireRevision } from "../../core/requests.ts";
+import type { PendingRequest, RequestChoice, RequestResponse } from "@botto/core/contract";
+import { allowsFutureActions, hasSameWireRevision } from "@botto/core/domain";
 import { Button, IconButton } from "./Button.tsx";
 import { cx } from "./cx.ts";
 import { Dialog } from "./Sheet.tsx";

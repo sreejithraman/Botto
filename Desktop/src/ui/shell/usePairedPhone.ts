@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import type { BottoService } from "../../contract/service.ts";
+import type { BottoService } from "@botto/core/contract";
 import { type PairedPhoneWatch, watchPairedPhone } from "../../core/pairedPhone.ts";
 
 /**

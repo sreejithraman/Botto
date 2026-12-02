@@ -1,0 +1,54 @@
+{
+  "name": "@botto/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./contract": {
+      "types": "./src/contract/index.ts",
+      "default": "./src/contract/index.ts"
+    },
+    "./t3": {
+      "types": "./src/t3/index.ts",
+      "default": "./src/t3/index.ts"
+    },
+    "./pairing": {
+      "types": "./src/pairing/index.ts",
+      "default": "./src/pairing/index.ts"
+    },
+    "./domain": {
+      "types": "./src/domain/index.ts",
+      "default": "./src/domain/index.ts"
+    },
+    "./presentation": {
+      "types": "./src/presentation/index.ts",
+      "default": "./src/presentation/index.ts"
+    },
+    "./fake": {
+      "types": "./src/fake/index.ts",
+      "default": "./src/fake/index.ts"
+    },
+    "./tokens": {
+      "types": "./src/tokens/index.ts",
+      "default": "./src/tokens/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.vendor.json && vitest run test/boundaries.test.ts && tsc -p tsconfig.test.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@noble/hashes": "2.4.0",
+    "open-bot-avatar": "0.5.2"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "vitest": "5.1.0",
+    "effect": "4.1.5",
+    "@types/node": "24.19.2"
+  }
+}

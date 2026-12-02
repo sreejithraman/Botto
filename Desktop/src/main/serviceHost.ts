@@ -5,10 +5,10 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
-import type { BottoService } from "../contract/service.ts";
+import type { BottoService } from "@botto/core/contract";
 import { EngineBottoService, type EngineServiceOptions } from "../core/engineService.ts";
-import { FakeBottoService } from "../fake/fakeService.ts";
-import { isFakeSeedName } from "../fake/seed.ts";
+import { FakeBottoService } from "@botto/core/fake";
+import { isFakeSeedName } from "@botto/core/fake";
 import { currentPlatform } from "../platform/index.ts";
 import { type Cipher, encryptedFileCredentials } from "./credentials.ts";
 import { supervisedAccess, supervisedEngine } from "./engine/service.ts";

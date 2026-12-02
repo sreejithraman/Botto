@@ -11,8 +11,8 @@
 import { StrictMode, type ReactNode, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import type { BotLook } from "../../contract/model.ts";
-import { rollLook } from "../../core/look.ts";
+import type { BotLook } from "@botto/core/contract";
+import { rollLook } from "@botto/core/domain";
 import { Button, LookPicker, TextField } from "../../ui/components/index.ts";
 import "../../ui/styles.ts";
 import "./lookLab.css";

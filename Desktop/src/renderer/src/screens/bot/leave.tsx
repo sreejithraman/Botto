@@ -12,8 +12,8 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 import { createRoot } from "react-dom/client";
 
 import type { LeaveReason } from "../../../../contract/bridge.ts";
-import { BottoServiceError } from "../../../../contract/service.ts";
-import type { ProseSaveState } from "../../../../core/proseAutosaver.ts";
+import { BottoServiceError } from "@botto/core/contract";
+import type { ProseSaveState } from "@botto/core/presentation";
 import { Button, Dialog, LinkButton } from "../../../../ui/components/index.ts";
 import { botProse, type ProseDrafts, type ProsePart, proseTitle } from "./prose.ts";
 

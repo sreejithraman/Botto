@@ -28,9 +28,9 @@ import {
 } from "react";
 
 import type { DesktopOS } from "../../contract/bridge.ts";
-import type { Space } from "../../contract/model.ts";
-import type { PinWrite } from "../../contract/service.ts";
-import { displayTitle } from "../../core/shelf.ts";
+import type { Space } from "@botto/core/contract";
+import type { PinWrite } from "@botto/core/contract";
+import { displayTitle } from "@botto/core/domain";
 import type { BotActivity, BotLook } from "../avatar/index.ts";
 import { IconButton } from "../components/Button.tsx";
 import { MenuButton, type MenuEntry } from "../components/Menu.tsx";

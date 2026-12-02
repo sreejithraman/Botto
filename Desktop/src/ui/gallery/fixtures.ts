@@ -1,6 +1,6 @@
 /** Sample data for the gallery's components and shell windows. */
-import type { BotLook, PendingRequest, ServiceSnapshot, Space } from "../../contract/model.ts";
-import type { BottoService } from "../../contract/service.ts";
+import type { BotLook, PendingRequest, ServiceSnapshot, Space } from "@botto/core/contract";
+import type { BottoService } from "@botto/core/contract";
 import { catalogShape } from "../avatar/index.ts";
 
 /** Pip's look: the fluffy orange mug. */

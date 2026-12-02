@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
-import type { ServiceSnapshot } from "../../contract/model.ts";
-import { applyEvent, emptySnapshot } from "../../contract/snapshot.ts";
+import type { ServiceSnapshot } from "@botto/core/contract";
+import { applyEvent, emptySnapshot } from "@botto/core/contract";
 import { createServiceClient } from "../../contract/transport.ts";
 
 /** The `BottoService` the main process hosts, reached over the preload bridge. */

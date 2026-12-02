@@ -48,3 +48,5 @@ The web view runs only Botto's bundled code and local definitions, as
 [ADR 0004](0004-isolated-rich-content.md) asks of web content. Drawing cost on a
 real iPhone is a verification requirement, recorded in the
 [verification record](../verification.md).
+
+The Expo decision for iPhone and iPad is recorded in [ADR 0019](0019-expo-iphone-and-ipad.md).

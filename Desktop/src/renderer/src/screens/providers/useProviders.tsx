@@ -9,8 +9,8 @@
  */
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 
-import type { ProviderStatus } from "../../../../contract/model.ts";
-import type { BottoService } from "../../../../contract/service.ts";
+import type { ProviderStatus } from "@botto/core/contract";
+import type { BottoService } from "@botto/core/contract";
 import { providersNeedingSetup } from "../first-run/rules.ts";
 
 /** What the provider guide needs from the desktop beyond the service. */

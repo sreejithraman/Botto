@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
-import type { OutputFile, ServiceSnapshot } from "../contract/model.ts";
-import { BottoServiceError } from "../contract/service.ts";
+import type { OutputFile, ServiceSnapshot } from "@botto/core/contract";
+import { BottoServiceError } from "@botto/core/contract";
 import { findLocalFile, type LocalFileService } from "./localFiles.ts";
 
 let dir: string;

@@ -4,7 +4,7 @@
  */
 import type { ReactNode } from "react";
 
-import type { Bot } from "../../contract/model.ts";
+import type { Bot } from "@botto/core/contract";
 import { BotAvatar, type BotActivity, type BotLook, placeholderLook } from "../avatar/index.ts";
 import { cx } from "./cx.ts";
 

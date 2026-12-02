@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 
-import { asObject } from "../../core/wire.ts";
+import { asObject } from "@botto/core/t3";
 
 export interface PushScope {
   readonly environmentID: string;

@@ -4,7 +4,7 @@
 // same request through the same access. The fake's mutation log is the proof.
 import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
 
-import type { PendingRequest } from "../../src/contract/model.ts";
+import type { PendingRequest } from "@botto/core/contract";
 import { expect, test, withFake } from "./fixtures.ts";
 
 const always: PendingRequest = {

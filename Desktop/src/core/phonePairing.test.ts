@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { phonePairingLabel } from "../contract/model.ts";
+import { phonePairingLabel } from "@botto/core/contract";
 import { hasPhoneSession, PhonePairingWatch } from "./phonePairing.ts";
 
 const minute = 60_000;

@@ -2,7 +2,7 @@
 // between them through the switcher slot, and the window-wide states.
 import type { ElectronApplication, Page } from "@playwright/test";
 
-import type { FakeBottoService } from "../../src/fake/fakeService.ts";
+import type { FakeBottoService } from "@botto/core/fake";
 import { expect, test, withFake } from "./fixtures.ts";
 
 const shoot = (page: Page, path: string) => page.screenshot({ path, animations: "disabled" });

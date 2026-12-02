@@ -7,7 +7,7 @@
  */
 import { type DragEvent, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import type { Attachment, Conversation, ModelOption, Space } from "../../../../contract/model.ts";
+import type { Attachment, Conversation, ModelOption, Space } from "@botto/core/contract";
 import { ComposerFrame, IconButton, MenuButton } from "../../../../ui/components/index.ts";
 import { cx } from "../../../../ui/components/cx.ts";
 import { Icon } from "../../../../ui/icons.tsx";

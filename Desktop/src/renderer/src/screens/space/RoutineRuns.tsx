@@ -5,7 +5,7 @@
  */
 import { type ReactNode, useEffect, useState } from "react";
 
-import type { PendingRequest, WorkflowRoutineActivity } from "../../../../contract/model.ts";
+import type { PendingRequest, WorkflowRoutineActivity } from "@botto/core/contract";
 import { NeedsYouCard } from "../../../../ui/components/index.ts";
 import { useShell } from "../../../../ui/shell/index.ts";
 

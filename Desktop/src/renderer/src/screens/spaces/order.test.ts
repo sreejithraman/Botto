@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import type { Conversation, PendingRequest, Space } from "../../../../contract/model.ts";
+import type { Conversation, PendingRequest, Space } from "@botto/core/contract";
 import { awayNotes, homeSummary, needsYouItems, shortTime } from "./order.ts";
 
 const space = (id: string, fields: Partial<Space> = {}): Space => ({
