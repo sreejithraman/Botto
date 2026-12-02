@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { quitTraceWriter } from "../../src/main/quitTrace.ts";
+import { closeBotto, traceLaunch } from "./closeBotto.ts";
 import type { FakeBottoService } from "@botto/core/fake";
 import type { MenuBarItem } from "../../src/main/menuBar/index.ts";
 import { EngineBottoService } from "../../src/core/engineService.ts";
@@ -81,6 +81,7 @@ export const test = base.extend<BottoFixtures>({
 });
 
 export { expect } from "@playwright/test";
+export { closeBotto };
 
 /** Launches the built app as the `app` fixture does; a test that quits mid-way launches it again with this. */
 export async function launchBotto(options: {
@@ -122,51 +123,8 @@ export async function launchBotto(options: {
         : {}),
     },
   });
-  const child = app.process();
-  const record = quitTraceWriter(path, child.pid);
-  record("playwright.launched");
-  child.once("exit", (code, signal) => record("process.exit", { code, signal }));
-  app.once("close", () => record("playwright.close-event"));
-  launches.set(app, { record, child });
+  traceLaunch(app, path);
   return app;
-}
-
-const launches = new WeakMap<ElectronApplication, {
-  record: ReturnType<typeof quitTraceWriter>;
-  child: ReturnType<ElectronApplication["process"]>;
-}>();
-
-/** Ask Playwright to quit normally. Sample only a slow close, outside the app's event loop. */
-export async function closeBotto(app: ElectronApplication): Promise<void> {
-  const { record, child } = launches.get(app)!;
-  record("playwright.close-start", { exitCode: child.exitCode, signal: child.signalCode });
-  const timer = setTimeout(() => {
-    record("playwright.waiting", { exitCode: child.exitCode, signal: child.signalCode });
-    if (child.exitCode !== null || child.signalCode !== null || !child.pid || process.platform === "win32") return;
-    try {
-      record("process.children", { children: childProcesses(child.pid) });
-    } catch {
-      record("process.children-unavailable");
-    }
-  }, 3_000);
-  try {
-    await app.close();
-    record("playwright.close-return");
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/** comm contains executable names, never the engine's arguments or environment. */
-function childProcesses(pid: number) {
-  const rows = execFileSync("ps", ["-axo", "pid=,ppid=,comm="], { encoding: "utf8", timeout: 1_000 })
-    .split("\n").flatMap((line) => {
-      const match = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line);
-      return match ? [{ pid: Number(match[1]), parent: Number(match[2]), name: basename(match[3]!) }] : [];
-    });
-  const descendants = (parent: number): typeof rows =>
-    rows.filter((row) => row.parent === parent).flatMap((row) => [row, ...descendants(row.pid)]);
-  return descendants(pid);
 }
 
 /** Sets the bot up as first run would, through another client, keeping the name Botto. */
