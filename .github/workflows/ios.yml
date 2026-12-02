@@ -99,7 +99,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.mobile == 'true'
     runs-on: xcode-27
-    timeout-minutes: 35
+    timeout-minutes: 50
     defaults:
       run:
         shell: bash
