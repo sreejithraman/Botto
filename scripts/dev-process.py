@@ -92,6 +92,12 @@ def run_foreground(args):
         deadline = None if timeout is None else time.monotonic() + timeout
         child = subprocess.Popen(argv, start_new_session=True)
         while True:
+            if interrupted is None:
+                status = child.poll()
+                if status is not None:
+                    if interrupted is not None:
+                        return 128 + interrupted
+                    return status if status >= 0 else 128 - status
             timed_out = deadline is not None and time.monotonic() >= deadline
             if interrupted is not None or timed_out:
                 if timed_out and interrupted is None:
@@ -99,11 +105,6 @@ def run_foreground(args):
                 for warning in stop_child(child, grace):
                     print('foreground stop warning: ' + warning, file=sys.stderr)
                 return 124 if interrupted is None else 128 + interrupted
-            status = child.poll()
-            if status is not None:
-                if interrupted is not None:
-                    return 128 + interrupted
-                return status if status >= 0 else 128 - status
             time.sleep(0.05)
     finally:
         try:

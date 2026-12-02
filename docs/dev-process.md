@@ -19,8 +19,10 @@ native runner in a new process group. INT, TERM, and HUP stop that owned group:
 TERM, a one-second grace, then KILL and a bounded wait for the child. The helper
 does not return to artifact upload while its foreground child is still running.
 `--grace` can select zero to thirty seconds. Cancellation exits with 128 plus
-the signal number; normal completion preserves the command's exit status.
-stdout and stderr stay attached to the caller.
+the signal number. Use `--timeout SECONDS` to apply the same cleanup at a
+deadline. On timeout, the helper logs the deadline to stderr and exits 124.
+Normal completion preserves the command's exit status, including 124.
+Stdout and stderr stay attached to the caller.
 
 Darwin can report EPERM when only zombies remain in the group. Before reaping
 the leader, the helper checks that anchored group for running members. Live or
