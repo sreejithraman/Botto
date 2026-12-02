@@ -54,9 +54,11 @@ describe("Space icon choices", () => {
     expect(spaceIconFillsWhenSelected("<svg><script/></svg>")).toBe(false);
   });
 
+  const england = "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
   test.each([
     ["  lisbon", "L"], ["", "?"], ["🇵🇹 Lisbon", "🇵🇹"], ["👩🏽‍💻 Code", "👩🏽‍💻"], ["e\u0301té", "E\u0301"],
-  ])("keeps the complete initial of %j when the runtime lacks Intl.Segmenter", (title, expected) => {
+    ["\u1100\u1161\u11A8 Hangul", "\u1100\u1161\u11A8"], [`${england} London`, england],
+  ])("keeps the complete initial of %j with or without Intl.Segmenter", (title, expected) => {
     expect(spaceInitial(title)).toBe(expected);
     vi.stubGlobal("Intl", Object.create(Intl, { Segmenter: { value: undefined } }));
     try {

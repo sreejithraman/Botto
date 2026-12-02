@@ -224,6 +224,34 @@ test("changes a Space icon from the panel and returns to the same search", async
     .toMatchObject({ origin: "chosen", color: "#2B7C8C" });
 });
 
+test("shows a rejected icon save and allows one deliberate retry", async () => {
+  const service = new FakeBottoService();
+  const saveIcon = service.setSpaceIcon.bind(service);
+  const release = Promise.withResolvers<void>();
+  service.failNext("setSpaceIcon", { code: "unavailable", message: "Check the connection to your Mac." });
+  const save = jest.spyOn(service, "setSpaceIcon").mockImplementationOnce(async (id, icon) => {
+    await release.promise;
+    return saveIcon(id, icon);
+  });
+  mockSavedConnection(service);
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "Change icon for Garden plan" }));
+  const picker = within(await screen.findByTestId("space-icon-picker"));
+  await fireEvent.press(picker.getByRole("button", { name: "House" }));
+  const pendingChoice = picker.getByRole("button", { name: "House" });
+  expect(pendingChoice).toBeDisabled();
+  await fireEvent.press(pendingChoice);
+  expect(save).toHaveBeenCalledTimes(1);
+
+  await act(async () => release.resolve());
+  expect(await picker.findByRole("alert")).toHaveTextContent("Check the connection to your Mac.");
+  expect(picker.getByText("Shows its first letter")).toBeVisible();
+  await fireEvent.press(picker.getByRole("button", { name: "House" }));
+  expect(await picker.findByRole("button", { name: "House", selected: true })).toBeVisible();
+  expect(picker.queryByRole("alert")).toBeNull();
+  expect(save).toHaveBeenCalledTimes(2);
+});
+
 test("keeps the iPhone tabs in landscape", async () => {
   mockIPad(false);
   jest.mocked(Dimensions.get).mockReturnValue({ ...window, width: 874, height: 402 });
@@ -311,10 +339,13 @@ test("archives a Space and restores it through Archived N", async () => {
   expect(panel.queryByTestId("space-row-thread-garden")).toBeNull();
   await fireEvent.press(panel.getByRole("button", { name: "Archived 2" }));
   expect(panel.getByRole("button", { name: "Hide archived 2", expanded: true })).toBeVisible();
-  await fireEvent.press(panel.getByTestId("space-row-thread-garden"));
+  const archived = panel.getByTestId("space-row-thread-garden");
+  expect(archived.props.accessibilityActions).not.toContainEqual(expect.objectContaining({ name: "changeIcon" }));
+  await fireEvent.press(archived);
   expect(await screen.findByText("Garden plan")).toBeVisible();
   expect(await screen.findByTestId("transcript-text-garden-1")).toBeVisible();
   expect(screen.queryByLabelText("Message Pip")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Change icon for Garden plan" })).toBeNull();
 
   await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
   const reopened = within(await screen.findByTestId("spaces-panel"));

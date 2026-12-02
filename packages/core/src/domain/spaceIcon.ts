@@ -120,8 +120,8 @@ export function spaceIconFillsWhenSelected(svg: string): boolean {
   return clean !== undefined && !catalogBySVG.has(clean);
 }
 
-// Keep flags, combining marks and joined emoji together on runtimes without Segmenter.
-const initialCluster = /^(?:\p{Regional_Indicator}{1,2}|.(?:[\p{M}\p{Emoji_Modifier}]|\u200D.)*)/u;
+// Keep flags, combining marks, joined emoji and decomposed Hangul together without Segmenter.
+const initialCluster = /^(?:\p{Regional_Indicator}{1,2}|(?:[\u1100-\u115F\uA960-\uA97C]+[\u1160-\u11FF\uD7B0-\uD7FF]+|.)(?:[\p{M}\p{Emoji_Modifier}\u{E0020}-\u{E007F}]|\u200D.)*)/u;
 
 export function spaceInitial(title: string): string {
   const text = title.trim();
