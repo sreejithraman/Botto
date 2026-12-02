@@ -77,6 +77,7 @@ interface NotificationContextValue {
 const NotificationContext = createContext<NotificationContextValue | null>(null);
 
 export function NotificationsProvider({ connection, workspace, children }: PropsWithChildren<{
+  /** Present while the live workspace is starting up, and omitted in demo mode. */
   connection?: NotificationConnection;
   workspace: Omit<NotificationWorkspace, "scope">;
 }>) {
@@ -89,17 +90,18 @@ export function NotificationsProvider({ connection, workspace, children }: Props
   const scope = useMemo(() => environmentID && projectID ? { environmentID, projectID } : undefined, [environmentID, projectID]);
   const liveWorkspace = { ...workspace, scope, ready: workspace.ready && active };
   const current = useRef({ connection, workspace: liveWorkspace });
-  useLayoutEffect(() => {
-    current.current = { connection, workspace: liveWorkspace };
-    return () => {
-      current.current = { connection: undefined, workspace: { ...liveWorkspace, scope: undefined, ready: false } };
-    };
-  });
-
   const [navigation] = useState(() => new NotificationNavigation(
     () => current.current.workspace,
     (payload, scope) => authenticate(payload, scope, true),
   ));
+
+  useLayoutEffect(() => {
+    current.current = { connection, workspace: liveWorkspace };
+    if (!connection) navigation.cancel();
+    return () => {
+      current.current = { connection: undefined, workspace: { ...liveWorkspace, scope: undefined, ready: false } };
+    };
+  });
 
   useEffect(() => {
     let lastRequest: string | undefined;
@@ -111,7 +113,7 @@ export function NotificationsProvider({ connection, workspace, children }: Props
         Notifications.clearLastNotificationResponse();
       }
       const payload = pushPayload(request);
-      if (payload && response.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) {
+      if (current.current.connection && payload && response.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) {
         navigation.admit(payload);
         void navigation.resume();
       }

@@ -233,3 +233,31 @@ test.each([
   expect((await service.snapshot()).selectedSpaceId).toBe(id);
   expect(await screen.findByTestId("space-title")).toHaveTextContent(title);
 });
+
+test("a tap during Milo leaves the paired Space selected when leaving demo", async () => {
+  mockAuthenticatedAlerts();
+  await renderRouter();
+  expect(await screen.findByText("Garden plan")).toBeVisible();
+
+  // Choosing the visible Space once gives the paired workspace the same
+  // navigation count as Milo, which selects its Main Space on entry.
+  await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Garden plan, Needs you" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Settings" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Try demo" }));
+  expect(await screen.findByText("Help me get a handle on tomorrow.")).toBeVisible();
+
+  const receive = jest.mocked(Notifications.addNotificationResponseReceivedListener).mock.lastCall?.[0]!;
+  await act(async () => receive(response("during-demo", "thread-lisbon")));
+
+  await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Settings" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Leave demo" }));
+  await waitFor(async () => expect((await service.snapshot()).connection.state).toBe("connected"));
+  expect(service.mutationLog()).not.toContainEqual({ method: "selectSpace", args: ["thread-lisbon"] });
+  expect(await screen.findByText("Garden plan")).toBeVisible();
+
+  await act(async () => receive(response("after-demo", "thread-lisbon")));
+  expect(await screen.findByText("Lisbon trip")).toBeVisible();
+});
