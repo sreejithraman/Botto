@@ -7,6 +7,8 @@ import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, useColorSchem
 import { SvgXml } from "react-native-svg";
 import { textStyle } from "../design/fonts";
 import { useSpaceSelectionGate } from "../shell/Shell";
+import { SpaceIcon } from "../shell/SpaceIcon";
+import { SpaceIconSheet } from "../shell/SpaceIconPicker";
 import { SpaceTranscript } from "./SpaceTranscript";
 import { useSpaceReader } from "./useSpaceReader";
 
@@ -30,6 +32,7 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
   const [laidOut, setLaidOut] = useState(false);
   const [atLatest, setAtLatest] = useState(true);
   const [appActive, setAppActive] = useState(() => AppState.currentState === "active");
+  const [pickingIcon, setPickingIcon] = useState(false);
   const marked = useRef<string>(undefined);
   const tone = useColorScheme() === "dark" ? "dark" : "light";
   // T16b can pair this visibility with liveConversation.selection for conversation haptics.
@@ -46,6 +49,11 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
     ) : undefined;
   const title = displayTitle(space);
   const botName = reader.bot?.name ?? "Botto";
+  const canPickIcon = !space.isMain && !space.isArchived;
+
+  useEffect(() => {
+    if (!focused || !canPickIcon) setPickingIcon(false);
+  }, [canPickIcon, focused]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => { setAppActive(state === "active"); });
@@ -65,16 +73,26 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
   return (
     <View style={[styles.page, { backgroundColor: color.paper[tone] }]}>
       <View style={styles.header}>
-        <Pressable testID="t3-chat-header" accessibilityRole="button" accessibilityLabel={status ? `${title}, ${status}` : title}
-          accessibilityHint={`Open ${botName}’s page.`} onPress={onOpenBotPage}
-          style={[styles.pill, { backgroundColor: color.raised[tone], borderColor: color.lineSubtle[tone] }]}>
-          <HeaderFace look={reader.bot?.look} state={waiting ? "waiting" : working ? (phase === "thinking" ? "thinking" : "working") : "idle"} />
-          <View style={styles.headerWords}>
-            <Text testID="space-title" numberOfLines={1} style={[styles.title, { color: color.ink[tone] }]}>{title}</Text>
-            {status && <Text style={[styles.caption, { color: color.action[tone] }]}>{status}</Text>}
-          </View>
-        </Pressable>
+        <View style={[styles.pill, { backgroundColor: color.raised[tone], borderColor: color.lineSubtle[tone] }]}>
+          <Pressable testID="t3-chat-header" accessibilityRole="button" accessibilityLabel={status ? `${title}, ${status}` : title}
+            accessibilityHint={`Open ${botName}’s page.`} onPress={onOpenBotPage} style={styles.headerLink}>
+            <HeaderFace look={reader.bot?.look} state={waiting ? "waiting" : working ? (phase === "thinking" ? "thinking" : "working") : "idle"} />
+            <View style={styles.headerWords}>
+              <Text testID="space-title" numberOfLines={1} style={[styles.title, { color: color.ink[tone] }]}>{title}</Text>
+              {status && <Text style={[styles.caption, { color: color.action[tone] }]}>{status}</Text>}
+            </View>
+          </Pressable>
+          {canPickIcon ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={`Change icon for ${title}`} testID="space-header-icon"
+              style={styles.iconButton} onPress={() => setPickingIcon(true)}>
+              <SpaceIcon space={space} size={18} />
+            </Pressable>
+          ) : !space.isMain && <View style={styles.iconButton}><SpaceIcon space={space} size={18} /></View>}
+        </View>
       </View>
+      {focused && canPickIcon && pickingIcon && (
+        <SpaceIconSheet item={space} service={service} botName={botName} onClose={() => setPickingIcon(false)} />
+      )}
 
       {reader.failed && (
         <View style={styles.opening}>
@@ -127,10 +145,12 @@ const styles = StyleSheet.create({
   page: { flex: 1 },
   header: { alignItems: "center", paddingHorizontal: 60, paddingVertical: spacing[2] },
   pill: {
-    flexDirection: "row", alignItems: "center", minHeight: 44, gap: spacing[2],
+    flexDirection: "row", alignItems: "center", minHeight: 44,
     paddingStart: spacing[2], paddingEnd: spacing[3], paddingVertical: spacing[1],
     borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, maxWidth: "100%",
   },
+  headerLink: { flexShrink: 1, flexDirection: "row", alignItems: "center", minHeight: 44, gap: spacing[2] },
+  iconButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center", marginEnd: -spacing[2] },
   headerWords: { flexShrink: 1 },
   title: textStyle("headline"),
   body: textStyle("body"),

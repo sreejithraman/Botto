@@ -1,0 +1,37 @@
+# Build with EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE=paired.
+appId: com.sree.botto
+name: Space icon picker
+---
+- launchApp
+- assertVisible:
+    id: space-header-icon
+- tapOn:
+    id: open-spaces
+- longPressOn:
+    id: space-row-thread-lisbon
+- tapOn: "^Change icon…$"
+- assertVisible:
+    id: space-icon-picker
+- assertVisible: Lisbon trip
+- tapOn:
+    id: space-icon-color-teal
+- tapOn:
+    id: space-icon-glyph-house
+- assertVisible: Chosen by you
+- takeScreenshot: space-icon-picker
+- tapOn: "^Done$"
+- assertVisible:
+    id: space-row-thread-lisbon
+- takeScreenshot: space-icon-row
+- tapOn:
+    id: space-row-thread-lisbon
+- assertVisible:
+    id: space-title
+    text: ^Lisbon trip$
+- takeScreenshot: space-icon-header-and-tab
+- tapOn:
+    id: space-header-icon
+- assertVisible: Chosen by you
+- tapOn: Use first letter
+- assertVisible: Shows its first letter
+- tapOn: "^Done$"

@@ -173,6 +173,57 @@ test("uses the iPad tabs at 599 points", async () => {
   expect(screen.queryByTestId("ipad-shell")).toBeNull();
 });
 
+test("a glyph choice replaces the drawing and the open picker follows another client’s choice", async () => {
+  const service = new FakeBottoService();
+  await service.redrawSpaceIcon("thread-garden");
+  mockSavedConnection(service);
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "Change icon for Garden plan" }));
+  const picker = within(await screen.findByTestId("space-icon-picker"));
+  expect(picker.getByText("Drawn by Pip")).toBeVisible();
+
+  await fireEvent.press(picker.getByRole("button", { name: "Teal" }));
+  await fireEvent.press(picker.getByRole("button", { name: "House" }));
+  expect(await picker.findByRole("button", { name: "House", selected: true })).toBeVisible();
+  expect((await service.snapshot()).spaces.find(({ id }) => id === "thread-garden")?.icon)
+    .toMatchObject({ origin: "chosen", color: "#2B7C8C" });
+
+  await act(async () => service.setSpaceIcon("thread-garden", {
+    svg: '<svg><circle cx="12" cy="12" r="5"/></svg>', color: "#85558F", origin: "chosen",
+  }));
+  expect(await picker.findByRole("button", { name: "Plum", selected: true })).toBeVisible();
+  expect(picker.getByRole("button", { name: "House", selected: false })).toBeVisible();
+
+  await fireEvent.press(picker.getByRole("button", { name: "Use first letter" }));
+  expect(await picker.findByText("Shows its first letter")).toBeVisible();
+  expect(service.mutationLog()).toContainEqual({ method: "setSpaceIcon", args: ["thread-garden", null] });
+});
+
+test("changes a Space icon from the panel and returns to the same search", async () => {
+  const service = new FakeBottoService();
+  mockSavedConnection(service);
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "Spaces" }));
+  const panel = within(await screen.findByTestId("spaces-panel"));
+  const main = panel.getByRole("button", { name: "Pip, Main Space" });
+  expect(main.props.accessibilityActions).not.toContainEqual(expect.objectContaining({ name: "changeIcon" }));
+  await fireEvent.press(panel.getByRole("button", { name: "Search" }));
+  await fireEvent.changeText(panel.getByLabelText("Search Spaces and files"), "Lisbon");
+  await fireEvent(await panel.findByTestId("space-row-thread-lisbon"), "accessibilityAction", { nativeEvent: { actionName: "changeIcon" } });
+
+  const picker = within(await panel.findByTestId("space-icon-picker"));
+  expect(picker.getByText("Lisbon trip")).toBeVisible();
+  await fireEvent.press(picker.getByRole("button", { name: "Teal" }));
+  expect(service.mutationLog().filter(({ method }) => method === "setSpaceIcon")).toEqual([]);
+  await fireEvent.press(picker.getByRole("button", { name: "House" }));
+  expect(await picker.findByRole("button", { name: "House", selected: true })).toBeVisible();
+  await fireEvent.press(picker.getByRole("button", { name: "Done" }));
+  expect(await panel.findByLabelText("Search Spaces and files")).toHaveDisplayValue("Lisbon");
+  expect(panel.getByRole("button", { name: "Lisbon trip" })).toBeVisible();
+  expect((await service.snapshot()).spaces.find(({ id }) => id === "thread-lisbon")?.icon)
+    .toMatchObject({ origin: "chosen", color: "#2B7C8C" });
+});
+
 test("keeps the iPhone tabs in landscape", async () => {
   mockIPad(false);
   jest.mocked(Dimensions.get).mockReturnValue({ ...window, width: 874, height: 402 });

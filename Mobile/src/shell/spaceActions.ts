@@ -10,7 +10,7 @@ export interface SpaceMenuAction extends RowAction {
   readonly icon: NonNullable<ButtonProps["systemImage"]>;
 }
 
-export function useSpaceActions(enabled: boolean) {
+export function useSpaceActions(enabled: boolean, onChangeIcon?: (id: string) => void) {
   const { service, workspaceScope } = useShell();
   const active = useRef<object | undefined>(undefined);
   const changing = useRef(new Set<string>());
@@ -67,6 +67,10 @@ export function useSpaceActions(enabled: boolean) {
           label: item.isPinned ? "Unpin" : "Pin",
           icon: item.isPinned ? "pin.slash" : "pin",
           perform: () => void change(item.id, () => service.setSpacePinned(item.id, !item.isPinned), "Couldn’t update this pin."),
+        });
+        if (onChangeIcon) actions.push({
+          name: "changeIcon", label: "Change icon…", icon: "square.on.square",
+          perform: () => { if (active.current) onChangeIcon(item.id); },
         });
       }
       actions.push({ name: "rename", label: "Rename", icon: "pencil", perform: () => rename(item) });
