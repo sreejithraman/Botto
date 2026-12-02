@@ -1,7 +1,8 @@
 appId: com.sree.botto
 name: Steer the active turn and queue a later message
 ---
-- launchApp
+- launchApp:
+    clearState: true
 - tapOn:
     text: Explore the demo
     optional: true

@@ -1,7 +1,8 @@
 appId: com.sree.botto
 name: Space drafts survive relaunch and a Space switch
 ---
-- launchApp
+- launchApp:
+    clearState: true
 - tapOn:
     text: Explore the demo
     optional: true
