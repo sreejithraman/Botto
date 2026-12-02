@@ -4,6 +4,10 @@ appId: com.sree.botto
     arguments:
       --demo: true
 - extendedWaitUntil:
+    visible: Load embedded bundle
+    timeout: 15000
+- tapOn: Load embedded bundle
+- extendedWaitUntil:
     visible: Lisbon trip
     timeout: 15000
 - tapOn: Lisbon trip

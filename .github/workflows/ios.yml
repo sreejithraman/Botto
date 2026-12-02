@@ -105,6 +105,7 @@ jobs:
         shell: bash
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      EXPO_NO_TELEMETRY: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -127,25 +128,97 @@ jobs:
           echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
       - name: Install core and Mobile workspaces
         run: npm ci -w @botto/core -w @botto/mobile
-      - name: Prebuild Expo and install CocoaPods
+      - name: Prebuild Expo
         working-directory: Mobile
+        run: npm run prebuild
+      - name: Identify native build inputs
+        id: native-inputs
+        env:
+          NATIVE_INPUTS: ${{ hashFiles('.github/workflows/ios.yml', 'package.json', 'package-lock.json', 'packages/*/package.json', 'Mobile/package.json', 'Mobile/app.config.ts', 'Mobile/modules/**', 'Mobile/plugins/**', 'Mobile/targets/**', 'Mobile/assets/**', 'Mobile/ios/Podfile', 'Mobile/ios/Podfile.properties.json', 'App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png') }}
         run: |
-          npm run prebuild
-          cd ios
-          pod install
-      - name: Build the Expo app with a bundled demo for the simulator
+          toolchain=$( (xcodebuild -version; pod --version) | shasum -a 256 | cut -d ' ' -f 1)
+          echo "key=$RUNNER_OS-$RUNNER_ARCH-$toolchain-$NATIVE_INPUTS" >> "$GITHUB_OUTPUT"
+          echo "app=$RUNNER_TEMP/botto-mobile/Build/Products/Debug-iphonesimulator/Botto.app" >> "$GITHUB_OUTPUT"
+      - name: Restore CocoaPods lock and downloads
+        id: pods
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            Mobile/ios/Podfile.lock
+            ~/Library/Caches/CocoaPods
+          key: mobile-pods-${{ steps.native-inputs.outputs.key }}-${{ hashFiles('Mobile/ios/Podfile.lock') }}
+          restore-keys: mobile-pods-${{ steps.native-inputs.outputs.key }}-
+      - name: Install CocoaPods with prebuilt React Native core
+        working-directory: Mobile/ios
+        env:
+          RCT_USE_RN_DEP: '1'
+          RCT_USE_PREBUILT_RNCORE: '1'
+        run: |
+          if [[ -f Podfile.lock ]]; then
+            pod install --deployment
+          else
+            pod install
+          fi
+          grep -F 'React-Core-prebuilt (' Podfile.lock
+      - name: Save CocoaPods lock and downloads
+        if: steps.pods.outputs.cache-matched-key == ''
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            Mobile/ios/Podfile.lock
+            ~/Library/Caches/CocoaPods
+          key: mobile-pods-${{ steps.native-inputs.outputs.key }}-${{ hashFiles('Mobile/ios/Podfile.lock') }}
+      - name: Restore unsigned Debug simulator app
+        id: native-app
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ steps.native-inputs.outputs.app }}
+          key: mobile-debug-app-${{ steps.native-inputs.outputs.key }}-${{ hashFiles('Mobile/ios/Podfile.lock') }}
+      - name: Build the Debug simulator app
+        if: steps.native-app.outputs.cache-hit != 'true'
+        env:
+          APP_PATH: ${{ steps.native-inputs.outputs.app }}
         run: |
           xcodebuild -workspace Mobile/ios/Botto.xcworkspace -scheme Botto \
-            -configuration Release -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/botto-mobile" \
-            CODE_SIGNING_ALLOWED=NO ARCHS="$(uname -m)" EXPO_PUBLIC_BOTTO_DEMO_SMOKE=1 -quiet build
-          bundle="$RUNNER_TEMP/botto-mobile/Build/Products/Release-iphonesimulator/Botto.app/main.jsbundle"
-          if ! grep -aFq BottoDemoLaunch "$bundle"; then
+            CODE_SIGNING_ALLOWED=NO ARCHS="$(uname -m)" -quiet build
+          if [[ -e "$APP_PATH/main.jsbundle" ]]; then
+            echo 'The native simulator app must be cached without JavaScript.' >&2
+            exit 1
+          fi
+      - name: Save the native simulator app before embedding JavaScript
+        if: steps.native-app.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ steps.native-inputs.outputs.app }}
+          key: ${{ steps.native-app.outputs.cache-primary-key }}
+      - name: Embed JavaScript and assets from this checkout
+        working-directory: Mobile
+        env:
+          APP_PATH: ${{ steps.native-inputs.outputs.app }}
+          EXPO_PUBLIC_BOTTO_DEMO_SMOKE: '1'
+        run: |
+          ../node_modules/.bin/expo export:embed --entry-file index.ts --platform ios \
+            --dev false --minify false --bytecode \
+            --bundle-output "$APP_PATH/main.jsbundle" --assets-dest "$APP_PATH"
+          if ! grep -aFq BottoDemoLaunch "$APP_PATH/main.jsbundle"; then
             echo 'The simulator bundle is missing the demo launch check.' >&2
             exit 1
           fi
+          python3 - "$APP_PATH/Info.plist" <<'PY'
+          import plistlib, sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          info = plistlib.loads(path.read_bytes())
+          info.update(EXDevClientEmbeddedBundle=True, EXDevMenuIsOnboardingFinished=True,
+                      EXDevMenuShowsAtLaunch=False, EXDevMenuShowFloatingActionButton=False)
+          path.write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
+          PY
       - name: Run demo smoke on iPhone and on main also on iPad
         env:
+          APP_PATH: ${{ steps.native-inputs.outputs.app }}
           MAESTRO_CLI_NO_ANALYTICS: '1'
           RUN_IPAD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run: |
@@ -166,7 +239,7 @@ jobs:
             xcrun simctl boot "$udid"
             trap 'xcrun simctl shutdown "$udid" || true' EXIT
             xcrun simctl bootstatus "$udid" -b
-            xcrun simctl install "$udid" "$RUNNER_TEMP/botto-mobile/Build/Products/Release-iphonesimulator/Botto.app"
+            xcrun simctl install "$udid" "$APP_PATH"
             output="$RUNNER_TEMP/mobile-smoke/$family"
             mkdir -p "$output"
             maestro --device "$udid" test --debug-output "$output" \
