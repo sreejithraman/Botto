@@ -35,7 +35,7 @@ export const ReplyText = memo(function ReplyText({ message, streaming, tone, amb
   if (message.role === "assistant" && !ambiguous) {
     for (const block of replyBlocks(message, streaming)) {
       if (block.kind === "text") {
-        markdown(block.source, tone, appendText, (element) => parts.push({ kind: "table", element }));
+        markdown(block.source, tone, streaming, appendText, (element) => parts.push({ kind: "table", element }));
       } else {
         appendText(block.kind === "file" ? block.raw : highlightedCode(block.source,
           block.kind === "preview" ? block.format : block.language, tone));
@@ -51,8 +51,7 @@ export const ReplyText = memo(function ReplyText({ message, streaming, tone, amb
   const elements = parts.map((part, index) => part.kind === "table" ? (
     <Fragment key={index}>{part.element}</Fragment>
   ) : (
-    // Remount to reapply tone and measure the last chunk against the final text.
-    <ReadableText key={`${index}:${tone}:${streaming}`} tone={tone} detectLinks={!ambiguous}
+    <ReadableText key={index} tone={tone} streaming={streaming} detectLinks={!ambiguous}
       testID={`transcript-text-${message.id}${index ? `-part-${index}` : ""}`}
       style={[styles.body, { color: outgoing ? color.onOutgoing[tone] : color.ink[tone] }]}>
       {part.children}
@@ -62,16 +61,18 @@ export const ReplyText = memo(function ReplyText({ message, streaming, tone, amb
   return elements.length > 1 ? <View style={styles.parts}>{elements}</View> : elements[0];
 });
 
-function ReadableText({ children, tone, style, testID, detectLinks = true, header = false }: {
+function ReadableText({ children, tone, streaming, style, testID, detectLinks = true, header = false }: {
   children: ReactNode;
   tone: SpaceTone;
+  streaming: boolean;
   style: StyleProp<TextStyle>;
   testID?: string;
   detectLinks?: boolean;
   header?: boolean;
 }) {
   return (
-    <TextInput multiline editable={false} scrollEnabled={false} dataDetectorTypes={detectLinks ? "link" : "none"}
+    // Remount to reapply tone and measure the last chunk against the final text.
+    <TextInput key={`${tone}:${streaming}`} multiline editable={false} scrollEnabled={false} dataDetectorTypes={detectLinks ? "link" : "none"}
       accessibilityRole={header ? "header" : undefined} testID={testID} style={style} selectionColor={color.action[tone]}>
       <Text>{children}</Text>
     </TextInput>
@@ -83,7 +84,7 @@ function failureText(failure: NonNullable<Message["failure"]>) {
   return `${title}\n${next}`;
 }
 
-function markdown(source: string, tone: SpaceTone,
+function markdown(source: string, tone: SpaceTone, streaming: boolean,
   appendText: (content: ReactNode, separator?: string) => void, appendTable: (element: ReactNode) => void,
 ) {
   let document: Markdown;
@@ -142,7 +143,7 @@ function markdown(source: string, tone: SpaceTone,
     children.filter((node) => node.type !== "definition").forEach((node, index) => {
       const before = index === 0 ? first : separator;
       if (node.type === "table") {
-        appendTable(<ReplyTable table={node} tone={tone} renderCell={nodes} />);
+        appendTable(<ReplyTable table={node} tone={tone} streaming={streaming} renderCell={nodes} />);
       } else if (node.type === "blockquote") {
         blocks(node.children, "\n\n", before, true);
       } else if (node.type === "list") {
@@ -164,9 +165,10 @@ function markdown(source: string, tone: SpaceTone,
   if (content.at(-1)?.type !== "table" && /\n\s*$/u.test(source)) appendText("\n");
 }
 
-function ReplyTable({ table, tone, renderCell }: {
+function ReplyTable({ table, tone, streaming, renderCell }: {
   table: Table;
   tone: SpaceTone;
+  streaming: boolean;
   renderCell: (children: readonly MarkdownNode[]) => ReactNode;
 }) {
   const { fontScale } = useWindowDimensions();
@@ -188,7 +190,7 @@ function ReplyTable({ table, tone, renderCell }: {
           }]}>
             {row.children.map((cell, column) => (
               <View key={column} style={[styles.tableCell, { width: columnWidth }]}>
-                <ReadableText tone={tone} header={header} style={[header ? styles.tableHeader : styles.tableBody, {
+                <ReadableText tone={tone} streaming={streaming} header={header} style={[header ? styles.tableHeader : styles.tableBody, {
                   color: header ? color.inkSecondary[tone] : color.ink[tone],
                   textAlign: table.align?.[column] ?? "left",
                 }]}>{renderCell(cell.children)}</ReadableText>

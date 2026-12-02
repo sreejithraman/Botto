@@ -89,6 +89,23 @@ test("renders a GitHub-flavored table with headers and aligned cells", async () 
   expect(table.queryByText(/\|/u)).toBeNull();
 });
 
+test("refreshes native table text on appearance and stream completion while keeping the scroller", async () => {
+  const messages = [assistant("table", "| Name |\n| --- |\n| Pip |")];
+  const view = await render(renderTranscript({ messages, isWorking: true }));
+  const scroller = screen.getByLabelText("Table");
+  const header = () => within(scroller).getByRole("header", { name: "Name" });
+  const lightHeader = header();
+
+  await view.rerender(renderTranscript({ messages, isWorking: true, tone: "dark" }));
+  expect(screen.getByLabelText("Table")).toBe(scroller);
+  const darkHeader = header();
+  expect(darkHeader).not.toBe(lightHeader);
+
+  await view.rerender(renderTranscript({ messages, tone: "dark" }));
+  expect(screen.getByLabelText("Table")).toBe(scroller);
+  expect(header()).not.toBe(darkHeader);
+});
+
 test("keeps a wide table inside its message and scrolls across all columns", async () => {
   const source = "| Day | Area | Stop | Time | Cost | Note |\n| --- | --- | --- | --- | --- | --- |\n" +
     "| Friday | Alfama | Lookout | Morning | Free | Bring water |";
