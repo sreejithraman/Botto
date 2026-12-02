@@ -1,14 +1,13 @@
 import type { Space } from "@botto/core/contract";
-import { derivedTileColor, displayTitle, needsYou, sanitizeSpaceIconSVG } from "@botto/core/domain";
+import { displayTitle, needsYou } from "@botto/core/domain";
 import { color } from "@botto/core/tokens";
 import { Button, ContextMenu, Host, RNHostView } from "@expo/ui/swift-ui";
 import { SymbolView } from "expo-symbols";
 import type { ReactNode } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
-import { SvgXml } from "react-native-svg";
 import { textStyle } from "../design/fonts";
 import { useTone } from "./ShellControls";
-import { spaceLetter } from "./shellIcons";
+import { SpaceIcon } from "./SpaceIcon";
 import type { SpaceMenuAction } from "./spaceActions";
 
 export interface RowAction {
@@ -46,7 +45,7 @@ export function SpaceRow({ item, selected, onPress, actions = [], menuActions = 
       {item.isMain ? (
         face ? <Image accessible={false} source={face} style={styles.tile} /> :
           <SymbolView accessible={false} name="face.smiling.fill" size={26} tintColor={color.action[tone]} />
-      ) : <SpaceTile item={item} />}
+      ) : <SpaceIcon space={item} size={28} />}
       <Text numberOfLines={1} style={[item.isMain ? styles.headline : styles.callout, styles.title, { color: color.ink[tone] }]}>
         {title}
       </Text>
@@ -73,26 +72,14 @@ export function SpaceRow({ item, selected, onPress, actions = [], menuActions = 
   );
 }
 
-function SpaceTile({ item }: { item: Space }) {
-  const svg = sanitizeSpaceIconSVG(item.icon?.svg);
-  const fill = item.icon?.color ?? derivedTileColor(item.id).hex;
-  return (
-    <View accessible={false} style={[styles.tile, { backgroundColor: fill }]}>
-      {svg ? <SvgXml xml={svg} color="white" width={19} height={19} /> :
-        <Text allowFontScaling={false} style={styles.letter}>{spaceLetter(item)}</Text>}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   row: { flex: 1, flexDirection: "row", alignItems: "center", borderRadius: 14 },
   menu: { flex: 1, alignSelf: "stretch" },
   item: { flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 10 },
   title: { flex: 1 },
-  tile: { width: 26, height: 26, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+  tile: { width: 28, height: 28 },
   dot: { width: 7, height: 7, borderRadius: 4 },
   headline: textStyle("headline"),
   callout: textStyle("callout"),
   caption: { ...textStyle("caption"), maxWidth: "40%" },
-  letter: { ...textStyle("headline"), color: "#FFFFFF" },
 });

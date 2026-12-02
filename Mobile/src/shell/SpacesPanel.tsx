@@ -2,7 +2,7 @@ import type { OutputFile, Space } from "@botto/core/contract";
 import { color, radius, space } from "@botto/core/tokens";
 import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { type ComponentRef, useRef, useState } from "react";
+import { type ComponentRef, useEffect, useRef, useState } from "react";
 import {
   type GestureResponderEvent, Keyboard, Modal, Pressable, ScrollView,
   StyleSheet, Text, TextInput, useWindowDimensions, View,
@@ -12,6 +12,7 @@ import { OutputPreview } from "../bot/Outputs";
 import { textStyle } from "../design/fonts";
 import { useShell } from "./Shell";
 import { ShellButton, useTone } from "./ShellControls";
+import { SpaceIconPicker } from "./SpaceIconPicker";
 import { type RowAction, SpaceRow } from "./SpaceRow";
 import { useStillFace } from "./shellIcons";
 import { useSpaceActions } from "./spaceActions";
@@ -37,8 +38,15 @@ export function SpacesPanel() {
   const [query, setQuery] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const [selectedOutput, setSelectedOutput] = useState<{ scope: string; file: OutputFile }>();
+  const [iconTarget, setIconTarget] = useState<{ scope: string; id: string }>();
   const output = selectedOutput?.scope === shell.workspaceScope ? selectedOutput.file : undefined;
-  const { actionsFor, error: actionError } = useSpaceActions(shell.panelOpen && !output);
+  const iconSpace = shell.panelOpen && iconTarget?.scope === shell.workspaceScope
+    ? shell.workspace.spaces.find((item) => item.id === iconTarget.id && !item.isArchived && !item.isMain)
+    : undefined;
+  const { actionsFor, error: actionError } = useSpaceActions(shell.panelOpen && !output && !iconSpace, (id) => {
+    Keyboard.dismiss();
+    setIconTarget({ scope: shell.workspaceScope, id });
+  });
   const [drag, setDrag] = useState<PinDrag>();
   const searchField = useRef<ComponentRef<typeof TextInput>>(null);
   const face = useStillFace(shell.workspace.bot?.look);
@@ -47,11 +55,16 @@ export function SpacesPanel() {
   const { matching, loadingFiles, error: searchError, retry } = useSpaceSearch(shell.panelOpen ? query : "", shell.workspace.spaces);
   const dropBefore = drag && beforePin(drag.ids, drag.from, drag.to);
 
+  useEffect(() => {
+    if (iconTarget && !iconSpace) setIconTarget(undefined);
+  }, [iconSpace, iconTarget]);
+
   function resetPanel() {
     setSearching(false);
     setQuery("");
     setShowArchived(false);
     setSelectedOutput(undefined);
+    setIconTarget(undefined);
     setDrag(undefined);
     shell.setPanelOpen(false);
   }
@@ -103,21 +116,29 @@ export function SpacesPanel() {
     return <Text accessibilityRole="header" style={[styles.section, { color: color.inkSecondary[tone] }]}>{title}</Text>;
   }
 
+  function closePanel() {
+    if (iconSpace) setIconTarget(undefined);
+    else resetPanel();
+  }
+
   return (
-    <Modal visible={shell.panelOpen} transparent animationType="none" onRequestClose={resetPanel}>
+    <Modal visible={shell.panelOpen} transparent animationType="none" onRequestClose={closePanel}>
       <View style={styles.overlay}>
         <Pressable
           accessible={false}
-          onPress={resetPanel}
+          onPress={closePanel}
           style={[StyleSheet.absoluteFill, { backgroundColor: color.scrim[tone] }]}
         />
         <SafeAreaView
           testID="spaces-panel"
           accessibilityViewIsModal
-          onAccessibilityEscape={resetPanel}
+          onAccessibilityEscape={closePanel}
           style={[styles.panel, { backgroundColor: color.paper[tone], borderColor: color.lineSubtle[tone] }]}
         >
-          {output ? (
+          {iconSpace ? (
+            <SpaceIconPicker key={iconSpace.id} item={iconSpace} service={shell.service}
+              botName={shell.workspace.bot?.name ?? "Botto"} onClose={() => setIconTarget(undefined)} />
+          ) : output ? (
             <>
               <View style={styles.header}>
                 <ShellButton label="Back to Search" name="chevron.left" onPress={() => setSelectedOutput(undefined)} />

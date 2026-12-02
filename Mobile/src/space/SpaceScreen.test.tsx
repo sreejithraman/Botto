@@ -6,6 +6,9 @@ import { spaceCache } from "./spaceCache";
 import type { SpaceHistory } from "./spaceHistory";
 import { SpaceScreen } from "./SpaceScreen";
 
+// The reader mounts still icons. Native worklets are exercised on the simulator.
+jest.mock("react-native-reanimated", () => ({}));
+
 jest.mock("./spaceCache", () => {
   const cache = new Map<string, unknown>();
   const key = (scope: string, spaceId: string) => JSON.stringify([scope, spaceId]);
