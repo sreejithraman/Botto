@@ -54,6 +54,7 @@ import { pairingLinkCode, pairingOrigin, phonePairingLink, phonePairingRoutes } 
 import { pinOrderKeyBetween, planNewPin, planPinnedMove } from "../contract/pinOrder.ts";
 import { compareSpaces } from "../domain/projection.ts";
 import { type FakeSeed, type FakeSeedName, fakeSeeds } from "./seed.ts";
+import type { SeedFile } from "./richSeed.ts";
 
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 const fakeRoutes: EngineRoutes = { lan: "http://192.168.1.20:3774", tailscale: "http://100.101.102.103:3774" };
@@ -1218,15 +1219,16 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.spaces = this.spaces.map((space) => ({ ...space, pendingRequests: summaries(this.conversations.get(space.id)) }));
     this.brain = seed.brain;
     this.skills = new Map(Object.entries(seed.skills));
-    this.outputs = seed.outputs.map(({ text: _text, ...output }) => output);
-    this.files = new Map(
-      seed.outputs.map((output) => [
-        output.relativePath,
-        { name: output.name, mimeType: output.mimeType, data: new runtime.TextEncoder().encode(output.text) },
-      ]),
-    );
-    for (const [path, file] of Object.entries(seed.files ?? {})) {
-      const data = file.base64 === undefined ? new runtime.TextEncoder().encode(file.text ?? "") : Uint8Array.from(runtime.atob(file.base64), (character) => character.charCodeAt(0));
+    this.outputs = seed.outputs.map(({ name, mimeType, relativePath }) => ({ name, mimeType, relativePath }));
+    const files: Record<string, SeedFile> = {
+      ...Object.fromEntries(seed.outputs.map((file) => [file.relativePath, file])),
+      ...seed.files,
+    };
+    this.files = new Map();
+    for (const [path, file] of Object.entries(files)) {
+      const data = file.base64 === undefined
+        ? new runtime.TextEncoder().encode(file.text ?? "")
+        : Uint8Array.from(runtime.atob(file.base64), (character) => character.charCodeAt(0));
       this.files.set(path, { name: file.name, mimeType: file.mimeType, data });
     }
     this.routines = [...seed.routines];
