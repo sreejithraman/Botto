@@ -103,11 +103,11 @@ class ScriptedEngine {
   /** An item on the latest connection's Space-list stream. */
   pushShell(item: JsonObject): void {
     const { socket, id } = this.request("orchestration.subscribeShell");
-    socket.push({ _tag: "Chunk", requestId: id, values: [item] });
+    socket.push({ _tag: "Chunk", requestId: id, values: [{ sequence: ++this.sequence, ...item }] });
   }
 
   /** A pin command's change, on the Space list of the connection that sent it. */
-  private echoPin(socket: EngineSocket, command: JsonObject): void {
+  private echoPin(socket: EngineSocket, command: JsonObject, sequence: number): void {
     const type = command["type"];
     if (type !== "thread.pin" && type !== "thread.unpin" && type !== "thread.pin.reorder") return;
     const at = this.shells.findIndex((shell) => shell["id"] === command["threadId"]);
@@ -117,7 +117,7 @@ class ScriptedEngine {
     else Object.assign(shell, { pinnedAt: shell["pinnedAt"] ?? "2026-11-24T12:00:00Z", pinOrderKey: command["orderKey"] ?? null });
     this.shells[at] = shell;
     const frame = socket.requests.findLast((request) => request["tag"] === "orchestration.subscribeShell");
-    if (frame) socket.push({ _tag: "Chunk", requestId: frame["id"], values: [{ kind: "thread.updated", thread: shell }] });
+    if (frame) socket.push({ _tag: "Chunk", requestId: frame["id"], values: [{ kind: "thread.updated", thread: shell, sequence, location: "active" }] });
   }
 
   /** The engine ends one Space's stream on the latest connection. */
@@ -167,13 +167,14 @@ class ScriptedEngine {
           this.failNextArchiveRead = false;
           return socket.push({ _tag: "Exit", requestId: id, exit: { _tag: "Failure", cause: [{ _tag: "Die", defect: "archive unavailable" }] } });
         }
+        const snapshotSequence = this.sequence;
         const delay = this.archiveDelays.shift() ?? this.archiveDelayMs;
         if (delay > 0) {
           const threads = this.archivedShells;
-          setTimeout(() => success({ snapshotSequence: 1, threads }), delay);
+          setTimeout(() => success({ snapshotSequence, threads }), delay);
           return;
         }
-        return success({ snapshotSequence: 1, threads: this.archivedShells });
+        return success({ snapshotSequence, threads: this.archivedShells });
       case "orchestration.getThreadProjection":
         return success({ messages: [], ...this.projections.get(String(payload["threadId"])) });
       case "orchestration.getThreadLinkMetadata":
@@ -245,10 +246,10 @@ class ScriptedEngine {
         if (answer && "fail" in answer) {
           return socket.push({ _tag: "Exit", requestId: id, exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: answer.fail }] } });
         }
-        this.sequence += 1;
-        success(answer ? answer.value : { sequence: this.sequence });
+        const sequence = ++this.sequence;
+        success(answer ? answer.value : { sequence });
         // T3's Space list hears it after the reply, so the client can't rely on seeing it at once.
-        if (this.echoPins) setTimeout(() => this.echoPin(socket, payload), this.echoDelayMs);
+        if (this.echoPins) setTimeout(() => this.echoPin(socket, payload, sequence), this.echoDelayMs);
         if (this.closeAfterPinReply && payload["type"] === "thread.pin") {
           this.closeAfterPinReply = false;
           socket.drop();
@@ -1158,6 +1159,41 @@ describe("the engine service", () => {
     await service.disconnect();
   });
 
+  test("reads the archive before assigning keys when the connection's first archive read failed", async () => {
+    const engine = new ScriptedEngine();
+    engine.archivedShells = [engine.shell("elsewhere", "Elsewhere", {
+      projectId: "another-project", archivedAt: "2026-11-25T12:00:00Z", pinnedAt: "2026-11-24T12:00:00Z", pinOrderKey: "n",
+    })];
+    engine.failNextArchiveRead = true;
+    const { service } = await connected(engine);
+    try {
+      engine.failNextArchiveRead = true;
+      await expect(service.setSpacePinned("garden", true)).rejects.toBeDefined();
+      expect(engine.commands.some((command) => command["type"] === "thread.pin")).toBe(false);
+      expect(await service.setSpacePinned("garden", true)).toEqual([{ id: "garden", orderKey: "u" }]);
+    } finally {
+      await service.disconnect();
+    }
+  });
+
+  test("reserves a pin archived after the first archive read while the connection is saving", async () => {
+    const engine = new ScriptedEngine();
+    const garden = engine.shell("garden", "Garden plan", { pinnedAt: "2026-11-24T12:00:00Z", pinOrderKey: "n" });
+    engine.shells = [engine.shell("main", "Pip"), garden, engine.shell("notes", "Notes")];
+    const credentials = new MemoryCredentials();
+    credentials.save = async () => {
+      engine.archivedShells = [{ ...garden, archivedAt: "2026-11-25T12:00:00Z" }];
+      engine.pushShell({ kind: "thread.removed", location: "active", threadId: "garden" });
+    };
+    const { service } = await connected(engine, [], credentials);
+    try {
+      expect(await service.setSpacePinned("notes", true)).toEqual([{ id: "notes", orderKey: "u" }]);
+      await waitFor(async () => expect((await service.snapshot()).spaces.find((space) => space.id === "garden")?.isArchived).toBe(true));
+    } finally {
+      await service.disconnect();
+    }
+  });
+
   test("keeps a pin's key clear while its Space may be on its way into the archive", async () => {
     const engine = new ScriptedEngine();
     const pinnedAt = "2026-11-24T12:00:00Z";
@@ -1279,6 +1315,27 @@ describe("the engine service", () => {
     engine.pushShell({ kind: "thread.removed", threadId: "notes", location: "active" });
     expect(await pin).toEqual([{ id: "notes", orderKey: key }]);
     await service.disconnect();
+  });
+
+  test("stops a section rewrite if another project's pin takes the next key between writes", async () => {
+    const engine = new ScriptedEngine();
+    const pinnedAt = "2026-11-24T12:00:00Z";
+    engine.shells = [engine.shell("main", "Pip"), engine.shell("old", "Older pin", { pinnedAt }), engine.shell("notes", "Notes")];
+    const { service } = await connected(engine);
+    try {
+      engine.onRequest = (tag) => {
+        if (tag !== "orchestration.dispatchCommand") return;
+        engine.onRequest = undefined;
+        engine.pushShell({ kind: "thread.updated", thread: engine.shell("other", "Other pin", {
+          projectId: "another-project", pinnedAt, pinOrderKey: "rj",
+        }) });
+      };
+      await expect(service.setSpacePinned("notes", true)).rejects.toMatchObject({ code: "uncertain" });
+      expect(engine.commands.filter((command) => command["type"] === "thread.pin.reorder")).toHaveLength(1);
+      expect(engine.commands.some((command) => command["type"] === "thread.pin")).toBe(false);
+    } finally {
+      await service.disconnect();
+    }
   });
 
   test("leaves no two pins with one key when a pin's keying is cut short", async () => {

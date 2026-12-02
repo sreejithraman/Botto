@@ -60,6 +60,7 @@
     ]
   },
   "newPins": [
+    {"spaces": [{"id": "archived", "isArchived": true, "pinOrder": "n"}], "pinning": "new", "keyFirst": [], "orderKey": "u"},
     {"spaces": [{"id": "a", "pinOrder": "g"}, {"id": "b", "pinOrder": "m"}], "pinning": "new", "keyFirst": [], "orderKey": "t"},
     {"spaces": [{"id": "a", "pinOrder": "zz-bad"}], "pinning": "new", "keyFirst": [], "orderKey": null},
     {"spaces": [{"id": "keyless"}], "pinning": "new", "keyFirst": [{"id": "keyless", "orderKey": "ir"}], "orderKey": "rj"},
