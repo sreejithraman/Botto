@@ -1,19 +1,14 @@
 import { act, fireEvent, renderRouter, screen, testRouter, waitFor, within } from "expo-router/testing-library";
 import { FakeBottoService } from "@botto/core/fake";
 import { Dimensions, Text } from "react-native";
-import { State } from "react-native-gesture-handler";
-import { fireGestureHandler, getByGestureTestId } from "react-native-gesture-handler/jest-utils";
 import { demoService } from "../src/shell/demoService";
 
 jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
 jest.mock("@shopify/react-native-skia", () => ({ Skia: { Surface: { Make: () => null } } }));
 jest.mock("../src/shell/demoService");
 
-// Expo Router's Reanimated mock predates these Gesture Handler detector APIs.
-Object.assign(jest.requireMock("react-native-reanimated"), {
-  isSharedValue: () => false,
-  useComposedEventHandler: () => null,
-});
+// Expo Router's Reanimated mock predates the gesture handler's shared-value check.
+Object.assign(jest.requireMock("react-native-reanimated"), { isSharedValue: () => false });
 
 const mockDemoService = jest.mocked(demoService);
 const window = Dimensions.get("window");
@@ -69,14 +64,18 @@ test("pinning, dragging and unpinning update the saved pin order", async () => {
   expect(pinned?.pinOrder).toBeDefined();
   await waitFor(() => expect(router.getPathname()).toBe("/pin-2"));
 
-  await act(async () => {
-    fireGestureHandler(getByGestureTestId("reorder-pin-thread-garden"), [
-      { state: State.BEGAN, translationY: 0 },
-      { state: State.ACTIVE, translationY: -8 },
-      { state: State.ACTIVE, translationY: -48 },
-      { state: State.END, translationY: -48 },
-    ]);
-  });
+  const grip = panel.getByTestId("pin-grip-thread-garden");
+  const list = panel.getByTestId("spaces-panel-list");
+  await fireEvent(grip, "responderGrant", { nativeEvent: { pageY: 240 } });
+  expect(list.props.scrollEnabled).toBe(false);
+  await fireEvent(grip, "responderMove", { nativeEvent: { pageY: 192 } });
+  await fireEvent(grip, "responderTerminate");
+  expect(list.props.scrollEnabled).toBe(true);
+  expect((await service.snapshot()).spaces.find(({ id }) => id === "thread-garden")?.pinOrder).toBe(pinned?.pinOrder);
+
+  await fireEvent(grip, "responderGrant", { nativeEvent: { pageY: 240 } });
+  await fireEvent(grip, "responderMove", { nativeEvent: { pageY: 192 } });
+  await fireEvent(grip, "responderRelease", { nativeEvent: { pageY: 192 } });
   const snapshot = await service.snapshot();
   const first = snapshot.spaces.find(({ id }) => id === "thread-garden")?.pinOrder;
   const second = snapshot.spaces.find(({ id }) => id === "thread-lisbon")?.pinOrder;
