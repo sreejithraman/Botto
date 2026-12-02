@@ -111,6 +111,8 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       EXPO_NO_TELEMETRY: '1'
     steps:
+      - name: Reserve time to stop the simulators and upload evidence
+        run: echo "MOBILE_SMOKE_DEADLINE=$(( $(date +%s) + 47 * 60 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -264,28 +266,11 @@ jobs:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: '180000'
           RUN_IPAD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run: |
+          source Mobile/scripts/ci-simulator-smoke.sh
           families=(iPhone)
           if [[ "$RUN_IPAD" == true ]]; then families+=(iPad); fi
           for family in "${families[@]}"; do (
-            udid=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          family = sys.argv[1]
-          for devices in json.load(sys.stdin)["devices"].values():
-              for device in devices:
-                  if device["state"] == "Shutdown" and device["name"].startswith(family):
-                      print(device["udid"])
-                      sys.exit(0)
-          sys.exit(f"No available {family} simulator")
-          ' "$family")
-            echo "Running demo smoke on $family ($udid)"
-            xcrun simctl boot "$udid"
-            trap 'xcrun simctl shutdown "$udid" || true' EXIT
-            xcrun simctl bootstatus "$udid" -b
-            xcrun simctl install "$udid" "$APP_PATH"
-            output="$RUNNER_TEMP/mobile-smoke/$family"
-            mkdir -p "$output"
-            maestro --device "$udid" test --test-output-dir "$output" \
-              --format junit --output "$output/results.xml" Mobile/.maestro/demo-smoke.yaml
+            run_demo_smoke "$family"
           ); done
       - name: Save Expo smoke results
         if: always()
