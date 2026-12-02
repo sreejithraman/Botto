@@ -21,8 +21,8 @@ export const ReplyText = memo(function ReplyText({ message, streaming, tone, amb
 }) {
   const outgoing = message.role === "user";
   return (
-    // A new native text view reapplies colors even when UIKit's fallback comparison ignores styles.
-    <TextInput key={tone} multiline editable={false} scrollEnabled={false} dataDetectorTypes={ambiguous ? "none" : "link"}
+    // Remount to reapply tone and measure the last chunk against the final text.
+    <TextInput key={`${tone}:${streaming}`} multiline editable={false} scrollEnabled={false} dataDetectorTypes={ambiguous ? "none" : "link"}
       testID={`transcript-text-${message.id}`}
       style={[styles.body, { color: outgoing ? color.onOutgoing[tone] : color.ink[tone] }]}
       selectionColor={color.action[tone]}>

@@ -24,6 +24,8 @@ appId: com.sree.botto
 - tapOn:
     id: chat-latest-messages
 - extendedWaitUntil:
-    visible: ".*Performance stream 1 complete.*"
+    notVisible: "Lisbon trip, Replying…"
     timeout: 40000
+- assertVisible:
+    id: transcript-text-performance-reply-1
 - takeScreenshot: at-latest

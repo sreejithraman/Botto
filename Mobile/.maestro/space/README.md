@@ -12,7 +12,8 @@ through the Expo CI demo launch mode.
 
 - `reading-history.yaml` opens Lisbon trip from the shell's Spaces panel.
   It needs 400 stored messages and a `proof-stream` action that emits 200 chunks followed by
-  “Performance stream 1 complete.”
+  “Performance stream 1 complete.” Check that sentence in the final
+  screenshot. Some iOS accessibility snapshots truncate long reply labels.
 - `copy-across-paragraphs.yaml` opens the standalone Garden plan route. It needs the emoji reply exposed
   as `transcript-text-native-copy-proof`. The `proof-read-clipboard` action
   displays the system clipboard under `proof-clipboard` for comparison.
