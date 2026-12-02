@@ -31,7 +31,6 @@ const keyExtractor = (item: Row) => item.key;
 const noRequests = [] as const;
 const anchorLatest = { minIndexForVisible: 0 };
 const anchorHistory = { minIndexForVisible: 1 };
-const anchorHistoryWhileWorking = { minIndexForVisible: 2 };
 
 export function SpaceTranscript({
   messages, requests, hasEarlierMessages, isWorking, isTyping, botName, tone, onAtLatestChange, onLayout,
@@ -47,11 +46,9 @@ export function SpaceTranscript({
   const streamedMessage = isWorking && tail?.role === "assistant" && rows[0]?.message === tail ? rows[0].key : undefined;
 
   // An inverted row grows toward the newest edge while its origin stays fixed.
-  // Anchor beyond the newest row (and the work indicator) so UIKit applies the
-  // growth in the same layout pass.
-  const anchor = anchoringHistory && rows.length > 0
-    ? (isWorking ? anchorHistoryWhileWorking : anchorHistory)
-    : anchorLatest;
+  // Anchor beyond the newest row so UIKit adjusts during the same layout pass.
+  // FlatList already accounts for the work indicator in ListHeaderComponent.
+  const anchor = anchoringHistory && rows.length > 0 ? anchorHistory : anchorLatest;
 
   const follow = useCallback(() => {
     if (policy.current.shouldFollowLatest) list.current?.scrollToOffset({ offset: 0, animated: false });

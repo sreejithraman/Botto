@@ -41,6 +41,17 @@ test("keeps Latest messages a deliberate action while the reader is looking thro
   expect(onAtLatestChange).toHaveBeenLastCalledWith(true);
 });
 
+test("leaves the native footer as an anchor when the only reply is growing", async () => {
+  await render(renderTranscript({ messages: [latest], isWorking: true, isTyping: true }));
+  const list = screen.getByTestId("chat-transcript");
+  const event = { nativeEvent: { contentOffset: { x: 0, y: 240 } } };
+  await fireEvent(list, "scrollBeginDrag", event);
+  await fireEvent(list, "scrollEndDrag", event);
+
+  // FlatList passes the header, reply and footer to the native scroll view.
+  expect(screen.getByTestId("chat-transcript").props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 2 });
+});
+
 test("renders headings, separated paragraphs and highlighted code on one read-only text surface", async () => {
   const reply = assistant("formatted", "# A heading\n\nFirst **paragraph**.\n\nSecond *paragraph*.\n\n```javascript\nconst answer = 42;\n```");
   await render(renderTranscript({ messages: [reply] }));
