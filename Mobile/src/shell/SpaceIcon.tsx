@@ -9,7 +9,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop, SvgXml } from "react-native-svg"
 import { textStyle } from "../design/fonts";
 import { selectedSpaceIconSVG, spaceIconPresentation } from "./spaceIconPresentation";
 
-export function SpaceIcon({ space, size, selected = false, drawing = false, letterColor }: {
+export function SpaceIcon({ space, size, selected = false, drawing = space.isDrawingIcon === true, letterColor }: {
   readonly space: Space;
   readonly size: number;
   readonly selected?: boolean;

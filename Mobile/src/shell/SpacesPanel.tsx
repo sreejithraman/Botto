@@ -136,7 +136,7 @@ export function SpacesPanel() {
           style={[styles.panel, { backgroundColor: color.paper[tone], borderColor: color.lineSubtle[tone] }]}
         >
           {iconSpace ? (
-            <SpaceIconPicker key={iconSpace.id} item={iconSpace} service={shell.service}
+            <SpaceIconPicker key={iconSpace.id} item={iconSpace}
               botName={shell.workspace.bot?.name ?? "Botto"} onClose={() => setIconTarget(undefined)} />
           ) : output ? (
             <>

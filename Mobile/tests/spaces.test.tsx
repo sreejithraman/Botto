@@ -3,7 +3,8 @@ import { fireEvent, renderRouter, screen, waitFor, within } from "expo-router/te
 import { FakeBottoService } from "@botto/core/fake";
 import { getDocumentAsync } from "expo-document-picker";
 import { File } from "expo-file-system";
-import { Alert, Dimensions, Platform } from "react-native";
+import { Alert, Dimensions, Platform, View } from "react-native";
+import { useRef } from "react";
 import { mockSavedConnection } from "../src/pairing/testConnection";
 
 jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
@@ -35,8 +36,21 @@ jest.mock("@expo/ui/swift-ui", () => {
   };
 });
 
-// Expo Router's Reanimated mock predates the gesture handler's shared-value check.
-Object.assign(jest.requireMock("react-native-reanimated"), { isSharedValue: () => false });
+// Router's mock can fall back to an empty object. Keep the shimmer static in Jest.
+const reanimated = jest.requireMock("react-native-reanimated");
+Object.assign(reanimated, {
+  __esModule: true,
+  isSharedValue: () => false,
+  default: { ...reanimated.default, View, createAnimatedComponent: (component: unknown) => component },
+  useSharedValue: (value: number) => useRef({ value }).current,
+  useAnimatedStyle: (style: () => unknown) => style(),
+  withTiming: (value: number) => value,
+  withRepeat: (value: number) => value,
+  cancelAnimation: () => {},
+  Easing: { linear: (value: number) => value },
+  FadeOut: { duration: () => ({ reduceMotion: () => undefined }) },
+  ReduceMotion: { System: "system" },
+});
 
 const window = Dimensions.get("window");
 let coldRouteActive = false;
@@ -224,7 +238,7 @@ test("changes a Space icon from the panel and returns to the same search", async
     .toMatchObject({ origin: "chosen", color: "#2B7C8C" });
 });
 
-test("shows a rejected icon save and allows one deliberate retry", async () => {
+test("keeps an icon save and its failure when the picker is dismissed", async () => {
   const service = new FakeBottoService();
   const saveIcon = service.setSpaceIcon.bind(service);
   const release = Promise.withResolvers<void>();
@@ -236,20 +250,124 @@ test("shows a rejected icon save and allows one deliberate retry", async () => {
   mockSavedConnection(service);
   await renderRouter();
   await fireEvent.press(await screen.findByRole("button", { name: "Change icon for Garden plan" }));
-  const picker = within(await screen.findByTestId("space-icon-picker"));
+  let picker = within(await screen.findByTestId("space-icon-picker"));
   await fireEvent.press(picker.getByRole("button", { name: "House" }));
   const pendingChoice = picker.getByRole("button", { name: "House" });
   expect(pendingChoice).toBeDisabled();
   await fireEvent.press(pendingChoice);
   expect(save).toHaveBeenCalledTimes(1);
 
+  await fireEvent.press(picker.getByRole("button", { name: "Done" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Change icon for Garden plan" }));
+  picker = within(await screen.findByTestId("space-icon-picker"));
+  expect(picker.getByRole("button", { name: "House" })).toBeDisabled();
+  await fireEvent.press(picker.getByRole("button", { name: "Done" }));
+
   await act(async () => release.resolve());
+  await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
+  const panel = within(await screen.findByTestId("spaces-panel"));
+  await fireEvent(panel.getByTestId("space-row-thread-garden"), "accessibilityAction", { nativeEvent: { actionName: "changeIcon" } });
+  picker = within(await panel.findByTestId("space-icon-picker"));
   expect(await picker.findByRole("alert")).toHaveTextContent("Check the connection to your Mac.");
   expect(picker.getByText("Shows its first letter")).toBeVisible();
   await fireEvent.press(picker.getByRole("button", { name: "House" }));
   expect(await picker.findByRole("button", { name: "House", selected: true })).toBeVisible();
   expect(picker.queryByRole("alert")).toBeNull();
   expect(save).toHaveBeenCalledTimes(2);
+});
+
+test("redraws with the staged colour and keeps the drawing busy across dismissal", async () => {
+  const drawing = Promise.withResolvers<string>();
+  const draw = jest.fn(() => drawing.promise);
+  const service = new FakeBottoService({ drawSpaceIcon: draw });
+  mockSavedConnection(service);
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "Change icon for Garden plan" }));
+  let picker = within(await screen.findByTestId("space-icon-picker"));
+  await fireEvent.press(picker.getByRole("button", { name: "Plum" }));
+  await fireEvent.press(picker.getByRole("button", { name: "Redraw" }));
+  expect(await picker.findByText("Pip is drawing a new icon…")).toBeVisible();
+  expect(picker.getByText("G", { includeHiddenElements: true })).toBeOnTheScreen();
+
+  await fireEvent.press(picker.getByRole("button", { name: "Done" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Change icon for Garden plan" }));
+  picker = within(await screen.findByTestId("space-icon-picker"));
+  expect(picker.getByRole("button", { name: "Redraw" })).toBeDisabled();
+  expect(picker.getByRole("button", { name: "Use first letter" })).toBeDisabled();
+  expect(draw).toHaveBeenCalledTimes(1);
+
+  await act(async () => drawing.resolve('<svg><circle cx="12" cy="12" r="5"/></svg>'));
+  expect(await picker.findByText("Drawn by Pip")).toBeVisible();
+  expect(picker.getByRole("button", { name: "Plum", selected: true })).toBeVisible();
+  expect(service.mutationLog()).toContainEqual({ method: "redrawSpaceIcon", args: ["thread-garden", undefined, "#85558F"] });
+});
+
+test("keeps the letter and description when a drawing fails after Done", async () => {
+  const rejected = Promise.withResolvers<string>();
+  const draw = jest.fn()
+    .mockReturnValueOnce(rejected.promise)
+    .mockResolvedValue('<svg><circle cx="12" cy="12" r="5"/></svg>');
+  const service = new FakeBottoService({ drawSpaceIcon: draw });
+  mockSavedConnection(service);
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "Change icon for Garden plan" }));
+  let picker = within(await screen.findByTestId("space-icon-picker"));
+  await fireEvent.press(picker.getByRole("button", { name: "Plum" }));
+  await fireEvent.press(picker.getByRole("button", { name: "Describe it…" }));
+  await fireEvent.changeText(picker.getByLabelText("Describe the icon"), "  A watering can  ");
+  await fireEvent.press(picker.getByRole("button", { name: "Draw" }));
+  await fireEvent.press(picker.getByRole("button", { name: "Done" }));
+  await act(async () => rejected.resolve("<svg/>"));
+
+  await fireEvent.press(await screen.findByRole("button", { name: "Change icon for Garden plan" }));
+  picker = within(await screen.findByTestId("space-icon-picker"));
+  expect(await picker.findByRole("alert")).toHaveTextContent("The drawing could not be used as a Space icon.");
+  expect(picker.getByText("Shows its first letter")).toBeVisible();
+  expect(picker.getByText("G", { includeHiddenElements: true })).toBeOnTheScreen();
+  expect(picker.getByLabelText("Describe the icon")).toHaveDisplayValue("A watering can");
+  expect(picker.getByRole("button", { name: "Plum", selected: true })).toBeVisible();
+  expect(draw).toHaveBeenCalledTimes(1);
+  await fireEvent.changeText(picker.getByLabelText("Describe the icon"), "A seed tray");
+  await fireEvent.press(picker.getByRole("button", { name: "Teal" }));
+  await fireEvent.press(picker.getByRole("button", { name: "Try again" }));
+  expect(await picker.findByText("Drawn by Pip")).toBeVisible();
+  expect(picker.getByRole("button", { name: "Teal", selected: true })).toBeVisible();
+  expect(picker.queryByLabelText("Describe the icon")).toBeNull();
+  expect(draw.mock.calls).toEqual([["Garden plan", "A watering can"], ["Garden plan", "A seed tray"]]);
+  expect(service.mutationLog().filter(({ method }) => method === "redrawSpaceIcon")).toEqual([
+    { method: "redrawSpaceIcon", args: ["thread-garden", "A watering can", "#85558F"] },
+    { method: "redrawSpaceIcon", args: ["thread-garden", "A seed tray", "#2B7C8C"] },
+  ]);
+});
+
+test.each([
+  { situation: "with the picker open", dismissed: false },
+  { situation: "after Done", dismissed: true },
+])("an uncertain drawing offers no retry $situation", async ({ dismissed }) => {
+  const service = new FakeBottoService();
+  const redraw = service.redrawSpaceIcon.bind(service);
+  const release = Promise.withResolvers<void>();
+  service.failNext("redrawSpaceIcon", { code: "uncertain", message: "The connection closed." });
+  jest.spyOn(service, "redrawSpaceIcon").mockImplementationOnce(async (...args) => {
+    await release.promise;
+    return redraw(...args);
+  });
+  mockSavedConnection(service);
+  await renderRouter();
+  const openPicker = async () => {
+    await fireEvent.press(await screen.findByRole("button", { name: "Change icon for Garden plan" }));
+    return within(await screen.findByTestId("space-icon-picker"));
+  };
+  let picker = await openPicker();
+  await fireEvent.press(picker.getByRole("button", { name: "Redraw" }));
+  if (dismissed) await fireEvent.press(picker.getByRole("button", { name: "Done" }));
+  await act(async () => release.resolve());
+  if (dismissed) picker = await openPicker();
+
+  expect(await picker.findByRole("alert")).toHaveTextContent("The drawing may still arrive. Check the icon before redrawing.");
+  expect(picker.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(picker.getByText("Shows its first letter")).toBeVisible();
+  expect(service.mutationLog().filter(({ method }) => method === "redrawSpaceIcon")).toHaveLength(1);
 });
 
 test("keeps the iPhone tabs in landscape", async () => {
@@ -310,6 +428,46 @@ test("creates a named Space and sends its first message with the chosen model", 
     { method: "setSpaceModel", args: [created?.id, expect.objectContaining({ modelId: "gpt-codex" })] },
     { method: "send", args: [{ spaceId: created?.id, selection: expect.any(String), text: "Plan three days.", attachments: [] }] },
   ]));
+});
+
+test("shows the automatic drawing for a new named Space without asking for Redraw", async () => {
+  const drawing = Promise.withResolvers<string>();
+  const draw = jest.fn(() => drawing.promise);
+  const service = new FakeBottoService({ drawSpaceIcon: draw });
+  mockSavedConnection(service);
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
+  await fireEvent.changeText(await screen.findByLabelText("Name this space (optional)"), "Kitchen garden");
+  await fireEvent.press(screen.getByRole("button", { name: "Create space" }));
+
+  await fireEvent.press(await screen.findByRole("button", { name: "Change icon for Kitchen garden" }));
+  const picker = within(await screen.findByTestId("space-icon-picker"));
+  expect(await picker.findByText("Pip is drawing an icon…")).toBeVisible();
+  expect(picker.getByText("K", { includeHiddenElements: true })).toBeOnTheScreen();
+  expect(draw).toHaveBeenCalledTimes(1);
+  expect(service.mutationLog().filter(({ method }) => method === "redrawSpaceIcon")).toEqual([]);
+
+  await act(async () => drawing.resolve('<svg><circle cx="12" cy="12" r="5"/></svg>'));
+  expect(await picker.findByText("Drawn by Pip")).toBeVisible();
+  expect(picker.queryByText("K", { includeHiddenElements: true })).toBeNull();
+});
+
+test("keeps the first letter if the first message's automatic drawing fails", async () => {
+  const draw = jest.fn().mockResolvedValue("<svg/>");
+  const service = new FakeBottoService({ drawSpaceIcon: draw });
+  mockSavedConnection(service);
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
+  await fireEvent.changeText(await screen.findByLabelText("Message Pip"), "Garden tools");
+  expect(draw).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+
+  await fireEvent.press(await screen.findByRole("button", { name: "Change icon for Garden tools" }));
+  const picker = within(await screen.findByTestId("space-icon-picker"));
+  expect(await picker.findByText("Shows its first letter")).toBeVisible();
+  expect(picker.getByText("G", { includeHiddenElements: true })).toBeOnTheScreen();
+  expect(picker.getByRole("button", { name: "Redraw" })).toBeEnabled();
+  expect(draw).toHaveBeenCalledTimes(1);
 });
 
 test("renames a Space through the row action and keeps the same Space", async () => {

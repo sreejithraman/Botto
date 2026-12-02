@@ -102,6 +102,8 @@ export interface Space {
   /** The wire title. T3 uses "New thread" until the first message names it. */
   readonly title: string;
   readonly icon?: SpaceIcon;
+  /** This connection is drawing an icon for the Space. Never saved with the icon. */
+  readonly isDrawingIcon?: true;
   readonly isMain: boolean;
   readonly isPinned: boolean;
   /** Where a pinned Space sits among pinned Spaces; compare as strings, lowest first (T3's pinOrderKey). */

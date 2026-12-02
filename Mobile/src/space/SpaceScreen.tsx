@@ -91,7 +91,7 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
         </View>
       </View>
       {focused && canPickIcon && pickingIcon && (
-        <SpaceIconSheet item={space} service={service} botName={botName} onClose={() => setPickingIcon(false)} />
+        <SpaceIconSheet item={space} botName={botName} onClose={() => setPickingIcon(false)} />
       )}
 
       {reader.failed && (

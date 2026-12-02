@@ -56,6 +56,7 @@ export function useStillFace(look?: BotLook) {
 
 const pinImages = new Map<string, { default: ImageURISource; selected: ImageURISource }>();
 const tabIconSize = 24;
+const emojiInitial = /[\p{Extended_Pictographic}\p{Regional_Indicator}\uFE0F\u20E3]/u;
 
 export function pinImagesFor(item: Space, scale: number) {
   const { icon, letter } = spaceIconPresentation(item);
@@ -70,7 +71,6 @@ export function pinImagesFor(item: Space, scale: number) {
         if (drawSvg(canvas, svg.replaceAll('="currentColor"', '="#000000"'), tabIconSize)) return;
       }
       const paint = Skia.Paint();
-      const font = matchFont({ fontFamily: "System", fontSize: 13, fontWeight: "700" });
       const center = tabIconSize / 2;
       try {
         paint.setAntiAlias(true);
@@ -80,10 +80,22 @@ export function pinImagesFor(item: Space, scale: number) {
         // Punch the letter out of the filled template so UIKit can tint the whole image.
         paint.setStyle(PaintStyle.Fill);
         if (selected) paint.setBlendMode(BlendMode.Clear);
-        const bounds = font.measureText(letter);
-        canvas.drawText(letter, center - bounds.x - bounds.width / 2, center - bounds.y - bounds.height / 2, paint, font);
+        // This font draws one monochrome run. Use a centered dot for emoji sequences.
+        if (!emojiInitial.test(letter)) {
+          const font = matchFont({ fontFamily: "System", fontSize: 13, fontWeight: "700" });
+          try {
+            const bounds = font.measureText(letter);
+            const fits = bounds.width > 0 && bounds.width <= 16 && bounds.height > 0 && bounds.height <= 16;
+            if (fits && font.getGlyphIDs(letter).every((glyph) => glyph !== 0)) {
+              canvas.drawText(letter, center - bounds.x - bounds.width / 2, center - bounds.y - bounds.height / 2, paint, font);
+              return;
+            }
+          } finally {
+            font.dispose();
+          }
+        }
+        canvas.drawCircle(center, center, 2, paint);
       } finally {
-        font.dispose();
         paint.dispose();
       }
     });

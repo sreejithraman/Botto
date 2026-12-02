@@ -8,6 +8,7 @@ import { type NotificationConnection, NotificationsProvider } from "../notificat
 import { applyAppearance, readAppearance } from "../settings/appearance";
 import type { SettingsConnectionSource } from "../settings/connection";
 import { useFreshDraft } from "./freshDraft";
+import { createSpaceIconChanges } from "./spaceIconChanges";
 import { type SpaceTabName, spaceTabs, tabForSpace } from "./spaceTabs";
 
 const wideShellWidth = 600;
@@ -34,6 +35,7 @@ const emptyWorkspace: Workspace = { spaces: [] };
 
 function useShellState(service: BottoService, workspaceScope: string, initialDrafts?: ReadonlyMap<string, string>) {
   const fresh = useFreshDraft(service, workspaceScope);
+  const iconChanges = useMemo(() => createSpaceIconChanges(service), [service, workspaceScope]);
   const [workspace, setWorkspace] = useState(emptyWorkspace);
   const [loadedService, setLoadedService] = useState<BottoService>();
   const ready = loadedService === service;
@@ -255,6 +257,7 @@ function useShellState(service: BottoService, workspaceScope: string, initialDra
   }
 
   function resetWorkspace(id: string) {
+    iconChanges.reset();
     fresh.reset();
     mainRequest.current = undefined;
     setOpening(false);
@@ -271,7 +274,7 @@ function useShellState(service: BottoService, workspaceScope: string, initialDra
     showMoreList: activeTab === "more" && Boolean(selection.moreList),
     openSpace, openConversation, withFreshOpening, openMoreSpace, showMore, selectTab, movePin,
     resetWorkspace,
-    panelOpen, setPanelOpen, fresh,
+    panelOpen, setPanelOpen, fresh, iconChanges,
     draft: drafts.scope === workspaceScope ? drafts.values.get(selection.id) ?? "" : "",
     setDraft: (text: string, id = selection.id) => setDrafts((current) => current.scope === workspaceScope
       ? { ...current, values: new Map(current.values).set(id, text) }
