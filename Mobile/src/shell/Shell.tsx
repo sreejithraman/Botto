@@ -1,9 +1,12 @@
 import type { Bot, BottoService, Connection, Conversation, Space } from "@botto/core/contract";
 import { initialSpace, shelf } from "@botto/core/domain";
+import { FakeBottoService } from "@botto/core/fake";
 import { router } from "expo-router";
 import { createContext, type PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, useWindowDimensions } from "react-native";
 import { type NotificationConnection, NotificationsProvider } from "../notifications";
+import { applyAppearance, readAppearance } from "../settings/appearance";
+import type { SettingsConnectionSource } from "../settings/connection";
 import { type SpaceTabName, spaceTabs, tabForSpace } from "./spaceTabs";
 
 const wideShellWidth = 600;
@@ -16,6 +19,7 @@ export function useWideShell() {
 interface Workspace {
   readonly spaces: readonly Space[];
   readonly bot?: Bot;
+  readonly connection?: Connection;
 }
 
 interface Selection {
@@ -29,7 +33,6 @@ function useShellState(service: BottoService) {
   const [workspace, setWorkspace] = useState(emptyWorkspace);
   const [loadedService, setLoadedService] = useState<BottoService>();
   const ready = loadedService === service;
-  const [connection, setConnection] = useState<Connection["state"]>("disconnected");
   const [selection, setSelection] = useState<Selection>({ id: null });
   const [moreSpaceId, setMoreSpaceId] = useState<string>();
   const [conversation, setConversation] = useState<Conversation>();
@@ -114,10 +117,6 @@ function useShellState(service: BottoService) {
     const changed = new Set<"spaces" | "bot" | "conversation" | "connection">();
     const unsubscribe = service.subscribe((event) => {
       switch (event.type) {
-        case "connection":
-          changed.add("connection");
-          setConnection(event.connection.state);
-          break;
         case "spaces":
           changed.add("spaces");
           setWorkspace((current) => ({ ...current, spaces: event.spaces }));
@@ -125,6 +124,10 @@ function useShellState(service: BottoService) {
         case "bot":
           changed.add("bot");
           setWorkspace((current) => ({ ...current, bot: event.bot ?? undefined }));
+          break;
+        case "connection":
+          changed.add("connection");
+          setWorkspace((current) => ({ ...current, connection: event.connection }));
           break;
         case "conversation":
           changed.add("conversation");
@@ -134,11 +137,11 @@ function useShellState(service: BottoService) {
     });
     void service.snapshot().then((snapshot) => {
       if (!active) return;
-      if (!changed.has("connection")) setConnection(snapshot.connection.state);
       const initial = initialSpace(snapshot.spaces);
       setWorkspace((current) => ({
         spaces: changed.has("spaces") ? current.spaces : snapshot.spaces,
         bot: changed.has("bot") ? current.bot : snapshot.bot,
+        connection: changed.has("connection") ? current.connection : snapshot.connection,
       }));
       if (initial) {
         commitSpace(initial.id);
@@ -210,12 +213,23 @@ function useShellState(service: BottoService) {
     }
   }
 
+  function resetWorkspace(id: string) {
+    request.current = undefined;
+    setConversation(undefined);
+    setOpening(false);
+    setPinError(undefined);
+    setMoreSpaceId(undefined);
+    setDrafts(new Map());
+    openSpace(id);
+  }
+
   return {
     workspace, groups, tabs, activeTab, selected, ready, opening, openError, pinError,
-    connected: connection === "connected", navigationVersion, openNotificationSpace,
+    connected: workspace.connection?.state === "connected", navigationVersion, openNotificationSpace,
     conversation: conversation?.spaceId === selection.id ? conversation : undefined,
     showMoreList: activeTab === "more" && Boolean(selection.moreList),
     openSpace, openConversation, openMoreSpace, showMore, selectTab, togglePin, movePin,
+    resetWorkspace,
     panelOpen, setPanelOpen,
     draft: drafts.get(selection.id) ?? "",
     setDraft: (text: string) => setDrafts((current) => new Map(current).set(selection.id, text)),
@@ -226,19 +240,51 @@ interface WorkspaceConnection {
   readonly service: BottoService;
   readonly workspaceScope: string;
   readonly notificationConnection?: NotificationConnection;
+  readonly settingsConnection?: SettingsConnectionSource;
 }
 
-const ShellContext = createContext<(ReturnType<typeof useShellState> & WorkspaceConnection) | null>(null);
+interface DemoMode {
+  readonly isDemo: boolean;
+  readonly setDemoMode: (enabled: boolean) => void;
+}
 
-export function ShellProvider({ service, workspaceScope, notificationConnection, children }: PropsWithChildren<WorkspaceConnection>) {
+const ShellContext = createContext<(ReturnType<typeof useShellState> & WorkspaceConnection & DemoMode) | null>(null);
+
+export function ShellProvider({ service, workspaceScope, notificationConnection, settingsConnection, children }: PropsWithChildren<WorkspaceConnection>) {
   const shell = useShellState(service);
+  const [demoService] = useState(() => new FakeBottoService({ seed: "milo" }));
+  const demo = useShellState(demoService);
+  const [isDemo, setIsDemo] = useState(false);
+  const activeShell = isDemo ? demo : shell;
+  const activeService = isDemo ? demoService : service;
+
+  useEffect(() => { applyAppearance(readAppearance()); }, []);
+
+  function setDemoMode(enabled: boolean) {
+    if (enabled === isDemo) return;
+    if (enabled) {
+      settingsConnection?.onEnterDemo?.();
+      shell.setPanelOpen(false);
+      demo.resetWorkspace("milo");
+      demoService.reset("milo");
+    } else {
+      demo.setPanelOpen(false);
+    }
+    setIsDemo(enabled);
+  }
+
   return (
-    <ShellContext value={{ ...shell, service, workspaceScope }}>
-      <NotificationsProvider connection={notificationConnection} workspace={{
-        service,
-        ready: shell.ready && shell.connected,
-        navigationVersion: shell.navigationVersion,
-        open: shell.openNotificationSpace,
+    <ShellContext value={{
+      ...activeShell,
+      service: activeService,
+      workspaceScope: isDemo ? "demo:milo" : workspaceScope,
+      isDemo, setDemoMode, settingsConnection,
+    }}>
+      <NotificationsProvider connection={isDemo ? undefined : notificationConnection} workspace={{
+        service: activeService,
+        ready: !isDemo && activeShell.ready && activeShell.connected,
+        navigationVersion: activeShell.navigationVersion,
+        open: activeShell.openNotificationSpace,
       }}>
         {children}
       </NotificationsProvider>

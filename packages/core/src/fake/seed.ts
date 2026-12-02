@@ -11,6 +11,7 @@ import type {
   WorkflowRoutineActivity,
 } from "../contract/model.ts";
 import { chooseLook, mirrorV1 } from "../domain/look.ts";
+import { makeMiloSeed } from "./miloSeed.ts";
 import { richConversation, richSeedFiles, richSpace, type SeedFile } from "./richSeed.ts";
 
 /** Which starting world the fake holds. */
@@ -24,6 +25,8 @@ export type FakeSeedName =
   | "fresh"
   /** The default world plus a Space of rich replies and the files they name (richSeed.ts). */
   | "rich"
+  /** The phone's separate demo workspace. */
+  | "milo"
   /** Pip before look v2, with a deliberate teal squircle. */
   | "legacy"
   /** The default world plus a workflow routine waiting on a question, for the bot's page. */
@@ -39,7 +42,7 @@ export interface FakeSeed {
   readonly conversations: readonly Omit<Conversation, "selection">[];
   readonly brain: BotBrain;
   readonly skills: Readonly<Record<string, string>>;
-  readonly outputs: readonly (OutputFile & { readonly text: string })[];
+  readonly outputs: readonly (OutputFile & ({ readonly text: string } | { readonly base64: string }))[];
   /** Host files beyond the outputs, by path, such as the files replies name. */
   readonly files?: Readonly<Record<string, SeedFile>>;
   readonly routines: readonly Routine[];
@@ -351,6 +354,7 @@ export const fakeSeeds: Readonly<Record<FakeSeedName, FakeSeed>> = {
   default: defaultSeed,
   fresh: freshSeed,
   rich: richSeed,
+  get milo() { return makeMiloSeed(new Date()); },
   legacy: {
     ...defaultSeed,
     botFile: { avatar: { shape: "squircle", color: "hsl(180 68% 58%)", custom: true, imageKind: "shape" } },

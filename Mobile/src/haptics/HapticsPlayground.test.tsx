@@ -9,6 +9,16 @@ jest.mock("expo-constants", () => ({
   __esModule: true,
   default: { expoConfig: null },
 }));
+jest.mock("../avatar", () => {
+  const { View } = jest.requireActual("react-native");
+  return {
+    idleAvatar: { activity: "idle", enteredAt: 0 },
+    BotAvatar: ({ accessibilityLabel, presentation }: {
+      accessibilityLabel: string;
+      presentation: { activity: string };
+    }) => <View accessible accessibilityLabel={accessibilityLabel} accessibilityValue={{ text: presentation.activity }} />,
+  };
+});
 jest.mock("react-native/Libraries/AppState/AppState", () => ({
   __esModule: true,
   default: { currentState: "active", addEventListener: jest.fn() },
@@ -31,7 +41,7 @@ test("the developer link opens the playground and auditions a reply outcome", as
   await fireEvent.press(screen.getByRole("link", { name: "Haptics playground" }));
   expect(screen.getByRole("header", { name: "Haptics playground" })).toBeVisible();
   await fireEvent.press(screen.getByRole("button", { name: "Reply finished" }));
-  expect(screen.getByText("Milo · Reply finished")).toBeVisible();
+  expect(screen.getByLabelText("Milo, Reply finished")).toHaveAccessibilityValue({ text: "succeeded" });
   expect(play).toHaveBeenCalledWith("impact", "soft", 0.45);
 });
 

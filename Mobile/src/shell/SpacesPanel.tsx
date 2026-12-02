@@ -1,6 +1,7 @@
 import type { Space } from "@botto/core/contract";
 import { search } from "@botto/core/domain";
 import { color, radius, space } from "@botto/core/tokens";
+import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { type ComponentRef, useRef, useState } from "react";
 import {
@@ -26,10 +27,10 @@ function beforePin(ids: readonly string[], from: number, to: number) {
 
 export function SpacesPanel() {
   const shell = useShell();
+  const router = useRouter();
   const tone = useTone();
   const { fontScale } = useWindowDimensions();
   const rowHeight = Math.max(44, Math.ceil(22 * fontScale + 12));
-  const [settings, setSettings] = useState(false);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const [drag, setDrag] = useState<PinDrag>();
@@ -41,7 +42,6 @@ export function SpacesPanel() {
   const dropBefore = drag && beforePin(drag.ids, drag.from, drag.to);
 
   function resetPanel() {
-    setSettings(false);
     setSearching(false);
     setQuery("");
     setDrag(undefined);
@@ -115,74 +115,65 @@ export function SpacesPanel() {
           onAccessibilityEscape={resetPanel}
           style={[styles.panel, { backgroundColor: color.paper[tone], borderColor: color.lineSubtle[tone] }]}
         >
-          {settings ? (
-            <>
-              <View style={styles.header}>
-                <Text accessibilityRole="header" style={[styles.title, { color: color.ink[tone] }]}>Settings</Text>
-                <ShellButton label="Back to Spaces" name="chevron.left" onPress={() => setSettings(false)} />
-              </View>
-              <Text style={[styles.settingsNote, { color: color.inkSecondary[tone] }]}>Demo workspace</Text>
-            </>
-          ) : (
-            <>
-              <View style={styles.header}>
-                <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, { color: color.ink[tone] }]}>
-                  {shell.workspace.bot?.name ?? "Spaces"}
-                </Text>
-                <ShellButton label="Close Spaces" name="xmark" onPress={resetPanel} />
-              </View>
-              {searching && (
-                <TextInput
-                  ref={searchField}
-                  autoFocus
-                  accessibilityLabel="Search Spaces"
-                  placeholder="Search Spaces"
-                  placeholderTextColor={color.inkTertiary[tone]}
-                  value={query}
-                  onChangeText={setQuery}
-                  clearButtonMode="while-editing"
-                  style={[styles.search, { color: color.ink[tone], backgroundColor: color.surface[tone] }]}
-                />
-              )}
-              {shell.pinError && <Text accessibilityRole="alert" style={[styles.notice, { color: color.error[tone] }]}>{shell.pinError}</Text>}
-              <ScrollView
-                contentContainerStyle={styles.list}
-                keyboardShouldPersistTaps="handled"
-                scrollEnabled={drag === undefined}
-                testID="spaces-panel-list"
-              >
-                {matching ? (
-                  matching.length ? matching.map((item) => row(item)) :
-                    <Text style={[styles.notice, { color: color.inkSecondary[tone] }]}>No matching Spaces</Text>
-                ) : (
-                  <>
-                    {(main || pinned.length > 0) && heading("Pinned")}
-                    {main && row(main)}
-                    {pinned.map(row)}
-                    {drag && drag.from !== drag.to && dropBefore === undefined && (
-                      <View style={styles.endLine}><View style={[styles.dropLine, { backgroundColor: color.action[tone] }]} /></View>
-                    )}
-                    {heading("Spaces")}
-                    {spaces.map((item) => row(item))}
-                    <Pressable accessibilityRole="button" onPress={() => open(null)} style={styles.create}>
-                      <View style={[styles.createIcon, { backgroundColor: color.surface[tone] }]}>
-                        <SymbolView accessible={false} name="plus" size={16} tintColor={color.inkSecondary[tone]} />
-                      </View>
-                      <Text style={[styles.notice, { color: color.ink[tone] }]}>Create a space</Text>
-                    </Pressable>
-                  </>
-                )}
-              </ScrollView>
-              <View style={[styles.footer, { borderColor: color.lineSubtle[tone] }]}>
-                <ShellButton label="Settings" name="gearshape" onPress={() => setSettings(true)} />
-                <ShellButton label="Search" name="magnifyingglass" onPress={() => {
-                  if (searching) searchField.current?.focus();
-                  setSearching(true);
-                }} />
-                <ShellButton label="New space" name="square.and.pencil" onPress={() => open(null)} />
-              </View>
-            </>
+          <View style={styles.header}>
+            <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, { color: color.ink[tone] }]}>
+              {shell.workspace.bot?.name ?? "Spaces"}
+            </Text>
+            <ShellButton label="Close Spaces" name="xmark" onPress={resetPanel} />
+          </View>
+          {searching && (
+            <TextInput
+              ref={searchField}
+              autoFocus
+              accessibilityLabel="Search Spaces"
+              placeholder="Search Spaces"
+              placeholderTextColor={color.inkTertiary[tone]}
+              value={query}
+              onChangeText={setQuery}
+              clearButtonMode="while-editing"
+              style={[styles.search, { color: color.ink[tone], backgroundColor: color.surface[tone] }]}
+            />
           )}
+          {shell.pinError && <Text accessibilityRole="alert" style={[styles.notice, { color: color.error[tone] }]}>{shell.pinError}</Text>}
+          <ScrollView
+            contentContainerStyle={styles.list}
+            keyboardShouldPersistTaps="handled"
+            scrollEnabled={drag === undefined}
+            testID="spaces-panel-list"
+          >
+            {matching ? (
+              matching.length ? matching.map((item) => row(item)) :
+                <Text style={[styles.notice, { color: color.inkSecondary[tone] }]}>No matching Spaces</Text>
+            ) : (
+              <>
+                {(main || pinned.length > 0) && heading("Pinned")}
+                {main && row(main)}
+                {pinned.map(row)}
+                {drag && drag.from !== drag.to && dropBefore === undefined && (
+                  <View style={styles.endLine}><View style={[styles.dropLine, { backgroundColor: color.action[tone] }]} /></View>
+                )}
+                {heading("Spaces")}
+                {spaces.map((item) => row(item))}
+                <Pressable accessibilityRole="button" onPress={() => open(null)} style={styles.create}>
+                  <View style={[styles.createIcon, { backgroundColor: color.surface[tone] }]}>
+                    <SymbolView accessible={false} name="plus" size={16} tintColor={color.inkSecondary[tone]} />
+                  </View>
+                  <Text style={[styles.notice, { color: color.ink[tone] }]}>Create a space</Text>
+                </Pressable>
+              </>
+            )}
+          </ScrollView>
+          <View style={[styles.footer, { borderColor: color.lineSubtle[tone] }]}>
+            <ShellButton label="Settings" name="gearshape" onPress={() => {
+              resetPanel();
+              router.push("/settings");
+            }} />
+            <ShellButton label="Search" name="magnifyingglass" onPress={() => {
+              if (searching) searchField.current?.focus();
+              setSearching(true);
+            }} />
+            <ShellButton label="New space" name="square.and.pencil" onPress={() => open(null)} />
+          </View>
         </SafeAreaView>
       </View>
     </Modal>
@@ -256,5 +247,4 @@ const styles = StyleSheet.create({
   create: { minHeight: 44, flexDirection: "row", alignItems: "center", paddingHorizontal: space[3], gap: 10 },
   createIcon: { width: 26, height: 26, borderRadius: 8, alignItems: "center", justifyContent: "center" },
   notice: textStyle("callout"),
-  settingsNote: { ...textStyle("callout"), margin: space[5] },
 });

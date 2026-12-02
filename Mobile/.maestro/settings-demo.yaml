@@ -1,0 +1,36 @@
+appId: com.sree.botto
+name: Try and leave the Milo demo from Settings
+---
+- launchApp
+- assertVisible: Garden plan
+- tapOn:
+    id: open-spaces
+- tapOn: Settings
+- assertVisible: Your connection
+- takeScreenshot: settings-before-demo
+- scrollUntilVisible:
+    element:
+      id: settings.tryDemo
+    direction: DOWN
+- tapOn:
+    id: settings.tryDemo
+- assertVisible: Help me get a handle on tomorrow\.
+- takeScreenshot: milo-main-space
+- tapOn:
+    id: open-spaces
+- assertVisible: Milo
+- assertVisible: Main Space, Needs you
+- assertVisible: Project update
+- assertVisible: Research notes
+- tapOn: Settings
+- assertVisible: Demo workspace\. Sample spaces only\.
+- takeScreenshot: settings-in-demo
+- scrollUntilVisible:
+    element:
+      id: settings.leaveDemo
+    direction: DOWN
+- tapOn:
+    id: settings.leaveDemo
+- assertVisible: Garden plan
+- assertNotVisible: Help me get a handle on tomorrow\.
+- takeScreenshot: settings-demo-left

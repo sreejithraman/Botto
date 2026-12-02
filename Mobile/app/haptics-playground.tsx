@@ -1,10 +1,12 @@
 import { BottomSheet, Button, Group, Host, Text as NativeText, VStack } from "@expo/ui/swift-ui";
 import { accessibilityIdentifier, font, onAppear, padding, presentationDetents, presentationDragIndicator } from "@expo/ui/swift-ui/modifiers";
 import { color, radius, space } from "@botto/core/tokens";
+import { chooseLook } from "@botto/core/domain";
 import { Redirect, Stack, useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { AppState, Pressable, ScrollView, StyleSheet, Text, useColorScheme, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { BotAvatar, idleAvatar, type AvatarPresentation, type BotActivity } from "../src/avatar";
 import { textStyle } from "../src/design/fonts";
 import { internalHapticsToolsEnabled } from "../src/haptics/internalTools";
 import { createHapticPresentation, haptics, type HapticEvent } from "../src/haptics";
@@ -24,6 +26,14 @@ const vocabulary: Record<HapticEvent, string> = {
   streaming: "Streaming tick",
 };
 const events = Object.keys(vocabulary) as HapticEvent[];
+const activities: Partial<Record<HapticEvent, BotActivity>> = {
+  attention: "needsYou",
+  replyFinished: "succeeded",
+  celebration: "succeeded",
+  error: "failed",
+  streaming: "replying",
+};
+const milo = chooseLook(undefined, { shape: "bot", color: "#8b5cf6", texture: "flat" });
 
 export default function HapticsPlaygroundRoute() {
   return internalHapticsToolsEnabled() ? <HapticsPlayground /> : <Redirect href="/" />;
@@ -32,7 +42,7 @@ export default function HapticsPlaygroundRoute() {
 function HapticsPlayground() {
   const tone = useColorScheme() === "dark" ? "dark" : "light";
   const router = useRouter();
-  const [lastAudition, setLastAudition] = useState<HapticEvent>();
+  const [audition, setAudition] = useState<{ event: HapticEvent; presentation: AvatarPresentation }>();
 
   useFocusEffect(useCallback(() => () => { haptics.cancel(); }, []));
 
@@ -61,9 +71,10 @@ function HapticsPlayground() {
         </View>
 
         <View style={[styles.card, { backgroundColor: color.surface[tone] }]}>
-          <Text accessibilityLiveRegion="polite" style={[textStyle("body"), { color: color.ink[tone] }]}>
-            {lastAudition ? `Milo · ${vocabulary[lastAudition]}` : "Milo · Ready"}
-          </Text>
+          <View style={styles.face}>
+            <BotAvatar look={milo} size={88} motion="live" presentation={audition?.presentation ?? idleAvatar}
+              accessibilityLabel={audition ? `Milo, ${vocabulary[audition.event]}` : "Milo, Ready"} />
+          </View>
           <SampleSheet />
         </View>
 
@@ -76,7 +87,10 @@ function HapticsPlayground() {
               key={event}
               accessibilityRole="button"
               testID={`haptics.preview.${event}`}
-              onPress={() => { setLastAudition(event); haptics.play(event); }}
+              onPress={() => {
+                setAudition({ event, presentation: { activity: activities[event] ?? "idle", enteredAt: Date.now() } });
+                haptics.play(event);
+              }}
               style={[styles.row, { backgroundColor: color.surface[tone] }]}
             >
               <Text style={[textStyle("body"), { color: color.ink[tone] }]}>{vocabulary[event]}</Text>
@@ -133,6 +147,7 @@ const styles = StyleSheet.create({
   titleRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: space[3] },
   button: { minHeight: 44, justifyContent: "center" },
   card: { padding: space[4], gap: space[2], borderRadius: radius.card },
+  face: { minHeight: 128, alignItems: "center", justifyContent: "center" },
   vocabulary: { gap: space[2] },
   row: { minHeight: 44, justifyContent: "center", paddingHorizontal: space[4], borderRadius: radius.card },
 });
