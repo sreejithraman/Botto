@@ -1,17 +1,41 @@
+import { act, cleanup } from "@testing-library/react-native";
 import { fireEvent, renderRouter, screen, waitFor, within } from "expo-router/testing-library";
 import { FakeBottoService } from "@botto/core/fake";
-import { Dimensions, Platform } from "react-native";
+import { getDocumentAsync } from "expo-document-picker";
+import { File } from "expo-file-system";
+import { Alert, Dimensions, Platform } from "react-native";
 import { demoService } from "../src/shell/demoService";
 
 jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
 jest.mock("@shopify/react-native-skia", () => ({ Skia: { Surface: { Make: () => null } } }));
 jest.mock("../src/shell/demoService");
+jest.mock("../src/avatar", () => ({ BotAvatar: () => null }));
+jest.mock("@expo/ui/swift-ui", () => {
+  const React = require("react");
+  const { Pressable, Text } = require("react-native");
+  const container = ({ children }: { children: React.ReactNode }) => children;
+  const button = ({ label, onPress }: { label: string; onPress?: () => void }) => (
+    <Pressable accessibilityRole="button" onPress={onPress}><Text>{label}</Text></Pressable>
+  );
+  return {
+    ...jest.requireActual("@expo/ui/swift-ui"),
+    Host: container,
+    RNHostView: container,
+    ContextMenu: Object.assign(container, { Trigger: container, Items: () => null }),
+    Button: button,
+    Menu: ({ label, children }: { label: string; children: React.ReactNode }) => {
+      const [open, setOpen] = React.useState(false);
+      return <>{button({ label, onPress: () => setOpen(!open) })}{open && children}</>;
+    },
+  };
+});
 
 // Expo Router's Reanimated mock predates the gesture handler's shared-value check.
 Object.assign(jest.requireMock("react-native-reanimated"), { isSharedValue: () => false });
 
 const mockDemoService = jest.mocked(demoService);
 const window = Dimensions.get("window");
+let coldRouteActive = false;
 
 function mockIPad(isPad: boolean) {
   if (Platform.OS !== "ios") throw new Error("Spaces tests require iOS");
@@ -19,6 +43,7 @@ function mockIPad(isPad: boolean) {
 }
 
 beforeEach(() => {
+  if (coldRouteActive) throw new Error("The first Spaces route test did not finish cleaning up.");
   jest.spyOn(Dimensions, "get").mockReturnValue({ ...window, width: 390 });
   const warn = console.warn;
   jest.spyOn(console, "warn").mockImplementation((message, ...args) => {
@@ -30,7 +55,27 @@ beforeEach(() => {
 
 afterEach(() => jest.restoreAllMocks());
 
-test("opens the Space that needs you and reaches another Space through the panel", async () => {
+describe("cold route startup", () => {
+  let navigation: Promise<void> | undefined;
+
+  // Run before the library's outer cleanup. Jest timing out does not cancel
+  // the test promise, and renderRouter registers its unmount after it resolves.
+  afterEach(async () => {
+    if (!navigation) return;
+    await navigation.catch(() => {});
+    await cleanup();
+    navigation = undefined;
+    coldRouteActive = false;
+  }, 15_000);
+
+  test("opens the Space that needs you and reaches another Space through the panel", () => {
+    coldRouteActive = true;
+    navigation = verifyInitialSpaceNavigation();
+    return navigation;
+  }, 15_000);
+});
+
+async function verifyInitialSpaceNavigation() {
   const router = await renderRouter();
   expect(await screen.findByText("Garden plan")).toBeVisible();
   await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
@@ -47,13 +92,13 @@ test("opens the Space that needs you and reaches another Space through the panel
   expect(panel.queryByText("Old ideas")).toBeNull();
 
   await fireEvent.press(panel.getByRole("button", { name: "Search" }));
-  await fireEvent.changeText(panel.getByLabelText("Search Spaces"), "Lisbon");
+  await fireEvent.changeText(panel.getByLabelText("Search Spaces and files"), "Lisbon");
   expect(panel.queryByRole("button", { name: "Tax documents" })).toBeNull();
   await fireEvent.press(panel.getByRole("button", { name: "Lisbon trip" }));
   expect(await screen.findByText("Lisbon trip")).toBeVisible();
   expect(screen.getByText("Plan three days in Lisbon.")).toBeVisible();
   expect(router.getPathname()).toBe("/pin-1");
-});
+}
 
 test("pinning, dragging and unpinning update the saved pin order", async () => {
   const service = new FakeBottoService();
@@ -97,6 +142,10 @@ test("pinning, dragging and unpinning update the saved pin order", async () => {
   expect((await service.snapshot()).spaces.find(({ id }) => id === "thread-garden"))
     .toMatchObject({ isPinned: false });
   expect((await service.snapshot()).spaces.find(({ id }) => id === "thread-garden")?.pinOrder).toBeUndefined();
+  expect(service.mutationLog().filter(({ method }) => method === "setSpacePinned")).toEqual([
+    { method: "setSpacePinned", args: ["thread-garden", true] },
+    { method: "setSpacePinned", args: ["thread-garden", false] },
+  ]);
   expect(panel.getByRole("button", { name: "Lisbon trip" })).toBeVisible();
   await fireEvent.press(panel.getByRole("button", { name: "Close Spaces" }));
   await waitFor(() => expect(router.getPathname()).toBe("/main"));
@@ -152,4 +201,212 @@ test("uses the shell workspace on the Bot page and returns to the same conversat
   expect(screen.getByRole("button", { name: "Open Juniper’s page" })).toBeVisible();
   expect(router.getPathname()).toBe("/main");
   expect((await service.snapshot()).conversation?.selection).toBe(original.conversation?.selection);
+});
+
+test("creates a named Space and sends its first message with the chosen model", async () => {
+  const service = new FakeBottoService();
+  mockDemoService.mockReturnValue(service);
+  await renderRouter();
+  await screen.findByText("Garden plan", {}, { timeout: 8000 });
+  await fireEvent.press(screen.getByRole("button", { name: "New space" }));
+  expect(await screen.findByText("While you were away")).toBeVisible();
+  await fireEvent.changeText(screen.getByLabelText("Name this space (optional)"), "  Kyoto trip  ");
+  await fireEvent.changeText(screen.getByLabelText("Message Pip"), "  Plan three days.  ");
+  await fireEvent.press(await screen.findByRole("button", { name: "Claude Opus" }));
+  await fireEvent.press(await screen.findByText("GPT Codex"));
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+
+  expect(await screen.findByText("Kyoto trip")).toBeVisible();
+  expect(await screen.findByText("Plan three days.")).toBeVisible();
+  const created = (await service.snapshot()).spaces.find(({ title }) => title === "Kyoto trip");
+  expect(created?.model).toEqual({ providerInstanceId: "codex", model: "gpt-codex" });
+  expect(service.mutationLog()).toEqual(expect.arrayContaining([
+    { method: "createSpace", args: [{ title: "Kyoto trip" }] },
+    { method: "setSpaceModel", args: [created?.id, expect.objectContaining({ modelId: "gpt-codex" })] },
+    { method: "send", args: [{ spaceId: created?.id, selection: expect.any(String), text: "Plan three days.", attachments: [] }] },
+  ]));
+});
+
+test("renames a Space through the row action and keeps the same Space", async () => {
+  const service = new FakeBottoService();
+  mockDemoService.mockReturnValue(service);
+  const prompt = jest.spyOn(Alert, "prompt").mockImplementation((_title, _message, buttons) => {
+    if (Array.isArray(buttons)) buttons.find(({ text }) => text === "Rename")?.onPress?.("  Annual taxes  ");
+  });
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "Spaces" }));
+  const panel = within(await screen.findByTestId("spaces-panel"));
+  await fireEvent(panel.getByTestId("space-row-thread-taxes"), "accessibilityAction", { nativeEvent: { actionName: "rename" } });
+
+  expect(prompt).toHaveBeenCalled();
+  expect(await panel.findByRole("button", { name: "Annual taxes" })).toBeVisible();
+  expect(service.mutationLog()).toContainEqual({ method: "renameSpace", args: ["thread-taxes", "Annual taxes"] });
+});
+
+test("archives a Space and restores it through Archived N", async () => {
+  const service = new FakeBottoService();
+  mockDemoService.mockReturnValue(service);
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "Spaces" }));
+  const panel = within(await screen.findByTestId("spaces-panel"));
+  expect(panel.getByRole("button", { name: "Archived 1" })).toBeVisible();
+  await fireEvent(panel.getByTestId("space-row-thread-garden"), "accessibilityAction", { nativeEvent: { actionName: "archive" } });
+  expect(panel.queryByTestId("space-row-thread-garden")).toBeNull();
+  await fireEvent.press(panel.getByRole("button", { name: "Archived 2" }));
+  expect(panel.getByRole("button", { name: "Hide archived 2", expanded: true })).toBeVisible();
+  await fireEvent.press(panel.getByTestId("space-row-thread-garden"));
+  expect(await screen.findByText("Garden plan")).toBeVisible();
+  expect(screen.queryByLabelText("Message Pip")).toBeNull();
+
+  await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
+  const reopened = within(await screen.findByTestId("spaces-panel"));
+  await fireEvent.press(reopened.getByRole("button", { name: "Archived 2" }));
+  await fireEvent(reopened.getByTestId("space-row-thread-garden"), "accessibilityAction", { nativeEvent: { actionName: "unarchive" } });
+  expect(await reopened.findByRole("button", { name: "Hide archived 1" })).toBeVisible();
+  expect(service.mutationLog().filter(({ method }) => method === "setSpaceArchived")).toEqual([
+    { method: "setSpaceArchived", args: ["thread-garden", true] },
+    { method: "setSpaceArchived", args: ["thread-garden", false] },
+  ]);
+});
+
+test("marks unread activity read without opening the Space", async () => {
+  const service = new FakeBottoService();
+  service.receiveReply("thread-taxes", "Your tax return is ready.");
+  mockDemoService.mockReturnValue(service);
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "Spaces" }));
+  const panel = within(await screen.findByTestId("spaces-panel"));
+  const unread = panel.getByRole("button", { name: "Tax documents, Unread" });
+  await fireEvent(unread, "accessibilityAction", { nativeEvent: { actionName: "read" } });
+
+  expect(await panel.findByRole("button", { name: "Tax documents" })).toBeVisible();
+  expect(service.mutationLog()).toContainEqual({ method: "markSpaceRead", args: ["thread-taxes"] });
+  expect(service.mutationLog()).not.toContainEqual({ method: "selectSpace", args: ["thread-taxes"] });
+});
+
+test("finds Spaces and output files together and opens the matched output", async () => {
+  const service = new FakeBottoService();
+  const download = jest.spyOn(service, "downloadOutput");
+  mockDemoService.mockReturnValue(service);
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "Spaces" }));
+  const panel = within(await screen.findByTestId("spaces-panel"));
+  await fireEvent.press(panel.getByRole("button", { name: "Search" }));
+  const query = panel.getByLabelText("Search Spaces and files");
+  await fireEvent.changeText(query, "xyzzy");
+  expect(await panel.findByText("Nothing matches “xyzzy”.")).toBeVisible();
+  await fireEvent.changeText(query, "lísbon");
+  expect(panel.getByRole("button", { name: "Lisbon trip" })).toBeVisible();
+  await fireEvent.press(await panel.findByRole("button", { name: "File lisbon-plan.md" }));
+  expect(await panel.findByText(/Day 2: Alfama/u)).toBeVisible();
+  expect(download).toHaveBeenCalledWith("outputs/lisbon-plan.md");
+  await fireEvent.press(panel.getByRole("button", { name: "Back to Search" }));
+  expect(panel.getByLabelText("Search Spaces and files")).toHaveDisplayValue("lísbon");
+});
+
+test("keeps the created Space and draft after an interrupted first send, even after navigating away", async () => {
+  const service = new FakeBottoService();
+  service.loseNextAck("send");
+  mockDemoService.mockReturnValue(service);
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
+  await fireEvent.changeText(await screen.findByLabelText("Name this space (optional)"), "Kyoto trip");
+  await fireEvent.changeText(screen.getByLabelText("Message Pip"), "Plan three days.");
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+  expect(await screen.findByText("The Space was created. Open it to continue.")).toBeVisible();
+
+  await fireEvent.press(screen.getByTestId("t3-away-thread-garden"));
+  await waitFor(() => expect(service.mutationLog().filter(({ method }) => method === "selectSpace").at(-1))
+    .toEqual({ method: "selectSpace", args: ["thread-garden"] }));
+  expect((await service.snapshot()).selectedSpaceId).toBe("thread-garden");
+  await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
+  expect(await screen.findByRole("button", { name: "Open Space" })).toBeVisible();
+  expect(screen.getByLabelText("Message Pip")).toHaveDisplayValue("Plan three days.");
+  await fireEvent.press(screen.getByRole("button", { name: "Open Space" }));
+  expect(await screen.findByText("Kyoto trip")).toBeVisible();
+  expect(await screen.findByText("Plan three days.")).toBeVisible();
+  expect(service.mutationLog().filter(({ method }) => method === "createSpace")).toHaveLength(1);
+  expect(service.mutationLog().filter(({ method }) => method === "send")).toHaveLength(1);
+});
+
+test("uploads an attachment to the new Space before the first send", async () => {
+  const service = new FakeBottoService();
+  mockDemoService.mockReturnValue(service);
+  jest.spyOn(require("expo-document-picker"), "getDocumentAsync").mockResolvedValue({
+    canceled: false,
+    assets: [{ uri: "file:///tmp/notes.txt", name: "notes.txt", mimeType: "text/plain", size: 3, lastModified: 0 }],
+  } satisfies Awaited<ReturnType<typeof getDocumentAsync>>);
+  jest.spyOn(File.prototype, "bytes").mockResolvedValue(new Uint8Array([65, 66, 67]));
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Add attachment" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Choose a file" }));
+  expect(await screen.findByRole("button", { name: "Remove notes.txt" })).toBeVisible();
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+
+  await waitFor(() => expect(service.mutationLog().filter(({ method }) =>
+    method === "createSpace" || method === "uploadAttachment" || method === "send",
+  )).toEqual([
+    { method: "createSpace", args: [undefined] },
+    { method: "uploadAttachment", args: [expect.objectContaining({ name: "notes.txt", data: new Uint8Array([65, 66, 67]) })] },
+    { method: "send", args: [expect.objectContaining({
+      text: "", attachments: [expect.objectContaining({ name: "notes.txt" })],
+    })] },
+  ]));
+  const snapshot = await service.snapshot();
+  expect(snapshot.conversation?.messages[0]?.attachments[0]?.name).toBe("notes.txt");
+});
+
+test("finishes creating and sending when the Spaces panel opens over the fresh page", async () => {
+  const service = new FakeBottoService();
+  const create = service.createSpace.bind(service);
+  const gate = Promise.withResolvers<void>();
+  jest.spyOn(service, "createSpace").mockImplementation(async (options) => {
+    await gate.promise;
+    return create(options);
+  });
+  mockDemoService.mockReturnValue(service);
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
+  await fireEvent.changeText(await screen.findByLabelText("Message Pip"), "Plan three days.");
+  await fireEvent.press(await screen.findByRole("button", { name: "Claude Opus" }));
+  await fireEvent.press(await screen.findByText("GPT Codex"));
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
+  expect(await screen.findByTestId("spaces-panel")).toBeVisible();
+  await act(async () => gate.resolve());
+
+  expect(service.mutationLog().filter(({ method }) =>
+    method === "createSpace" || method === "setSpaceModel" || method === "send",
+  ).map(({ method }) => method)).toEqual(["createSpace", "setSpaceModel", "send"]);
+  expect(screen.getByTestId("spaces-panel")).toBeVisible();
+  await fireEvent.press(screen.getByRole("button", { name: "Close Spaces" }));
+  expect(await within(screen.getByTestId("space-messages")).findByText("Plan three days.")).toBeVisible();
+});
+
+test("opens Settings from Spaces and resets only the demo’s fresh draft", async () => {
+  const router = await renderRouter();
+  async function openSettings() {
+    await fireEvent.press(await screen.findByTestId("open-spaces"));
+    const panel = within(await screen.findByTestId("spaces-panel"));
+    await fireEvent.press(panel.getByRole("button", { name: "Settings" }));
+    expect(await screen.findByRole("header", { name: "Settings" })).toBeVisible();
+    expect(router.getPathname()).toBe("/settings");
+    expect(screen.queryByTestId("spaces-panel")).toBeNull();
+  }
+
+  await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
+  await fireEvent.changeText(await screen.findByLabelText("Message Pip"), "Keep my original draft");
+  await openSettings();
+  await fireEvent.press(screen.getByRole("button", { name: "Try demo" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
+  await fireEvent.changeText(await screen.findByLabelText("Message Milo"), "Discard this demo draft");
+
+  await openSettings();
+  await fireEvent.press(screen.getByRole("button", { name: "Leave demo" }));
+  expect(await screen.findByLabelText("Message Pip")).toHaveDisplayValue("Keep my original draft");
+  await openSettings();
+  await fireEvent.press(screen.getByRole("button", { name: "Try demo" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
+  expect(await screen.findByLabelText("Message Milo")).toHaveDisplayValue("");
 });

@@ -1,19 +1,21 @@
-import type { Space } from "@botto/core/contract";
-import { search } from "@botto/core/domain";
+import type { OutputFile, Space } from "@botto/core/contract";
 import { color, radius, space } from "@botto/core/tokens";
 import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { type ComponentRef, useRef, useState } from "react";
 import {
-  ActionSheetIOS, type GestureResponderEvent, Modal, Pressable, ScrollView,
+  type GestureResponderEvent, Keyboard, Modal, Pressable, ScrollView,
   StyleSheet, Text, TextInput, useWindowDimensions, View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { OutputPreview } from "../bot/Outputs";
 import { textStyle } from "../design/fonts";
 import { useShell } from "./Shell";
 import { ShellButton, useTone } from "./ShellControls";
 import { type RowAction, SpaceRow } from "./SpaceRow";
 import { useStillFace } from "./shellIcons";
+import { useSpaceActions } from "./spaceActions";
+import { useSpaceSearch } from "./spaceSearch";
 
 interface PinDrag {
   readonly ids: readonly string[];
@@ -33,24 +35,30 @@ export function SpacesPanel() {
   const rowHeight = Math.max(44, Math.ceil(22 * fontScale + 12));
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
+  const [selectedOutput, setSelectedOutput] = useState<{ scope: string; file: OutputFile }>();
+  const output = selectedOutput?.scope === shell.workspaceScope ? selectedOutput.file : undefined;
+  const { actionsFor, error: actionError } = useSpaceActions(shell.panelOpen && !output);
   const [drag, setDrag] = useState<PinDrag>();
   const searchField = useRef<ComponentRef<typeof TextInput>>(null);
   const face = useStillFace(shell.workspace.bot?.look);
-  const { main, pinned, spaces } = shell.groups;
+  const { main, pinned, spaces, archived } = shell.groups;
   const pinIds = pinned.map(({ id }) => id);
-  const matching = query.trim() ? search(query, shell.workspace.spaces.filter((item) => !item.isArchived), []).spaces : undefined;
+  const { matching, loadingFiles, error: searchError, retry } = useSpaceSearch(shell.panelOpen ? query : "", shell.workspace.spaces);
   const dropBefore = drag && beforePin(drag.ids, drag.from, drag.to);
 
   function resetPanel() {
     setSearching(false);
     setQuery("");
+    setShowArchived(false);
+    setSelectedOutput(undefined);
     setDrag(undefined);
     shell.setPanelOpen(false);
   }
 
-  function open(id: string | null) {
+  function open(id: string | null, allowArchived = false) {
     resetPanel();
-    shell.openSpace(id);
+    shell.openSpace(id, { allowArchived });
   }
 
   function row(item: Space, pinIndex = -1) {
@@ -58,9 +66,6 @@ export function SpacesPanel() {
       void shell.movePin(item.id, beforePin(pinIds, pinIndex, index));
     }
     const actions: RowAction[] = [];
-    const toggle = () => void shell.togglePin(item);
-    const pinTitle = item.isPinned ? "Unpin" : "Pin";
-    if (!item.isMain) actions.push({ name: item.isPinned ? "unpin" : "pin", label: pinTitle, perform: toggle });
     if (pinIndex > 0) actions.push({ name: "moveUp", label: "Move up", perform: () => move(pinIndex - 1) });
     if (pinIndex >= 0 && pinIndex < pinIds.length - 1) {
       actions.push({ name: "moveDown", label: "Move down", perform: () => move(pinIndex + 1) });
@@ -76,11 +81,8 @@ export function SpacesPanel() {
             face={face}
             selected={shell.selected?.id === item.id}
             actions={actions}
-            onPress={() => open(item.id)}
-            onLongPress={item.isMain ? undefined : () => {
-              ActionSheetIOS.showActionSheetWithOptions({ options: [pinTitle, "Cancel"], cancelButtonIndex: 1 },
-                (choice) => { if (choice === 0) toggle(); });
-            }}
+            onPress={() => open(item.id, item.isArchived)}
+            menuActions={actionsFor(item)}
             trailing={pinIndex >= 0 && pinIds.length > 1 ? (
               <DragHandle
                 ids={pinIds}
@@ -115,65 +117,127 @@ export function SpacesPanel() {
           onAccessibilityEscape={resetPanel}
           style={[styles.panel, { backgroundColor: color.paper[tone], borderColor: color.lineSubtle[tone] }]}
         >
-          <View style={styles.header}>
-            <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, { color: color.ink[tone] }]}>
-              {shell.workspace.bot?.name ?? "Spaces"}
-            </Text>
-            <ShellButton label="Close Spaces" name="xmark" onPress={resetPanel} />
-          </View>
-          {searching && (
-            <TextInput
-              ref={searchField}
-              autoFocus
-              accessibilityLabel="Search Spaces"
-              placeholder="Search Spaces"
-              placeholderTextColor={color.inkTertiary[tone]}
-              value={query}
-              onChangeText={setQuery}
-              clearButtonMode="while-editing"
-              style={[styles.search, { color: color.ink[tone], backgroundColor: color.surface[tone] }]}
-            />
-          )}
-          {shell.pinError && <Text accessibilityRole="alert" style={[styles.notice, { color: color.error[tone] }]}>{shell.pinError}</Text>}
-          <ScrollView
-            contentContainerStyle={styles.list}
-            keyboardShouldPersistTaps="handled"
-            scrollEnabled={drag === undefined}
-            testID="spaces-panel-list"
-          >
-            {matching ? (
-              matching.length ? matching.map((item) => row(item)) :
-                <Text style={[styles.notice, { color: color.inkSecondary[tone] }]}>No matching Spaces</Text>
-            ) : (
-              <>
-                {(main || pinned.length > 0) && heading("Pinned")}
-                {main && row(main)}
-                {pinned.map(row)}
-                {drag && drag.from !== drag.to && dropBefore === undefined && (
-                  <View style={styles.endLine}><View style={[styles.dropLine, { backgroundColor: color.action[tone] }]} /></View>
+          {output ? (
+            <>
+              <View style={styles.header}>
+                <ShellButton label="Back to Search" name="chevron.left" onPress={() => setSelectedOutput(undefined)} />
+                <Text accessibilityRole="header" numberOfLines={2} style={[styles.fileTitle, { color: color.ink[tone] }]}>
+                  {output.name}
+                </Text>
+                <ShellButton label="Close Spaces" name="xmark" onPress={resetPanel} />
+              </View>
+              <ScrollView contentContainerStyle={styles.preview}>
+                <OutputPreview service={shell.service} output={output} connected={shell.connected} />
+              </ScrollView>
+            </>
+          ) : (
+            <>
+              <View style={styles.header}>
+                <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, { color: color.ink[tone] }]}>
+                  {shell.workspace.bot?.name ?? "Spaces"}
+                </Text>
+                <ShellButton label="Close Spaces" name="xmark" onPress={resetPanel} />
+              </View>
+              {searching && (
+                <TextInput
+                  ref={searchField}
+                  autoFocus={!query}
+                  testID="t3-drawer-search"
+                  accessibilityLabel="Search Spaces and files"
+                  placeholder="Search Spaces and files"
+                  placeholderTextColor={color.inkTertiary[tone]}
+                  value={query}
+                  onChangeText={setQuery}
+                  clearButtonMode="while-editing"
+                  style={[styles.search, { color: color.ink[tone], backgroundColor: color.surface[tone] }]}
+                />
+              )}
+              {(actionError ?? shell.pinError) && (
+                <Text accessibilityRole="alert" style={[styles.notice, { color: color.error[tone] }]}>{actionError ?? shell.pinError}</Text>
+              )}
+              <ScrollView
+                contentContainerStyle={styles.list}
+                keyboardShouldPersistTaps="handled"
+                scrollEnabled={drag === undefined}
+                testID="spaces-panel-list"
+              >
+                {matching ? (
+                  <>
+                    {matching.spaces.length > 0 && heading("Spaces")}
+                    {matching.spaces.map((item) => row(item))}
+                    {matching.files.length > 0 && heading(`Made by ${shell.workspace.bot?.name ?? "Botto"}`)}
+                    {matching.files.map((file) => (
+                      <Pressable
+                        key={file.relativePath} accessibilityRole="button" accessibilityLabel={`File ${file.name}`}
+                        onPress={() => {
+                          Keyboard.dismiss();
+                          setSelectedOutput({ scope: shell.workspaceScope, file });
+                        }}
+                        style={styles.create}
+                      >
+                        <SymbolView accessible={false} name="doc" size={19} tintColor={color.inkSecondary[tone]} />
+                        <Text numberOfLines={2} style={[styles.fileTitle, { color: color.ink[tone] }]}>{file.name}</Text>
+                      </Pressable>
+                    ))}
+                    {searchError ? (
+                      <Pressable accessibilityRole="button" onPress={retry} style={styles.create}>
+                        <Text style={[styles.notice, { color: color.error[tone] }]}>{searchError} Retry files</Text>
+                      </Pressable>
+                    ) : matching.spaces.length === 0 && matching.files.length === 0 && (
+                      <Text style={[styles.resultNotice, { color: color.inkSecondary[tone] }]}>
+                        {loadingFiles ? "Searching files…" : `Nothing matches “${query.trim()}”.`}
+                      </Text>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    {(main || pinned.length > 0) && heading("Pinned")}
+                    {main && row(main)}
+                    {pinned.map(row)}
+                    {drag && drag.from !== drag.to && dropBefore === undefined && (
+                      <View style={styles.endLine}><View style={[styles.dropLine, { backgroundColor: color.action[tone] }]} /></View>
+                    )}
+                    {heading("Spaces")}
+                    {spaces.map((item) => row(item))}
+                    <Pressable accessibilityRole="button" onPress={() => open(null)} style={styles.create}>
+                      <View style={[styles.createIcon, { backgroundColor: color.surface[tone] }]}>
+                        <SymbolView accessible={false} name="plus" size={16} tintColor={color.inkSecondary[tone]} />
+                      </View>
+                      <Text style={[styles.notice, { color: color.ink[tone] }]}>Create a space</Text>
+                    </Pressable>
+                    {archived.length > 0 && (
+                      <>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityState={{ expanded: showArchived }}
+                          testID="t3-archived-toggle"
+                          onPress={() => setShowArchived(!showArchived)}
+                          style={styles.create}
+                        >
+                          <SymbolView accessible={false} name="archivebox" size={17} tintColor={color.inkSecondary[tone]} />
+                          <Text style={[styles.notice, { color: color.inkSecondary[tone] }]}>
+                            {showArchived ? "Hide archived" : "Archived"} {archived.length}
+                          </Text>
+                        </Pressable>
+                        {showArchived && archived.map((item) => row(item))}
+                      </>
+                    )}
+                  </>
                 )}
-                {heading("Spaces")}
-                {spaces.map((item) => row(item))}
-                <Pressable accessibilityRole="button" onPress={() => open(null)} style={styles.create}>
-                  <View style={[styles.createIcon, { backgroundColor: color.surface[tone] }]}>
-                    <SymbolView accessible={false} name="plus" size={16} tintColor={color.inkSecondary[tone]} />
-                  </View>
-                  <Text style={[styles.notice, { color: color.ink[tone] }]}>Create a space</Text>
-                </Pressable>
-              </>
-            )}
-          </ScrollView>
-          <View style={[styles.footer, { borderColor: color.lineSubtle[tone] }]}>
-            <ShellButton label="Settings" name="gearshape" onPress={() => {
-              resetPanel();
-              router.push("/settings");
-            }} />
-            <ShellButton label="Search" name="magnifyingglass" onPress={() => {
-              if (searching) searchField.current?.focus();
-              setSearching(true);
-            }} />
-            <ShellButton label="New space" name="square.and.pencil" onPress={() => open(null)} />
-          </View>
+              </ScrollView>
+              <View style={[styles.footer, { borderColor: color.lineSubtle[tone] }]}>
+                <ShellButton label="Settings" name="gearshape" onPress={() => {
+                  resetPanel();
+                  router.push("/settings");
+                }} />
+                <ShellButton label="Search" name="magnifyingglass" onPress={() => {
+                  if (searching) searchField.current?.focus();
+                  setSearching(true);
+                }} />
+                <ShellButton label="New space" name="square.and.pencil" onPress={() => open(null)} />
+              </View>
+            </>
+          )}
         </SafeAreaView>
       </View>
     </Modal>
@@ -236,6 +300,9 @@ const styles = StyleSheet.create({
   panel: { flex: 1, width: "84%", maxWidth: 400, borderRightWidth: StyleSheet.hairlineWidth },
   header: { flexDirection: "row", alignItems: "center", paddingLeft: space[5], paddingRight: space[2], paddingTop: space[2] },
   title: { ...textStyle("largeTitle"), flex: 1 },
+  fileTitle: { ...textStyle("callout"), flex: 1 },
+  preview: { padding: space[4], gap: space[3] },
+  resultNotice: { ...textStyle("callout"), padding: space[3] },
   list: { paddingHorizontal: space[2], paddingBottom: space[3] },
   row: { flex: 1 },
   search: { ...textStyle("callout"), margin: space[3], paddingHorizontal: space[3], minHeight: 44, borderRadius: radius.card },

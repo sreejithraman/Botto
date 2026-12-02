@@ -50,12 +50,12 @@ export function Outputs({ service, botName, connected }: {
   );
 }
 
-function isOutputPath(path: string): boolean {
+export function isOutputPath(path: string): boolean {
   return path.startsWith("outputs/") && !/[\\:\0]/u.test(path)
     && path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 }
 
-function OutputPreview({ service, output, connected }: {
+export function OutputPreview({ service, output, connected }: {
   readonly service: BottoService;
   readonly output: OutputFile;
   readonly connected: boolean;

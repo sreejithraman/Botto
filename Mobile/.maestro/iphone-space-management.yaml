@@ -1,0 +1,91 @@
+appId: com.sree.botto
+name: iPhone Space management
+---
+- launchApp
+- assertVisible: Garden plan
+- tapOn: "^New space$"
+- assertVisible:
+    id: t3-fresh-page
+- assertVisible: While you were away
+- tapOn: Add attachment
+- assertVisible: Photo library
+- assertVisible: Choose a file
+- tapOn: While you were away
+- takeScreenshot: fresh-space
+- tapOn: Claude Opus
+- tapOn: GPT Codex
+- assertVisible: GPT Codex
+- tapOn:
+    id: t3-space-name
+- inputText: Kyoto trip
+- tapOn:
+    id: t3-fresh-message
+- inputText: Plan three days in Kyoto.
+- takeScreenshot: fresh-space-keyboard
+- tapOn:
+    id: t3-fresh-send
+- assertVisible: Plan three days in Kyoto.
+- assertVisible:
+    id: space-title
+    text: ^Kyoto trip$
+- tapOn:
+    id: open-spaces
+- longPressOn:
+    id: "^space-row-thread-fake-[0-9]+$"
+    text: "^Kyoto trip(?:, .*|$)"
+- takeScreenshot: space-context-menu
+- tapOn: "^Rename$"
+- assertVisible: Rename Space
+- eraseText: 10
+- inputText: Japan plans
+- tapOn: "^Rename$"
+- assertVisible: "^Japan plans(?:, .*|$)"
+- longPressOn:
+    id: "^space-row-thread-fake-[0-9]+$"
+    text: "^Japan plans(?:, .*|$)"
+- tapOn: Pin
+- longPressOn:
+    id: "^space-row-thread-fake-[0-9]+$"
+    text: "^Japan plans(?:, .*|$)"
+- assertVisible: Unpin
+- tapOn: Unpin
+- longPressOn:
+    id: "^space-row-thread-fake-[0-9]+$"
+    text: "^Japan plans(?:, .*|$)"
+- assertVisible: Pin
+- tapOn: Mark as read
+- assertVisible: "^Japan plans$"
+- longPressOn:
+    id: "^space-row-thread-fake-[0-9]+$"
+    text: "^Japan plans$"
+- tapOn: "^Archive$"
+- assertNotVisible:
+    id: "^space-row-thread-fake-[0-9]+$"
+- assertVisible:
+    id: t3-archived-toggle
+    text: "^(archive, )?Archived 2$"
+- tapOn:
+    id: t3-archived-toggle
+- assertVisible: "^Japan plans, Archived$"
+- takeScreenshot: archived-spaces
+- longPressOn:
+    id: "^space-row-thread-fake-[0-9]+$"
+    text: "^Japan plans, Archived$"
+- tapOn: "^Unarchive$"
+- assertVisible: "^Japan plans$"
+- assertVisible:
+    id: t3-archived-toggle
+    text: "^(archive, )?Hide archived 1$"
+- tapOn: "^Search$"
+- tapOn:
+    id: t3-drawer-search
+- inputText: Lisbon
+- assertVisible: Lisbon trip
+- assertVisible: File lisbon-plan.md
+- takeScreenshot: space-and-file-search
+- tapOn: File lisbon-plan.md
+- assertVisible: '[\s\S]*Day 2: Alfama[\s\S]*'
+- tapOn: Back to Search
+- tapOn:
+    id: space-row-thread-lisbon
+- assertVisible: Plan three days in Lisbon\.

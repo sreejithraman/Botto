@@ -58,7 +58,7 @@ export function SpaceScreen({ space, focused, onOpenBotPage }: SpaceScreenProps)
           </View>
         ))}
       </ScrollView>
-      {canRead && <DraftPill />}
+      {canRead && !space.isArchived && <DraftPill />}
     </>
   );
 }

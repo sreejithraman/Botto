@@ -7,9 +7,11 @@ import { Platform, useWindowDimensions } from "react-native";
 import { type NotificationConnection, NotificationsProvider } from "../notifications";
 import { applyAppearance, readAppearance } from "../settings/appearance";
 import type { SettingsConnectionSource } from "../settings/connection";
+import { useFreshDraft } from "./freshDraft";
 import { type SpaceTabName, spaceTabs, tabForSpace } from "./spaceTabs";
 
 const wideShellWidth = 600;
+const demoScope = "demo:milo";
 
 export function useWideShell() {
   const { width } = useWindowDimensions();
@@ -25,11 +27,13 @@ interface Workspace {
 interface Selection {
   readonly id: string | null;
   readonly moreList?: boolean;
+  readonly allowArchived?: boolean;
 }
 
 const emptyWorkspace: Workspace = { spaces: [] };
 
-function useShellState(service: BottoService) {
+function useShellState(service: BottoService, workspaceScope: string) {
+  const fresh = useFreshDraft(service, workspaceScope);
   const [workspace, setWorkspace] = useState(emptyWorkspace);
   const [loadedService, setLoadedService] = useState<BottoService>();
   const ready = loadedService === service;
@@ -46,15 +50,15 @@ function useShellState(service: BottoService) {
   const navigationRevision = useRef(0);
   const navigationVersion = useCallback(() => navigationRevision.current, []);
 
-  const commitSpace = useCallback((id: string | null) => {
-    setSelection({ id });
-    setPanelOpen(false);
+  const commitSpace = useCallback((id: string | null, options?: { allowArchived?: boolean; preservePanel?: boolean }) => {
+    setSelection({ id, allowArchived: options?.allowArchived });
+    if (!options?.preservePanel) setPanelOpen(false);
     setOpenError(undefined);
   }, []);
 
-  const openSpace = useCallback((id: string | null) => {
+  const openSpace = useCallback((id: string | null, options?: Parameters<typeof commitSpace>[1]) => {
     navigationRevision.current += 1;
-    commitSpace(id);
+    commitSpace(id, options);
   }, [commitSpace]);
 
   // The demo reader uses this queue above the native tab host. The shared
@@ -109,6 +113,19 @@ function useShellState(service: BottoService) {
     opens.current = open.then(() => {}, () => {});
     return open;
   }, [commitSpace, openConversation, service]);
+
+  const withFreshOpening = useCallback((id: string, send: (opened: Conversation) => Promise<void>) => {
+    // Any previous opening is stale once the service selects the fresh Space.
+    // Subsequent navigation queues behind the first message.
+    request.current = undefined;
+    const sent = opens.current.then(async () => {
+      const opened = await service.selectSpace(id);
+      if (!opened || opened.spaceId !== id) throw new Error("Couldn’t open the new Space.");
+      await send(opened);
+    });
+    opens.current = sent.catch(() => {});
+    return sent;
+  }, [service]);
 
   useEffect(() => {
     let active = true;
@@ -166,10 +183,12 @@ function useShellState(service: BottoService) {
   const groups = useMemo(() => shelf(workspace.spaces), [workspace.spaces]);
   const tabs = useMemo(() => spaceTabs(workspace.spaces, workspace.bot?.name), [workspace]);
   const activeTab = selection.moreList && tabs.overflow.length ? "more" : tabForSpace(tabs, selection.id);
-  const selected = workspace.spaces.find((item) => item.id === selection.id && !item.isArchived);
+  const selected = workspace.spaces.find((item) => item.id === selection.id && (!item.isArchived || selection.allowArchived));
 
   useEffect(() => {
-    if (ready && selection.id !== null && !selected) commitSpace(initialSpace(workspace.spaces)?.id ?? null);
+    if (ready && selection.id !== null && !selected) {
+      commitSpace(initialSpace(workspace.spaces)?.id ?? null, { preservePanel: true });
+    }
   }, [commitSpace, ready, selected, selection.id, workspace.spaces]);
 
   function showMore() {
@@ -193,15 +212,6 @@ function useShellState(service: BottoService) {
     if (slot) openSpace(slot.space?.id ?? null);
   }
 
-  async function togglePin(item: Space) {
-    setPinError(undefined);
-    try {
-      await service.setSpacePinned(item.id, !item.isPinned);
-    } catch {
-      setPinError("Couldn’t update this pin. Check Pinned before trying again.");
-    }
-  }
-
   async function movePin(id: string, before?: string) {
     if (!groups.pinned.some((item) => item.id === id)) return;
     const neighbour = groups.pinned.some((item) => item.id === before) ? before : undefined;
@@ -214,6 +224,7 @@ function useShellState(service: BottoService) {
   }
 
   function resetWorkspace(id: string) {
+    fresh.reset();
     request.current = undefined;
     setConversation(undefined);
     setOpening(false);
@@ -228,11 +239,11 @@ function useShellState(service: BottoService) {
     connected: workspace.connection?.state === "connected", navigationVersion, openNotificationSpace,
     conversation: conversation?.spaceId === selection.id ? conversation : undefined,
     showMoreList: activeTab === "more" && Boolean(selection.moreList),
-    openSpace, openConversation, openMoreSpace, showMore, selectTab, togglePin, movePin,
+    openSpace, openConversation, withFreshOpening, openMoreSpace, showMore, selectTab, movePin,
     resetWorkspace,
-    panelOpen, setPanelOpen,
+    panelOpen, setPanelOpen, fresh,
     draft: drafts.get(selection.id) ?? "",
-    setDraft: (text: string) => setDrafts((current) => new Map(current).set(selection.id, text)),
+    setDraft: (text: string, id = selection.id) => setDrafts((current) => new Map(current).set(id, text)),
   };
 }
 
@@ -251,9 +262,9 @@ interface DemoMode {
 const ShellContext = createContext<(ReturnType<typeof useShellState> & WorkspaceConnection & DemoMode) | null>(null);
 
 export function ShellProvider({ service, workspaceScope, notificationConnection, settingsConnection, children }: PropsWithChildren<WorkspaceConnection>) {
-  const shell = useShellState(service);
+  const shell = useShellState(service, workspaceScope);
   const [demoService] = useState(() => new FakeBottoService({ seed: "milo" }));
-  const demo = useShellState(demoService);
+  const demo = useShellState(demoService, demoScope);
   const [isDemo, setIsDemo] = useState(false);
   const activeShell = isDemo ? demo : shell;
   const activeService = isDemo ? demoService : service;
@@ -277,7 +288,7 @@ export function ShellProvider({ service, workspaceScope, notificationConnection,
     <ShellContext value={{
       ...activeShell,
       service: activeService,
-      workspaceScope: isDemo ? "demo:milo" : workspaceScope,
+      workspaceScope: isDemo ? demoScope : workspaceScope,
       isDemo, setDemoMode, settingsConnection,
     }}>
       <NotificationsProvider connection={isDemo ? undefined : notificationConnection} workspace={{
