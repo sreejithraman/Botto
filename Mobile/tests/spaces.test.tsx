@@ -188,7 +188,9 @@ test("uses the shell workspace on the Bot page and returns to the same conversat
   expect(await screen.findByText("Good morning!")).toBeVisible();
   const original = await service.snapshot();
   expect(original.conversation?.selection).toEqual(expect.any(String));
-  await fireEvent.press(screen.getByRole("button", { name: "Open Workspace Pip’s page" }));
+  const header = screen.getByTestId("t3-chat-header");
+  expect(header.props.accessibilityHint).toBe("Open Workspace Pip’s page.");
+  await fireEvent.press(header);
   const name = await screen.findByLabelText("Name");
   expect(name).toHaveDisplayValue("Workspace Pip");
   expect(router.getPathname()).toBe("/bot");
@@ -198,7 +200,7 @@ test("uses the shell workspace on the Bot page and returns to the same conversat
   expect((await service.snapshot()).bot?.name).toBe("Juniper");
   await fireEvent.press(screen.getByRole("button", { name: "Done" }));
   expect(await screen.findByText("Good morning!")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Open Juniper’s page" })).toBeVisible();
+  await waitFor(() => expect(screen.getByTestId("t3-chat-header").props.accessibilityHint).toBe("Open Juniper’s page."));
   expect(router.getPathname()).toBe("/main");
   expect((await service.snapshot()).conversation?.selection).toBe(original.conversation?.selection);
 });
@@ -409,4 +411,29 @@ test("opens Settings from Spaces and resets only the demo’s fresh draft", asyn
   await fireEvent.press(screen.getByRole("button", { name: "Try demo" }));
   await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
   expect(await screen.findByLabelText("Message Milo")).toHaveDisplayValue("");
+});
+
+test("a standalone Space uses the same workspace and opens its Botto page", async () => {
+  const service = new FakeBottoService();
+  await service.renameBot("Workspace Pip");
+  const selectSpace = jest.spyOn(service, "selectSpace");
+  mockDemoService.mockReturnValue(service);
+  const router = await renderRouter(undefined, { initialUrl: "/space/thread-lisbon" });
+
+  expect(await screen.findByText("Plan three days in Lisbon.")).toBeVisible();
+  const header = screen.getByTestId("t3-chat-header");
+  expect(header.props.accessibilityHint).toBe("Open Workspace Pip’s page.");
+  const original = (await service.snapshot()).conversation;
+  expect(original?.spaceId).toBe("thread-lisbon");
+  expect(original?.selection).toEqual(expect.any(String));
+  await fireEvent.press(header);
+  expect(await screen.findByRole("header", { name: "Botto’s page" })).toBeVisible();
+  expect(screen.getByLabelText("Name")).toHaveDisplayValue("Workspace Pip");
+  expect(router.getPathname()).toBe("/bot");
+
+  await fireEvent.press(screen.getByRole("button", { name: "Done" }));
+  expect(await screen.findByText("Plan three days in Lisbon.")).toBeVisible();
+  expect(router.getPathname()).toBe("/space/thread-lisbon");
+  expect((await service.snapshot()).conversation?.selection).toBe(original?.selection);
+  expect(selectSpace.mock.calls).toEqual([["thread-lisbon"]]);
 });

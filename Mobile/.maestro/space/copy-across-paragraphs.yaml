@@ -2,7 +2,10 @@ appId: com.sree.botto
 ---
 - launchApp:
     clearState: true
-- tapOn: Garden plan
+- openLink: t3code:///space/thread-garden
+- tapOn:
+    text: ^Open$
+    optional: true
 - assertVisible:
     id: transcript-text-native-copy-proof
 - longPressOn:

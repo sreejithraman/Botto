@@ -6,13 +6,13 @@ selection handle. Keep that flow on this device size until the gesture is
 adapted and checked on another size.
 
 These flows require W79's native demo fixture. The Expo program record keeps
-`reports/W79-proof/native-d737f3fd/native-fixture.patch` with the simulator
-evidence. Apply it to a disposable checkout before building the app, or supply
-the same fixtures through the Expo CI demo launch mode.
+the fixture patch beside the shell integration's simulator evidence under
+`reports/W79-proof/`. Apply it to a disposable checkout before building the
+app, or supply the same fixtures through the Expo CI demo launch mode.
 
-- `reading-history.yaml` needs Lisbon trip with 400 stored messages and a
-  `proof-stream` action that emits 200 chunks followed by
+- `reading-history.yaml` opens Lisbon trip from the shell's Spaces panel.
+  It needs 400 stored messages and a `proof-stream` action that emits 200 chunks followed by
   “Performance stream 1 complete.”
-- `copy-across-paragraphs.yaml` needs Garden plan with the emoji reply exposed
+- `copy-across-paragraphs.yaml` opens the standalone Garden plan route. It needs the emoji reply exposed
   as `transcript-text-native-copy-proof`. The `proof-read-clipboard` action
   displays the system clipboard under `proof-clipboard` for comparison.

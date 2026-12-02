@@ -1,7 +1,10 @@
 appId: com.sree.botto
 ---
 - launchApp
-- tapOn: Lisbon trip
+- tapOn:
+    id: open-spaces
+- tapOn:
+    id: space-row-thread-lisbon
 - extendedWaitUntil:
     visible:
       id: transcript-text-performance-399
