@@ -19,6 +19,23 @@ appId: com.sree.botto
     timeout: 30000
 - tapOn:
     id: open-spaces
+- runFlow:
+    when:
+      notVisible:
+        id: space-row-canvas
+    commands:
+      - tapOn: Settings
+      - scrollUntilVisible:
+          element:
+            id: settings.tryDemo
+          direction: DOWN
+      - tapOn:
+          id: settings.tryDemo
+      - extendedWaitUntil:
+          visible: 'Help me get a handle on tomorrow\.'
+          timeout: 15000
+      - tapOn:
+          id: open-spaces
 - tapOn:
     id: space-row-canvas
 - extendedWaitUntil:
@@ -39,4 +56,4 @@ appId: com.sree.botto
     visible:
       id: artifact-text
     timeout: 15000
-- assertVisible: '(?s).*All sample files stay on this device\..*'
+- assertVisible: '[\s\S]*All sample files stay on this device\.[\s\S]*'
