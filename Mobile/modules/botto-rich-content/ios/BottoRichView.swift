@@ -101,7 +101,9 @@ final class BottoRichView: TranscriptViewportView {
             self.lastHeight = height
             self.setStyleSize(nil, height: NSNumber(value: Double(height)))
         }
-        if let parent = reactViewController(), parent.viewIfLoaded.map(isDescendant(of:)) == true,
+        var responder: UIResponder? = self
+        while responder != nil && !(responder is UIViewController) { responder = responder?.next }
+        if let parent = responder as? UIViewController, parent.viewIfLoaded.map(isDescendant(of:)) == true,
            !(parent is UINavigationController), !(parent is UITabBarController) {
             parent.addChild(host)
             addSubview(host.view)
