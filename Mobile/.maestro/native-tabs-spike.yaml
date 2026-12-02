@@ -1,0 +1,48 @@
+appId: com.sree.botto
+name: Native tab hosts preserve selection while slots show and hide
+---
+- launchApp
+- openLink: t3code:///tab-spike
+- assertVisible:
+    id: spike-main
+- assertVisible: Main screen
+- assertNotVisible:
+    id: spike-pin-2
+- assertNotVisible:
+    id: spike-more
+- tapOn:
+    id: spike-pin-1
+- assertVisible: Pin 1 screen
+- tapOn:
+    id: spike-draft
+- inputText: Keep this draft
+- pressKey: Enter
+- tapOn: Show four pins
+- assertVisible:
+    id: spike-pin-4
+- assertNotVisible:
+    id: spike-more
+- assertVisible: Pin 1 screen
+- assertVisible: Keep this draft
+- tapOn: Show overflow
+- assertVisible:
+    id: spike-more
+- assertNotVisible:
+    id: spike-pin-4
+- assertVisible: Pin 1 screen
+- assertVisible: Keep this draft
+- takeScreenshot: native-tabs-spike-overflow
+- tapOn:
+    id: spike-more
+- assertVisible: More screen
+- tapOn:
+    id: spike-pin-1
+- assertVisible: Pin 1 screen
+- tapOn: Show one pin
+- assertNotVisible:
+    id: spike-pin-2
+- assertNotVisible:
+    id: spike-more
+- assertVisible: Pin 1 screen
+- assertVisible: Keep this draft
+- takeScreenshot: native-tabs-spike-one-pin

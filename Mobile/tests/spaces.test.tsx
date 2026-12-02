@@ -1,18 +1,112 @@
-import { fireEvent, renderRouter, screen } from "expo-router/testing-library";
-import SpacesRoute from "../app";
+import { act, fireEvent, renderRouter, screen, waitFor, within } from "expo-router/testing-library";
+import { FakeBottoService } from "@botto/core/fake";
+import { Dimensions } from "react-native";
+import { State } from "react-native-gesture-handler";
+import { fireGestureHandler, getByGestureTestId } from "react-native-gesture-handler/jest-utils";
+import { demoService } from "../src/shell/demoService";
 
-test("lists sample Spaces and opens a conversation from the shared fake", async () => {
-  await renderRouter({ index: SpacesRoute });
-  const space = await screen.findByRole("button", { name: "Lisbon trip" });
-  expect(screen.getByRole("button", { name: "Pip" })).toBeVisible();
-  expect(screen.getByRole("button", { name: "Garden plan" })).toBeVisible();
-  expect(screen.getByRole("button", { name: "Tax documents" })).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Old ideas" })).toBeNull();
-  await fireEvent.press(space);
+jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
+jest.mock("@shopify/react-native-skia", () => ({ Skia: { Surface: { Make: () => null } } }));
+jest.mock("../src/shell/demoService");
 
+// Expo Router's Reanimated mock predates the gesture handler's shared-value check.
+Object.assign(jest.requireMock("react-native-reanimated"), { isSharedValue: () => false });
+
+const mockDemoService = jest.mocked(demoService);
+const window = Dimensions.get("window");
+
+beforeEach(() => {
+  jest.spyOn(Dimensions, "get").mockReturnValue({ ...window, width: 390 });
+  const warn = console.warn;
+  jest.spyOn(console, "warn").mockImplementation((message, ...args) => {
+    // The simulator spike checks the visible transition through this native host remount.
+    if (!String(message).startsWith("NativeTabs remounted and reset all tab state")) warn(message, ...args);
+  });
+  mockDemoService.mockReturnValue(new FakeBottoService());
+});
+
+afterEach(() => jest.restoreAllMocks());
+
+test("opens the Space that needs you and reaches another Space through the panel", async () => {
+  const router = await renderRouter();
+  expect(await screen.findByRole("header", { name: "Garden plan" })).toBeVisible();
+  await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
+
+  const panel = within(await screen.findByTestId("spaces-panel"));
+  expect(panel.getByRole("header", { name: "Pip" })).toBeVisible();
+  expect(panel.getByRole("header", { name: "Pinned" })).toBeVisible();
+  expect(panel.getByRole("header", { name: "Spaces" })).toBeVisible();
+  expect(panel.getByRole("button", { name: "Pip, Main Space" })).toBeVisible();
+  expect(panel.getByRole("button", { name: "Garden plan, Needs you" })).toBeVisible();
+  expect(panel.getByText("Garden plan").props.numberOfLines).toBe(1);
+  expect(panel.getByRole("button", { name: "Tax documents" })).toBeVisible();
+  expect(panel.getByRole("button", { name: "Create a space" })).toBeVisible();
+  expect(panel.queryByText("Old ideas")).toBeNull();
+
+  await fireEvent.press(panel.getByRole("button", { name: "Search" }));
+  await fireEvent.changeText(panel.getByLabelText("Search Spaces"), "Lisbon");
+  expect(panel.queryByRole("button", { name: "Tax documents" })).toBeNull();
+  await fireEvent.press(panel.getByRole("button", { name: "Lisbon trip" }));
   expect(await screen.findByRole("header", { name: "Lisbon trip" })).toBeVisible();
   expect(screen.getByText("Plan three days in Lisbon.")).toBeVisible();
+  expect(router.getPathname()).toBe("/pin-1");
+});
 
-  await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
-  expect(screen.getByRole("button", { name: "Lisbon trip" })).toBeVisible();
+test("pinning, dragging and unpinning update the saved pin order", async () => {
+  const service = new FakeBottoService();
+  mockDemoService.mockReturnValue(service);
+  const router = await renderRouter();
+  await fireEvent.changeText(await screen.findByLabelText("Message Pip"), "A note for Garden plan");
+  await fireEvent.press(await screen.findByRole("button", { name: "Spaces" }));
+  const panel = within(await screen.findByTestId("spaces-panel"));
+  const garden = () => panel.getByRole("button", { name: "Garden plan, Needs you" });
+
+  await fireEvent(garden(), "accessibilityAction", { nativeEvent: { actionName: "pin" } });
+  const pinned = (await service.snapshot()).spaces.find(({ id }) => id === "thread-garden");
+  expect(pinned?.pinOrder).toBeDefined();
+  await waitFor(() => expect(router.getPathname()).toBe("/pin-2"));
+
+  await act(async () => {
+    fireGestureHandler(getByGestureTestId("reorder-pin-thread-garden"), [
+      { state: State.BEGAN, translationY: 0 },
+      { state: State.ACTIVE, translationY: -8 },
+      { state: State.ACTIVE, translationY: -48 },
+      { state: State.END, translationY: -48 },
+    ]);
+  });
+  const snapshot = await service.snapshot();
+  const first = snapshot.spaces.find(({ id }) => id === "thread-garden")?.pinOrder;
+  const second = snapshot.spaces.find(({ id }) => id === "thread-lisbon")?.pinOrder;
+  expect(first).toEqual(expect.any(String));
+  expect(second).toEqual(expect.any(String));
+  expect(first! < second!).toBe(true);
+  expect(service.mutationLog()).toContainEqual({
+    method: "movePinnedSpace", args: ["thread-garden", { before: "thread-lisbon" }],
+  });
+  expect(panel.getByRole("button", { name: "Garden plan, Needs you", selected: true })).toBeVisible();
+  await waitFor(() => expect(router.getPathname()).toBe("/pin-1"));
+
+  await fireEvent(garden(), "accessibilityAction", { nativeEvent: { actionName: "unpin" } });
+  expect((await service.snapshot()).spaces.find(({ id }) => id === "thread-garden"))
+    .toMatchObject({ isPinned: false });
+  expect((await service.snapshot()).spaces.find(({ id }) => id === "thread-garden")?.pinOrder).toBeUndefined();
+  expect(panel.getByRole("button", { name: "Lisbon trip" })).toBeVisible();
+  await fireEvent.press(panel.getByRole("button", { name: "Close Spaces" }));
+  await waitFor(() => expect(router.getPathname()).toBe("/main"));
+  expect(screen.getByDisplayValue("A note for Garden plan")).toBeVisible();
+});
+
+test("uses the rail placeholder at 600 points", async () => {
+  jest.mocked(Dimensions.get).mockReturnValue({ ...window, width: 600 });
+  const router = await renderRouter();
+  expect(await screen.findByTestId("ipad-shell")).toBeVisible();
+  expect(await screen.findByRole("header", { name: "Garden plan" })).toBeVisible();
+  expect(router.getPathname()).toBe("/");
+});
+
+test("uses the tabs at 599 points", async () => {
+  jest.mocked(Dimensions.get).mockReturnValue({ ...window, width: 599 });
+  const router = await renderRouter();
+  await waitFor(() => expect(router.getPathname()).toBe("/main"));
+  expect(screen.queryByTestId("ipad-shell")).toBeNull();
 });
