@@ -55,16 +55,3 @@ export class TranscriptScrollPolicy {
     this.incoming = false;
   }
 }
-
-interface CellFrame {
-  readonly y: number;
-  readonly height: number;
-}
-
-/** In an inverted list an anchored row's height contributes to its visual top.
- * Native anchoring handles moved row origins; preserve the text inside a growing row
- * when the row's own origin stayed fixed. */
-export function offsetAfterCellResize(offset: number, before: CellFrame, after: CellFrame): number {
-  if (Math.abs(before.y - after.y) > 0.5 || offset < before.y || offset >= before.y + before.height) return offset;
-  return Math.max(0, offset + after.height - before.height);
-}

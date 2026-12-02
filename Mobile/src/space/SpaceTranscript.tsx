@@ -1,13 +1,13 @@
 import type { Message, PendingRequest } from "@botto/core/contract";
 import { color, radius, space } from "@botto/core/tokens";
-import { createContext, memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList, Pressable, StyleSheet, Text, View,
-  type FlatListProps, type LayoutRectangle, type ListRenderItemInfo, type NativeScrollEvent, type NativeSyntheticEvent,
+  type ListRenderItemInfo, type NativeScrollEvent, type NativeSyntheticEvent,
 } from "react-native";
 import { textStyle } from "../design/fonts";
 import { ReplyText, type SpaceTone } from "./ReplyText";
-import { attentionChanged, offsetAfterCellResize, sameMessage, type TranscriptContent, TranscriptScrollPolicy } from "./transcriptPolicy";
+import { attentionChanged, sameMessage, type TranscriptContent, TranscriptScrollPolicy } from "./transcriptPolicy";
 
 export interface SpaceTranscriptProps {
   readonly messages: readonly Message[];
@@ -29,22 +29,9 @@ type Row = {
 };
 const keyExtractor = (item: Row) => item.key;
 const noRequests = [] as const;
-const maintainPosition = { minIndexForVisible: 0 };
-
-type CellProps = ComponentProps<NonNullable<FlatListProps<Row>["CellRendererComponent"]>>;
-const CellLayout = createContext<(key: string, frame: LayoutRectangle) => void>(() => {});
-
-function TranscriptCell({ item, onLayout, children, ...props }: CellProps) {
-  const record = useContext(CellLayout);
-  return (
-    <View style={props.style} onFocusCapture={props.onFocusCapture} onLayout={(event) => {
-      onLayout?.(event);
-      record(item.key, event.nativeEvent.layout);
-    }}>
-      {children}
-    </View>
-  );
-}
+const anchorLatest = { minIndexForVisible: 0 };
+const anchorHistory = { minIndexForVisible: 1 };
+const anchorHistoryWhileWorking = { minIndexForVisible: 2 };
 
 export function SpaceTranscript({
   messages, requests, hasEarlierMessages, isWorking, isTyping, botName, tone, onAtLatestChange, onLayout,
@@ -53,22 +40,18 @@ export function SpaceTranscript({
   const policy = useRef(new TranscriptScrollPolicy());
   const previous = useRef<TranscriptContent>({ messages, requests: requests ?? noRequests });
   const reading = useRef(false);
-  const offset = useRef(0);
-  const frames = useRef(new Map<string, LayoutRectangle>());
+  const [anchoringHistory, setAnchoringHistory] = useState(false);
   const [showsLatest, setShowsLatest] = useState(false);
   const { rows, hasAmbiguity } = useMemo(() => transcriptRows(messages), [messages]);
   const tail = messages.at(-1);
   const streamedMessage = isWorking && tail?.role === "assistant" && rows[0]?.message === tail ? rows[0].key : undefined;
 
-  const recordCell = useCallback((key: string, frame: LayoutRectangle) => {
-    const previousFrame = frames.current.get(key);
-    frames.current.set(key, frame);
-    if (!previousFrame || policy.current.shouldFollowLatest) return;
-    const next = offsetAfterCellResize(offset.current, previousFrame, frame);
-    if (next === offset.current) return;
-    offset.current = next;
-    list.current?.scrollToOffset({ offset: next, animated: false });
-  }, []);
+  // An inverted row grows toward the newest edge while its origin stays fixed.
+  // Anchor beyond the newest row (and the work indicator) so UIKit applies the
+  // growth in the same layout pass.
+  const anchor = anchoringHistory && rows.length > 0
+    ? (isWorking ? anchorHistoryWhileWorking : anchorHistory)
+    : anchorLatest;
 
   const follow = useCallback(() => {
     if (policy.current.shouldFollowLatest) list.current?.scrollToOffset({ offset: 0, animated: false });
@@ -76,27 +59,26 @@ export function SpaceTranscript({
 
   useLayoutEffect(() => {
     const content = { messages, requests: requests ?? previous.current.requests };
-    const keys = new Set(rows.map((row) => row.key));
-    for (const key of frames.current.keys()) if (!keys.has(key)) frames.current.delete(key);
     if (attentionChanged(previous.current, content)) {
       policy.current.contentChanged();
       setShowsLatest(policy.current.showsLatest);
       follow();
     }
     previous.current = content;
-  }, [messages, requests, follow, rows]);
+  }, [messages, requests, follow]);
 
   function updatePosition(event: NativeSyntheticEvent<NativeScrollEvent>, scrolling: boolean) {
-    offset.current = event.nativeEvent.contentOffset.y;
-    policy.current.readerChanged(scrolling, offset.current);
-    onAtLatestChange(policy.current.shouldFollowLatest);
+    policy.current.readerChanged(scrolling, event.nativeEvent.contentOffset.y);
+    const atLatest = policy.current.shouldFollowLatest;
+    setAnchoringHistory(!atLatest);
+    onAtLatestChange(atLatest);
     setShowsLatest(policy.current.showsLatest);
   }
 
   function latest() {
     reading.current = false;
-    offset.current = 0;
     policy.current.requestLatest();
+    setAnchoringHistory(false);
     setShowsLatest(false);
     follow();
     onAtLatestChange(true);
@@ -108,72 +90,68 @@ export function SpaceTranscript({
 
   return (
     <View style={styles.transcript}>
-      <CellLayout value={recordCell}>
-        <FlatList
-          ref={list}
-          testID="chat-transcript"
-          accessibilityLabel="Conversation"
-          inverted
-          initialNumToRender={12}
-          data={rows}
-          renderItem={renderItem}
-          CellRendererComponent={TranscriptCell}
-          keyExtractor={keyExtractor}
-          style={styles.transcript}
-          contentContainerStyle={styles.content}
-          contentInsetAdjustmentBehavior="never"
-          automaticallyAdjustContentInsets={false}
-          keyboardShouldPersistTaps="handled"
-          maintainVisibleContentPosition={maintainPosition}
-          onContentSizeChange={follow}
-          onLayout={() => { follow(); onLayout(); }}
-          scrollEventThrottle={16}
-          onScrollBeginDrag={(event) => { reading.current = true; updatePosition(event, true); }}
-          onScroll={(event) => {
-            offset.current = event.nativeEvent.contentOffset.y;
-            if (reading.current) updatePosition(event, true);
-          }}
-          onScrollEndDrag={(event) => {
-            const target = event.nativeEvent.targetContentOffset?.y;
-            // iOS gives the predicted stop when a drag will coast.
-            reading.current = target !== undefined && Math.abs(target - event.nativeEvent.contentOffset.y) > 1;
-            updatePosition(event, reading.current);
-          }}
-          onMomentumScrollBegin={(event) => {
-            if (reading.current) updatePosition(event, true);
-          }}
-          onMomentumScrollEnd={(event) => {
-            if (reading.current) updatePosition(event, false);
-            reading.current = false;
-          }}
-          ListEmptyComponent={!isWorking ? (
-            <Text style={[styles.notice, { color: color.inkSecondary[tone] }]}>Hello, {botName}.</Text>
-          ) : undefined}
-          ListHeaderComponent={isWorking ? (
-            <View accessible accessibilityLabel={isTyping ? `${botName} is replying` : `${botName} is working`}
-              testID={isTyping ? "chat-typing-indicator" : "chat-working-indicator"}
-              style={[styles.indicator, { backgroundColor: color.surface[tone] }]}>
-              <Text style={[styles.caption, { color: color.inkSecondary[tone] }]}>
-                {isTyping ? "•••" : "Working…"}
+      <FlatList
+        ref={list}
+        testID="chat-transcript"
+        accessibilityLabel="Conversation"
+        inverted
+        initialNumToRender={12}
+        data={rows}
+        renderItem={renderItem}
+        keyExtractor={keyExtractor}
+        style={styles.transcript}
+        contentContainerStyle={styles.content}
+        contentInsetAdjustmentBehavior="never"
+        automaticallyAdjustContentInsets={false}
+        keyboardShouldPersistTaps="handled"
+        maintainVisibleContentPosition={anchor}
+        onContentSizeChange={follow}
+        onLayout={() => { follow(); onLayout(); }}
+        scrollEventThrottle={16}
+        onScrollBeginDrag={(event) => { reading.current = true; updatePosition(event, true); }}
+        onScroll={(event) => {
+          if (reading.current) updatePosition(event, true);
+        }}
+        onScrollEndDrag={(event) => {
+          const target = event.nativeEvent.targetContentOffset?.y;
+          // iOS gives the predicted stop when a drag will coast.
+          reading.current = target !== undefined && Math.abs(target - event.nativeEvent.contentOffset.y) > 1;
+          updatePosition(event, reading.current);
+        }}
+        onMomentumScrollBegin={(event) => {
+          if (reading.current) updatePosition(event, true);
+        }}
+        onMomentumScrollEnd={(event) => {
+          if (reading.current) updatePosition(event, false);
+          reading.current = false;
+        }}
+        ListEmptyComponent={!isWorking ? (
+          <Text style={[styles.notice, { color: color.inkSecondary[tone] }]}>Hello, {botName}.</Text>
+        ) : undefined}
+        ListHeaderComponent={isWorking ? (
+          <View accessible accessibilityLabel={isTyping ? `${botName} is replying` : `${botName} is working`}
+            testID={isTyping ? "chat-typing-indicator" : "chat-working-indicator"}
+            style={[styles.indicator, { backgroundColor: color.surface[tone] }]}>
+            <Text style={[styles.caption, { color: color.inkSecondary[tone] }]}>
+              {isTyping ? "•••" : "Working…"}
+            </Text>
+          </View>
+        ) : undefined}
+        ListFooterComponent={hasEarlierMessages || hasAmbiguity ? (
+          <View style={styles.notices}>
+            {hasEarlierMessages && (
+              <Text testID="chat-earlier-history" style={[styles.notice, { color: color.inkSecondary[tone] }]}>
+                Some earlier history isn’t available on this device yet.
               </Text>
-            </View>
-          ) : undefined}
-          ListFooterComponent={hasEarlierMessages || hasAmbiguity ? (
-            <View style={styles.notices}>
-              {hasEarlierMessages && (
-                <Text testID="chat-earlier-history" style={[styles.notice, { color: color.inkSecondary[tone] }]}>
-                  Some earlier history isn’t available on this device yet.
-                </Text>
-              )}
-              {hasAmbiguity && (
-                <Text style={[styles.notice, { color: color.inkSecondary[tone] }]}>
-                  Some messages have duplicate identities.
-                </Text>
-              )}
-            </View>
-          ) : undefined}
-        />
-      </CellLayout>
+            )}
+            {hasAmbiguity && (
+              <Text style={[styles.notice, { color: color.inkSecondary[tone] }]}>
+                Some messages have duplicate identities.
+              </Text>
+            )}
+          </View>
+        ) : <View collapsable={false} />}
+      />
       {showsLatest && (
         <Pressable testID="chat-latest-messages" accessibilityRole="button" onPress={latest}
           style={[styles.latest, { backgroundColor: color.raised[tone], borderColor: color.line[tone] }]}>

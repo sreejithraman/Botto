@@ -1,5 +1,5 @@
 import type { Message, PendingRequest } from "@botto/core/contract";
-import { attentionChanged, offsetAfterCellResize, TranscriptScrollPolicy } from "./transcriptPolicy";
+import { attentionChanged, TranscriptScrollPolicy } from "./transcriptPolicy";
 
 const message: Message = { id: "reply", role: "assistant", text: "é", attachments: [] };
 const request: PendingRequest = { id: "question", kind: "question", title: "Choose a date", detail: "", choices: [] };
@@ -46,10 +46,4 @@ test("streaming does not take over a drag that starts at the latest text", () =>
   policy.contentChanged();
   policy.readerChanged(true, 140);
   expect(policy.showsLatest).toBe(true);
-});
-
-test("growth inside the visible inverted cell keeps its older text at the same offset", () => {
-  expect(offsetAfterCellResize(160, { y: 40, height: 240 }, { y: 40, height: 310 })).toBe(230);
-  expect(offsetAfterCellResize(300, { y: 40, height: 240 }, { y: 40, height: 310 })).toBe(300);
-  expect(offsetAfterCellResize(160, { y: 40, height: 240 }, { y: 60, height: 310 })).toBe(160);
 });
