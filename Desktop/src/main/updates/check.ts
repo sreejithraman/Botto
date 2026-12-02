@@ -146,6 +146,7 @@ export function desktopUpdates(
   }
 
   return {
+    installPending: () => ready() !== undefined,
     read: preferences.read,
     write(channel: UpdateChannel) {
       if (channel === preferences.read()) return;

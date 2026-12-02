@@ -73,6 +73,7 @@ function notificationListener(env: NodeJS.ProcessEnv): ServiceSettings["notifica
 export interface ServiceHost {
   readonly service: BottoService;
   readonly closeNotifications?: () => Promise<void>;
+  readonly updateOwnsQuit?: () => boolean;
 }
 
 /** `engine` is the supervisor the `engine` kind runs on; the fake simulates its own. */
@@ -102,6 +103,7 @@ export function createService(settings: ServiceSettings, engine?: EngineSupervis
       }) : undefined;
       const updates = platform.updatePreferences?.(app.getVersion(), process.env["BOTTO_DESKTOP_USER_DATA"]);
       let channels: EngineServiceOptions["updates"] = updates;
+      let updateOwnsQuit: ServiceHost["updateOwnsQuit"];
       if (updates && app.isPackaged && process.env["BOTTO_DISABLE_UPDATES"] !== "1" &&
           existsSync(join(process.resourcesPath, "app-update.yml"))) {
         const releaseUpdater = updater.autoUpdater;
@@ -111,6 +113,7 @@ export function createService(settings: ServiceSettings, engine?: EngineSupervis
           app.once("will-quit", () => releaseUpdater.quitAndInstall());
         });
         const automatic = desktopUpdates(releaseUpdater, updates, nativeUpdater);
+        updateOwnsQuit = automatic.installPending;
         automatic.check();
         setInterval(automatic.check, 6 * 60 * 60 * 1000).unref();
         channels = automatic;
@@ -134,7 +137,11 @@ export function createService(settings: ServiceSettings, engine?: EngineSupervis
         clientLabel: "Botto for Mac",
         ...(notifications ? { notifications } : {}),
       });
-      return { service, ...(notifications ? { closeNotifications: () => notifications.close() } : {}) };
+      return {
+        service,
+        ...(notifications ? { closeNotifications: () => notifications.close() } : {}),
+        ...(updateOwnsQuit ? { updateOwnsQuit } : {}),
+      };
     }
   }
 }

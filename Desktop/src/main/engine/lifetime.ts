@@ -10,10 +10,11 @@ import type { EngineSupervisor } from "./supervisor.ts";
  * one still stopping from an earlier Stop or Restart.
  */
 export function stopEngineWhenAppEnds(
-  app: App, supervisor: EngineSupervisor, closeNotifications?: () => Promise<void>,
+  app: App, supervisor: Pick<EngineSupervisor, "close">,
+  closeNotifications?: () => Promise<void>, quitReady?: () => void,
 ): { readonly exiting: boolean } {
   let exiting = false;
-  const stopThenExit = () => {
+  const stopThenExit = (onQuitReady?: () => void) => {
     if (exiting) return;
     exiting = true;
     // app.exit skips will-quit, so this runs once.
@@ -22,15 +23,16 @@ export function stopEngineWhenAppEnds(
       if (engine.status === "rejected") console.error("Stopping the engine failed:", engine.reason);
       if (notifications.status === "rejected") console.error("Stopping phone notifications failed.");
       quitTrace?.("engine.stopped", { engine: engine.status, notifications: notifications.status });
+      if (engine.status === "fulfilled" && notifications.status === "fulfilled") onQuitReady?.();
       app.exit(0);
     });
   };
   app.on("will-quit", (event) => {
     event.preventDefault();
-    stopThenExit();
+    stopThenExit(quitReady);
   });
   // As in BottoMac, SIGTERM stops the engine and exits without the quit questions.
-  process.on("SIGTERM", stopThenExit);
+  process.on("SIGTERM", () => stopThenExit());
   return {
     get exiting() {
       return exiting;

@@ -15,6 +15,7 @@ import { guardLeaving } from "./leaveGuard.ts";
 import { createPreviewHost, hostResolverRules } from "./preview.ts";
 import { showMenuBarItem } from "./menuBar/index.ts";
 import { quitTrace } from "./quitTrace.ts";
+import { watchForStalledQuit } from "./quitWatchdog.ts";
 import { hardenWebContents } from "./security.ts";
 import { createService, serviceSettings } from "./serviceHost.ts";
 import { fileCopies } from "./share.ts";
@@ -100,8 +101,10 @@ async function start(): Promise<void> {
   exposeBridge({ service: host.service, preview, platform, copies, isAppURL });
   // Unsaved prose holds Quit and window close until it saves or the person decides.
   guardLeaving({ app, ipcMain, windows: () => BrowserWindow.getAllWindows(), isAppURL });
+  const watchQuit = () => watchForStalledQuit(app, host.updateOwnsQuit);
+  if (!engine) app.once("will-quit", watchQuit);
   // While the engine stops on the way out, no new window opens.
-  const ending = engine ? stopEngineWhenAppEnds(app, engine, host.closeNotifications) : { exiting: false };
+  const ending = engine ? stopEngineWhenAppEnds(app, engine, host.closeNotifications, watchQuit) : { exiting: false };
   if (engine) {
     let reported = "";
     engine.subscribe((event) => {
