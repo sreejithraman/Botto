@@ -1,0 +1,22 @@
+# Build the iOS simulator app with EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE=1.
+# Before replay, seed the owned simulator clipboard with https://studio.example/pair#token=sample.
+appId: com.sree.botto
+name: Review a pasted pairing link and open the paired bot
+---
+- launchApp
+- assertVisible: Pair with your Mac
+- assertVisible: Explore the demo
+- takeScreenshot: pairing-welcome
+- tapOn: Pair with your Mac
+- tapOn:
+    id: t3-pair-paste
+- assertVisible: Is this your Mac?
+- assertVisible:
+    id: t3-pair-destination
+    text: "^https://studio\\.example$"
+- assertNotVisible: Meet your new bot
+- takeScreenshot: pairing-address-review
+- tapOn:
+    id: t3-pair-connect
+- assertVisible: Meet your new bot
+- takeScreenshot: pairing-first-run

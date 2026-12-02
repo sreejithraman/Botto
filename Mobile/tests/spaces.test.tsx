@@ -4,11 +4,16 @@ import { FakeBottoService } from "@botto/core/fake";
 import { getDocumentAsync } from "expo-document-picker";
 import { File } from "expo-file-system";
 import { Alert, Dimensions, Platform } from "react-native";
-import { demoService } from "../src/shell/demoService";
+import { mockSavedConnection } from "../src/pairing/testConnection";
 
 jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
 jest.mock("@shopify/react-native-skia", () => ({ Skia: { Surface: { Make: () => null } } }));
-jest.mock("../src/shell/demoService");
+jest.mock("../src/pairing/connection", () => ({
+  ...jest.requireActual("../src/pairing/connection"), createPairingRuntime: jest.fn(),
+}));
+jest.mock("../modules/botto-continuity", () => ({
+  credentialStore: { load: jest.fn(), save: jest.fn(), clear: jest.fn() }, importLegacyData: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock("../src/avatar", () => ({ BotAvatar: () => null }));
 jest.mock("@expo/ui/swift-ui", () => {
   const React = require("react");
@@ -33,7 +38,6 @@ jest.mock("@expo/ui/swift-ui", () => {
 // Expo Router's Reanimated mock predates the gesture handler's shared-value check.
 Object.assign(jest.requireMock("react-native-reanimated"), { isSharedValue: () => false });
 
-const mockDemoService = jest.mocked(demoService);
 const window = Dimensions.get("window");
 let coldRouteActive = false;
 
@@ -50,7 +54,7 @@ beforeEach(() => {
     // The simulator spike checks the visible transition through this native host remount.
     if (!String(message).startsWith("NativeTabs remounted and reset all tab state")) warn(message, ...args);
   });
-  mockDemoService.mockReturnValue(new FakeBottoService());
+  mockSavedConnection(new FakeBottoService());
 });
 
 afterEach(() => jest.restoreAllMocks());
@@ -102,7 +106,7 @@ async function verifyInitialSpaceNavigation() {
 
 test("pinning, dragging and unpinning update the saved pin order", async () => {
   const service = new FakeBottoService();
-  mockDemoService.mockReturnValue(service);
+  mockSavedConnection(service);
   const router = await renderRouter();
   await fireEvent.changeText(await screen.findByLabelText("Message Pip"), "A note for Garden plan");
   await fireEvent.press(await screen.findByRole("button", { name: "Spaces" }));
@@ -182,7 +186,7 @@ test("uses the shell workspace on the Bot page and returns to the same conversat
   const service = new FakeBottoService();
   await service.renameBot("Workspace Pip");
   service.setSpaceAway("thread-garden", true);
-  mockDemoService.mockReturnValue(service);
+  mockSavedConnection(service);
   const router = await renderRouter();
 
   expect(await screen.findByText("Good morning!")).toBeVisible();
@@ -207,7 +211,7 @@ test("uses the shell workspace on the Bot page and returns to the same conversat
 
 test("creates a named Space and sends its first message with the chosen model", async () => {
   const service = new FakeBottoService();
-  mockDemoService.mockReturnValue(service);
+  mockSavedConnection(service);
   await renderRouter();
   await screen.findByText("Garden plan", {}, { timeout: 8000 });
   await fireEvent.press(screen.getByRole("button", { name: "New space" }));
@@ -231,7 +235,7 @@ test("creates a named Space and sends its first message with the chosen model", 
 
 test("renames a Space through the row action and keeps the same Space", async () => {
   const service = new FakeBottoService();
-  mockDemoService.mockReturnValue(service);
+  mockSavedConnection(service);
   const prompt = jest.spyOn(Alert, "prompt").mockImplementation((_title, _message, buttons) => {
     if (Array.isArray(buttons)) buttons.find(({ text }) => text === "Rename")?.onPress?.("  Annual taxes  ");
   });
@@ -247,7 +251,7 @@ test("renames a Space through the row action and keeps the same Space", async ()
 
 test("archives a Space and restores it through Archived N", async () => {
   const service = new FakeBottoService();
-  mockDemoService.mockReturnValue(service);
+  mockSavedConnection(service);
   await renderRouter();
   await fireEvent.press(await screen.findByRole("button", { name: "Spaces" }));
   const panel = within(await screen.findByTestId("spaces-panel"));
@@ -275,7 +279,7 @@ test("archives a Space and restores it through Archived N", async () => {
 test("marks unread activity read without opening the Space", async () => {
   const service = new FakeBottoService();
   service.receiveReply("thread-taxes", "Your tax return is ready.");
-  mockDemoService.mockReturnValue(service);
+  mockSavedConnection(service);
   await renderRouter();
   await fireEvent.press(await screen.findByRole("button", { name: "Spaces" }));
   const panel = within(await screen.findByTestId("spaces-panel"));
@@ -290,7 +294,7 @@ test("marks unread activity read without opening the Space", async () => {
 test("finds Spaces and output files together and opens the matched output", async () => {
   const service = new FakeBottoService();
   const download = jest.spyOn(service, "downloadOutput");
-  mockDemoService.mockReturnValue(service);
+  mockSavedConnection(service);
   await renderRouter();
   await fireEvent.press(await screen.findByRole("button", { name: "Spaces" }));
   const panel = within(await screen.findByTestId("spaces-panel"));
@@ -310,7 +314,7 @@ test("finds Spaces and output files together and opens the matched output", asyn
 test("keeps the created Space and draft after an interrupted first send, even after navigating away", async () => {
   const service = new FakeBottoService();
   service.loseNextAck("send");
-  mockDemoService.mockReturnValue(service);
+  mockSavedConnection(service);
   await renderRouter();
   await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
   await fireEvent.changeText(await screen.findByLabelText("Name this space (optional)"), "Kyoto trip");
@@ -334,7 +338,7 @@ test("keeps the created Space and draft after an interrupted first send, even af
 
 test("uploads an attachment to the new Space before the first send", async () => {
   const service = new FakeBottoService();
-  mockDemoService.mockReturnValue(service);
+  mockSavedConnection(service);
   jest.spyOn(require("expo-document-picker"), "getDocumentAsync").mockResolvedValue({
     canceled: false,
     assets: [{ uri: "file:///tmp/notes.txt", name: "notes.txt", mimeType: "text/plain", size: 3, lastModified: 0 }],
@@ -368,7 +372,7 @@ test("finishes creating and sending when the Spaces panel opens over the fresh p
     await gate.promise;
     return create(options);
   });
-  mockDemoService.mockReturnValue(service);
+  mockSavedConnection(service);
   await renderRouter();
   await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
   await fireEvent.changeText(await screen.findByLabelText("Message Pip"), "Plan three days.");
@@ -418,7 +422,7 @@ test("a standalone Space uses the same workspace and opens its Botto page", asyn
   const service = new FakeBottoService();
   await service.renameBot("Workspace Pip");
   const selectSpace = jest.spyOn(service, "selectSpace");
-  mockDemoService.mockReturnValue(service);
+  mockSavedConnection(service);
   const router = await renderRouter(undefined, { initialUrl: "/space/thread-lisbon" });
 
   expect(await screen.findByText("Plan three days in Lisbon.")).toBeVisible();

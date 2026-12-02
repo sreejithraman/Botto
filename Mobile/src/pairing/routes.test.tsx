@@ -1,0 +1,192 @@
+import { encodeConnectionConfiguration } from "@botto/core/pairing";
+import { FakeBottoService } from "@botto/core/fake";
+import { act, fireEvent, renderRouter, screen } from "expo-router/testing-library";
+import { Alert, Dimensions } from "react-native";
+import { redirectSystemPath } from "../../app/+native-intent";
+import { credentialStore, importLegacyData } from "../../modules/botto-continuity";
+import { createPairingRuntime } from "./connection";
+import { pairingFixture } from "./fixture";
+import { testConnection as configuration, mockSavedConnection } from "./testConnection";
+
+jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
+jest.mock("@shopify/react-native-skia", () => ({ Skia: { Surface: { Make: () => null } } }));
+jest.mock("../avatar", () => ({ BotAvatar: () => null }));
+jest.mock("./connection", () => ({ ...jest.requireActual("./connection"), createPairingRuntime: jest.fn() }));
+jest.mock("../../modules/botto-continuity", () => ({
+  credentialStore: { load: jest.fn(), save: jest.fn(), clear: jest.fn() },
+  importLegacyData: jest.fn(),
+}));
+jest.mock("../settings/SettingsNativeRows", () => {
+  const { Pressable, Text } = jest.requireActual("react-native");
+  return {
+    ...jest.requireActual("../settings/SettingsNativeRows"),
+    ForgetConnectionRow: ({ busy, onConfirm }: { busy: boolean; onConfirm: () => void }) => (
+      <Pressable accessibilityRole="button" disabled={busy} onPress={onConfirm}><Text>Forget on this device</Text></Pressable>
+    ),
+  };
+});
+Object.assign(jest.requireMock("react-native-reanimated"), { isSharedValue: () => false });
+
+const window = Dimensions.get("window");
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.spyOn(Dimensions, "get").mockReturnValue({ ...window, width: 390 });
+  jest.mocked(credentialStore.load).mockResolvedValue(undefined);
+  jest.mocked(importLegacyData).mockResolvedValue({ settings: {}, drafts: [] });
+  jest.mocked(createPairingRuntime).mockImplementation(pairingFixture);
+});
+
+afterEach(() => jest.restoreAllMocks());
+
+test("the Expo native intent opens review before pairing and Cancel returns to Welcome", async () => {
+  const runtime = pairingFixture();
+  jest.spyOn(runtime, "exchange");
+  jest.mocked(createPairingRuntime).mockReturnValue(runtime);
+  // renderRouter takes a navigation location and strips its scheme and host.
+  // Native Expo Router calls this adapter before setting that location.
+  const path = redirectSystemPath({
+    path: "t3code://pair?url=http%3A%2F%2F192.168.1.10%3A24680&token=sample",
+    initial: true,
+  });
+  const router = await renderRouter(undefined, { initialUrl: path });
+  expect(await screen.findByText("Is this your Mac?")).toBeVisible();
+  expect(router.getPathname()).toBe("/pair");
+  expect(screen.getByTestId("t3-pair-destination")).toHaveTextContent("http://192.168.1.10:24680");
+  expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled();
+  const consent = screen.getByRole("switch", { name: "Allow an HTTP connection" });
+  await fireEvent(consent, "valueChange", true);
+  expect(screen.getByRole("button", { name: "Connect" })).toBeEnabled();
+  expect(runtime.exchange).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+  expect(await screen.findByRole("button", { name: "Explore the demo" })).toBeVisible();
+  expect(credentialStore.save).not.toHaveBeenCalled();
+});
+
+test("mounts the verified service and seed drafts for that project at launch", async () => {
+  const service = new FakeBottoService();
+  const runtime = mockSavedConnection(service);
+  jest.spyOn(runtime, "service");
+  jest.mocked(importLegacyData).mockResolvedValue({
+    settings: {},
+    drafts: [
+      { profileID: "other", spaceID: "thread-garden", text: "Other workspace" },
+      { profileID: "bot-project", candidateSpaceID: "thread-garden", text: "Unconfirmed" },
+      { profileID: "bot-project", spaceID: "thread-garden", text: "Restored draft" },
+    ],
+  });
+  await renderRouter();
+  expect(await screen.findByText("Garden plan")).toBeVisible();
+  expect(await screen.findByDisplayValue("Restored draft")).toBeVisible();
+  expect(runtime.service).toHaveBeenCalledWith(configuration);
+  expect(importLegacyData).toHaveBeenCalledWith(configuration.id);
+  expect(credentialStore.save).not.toHaveBeenCalled();
+});
+
+test("retry after an unreadable setup restores the saved pairing despite failed draft import", async () => {
+  mockSavedConnection(new FakeBottoService());
+  jest.mocked(credentialStore.load).mockRejectedValueOnce(new Error("locked"));
+  jest.mocked(importLegacyData).mockRejectedValue(new Error("corrupt history"));
+  await renderRouter();
+  const retry = await screen.findByRole("button", { name: "Retry saved setup" });
+  expect(screen.getByRole("button", { name: "Forget saved setup" })).toBeVisible();
+  await fireEvent.press(retry);
+  expect(await screen.findByText("Garden plan")).toBeVisible();
+  expect(credentialStore.clear).not.toHaveBeenCalled();
+});
+
+test("a reviewed link mounts the new paired service and opens first run", async () => {
+  const router = await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "Pair with your Mac" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Type it instead" }));
+  await fireEvent.changeText(screen.getByLabelText("Pairing link or address"), "https://studio.example/pair#token=sample");
+  await fireEvent.press(screen.getByRole("button", { name: "Review address" }));
+  expect(screen.getByText("Is this your Mac?")).toBeVisible();
+  expect(credentialStore.save).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole("button", { name: "Connect" }));
+  expect(await screen.findByText("Meet your new bot")).toBeVisible();
+  expect(router.getPathname()).toBe("/");
+  expect(credentialStore.save).toHaveBeenCalledTimes(1);
+});
+
+
+test("an older saved setup offers pairing and can be forgotten without connecting", async () => {
+  const runtime = pairingFixture();
+  jest.spyOn(runtime, "service");
+  jest.mocked(createPairingRuntime).mockReturnValue(runtime);
+  jest.mocked(credentialStore.load).mockResolvedValue(encodeConnectionConfiguration({ ...configuration, t3: undefined }));
+  jest.mocked(credentialStore.clear).mockImplementationOnce(async () => {
+    jest.mocked(credentialStore.load).mockResolvedValue(undefined);
+  });
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  await renderRouter();
+  expect(await screen.findByRole("button", { name: "Pair with your Mac" })).toBeVisible();
+  await fireEvent.press(screen.getByRole("button", { name: "Forget saved setup" }));
+  const confirm = alert.mock.lastCall?.[2]?.find(({ style }) => style === "destructive")?.onPress;
+  expect(confirm).toBeDefined();
+  await act(async () => { await confirm?.(); });
+  expect(screen.queryByRole("button", { name: "Forget saved setup" })).toBeNull();
+  expect(credentialStore.clear).toHaveBeenCalledTimes(1);
+  expect(runtime.service).not.toHaveBeenCalled();
+});
+
+test("Explore the demo opens Milo without changing the phone pairing", async () => {
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "Explore the demo" }));
+  expect(await screen.findByText("Help me get a handle on tomorrow.")).toBeVisible();
+  expect(credentialStore.save).not.toHaveBeenCalled();
+});
+
+
+test("Settings presents the saved Mac from the mounted workspace", async () => {
+  mockSavedConnection(new FakeBottoService());
+  await renderRouter(undefined, { initialUrl: "/settings" });
+  expect(await screen.findByText("studio.example")).toBeVisible();
+  expect(await screen.findByText("Connected")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Connection details" })).toBeVisible();
+});
+
+test("an unreachable saved Mac still opens the workspace and offers Connection details", async () => {
+  const service = new FakeBottoService();
+  service.setConnection({ state: "disconnected" });
+  service.failNext("connect", { code: "disconnected", message: "Mac is asleep" });
+  mockSavedConnection(service);
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "Spaces" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Settings" }));
+  expect(await screen.findByText("studio.example")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Forget saved setup" })).toBeNull();
+  await fireEvent.press(screen.getByRole("button", { name: "Connection details" }));
+  expect(await screen.findByText("Find Botto on your Mac")).toBeVisible();
+  expect(credentialStore.clear).not.toHaveBeenCalled();
+});
+
+test("a late legacy import preserves an explicit edit made in the mounted workspace", async () => {
+  mockSavedConnection(new FakeBottoService());
+  let finishImport!: (data: Awaited<ReturnType<typeof importLegacyData>>) => void;
+  jest.mocked(importLegacyData).mockReturnValueOnce(new Promise((resolve) => { finishImport = resolve; }));
+  await renderRouter();
+  const draft = await screen.findByLabelText("Message Pip");
+  await fireEvent.changeText(draft, "Keep my current edit");
+  await act(async () => finishImport({
+    settings: {},
+    drafts: [{ profileID: "bot-project", spaceID: "thread-garden", text: "Old imported draft" }],
+  }));
+  expect(screen.getByLabelText("Message Pip")).toHaveDisplayValue("Keep my current edit");
+});
+
+
+test("Forget from Settings retires the paired service and returns to Welcome", async () => {
+  const service = new FakeBottoService();
+  const disconnect = jest.spyOn(service, "disconnect");
+  mockSavedConnection(service);
+  jest.mocked(credentialStore.clear).mockImplementationOnce(async () => {
+    jest.mocked(credentialStore.load).mockResolvedValue(undefined);
+  });
+  await renderRouter(undefined, { initialUrl: "/settings" });
+  expect(await screen.findByText("studio.example")).toBeVisible();
+  await fireEvent.press(await screen.findByRole("button", { name: "Forget on this device" }));
+  expect(await screen.findByRole("button", { name: "Pair with your Mac" })).toBeVisible();
+  expect(credentialStore.clear).toHaveBeenCalledTimes(1);
+  expect(disconnect).toHaveBeenCalledTimes(1);
+});
