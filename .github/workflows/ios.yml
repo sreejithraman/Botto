@@ -146,6 +146,7 @@ jobs:
           path: |
             Mobile/ios/Podfile.lock
             ~/Library/Caches/CocoaPods
+            ~/Library/Caches/ReactNative
           key: mobile-pods-${{ steps.native-inputs.outputs.key }}-${{ hashFiles('Mobile/ios/Podfile.lock') }}
           restore-keys: mobile-pods-${{ steps.native-inputs.outputs.key }}-
       - name: Install CocoaPods with prebuilt React Native core
@@ -154,6 +155,19 @@ jobs:
           RCT_USE_RN_DEP: '1'
           RCT_USE_PREBUILT_RNCORE: '1'
         run: |
+          # React Native's podspec downloads the Hermes archives with curl.
+          export CURL_HOME="$RUNNER_TEMP/mobile-curl"
+          mkdir -p "$CURL_HOME"
+          cat > "$CURL_HOME/.curlrc" <<'EOF'
+          connect-timeout = 15
+          max-time = 120
+          speed-limit = 1024
+          speed-time = 30
+          retry = 2
+          retry-all-errors
+          retry-max-time = 120
+          show-error
+          EOF
           if [[ -f Podfile.lock ]]; then
             pod install --deployment
           else
@@ -167,6 +181,7 @@ jobs:
           path: |
             Mobile/ios/Podfile.lock
             ~/Library/Caches/CocoaPods
+            ~/Library/Caches/ReactNative
           key: mobile-pods-${{ steps.native-inputs.outputs.key }}-${{ hashFiles('Mobile/ios/Podfile.lock') }}
       - name: Restore unsigned Debug simulator app
         id: native-app
