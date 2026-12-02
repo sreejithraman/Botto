@@ -51,6 +51,7 @@ beforeEach(() => {
 
 afterEach(() => jest.restoreAllMocks());
 
+// The first render loads and transforms the real Expo routes on a cold Jest cache.
 test("opens the Space that needs you and reaches another Space through the panel", async () => {
   const router = await renderRouter();
   expect(await screen.findByText("Garden plan")).toBeVisible();
@@ -74,7 +75,7 @@ test("opens the Space that needs you and reaches another Space through the panel
   expect(await screen.findByText("Lisbon trip")).toBeVisible();
   expect(screen.getByText("Plan three days in Lisbon.")).toBeVisible();
   expect(router.getPathname()).toBe("/pin-1");
-});
+}, 15_000);
 
 test("pinning, dragging and unpinning update the saved pin order", async () => {
   const service = new FakeBottoService();
