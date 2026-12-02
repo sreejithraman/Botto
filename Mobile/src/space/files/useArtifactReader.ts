@@ -1,5 +1,5 @@
 import { attachmentLimits, type Attachment, type Message } from "@botto/core/contract";
-import { previewKind, safeArtifactFilename } from "@botto/core/presentation";
+import { decodeArtifactText, previewKind, safeArtifactFilename } from "@botto/core/presentation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import BottoFiles from "../../../modules/botto-files";
@@ -10,8 +10,8 @@ export type PreparedArtifact = {
   readonly name: string;
   readonly uri: string;
 } & (
-  | { readonly kind: "text"; readonly mimeType: string }
-  | { readonly kind: "image" | "quickLook" | "empty" | "unsupported" }
+  | { readonly kind: "text"; readonly mimeType: string; readonly decoded?: ReturnType<typeof decodeArtifactText> }
+  | { readonly kind: "image" | "pdf" | "quickLook" | "empty" | "unsupported" }
 );
 
 interface ReadRequest {
@@ -27,6 +27,7 @@ interface ReadStatus {
 
 const reconnect = "Reconnect to open this file, then try again.";
 const changed = "This message changed. Reopen the file from its Space.";
+const eagerTextBytes = 64 * 1024;
 
 function release(file: PreparedArtifact) {
   void BottoFiles.release(file.uri).catch(() => {});
@@ -113,11 +114,18 @@ export function useArtifactReader(
         if (result.data.byteLength === 0) {
           prepared = { ...identity, kind: "empty" };
         } else if (type === "text" || type === "code" || type === "markdown") {
-          prepared = { ...identity, kind: "text", mimeType: result.mimeType };
-        } else if (type === "image") {
+          // Small neighboring files can be ready before the user's swipe.
+          // Large text stays on disk until selected.
+          const decoded = result.data.byteLength <= eagerTextBytes
+            ? decodeArtifactText(result.data, result.mimeType)
+            : undefined;
+          prepared = { ...identity, kind: "text", mimeType: result.mimeType, decoded };
+        } else if (type === "image" &&
+          result.mimeType.split(";", 1)[0]?.trim().toLowerCase() !== "image/gif" && !/\.gif$/i.test(name)) {
           prepared = { ...identity, kind: "image" };
         } else {
-          prepared = { ...identity, kind: (await BottoFiles.canPreview(staged)) ? "quickLook" : "unsupported" };
+          const available = await BottoFiles.canPreview(staged);
+          prepared = { ...identity, kind: available ? (type === "pdf" ? "pdf" : "quickLook") : "unsupported" };
         }
         if (!current()) return;
         if (!saved && key) await artifactCaptures.save(key, result, current).catch(() => {});

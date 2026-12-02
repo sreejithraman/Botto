@@ -1,5 +1,5 @@
 import type { Attachment } from "@botto/core/contract";
-import { kindLabels, previewKind } from "@botto/core/presentation";
+import { kindLabels, previewKind, safeArtifactFilename } from "@botto/core/presentation";
 import { color, radius, space } from "@botto/core/tokens";
 import { SymbolView } from "expo-symbols";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -12,10 +12,11 @@ export function ArtifactCard({ file, tone, outgoing, onOpen }: {
   outgoing: boolean;
   onOpen?: () => void;
 }) {
-  const kind = previewKind(file.name, file.mimeType);
+  const name = safeArtifactFilename(file.name);
+  const kind = previewKind(name, file.mimeType);
   const ink = outgoing ? color.onOutgoing[tone] : color.ink[tone];
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`Open ${file.name}`}
+    <Pressable accessibilityRole="button" accessibilityLabel={`Open ${name}`}
       accessibilityHint="Preview, save, or share this file."
       disabled={!onOpen} onPress={onOpen} style={({ pressed }) => [
         styles.card, { backgroundColor: outgoing ? "rgba(255,255,255,0.10)" : color.surface[tone] },
@@ -23,7 +24,7 @@ export function ArtifactCard({ file, tone, outgoing, onOpen }: {
       ]}>
       <SymbolView name={kind === "image" ? "photo" : "doc"} size={20} tintColor={ink} accessible={false} />
       <View style={styles.description}>
-        <Text style={[styles.name, { color: ink }]}>{file.name}</Text>
+        <Text style={[styles.name, { color: ink }]}>{name}</Text>
         <Text style={[styles.kind, { color: outgoing ? ink : color.inkSecondary[tone] }]}>{kindLabels[kind]}</Text>
       </View>
       <SymbolView name="arrow.up.right" size={12} tintColor={ink} accessible={false} />
