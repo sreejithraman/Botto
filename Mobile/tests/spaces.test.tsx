@@ -9,6 +9,7 @@ import { demoService } from "../src/shell/demoService";
 jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
 jest.mock("@shopify/react-native-skia", () => ({ Skia: { Surface: { Make: () => null } } }));
 jest.mock("../src/shell/demoService");
+jest.mock("../src/avatar", () => ({ BotAvatar: () => null }));
 jest.mock("@expo/ui/swift-ui", () => {
   const React = require("react");
   const { Pressable, Text } = require("react-native");
@@ -17,6 +18,7 @@ jest.mock("@expo/ui/swift-ui", () => {
     <Pressable accessibilityRole="button" onPress={onPress}><Text>{label}</Text></Pressable>
   );
   return {
+    ...jest.requireActual("@expo/ui/swift-ui"),
     Host: container,
     RNHostView: container,
     ContextMenu: Object.assign(container, { Trigger: container, Items: () => null }),
@@ -380,4 +382,31 @@ test("finishes creating and sending when the Spaces panel opens over the fresh p
   expect(screen.getByTestId("spaces-panel")).toBeVisible();
   await fireEvent.press(screen.getByRole("button", { name: "Close Spaces" }));
   expect(await within(screen.getByTestId("space-messages")).findByText("Plan three days.")).toBeVisible();
+});
+
+test("opens Settings from Spaces and resets only the demo’s fresh draft", async () => {
+  const router = await renderRouter();
+  async function openSettings() {
+    await fireEvent.press(await screen.findByTestId("open-spaces"));
+    const panel = within(await screen.findByTestId("spaces-panel"));
+    await fireEvent.press(panel.getByRole("button", { name: "Settings" }));
+    expect(await screen.findByRole("header", { name: "Settings" })).toBeVisible();
+    expect(router.getPathname()).toBe("/settings");
+    expect(screen.queryByTestId("spaces-panel")).toBeNull();
+  }
+
+  await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
+  await fireEvent.changeText(await screen.findByLabelText("Message Pip"), "Keep my original draft");
+  await openSettings();
+  await fireEvent.press(screen.getByRole("button", { name: "Try demo" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
+  await fireEvent.changeText(await screen.findByLabelText("Message Milo"), "Discard this demo draft");
+
+  await openSettings();
+  await fireEvent.press(screen.getByRole("button", { name: "Leave demo" }));
+  expect(await screen.findByLabelText("Message Pip")).toHaveDisplayValue("Keep my original draft");
+  await openSettings();
+  await fireEvent.press(screen.getByRole("button", { name: "Try demo" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
+  expect(await screen.findByLabelText("Message Milo")).toHaveDisplayValue("");
 });
