@@ -1,13 +1,13 @@
-import { checkedOrigin, orchestrationProtocol, type Platform, type Socket, WireError } from "@botto/core/t3";
+import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { socketURL, type Platform, type Socket, WireError } from "@botto/core/t3";
 
 export const fetchWithTimeout: Platform["fetchWithTimeout"] = (url, init, timeoutMs) =>
   fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
 
 /** Opens T3's RPC socket at an origin with a one-time ticket. */
 export function openSocket(origin: string, ticket: string): Promise<Socket> {
-  const url = new URL("/ws", checkedOrigin(origin));
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  url.search = new URLSearchParams({ orchestrationProtocol, wsTicket: ticket }).toString();
+  const url = socketURL(origin, ticket);
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(url);
     socket.binaryType = "arraybuffer";
@@ -38,3 +38,14 @@ export function openSocket(origin: string, ticket: string): Promise<Socket> {
     socket.onclose = () => adapter.onClose?.();
   });
 }
+
+export const nodePlatform: Platform = {
+  randomUUID,
+  encodeBase64: (bytes) => Buffer.from(bytes).toString("base64"),
+  decodeBase64: (text) => Buffer.from(text, "base64"),
+  encodeUTF8: (text) => Buffer.from(text, "utf8"),
+  decodeUTF8: (bytes) => Buffer.from(bytes).toString("utf8"),
+  deepEqual: isDeepStrictEqual,
+  fetchWithTimeout,
+  openSocket,
+};

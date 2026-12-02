@@ -2,7 +2,7 @@ import { Menu, Tray } from "electron";
 
 import type { Bot, Engine } from "@botto/core/contract";
 import type { BottoService } from "@botto/core/contract";
-import { watchPairedPhone } from "../../core/pairedPhone.ts";
+import { watchPairedPhone } from "@botto/core/pairing";
 import { drawMenuBarFaces, type MenuBarFaces } from "./face.ts";
 import { isAwake, type MenuBarActions, menuBarMenu, type MenuBarState, statusLine } from "./menu.ts";
 

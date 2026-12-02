@@ -7,6 +7,7 @@
  * The rest of `src/core` maps these shapes to Botto's model and never builds a
  * frame, URL or header itself.
  */
+import { attachmentLimits, phonePairingLabel } from "../contract/model.ts";
 import { runtime, parseAddress } from "../runtime.ts";
 import type { HttpReply, HttpRequest, Platform, Socket } from "../platform.ts";
 import { asObject, parseJSON, parseObject, text } from "../json.ts";
@@ -399,7 +400,15 @@ export interface Environment {
 const requestTimeoutMs = 30_000;
 
 /** The largest host file Botto downloads. */
-export const maximumDownloadBytes = 25 * 1024 * 1024;
+export const maximumDownloadBytes = attachmentLimits.fileBytes;
+
+export interface ClientIdentity {
+  readonly label: string;
+  readonly deviceType: "desktop" | "mobile";
+  readonly os: "macos" | "ios";
+}
+
+export const phoneClient: ClientIdentity = { label: phonePairingLabel, deviceType: "mobile", os: "ios" };
 
 export class Http {
   constructor(private readonly fetcher: Platform["fetchWithTimeout"]) {}
@@ -419,15 +428,16 @@ export class Http {
    * have reached T3 it is never sent again: anything but a token or T3's own
    * refusal ends with `codeMayBeUsed`.
    */
-  async exchange(origin: string, code: string, clientLabel: string): Promise<string> {
+  async exchange(origin: string, code: string, client: ClientIdentity | string): Promise<string> {
+    const identity = typeof client === "string" ? { label: client, deviceType: "desktop", os: "macos" } : client;
     const form = new runtime.URLSearchParams({
       grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
       subject_token: code,
       subject_token_type: "urn:t3:params:oauth:token-type:environment-bootstrap",
       requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
-      client_label: clientLabel,
-      client_device_type: "desktop",
-      client_os: "macos",
+      client_label: identity.label,
+      client_device_type: identity.deviceType,
+      client_os: identity.os,
     } satisfies Record<string, string>);
     let response: HttpReply;
     try {
@@ -480,24 +490,27 @@ export class Http {
     const response = await this.check(await this.send(origin, path, { method: "GET" }));
     const declared = Number(response.headers.get("content-length") ?? "0");
     if (declared > maximumDownloadBytes) {
-      await response.body?.cancel().catch(() => {});
+      await response.body?.cancel?.().catch(() => {});
       throw new WireError({ kind: "tooLarge" });
+    }
+    const reader = response.body?.getReader?.();
+    if (!reader) {
+      const bytes = new Uint8Array(await body(() => response.arrayBuffer()));
+      if (bytes.byteLength > maximumDownloadBytes) throw new WireError({ kind: "tooLarge" });
+      return bytes;
     }
     const chunks: Uint8Array[] = [];
     let total = 0;
-    const reader = response.body?.getReader();
-    if (reader) {
-      for (;;) {
-        const chunk = await body(() => reader.read());
-        if (chunk.done) break;
-        const { value } = chunk;
-        total += value.byteLength;
-        if (total > maximumDownloadBytes) {
-          await reader.cancel();
-          throw new WireError({ kind: "tooLarge" });
-        }
-        chunks.push(value);
+    for (;;) {
+      const chunk = await body(() => reader.read());
+      if (chunk.done) break;
+      const { value } = chunk;
+      total += value.byteLength;
+      if (total > maximumDownloadBytes) {
+        await reader.cancel();
+        throw new WireError({ kind: "tooLarge" });
       }
+      chunks.push(value);
     }
     const data = new Uint8Array(total);
     let offset = 0;
@@ -514,16 +527,17 @@ export class Http {
         method: options.method ?? "GET",
         ...(options.token ? { headers: { Authorization: `Bearer ${options.token}` } } : {}),
       }),
+      options.token !== undefined,
     );
     const parsed = parseJSON(await body(() => response.text()));
     if (parsed === undefined) throw new WireError({ kind: "invalidResponse" });
     return parsed;
   }
 
-  private async check(response: HttpReply): Promise<HttpReply> {
+  private async check(response: HttpReply, sentCredential = false): Promise<HttpReply> {
     if (response.ok) return response;
     const body = await response.text().catch(() => "");
-    if (isCredentialRefusal(response.status, body)) throw new WireError({ kind: "credentialRefused" });
+    if (sentCredential && isCredentialRefusal(response.status, body)) throw new WireError({ kind: "credentialRefused" });
     throw new WireError({ kind: "http", status: response.status });
   }
 
@@ -533,9 +547,10 @@ export class Http {
     try {
       response = await this.fetcher(url, { ...init, redirect: "manual" }, requestTimeoutMs);
     } catch (error) {
+      if (asObject(error)?.["name"] === "TimeoutError") throw new WireError({ kind: "timeout" });
       throw new WireError({ kind: "transport", sent: !notSent(error) });
     }
-    if ((response.status >= 300 && response.status < 400) || response.type === "opaqueredirect") {
+    if (response.redirected || (response.status >= 300 && response.status < 400) || response.type === "opaqueredirect") {
       throw new WireError({ kind: "redirected" });
     }
     return response;
@@ -567,6 +582,11 @@ export function checkedOrigin(address: string): string {
   return url.origin;
 }
 
+export function socketURL(origin: string, ticket: string): string {
+  const base = checkedOrigin(origin).replace(/^http/u, "ws");
+  return `${base}/ws?orchestrationProtocol=${orchestrationProtocol}&wsTicket=${encodeURIComponent(ticket)}`;
+}
+
 function endpoint(origin: string, path: string): string {
   if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) throw new WireError({ kind: "invalidResponse" });
   const base = checkedOrigin(origin);
@@ -595,7 +615,7 @@ async function body<T>(read: () => Promise<T>): Promise<T> {
   try {
     return await read();
   } catch (error) {
-    if (error instanceof Error && error.name === "TimeoutError") throw new WireError({ kind: "timeout" });
+    if (asObject(error)?.["name"] === "TimeoutError") throw new WireError({ kind: "timeout" });
     throw new WireError({ kind: "transport", sent: true });
   }
 }

@@ -1,3 +1,4 @@
+import { attachmentLimits } from "../contract/model.ts";
 import { runtime } from "../runtime.ts";
 import type {
   Attachment,
@@ -55,8 +56,6 @@ import { compareSpaces } from "../domain/projection.ts";
 import { type FakeSeed, type FakeSeedName, fakeSeeds } from "./seed.ts";
 
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
-const imageBytes = 10 * 1024 * 1024;
-const fileBytes = 25 * 1024 * 1024;
 const fakeRoutes: EngineRoutes = { lan: "http://192.168.1.20:3774", tailscale: "http://100.101.102.103:3774" };
 const fakeBundledEngine = "T3 engine: bundled v0.0.27 (5f1e2d3c4b5a, Node.js 24.11.1)";
 const fakeEngineLog = [fakeBundledEngine, "T3 Code server is ready."];
@@ -874,7 +873,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     this.begin("uploadAttachment");
     this.space(input.spaceId);
     this.listed(input.spaceId);
-    const limit = imageTypes.has(input.mimeType.toLowerCase()) ? imageBytes : fileBytes;
+    const limit = imageTypes.has(input.mimeType.toLowerCase()) ? attachmentLimits.imageBytes : attachmentLimits.fileBytes;
     if (input.data.byteLength > limit) throw invalid(`${input.name} is too large to attach.`);
     const path = `uploads/${this.makeID("file")}/${input.name}`;
     this.files.set(path, { name: input.name, mimeType: input.mimeType, data: input.data.slice() });

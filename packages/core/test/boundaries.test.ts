@@ -17,6 +17,7 @@ test.each(sources)("%s stays platform-independent", (file) => {
   );
   // These rules are consumed in isolation by the renderer and the host.
   const dependencies: Record<string, string[]> = {
+    "pairing/pairedPhone.ts": ["../contract/index.ts"],
     "domain/spaceIcon.ts": ["../contract/model.ts", "../contract/oneOffModelCall.ts", "../contract/service.ts", "./spaceIconStyle.json"],
     "domain/shelf.ts": ["../contract/model.ts", "../contract/pinOrder.ts"],
     "domain/requests.ts": ["../contract/model.ts"],

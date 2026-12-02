@@ -14,6 +14,7 @@ export interface WebAddress {
 }
 
 interface Runtime {
+  AbortController: new () => { signal: { readonly aborted: boolean }; abort(): void };
   URL: new (address: string, base?: string) => WebAddress;
   URLSearchParams: new (query: string | Record<string, string>) => { get(key: string): string | null; toString(): string };
   TextEncoder: new () => { encode(value: string): Uint8Array };
@@ -21,7 +22,7 @@ interface Runtime {
   crypto: { randomUUID(): string };
   atob(value: string): string;
   btoa(value: string): string;
-  setTimeout(callback: () => void, milliseconds: number): unknown;
+  setTimeout(callback: () => void, milliseconds: number): number | { unref?(): void };
   clearTimeout(timer: unknown): void;
   queueMicrotask(callback: () => void): void;
   structuredClone<T>(value: T): T;

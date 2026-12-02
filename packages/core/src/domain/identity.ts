@@ -14,6 +14,6 @@ export function stableID(name: string): string {
 }
 
 /** A fresh command or operation ID, spelled as BottoCore spells its own. */
-export function operationID(): string {
-  return runtime.crypto.randomUUID().toUpperCase();
+export function operationID(source: { randomUUID(): string } = runtime.crypto): string {
+  return source.randomUUID().toUpperCase();
 }

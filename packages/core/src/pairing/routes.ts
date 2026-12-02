@@ -13,10 +13,7 @@ export function routePairingURL(rawPairingURL: string, routeOrigin: string): str
   if (route.pathname !== "/" || route.search || route.hash || routeOrigin.includes("?") || routeOrigin.includes("#")) {
     return undefined;
   }
-  pairing.protocol = route.protocol;
-  pairing.hostname = route.hostname;
-  pairing.port = route.port;
-  return pairing.toString();
+  return route.origin + pairing.pathname + pairing.search + pairing.hash;
 }
 
 function isWebAuthority(url: WebAddress): boolean {
