@@ -23,9 +23,43 @@ permissions:
   contents: read
 
 jobs:
-  core:
+  changes:
     # Public repositories run automatically; private repositories support manual dispatch.
     if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      core: ${{ steps.classify.outputs.core }}
+      native: ${{ steps.classify.outputs.native }}
+      desktop: ${{ steps.classify.outputs.desktop }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout: scripts/classify-ci-changes.py
+          sparse-checkout-cone-mode: false
+      - name: Select macOS jobs
+        id: classify
+        shell: bash
+        env:
+          NATIVE_DIAGNOSTIC: ${{ github.event_name == 'workflow_dispatch' && inputs.native_test != '' }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            # Compare the tree the jobs will test with the base parent of the PR merge commit.
+            # A cross-directory rename must count in both directories.
+            git diff --no-renames --name-only -z HEAD^1 HEAD -- |
+              python3 scripts/classify-ci-changes.py | tee -a "$GITHUB_OUTPUT"
+          else
+            desktop=true
+            if [[ "$NATIVE_DIAGNOSTIC" == true ]]; then desktop=false; fi
+            printf 'core=true\nnative=true\ndesktop=%s\n' "$desktop" | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  core:
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     runs-on: xcode-27
     timeout-minutes: 10
     env:
@@ -82,7 +116,8 @@ jobs:
           npm test -w @botto/core -w @botto/mobile
 
   native:
-    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
     runs-on: xcode-27
     timeout-minutes: 45
     env:
@@ -134,8 +169,8 @@ jobs:
 
   desktop:
     name: desktop (${{ matrix.shard }}/${{ strategy.job-total }})
-    # A native-only diagnostic run skips the desktop app.
-    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && inputs.native_test == ''
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: xcode-27
     timeout-minutes: 30
     strategy:
@@ -210,7 +245,8 @@ jobs:
 
   desktop-engine:
     # Keep this out of verify until three main pushes pass on the hosted runner.
-    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && inputs.native_test == ''
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: xcode-27
     timeout-minutes: 20
     env:
@@ -270,22 +306,35 @@ jobs:
   verify:
     name: ${{ github.event_name == 'workflow_dispatch' && inputs.native_test != '' && 'diagnostic-result' || 'verify' }}
     if: always() && (github.event.repository.private == false || github.event_name == 'workflow_dispatch')
-    needs: [core, tooling, mobile-js, native, desktop] # Desktop requires both matrix jobs.
+    needs: [changes, core, tooling, mobile-js, native, desktop] # Desktop requires both matrix jobs.
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Require every test job to succeed
+      - name: Require every selected test job to succeed
         env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
           CORE_RESULT: ${{ needs.core.result }}
           TOOLING_RESULT: ${{ needs.tooling.result }}
-          MOBILE_JS_RESULT: ${{ needs.mobile-js.result }}
+          MOBILE_RESULT: ${{ needs.mobile-js.result }}
           NATIVE_RESULT: ${{ needs.native.result }}
           DESKTOP_RESULT: ${{ needs.desktop.result }}
-          NATIVE_DIAGNOSTIC: ${{ inputs.native_test != '' }}
+          CORE_SELECTED: ${{ needs.changes.outputs.core }}
+          MOBILE_SELECTED: ${{ inputs.native_test == '' }}
+          NATIVE_SELECTED: ${{ needs.changes.outputs.native }}
+          DESKTOP_SELECTED: ${{ needs.changes.outputs.desktop }}
         run: |
-          if [[ "$NATIVE_DIAGNOSTIC" == true ]]; then
-            if [[ "$DESKTOP_RESULT" == skipped ]]; then DESKTOP_RESULT=success; fi
-            if [[ "$MOBILE_JS_RESULT" == skipped ]]; then MOBILE_JS_RESULT=success; fi
-          fi
-          printf 'Core: %s; tooling: %s; mobile-js: %s; native: %s; desktop: %s\n' "$CORE_RESULT" "$TOOLING_RESULT" "$MOBILE_JS_RESULT" "$NATIVE_RESULT" "$DESKTOP_RESULT"
-          [[ "$CORE_RESULT" == success && "$TOOLING_RESULT" == success && "$MOBILE_JS_RESULT" == success && "$NATIVE_RESULT" == success && "$DESKTOP_RESULT" == success ]]
+          check_job() {
+            printf '%s: %s (selected: %s)\n' "$1" "$3" "$2"
+            case "$2:$3" in
+              true:success|false:skipped) return 0 ;;
+              *) return 1 ;;
+            esac
+          }
+          failed=0
+          check_job changes true "$CHANGES_RESULT" || failed=1
+          check_job tooling true "$TOOLING_RESULT" || failed=1
+          check_job core "$CORE_SELECTED" "$CORE_RESULT" || failed=1
+          check_job mobile-js "$MOBILE_SELECTED" "$MOBILE_RESULT" || failed=1
+          check_job native "$NATIVE_SELECTED" "$NATIVE_RESULT" || failed=1
+          check_job desktop "$DESKTOP_SELECTED" "$DESKTOP_RESULT" || failed=1
+          exit "$failed"
