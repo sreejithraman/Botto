@@ -328,10 +328,10 @@ test("keeps history readable after disconnect and during a quiet revalidation", 
   await act(() => service.disconnect());
   expect(screen.getByText(gardenReply)).toBeVisible();
   expect(screen.getByText("Previously waiting")).toBeVisible();
-  expect(screen.queryByText("Needs you")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Garden plan, Needs you" })).toBeNull();
   expect(screen.queryByText("Opening your space…")).toBeNull();
   await act(() => service.connect());
-  expect(await screen.findByText("Needs you")).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Garden plan, Needs you" })).toBeVisible();
   expect(screen.getByText(gardenReply)).toBeVisible();
 });
 
@@ -351,7 +351,7 @@ test("a new screen can read cached history offline and keeps it through a failed
   const retry = await screen.findByRole("button", { name: "Retry opening this space" });
   expect(screen.getByText(gardenReply)).toBeVisible();
   await fireEvent.press(retry);
-  expect(await screen.findByText("Needs you")).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Garden plan, Needs you" })).toBeVisible();
   expect(screen.queryByTestId("chat-opening-retry")).toBeNull();
 });
 
@@ -445,13 +445,13 @@ test("uses the selection restored by the paired service before its connected pub
 test("selection retirement keeps history readable and offers a fresh retry", async () => {
   const service = new FakeBottoService();
   await render(page({ service }));
-  expect(await screen.findByText("Needs you")).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Garden plan, Needs you" })).toBeVisible();
   await act(() => service.selectSpace(lisbon.id));
   expect(screen.getByText(gardenReply)).toBeVisible();
   expect(screen.queryByText(lisbonReply)).toBeNull();
   expect(screen.getByText("Previously waiting")).toBeVisible();
   await fireEvent.press(await screen.findByRole("button", { name: "Retry opening this space" }));
-  expect(await screen.findByText("Needs you")).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Garden plan, Needs you" })).toBeVisible();
 });
 
 test("marks only the live watermark once the unread transcript is visible at Latest", async () => {

@@ -1,4 +1,5 @@
 import type { Message } from "@botto/core/contract";
+import * as Clipboard from "expo-clipboard";
 import { fireEvent, render, screen, within } from "@testing-library/react-native";
 import { performance } from "node:perf_hooks";
 import { StyleSheet } from "react-native";
@@ -179,3 +180,71 @@ test("the 400-message fixture starts at message 399 and renders a bounded window
   console.info(JSON.stringify({ list: "SpaceTranscript", initialRows: 12, openMs: Math.round(opened - start),
     streamMs: Math.round(performance.now() - streamStart) }));
 }, 30_000);
+
+test("opens one Work details sheet for a contiguous tool group, expands its payload and closes", async () => {
+  const tool = (id: string, toolName: string, text: string): Message => ({ id, toolName, text, role: "tool", attachments: [] });
+  const first = tool("find", "Find notes", "notes/day-one.md");
+  const second = tool("read", "Read notes", "hello");
+  const view = await render(renderTranscript({ messages: [oldest, first, second], isWorking: true }));
+  await fireEvent.press(screen.getByRole("button", { name: "Work details, 2 tools, Working" }));
+  expect(screen.getByTestId("work-details-sheet")).toBeVisible();
+  expect(screen.queryByTestId("work-details-payload-find")).toBeNull();
+  await fireEvent.press(screen.getByRole("button", { name: "Expand Find notes" }));
+  expect(screen.getByTestId("work-details-payload-find")).toHaveTextContent("notes/day-one.md");
+  await view.rerender(renderTranscript({ messages: [oldest, first, second, tool("check", "Check notes", "All clear")] }));
+  expect(screen.getByRole("button", { name: "Expand Check notes" })).toBeVisible();
+  expect(screen.getByTestId("work-details-payload-find")).toBeVisible();
+  await fireEvent.press(screen.getByRole("button", { name: "Expand all" }));
+  expect(screen.getByTestId("work-details-payload-check")).toBeVisible();
+  await fireEvent.press(screen.getByRole("button", { name: "Collapse all" }));
+  expect(screen.queryByTestId("work-details-payload-find")).toBeNull();
+  await fireEvent.press(screen.getByRole("button", { name: "Done" }));
+  expect(screen.queryByTestId("work-details-sheet")).toBeNull();
+});
+
+test("retiring a Work details group removes the old sheet and withdraws actions when IDs collide", async () => {
+  const tool: Message = { id: "tool", role: "tool", toolName: "Check notes", text: "All clear", attachments: [] };
+  const view = await render(renderTranscript({ messages: [oldest, tool] }));
+  await fireEvent.press(screen.getByTestId("work-details-tool"));
+  expect(screen.getByTestId("work-details-sheet")).toBeVisible();
+  await view.rerender(renderTranscript({ messages: [oldest, tool, { ...tool, text: "Another result" }] }));
+  expect(screen.queryByTestId("work-details-sheet")).toBeNull();
+  expect(screen.queryByTestId("work-details-tool")).toBeNull();
+  expect(screen.getByText("Some messages have duplicate identities.")).toBeVisible();
+});
+
+test("virtualizes long work output in short text runs and copies every byte", async () => {
+  const copy = jest.spyOn(Clipboard, "setStringAsync").mockResolvedValueOnce(true);
+  try {
+    const text = "first line of a long log\n" + "é😀".repeat(8192) + "\nlast line";
+    const tool: Message = { id: "log", role: "tool", toolName: "Read log", text, attachments: [] };
+    await render(renderTranscript({ messages: [oldest, tool] }));
+    await fireEvent.press(screen.getByTestId("work-details-log"));
+    await fireEvent.press(screen.getByRole("button", { name: "Expand Read log" }));
+    const runs = screen.getAllByTestId(/^work-details-payload-log/);
+    expect(runs.length).toBeGreaterThan(1);
+    expect(runs.length).toBeLessThan(Math.ceil(text.length / 512));
+    expect(runs[0]).toHaveTextContent("first line of a long log");
+    expect(runs.every((run) => typeof run.props.children === "string" && run.props.children.length <= 512)).toBe(true);
+    await fireEvent.press(screen.getByTestId("work-details-copy-log"));
+    expect(copy).toHaveBeenCalledWith(text);
+    expect(await screen.findByRole("button", { name: "Copied, Read log" })).toBeVisible();
+  } finally {
+    copy.mockRestore();
+  }
+});
+
+test("shows Markdown and JSON sections under the tool and summarizes failed work", async () => {
+  const tool: Message = {
+    id: "repair", role: "tool", toolName: "Repair",
+    text: JSON.stringify({ output: "## Verified text", exit_code: 1 }), attachments: [],
+  };
+  await render(renderTranscript({ messages: [oldest, tool] }));
+  await fireEvent.press(screen.getByTestId("work-details-repair"));
+  expect(screen.getByText("Exit code: 1 · Verified text")).toBeVisible();
+  await fireEvent.press(screen.getByRole("button", { name: "Expand Repair" }));
+  expect(screen.getByRole("header", { name: "Output" })).toBeVisible();
+  expect(screen.getByTestId("work-details-payload-repair")).toHaveTextContent("Verified text");
+  expect(screen.getByRole("header", { name: "Details" })).toBeVisible();
+  expect(screen.getByTestId("work-details-payload-repair-part-1")).toHaveTextContent(/"exit_code": 1/u);
+});

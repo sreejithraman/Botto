@@ -1,0 +1,40 @@
+appId: com.sree.botto
+name: Answer a Milo demo approval and inspect Work details
+---
+- launchApp:
+    clearState: true
+- tapOn: Explore the demo
+- extendedWaitUntil:
+    visible:
+      id: chat-request-demo-approval
+    timeout: 10000
+- assertVisible: '^Send the check-in note\?$'
+- assertVisible:
+    id: chat-request-choice-demo-approval-deny
+- takeScreenshot: demo-approval-before
+- tapOn:
+    id: chat-request-choice-demo-approval-once
+- assertNotVisible:
+    id: chat-request-demo-approval
+- assertVisible: Main Space
+- takeScreenshot: demo-approval-answered
+- tapOn:
+    id: open-spaces
+- tapOn:
+    id: space-row-scout
+- extendedWaitUntil:
+    visible:
+      id: work-details-s2
+    timeout: 10000
+- tapOn:
+    id: work-details-s2
+- assertVisible:
+    id: work-details-sheet
+- tapOn: Expand Research
+- assertVisible:
+    id: work-details-payload-s2
+- takeScreenshot: demo-work-details-expanded
+- tapOn:
+    id: work-details-done
+- assertNotVisible:
+    id: work-details-sheet

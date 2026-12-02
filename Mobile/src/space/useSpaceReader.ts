@@ -1,6 +1,6 @@
 import {
   applyEvent, emptySnapshot, type Bot, type BottoEvent, type BottoService, type ConnectionState,
-  type Conversation, type ServiceSnapshot,
+  type Conversation, type ServiceSnapshot, type WorkflowRoutineActivity,
 } from "@botto/core/contract";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { spaceCache } from "./spaceCache";
@@ -24,7 +24,8 @@ function observe(snapshot: ServiceSnapshot, event: BottoEvent): ServiceSnapshot 
 
 export function useSpaceReader(
   service: BottoService, workspaceScope: string, spaceId: string, focused: boolean, canOpenSpace?: () => boolean,
-  onLiveConversation?: (conversation: Conversation | undefined) => void,
+  onLiveConversation?: (conversation: Conversation | undefined, connection?: ConnectionState, unavailable?: boolean) => void,
+  onWorkflowActivity?: (activity: readonly WorkflowRoutineActivity[]) => void,
 ) {
   const [saved, setSaved] = useState<SpaceHistory>();
   const [cacheReady, setCacheReady] = useState(false);
@@ -54,6 +55,9 @@ export function useSpaceReader(
     let pending: { superseded: boolean } | undefined;
     let failed = false;
     let latest: Conversation | undefined;
+    let lastConnection: ConnectionState | undefined;
+    let wasUnavailable = false;
+    let readRoutines = 0;
     let cacheTimer: ReturnType<typeof setTimeout> | undefined;
     let recentHistory: SpaceHistory | undefined;
 
@@ -67,10 +71,23 @@ export function useSpaceReader(
 
     function synchronize() {
       const connection = connectionKnown ? snapshot.connection.state : undefined;
-      const live = connection === "connected" && snapshot.selectedSpaceId === spaceId &&
+      const unavailable = connection === "connected" && !snapshot.spaces.some((item) => item.id === spaceId);
+      const live = connection === "connected" && !unavailable && snapshot.selectedSpaceId === spaceId &&
         snapshot.conversation?.spaceId === spaceId ? snapshot.conversation : undefined;
+      if (live !== latest || connection !== lastConnection || unavailable !== wasUnavailable) {
+        onLiveConversation?.(live, connection, unavailable);
+        lastConnection = connection;
+        wasUnavailable = unavailable;
+      }
+      if (live?.selection !== latest?.selection) {
+        const read = ++readRoutines;
+        if (live && onWorkflowActivity) {
+          void service.listWorkflowRoutineActivity(spaceId).then((activity) => {
+            if (watching && read === readRoutines) onWorkflowActivity(activity);
+          }, () => {});
+        }
+      }
       if (live !== latest) {
-        onLiveConversation?.(live);
         if (live) {
           failed = false;
           recentHistory = spaceHistory(live);
@@ -129,9 +146,18 @@ export function useSpaceReader(
 
     const unsubscribe = service.subscribe((event) => {
       if (!watching || (event.type !== "bot" && event.type !== "connection" &&
-          event.type !== "selection" && event.type !== "conversation")) return;
+          event.type !== "selection" && event.type !== "conversation" && event.type !== "spaces" &&
+          event.type !== "workflowRoutineActivity")) return;
       if (eventsBeforeSnapshot) {
         eventsBeforeSnapshot.push(event);
+        return;
+      }
+
+      if (event.type === "workflowRoutineActivity") {
+        if (event.spaceId === spaceId && latest) {
+          readRoutines++;
+          onWorkflowActivity?.(event.activity);
+        }
         return;
       }
 
@@ -163,7 +189,7 @@ export function useSpaceReader(
       persist();
       onLiveConversation?.(undefined);
     };
-  }, [canOpenSpace, focused, onLiveConversation, service, spaceId, workspaceScope]);
+  }, [canOpenSpace, focused, onLiveConversation, onWorkflowActivity, service, spaceId, workspaceScope]);
 
   const current = focused && opening?.service === service ? opening : undefined;
   return {

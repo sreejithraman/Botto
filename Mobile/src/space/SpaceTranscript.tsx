@@ -6,6 +6,9 @@ import {
   type ListRenderItemInfo, type NativeScrollEvent, type NativeSyntheticEvent,
 } from "react-native";
 import { textStyle } from "../design/fonts";
+import { RequestCards, RequestConfirmation } from "./RequestCard";
+import type { SpaceRequests } from "./useSpaceRequests";
+import { WorkDetailsRow, WorkDetailsSheet } from "./WorkDetails";
 import { ReplyText, type SpaceTone } from "./ReplyText";
 import { attentionChanged, sameMessage, type TranscriptContent, TranscriptScrollPolicy } from "./transcriptPolicy";
 
@@ -13,6 +16,9 @@ export interface SpaceTranscriptProps {
   readonly messages: readonly Message[];
   /** Undefined while the host's current requests are unavailable. */
   readonly requests?: readonly PendingRequest[];
+  readonly requestCards?: SpaceRequests;
+  readonly canOpenDetails?: boolean;
+  readonly onDetailsChange?: (open: boolean) => void;
   readonly hasEarlierMessages: boolean;
   readonly isWorking: boolean;
   readonly isTyping: boolean;
@@ -22,28 +28,50 @@ export interface SpaceTranscriptProps {
   readonly onLayout: () => void;
 }
 
-type Row = {
+type MessageRow = {
+  readonly kind: "message";
   readonly key: string;
   readonly message: Message;
   readonly ambiguous: boolean;
 };
+type WorkRow = { readonly kind: "work"; readonly key: string; readonly messages: readonly Message[] };
+type Row = MessageRow | WorkRow;
 const keyExtractor = (item: Row) => item.key;
 const noRequests = [] as const;
 const anchorLatest = { minIndexForVisible: 0 };
 const anchorHistory = { minIndexForVisible: 1 };
 
 export function SpaceTranscript({
-  messages, requests, hasEarlierMessages, isWorking, isTyping, botName, tone, onAtLatestChange, onLayout,
+  messages, requests, requestCards, canOpenDetails = true, onDetailsChange,
+  hasEarlierMessages, isWorking, isTyping, botName, tone, onAtLatestChange, onLayout,
 }: SpaceTranscriptProps) {
   const list = useRef<FlatList<Row>>(null);
   const policy = useRef(new TranscriptScrollPolicy());
   const previous = useRef<TranscriptContent>({ messages, requests: requests ?? noRequests });
+  const previousRoutines = useRef(requestCards?.routines);
   const reading = useRef(false);
   const [anchoringHistory, setAnchoringHistory] = useState(false);
   const [showsLatest, setShowsLatest] = useState(false);
   const { rows, hasAmbiguity } = useMemo(() => transcriptRows(messages), [messages]);
-  const tail = messages.at(-1);
-  const streamedMessage = isWorking && tail?.role === "assistant" && rows[0]?.message === tail ? rows[0].key : undefined;
+  const tail = rows[0];
+  const streamedMessage = isWorking && tail?.kind === "message" && tail.message === messages.at(-1) &&
+    tail.message.role === "assistant" ? tail.key : undefined;
+  const activeWork = isWorking && tail?.kind === "work" && tail.messages.at(-1) === messages.at(-1) &&
+    tail.messages[0].role === "tool" ? tail.key : undefined;
+  const routines = requestCards?.routines;
+  const hasRequestCards = requestCards && (
+    requestCards.requests.length > 0 || requestCards.routines.length > 0 || requestCards.routineResults.length > 0
+  );
+  const [details, setDetails] = useState<WorkRow>();
+  const currentDetails = canOpenDetails && details && rows.find((row): row is WorkRow =>
+    row.kind === "work" && row.key === details.key && details.messages.every((original, index) => {
+      const current = row.messages[index];
+      return current?.id === original.id && current.role === original.role && current.toolName === original.toolName;
+    }));
+  useLayoutEffect(() => {
+    onDetailsChange?.(Boolean(currentDetails));
+    if (details && !currentDetails) setDetails(undefined);
+  }, [details, currentDetails, onDetailsChange]);
 
   // An inverted row grows toward the newest edge while its origin stays fixed.
   // Anchor beyond the newest row so UIKit adjusts during the same layout pass.
@@ -56,13 +84,16 @@ export function SpaceTranscript({
 
   useLayoutEffect(() => {
     const content = { messages, requests: requests ?? previous.current.requests };
-    if (attentionChanged(previous.current, content)) {
+    const previousKeys = previousRoutines.current;
+    const newRoutineQuestion = routines?.some((row) => !previousKeys?.some(({ key }) => key === row.key));
+    if (newRoutineQuestion || attentionChanged(previous.current, content)) {
       policy.current.contentChanged();
       setShowsLatest(policy.current.showsLatest);
       follow();
     }
     previous.current = content;
-  }, [messages, requests, follow]);
+    previousRoutines.current = routines;
+  }, [messages, requests, routines, follow]);
 
   function updatePosition(event: NativeSyntheticEvent<NativeScrollEvent>, scrolling: boolean) {
     policy.current.readerChanged(scrolling, event.nativeEvent.contentOffset.y);
@@ -82,8 +113,12 @@ export function SpaceTranscript({
   }
 
   const renderItem = useCallback(({ item }: ListRenderItemInfo<Row>) => (
-    <TranscriptRow message={item.message} ambiguous={item.ambiguous} streaming={streamedMessage === item.key} tone={tone} />
-  ), [streamedMessage, tone]);
+    item.kind === "work" ? (
+      <WorkDetailsRow messages={item.messages} tone={tone}
+        working={item.key === activeWork}
+        onOpen={() => { if (canOpenDetails) setDetails(item); }} />
+    ) : <TranscriptRow message={item.message} ambiguous={item.ambiguous} streaming={streamedMessage === item.key} tone={tone} />
+  ), [streamedMessage, tone, activeWork, canOpenDetails]);
 
   return (
     <View style={styles.transcript}>
@@ -122,16 +157,21 @@ export function SpaceTranscript({
           if (reading.current) updatePosition(event, false);
           reading.current = false;
         }}
-        ListEmptyComponent={!isWorking ? (
+        ListEmptyComponent={!isWorking && !hasRequestCards ? (
           <Text style={[styles.notice, { color: color.inkSecondary[tone] }]}>Hello, {botName}.</Text>
         ) : undefined}
-        ListHeaderComponent={isWorking ? (
-          <View accessible accessibilityLabel={isTyping ? `${botName} is replying` : `${botName} is working`}
-            testID={isTyping ? "chat-typing-indicator" : "chat-working-indicator"}
-            style={[styles.indicator, { backgroundColor: color.surface[tone] }]}>
-            <Text style={[styles.caption, { color: color.inkSecondary[tone] }]}>
-              {isTyping ? "•••" : "Working…"}
-            </Text>
+        ListHeaderComponent={isWorking || hasRequestCards ? (
+          <View style={styles.notices}>
+            {isWorking && (
+              <View accessible accessibilityLabel={isTyping ? `${botName} is replying` : `${botName} is working`}
+                testID={isTyping ? "chat-typing-indicator" : "chat-working-indicator"}
+                style={[styles.indicator, { backgroundColor: color.surface[tone] }]}>
+                <Text style={[styles.caption, { color: color.inkSecondary[tone] }]}>
+                  {isTyping ? "•••" : "Working…"}
+                </Text>
+              </View>
+            )}
+            {requestCards && <RequestCards items={requestCards} tone={tone} />}
           </View>
         ) : undefined}
         ListFooterComponent={hasEarlierMessages || hasAmbiguity ? (
@@ -155,6 +195,8 @@ export function SpaceTranscript({
           <Text style={[styles.caption, { color: color.action[tone] }]}>Latest messages</Text>
         </Pressable>
       )}
+      {currentDetails && <WorkDetailsSheet messages={currentDetails.messages} tone={tone} close={() => setDetails(undefined)} />}
+      {requestCards && <RequestConfirmation items={requestCards} tone={tone} />}
     </View>
   );
 }
@@ -165,15 +207,30 @@ function transcriptRows(messages: readonly Message[]) {
   const occurrences = new Map<string, number>();
   const rows: Row[] = [];
   let hasAmbiguity = false;
+  let tools: Message[] = [];
+  function flushTools() {
+    if (tools.length === 0) return;
+    rows.push({ kind: "work", key: JSON.stringify(["work", tools[0].id]), messages: tools });
+    tools = [];
+  }
+
   for (const message of messages) {
-    // Work results and system notes feed the work-details reader in T16c.
-    if (message.role === "tool" || message.role === "system") continue;
     const occurrence = occurrences.get(message.id) ?? 0;
     const ambiguous = (counts.get(message.id) ?? 0) > 1;
     hasAmbiguity ||= ambiguous;
     occurrences.set(message.id, occurrence + 1);
-    rows.push({ key: JSON.stringify([message.id, occurrence]), message, ambiguous });
+    if (message.role === "tool" && !ambiguous) {
+      tools.push(message);
+      continue;
+    }
+    flushTools();
+    if (message.role === "system" && !ambiguous) {
+      rows.push({ kind: "work", key: JSON.stringify(["work", message.id]), messages: [message] });
+    } else {
+      rows.push({ kind: "message", key: JSON.stringify([message.id, occurrence]), message, ambiguous });
+    }
   }
+  flushTools();
   return { rows: rows.reverse(), hasAmbiguity };
 }
 
@@ -190,6 +247,11 @@ const TranscriptRow = memo(function TranscriptRow({ message, ambiguous, streamin
   return (
     <View testID={`transcript-message-${message.id}`}
       style={outgoing && [styles.outgoing, { backgroundColor: color.outgoing[tone] }]}>
+      {ambiguous && (message.role === "tool" || message.role === "system") && (
+        <Text style={[styles.caption, { color: color.inkSecondary[tone] }]}>
+          {message.toolName ?? (message.role === "tool" ? "Tool" : "System")}
+        </Text>
+      )}
       <ReplyText message={message} streaming={streaming} tone={tone} ambiguous={ambiguous} />
       {message.attachments.map((file, index) => (
         <Text key={`${index}:${file.path}`} style={[styles.caption, { color: outgoing ? color.onOutgoing[tone] : color.inkSecondary[tone] }]}>
