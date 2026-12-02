@@ -3,6 +3,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
 const bundleIdentifier = "com.sree.botto";
+const deploymentTarget = "18.0";
 const fontDirectory = "assets/fonts";
 const cameraPermission = "Scan your connection QR code. Botto only uses the camera while you’re scanning.";
 const portrait = "UIInterfaceOrientationPortrait";
@@ -21,6 +22,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     supportsTablet: true,
     config: { usesNonExemptEncryption: false },
     infoPlist: {
+      BottoPushEnvironment: "$(BOTTO_PUSH_ENVIRONMENT)",
+      BottoPushKeychainGroup: "$(BOTTO_PUSH_KEYCHAIN_GROUP)",
       NSCameraUsageDescription: cameraPermission,
       NSLocalNetworkUsageDescription: "Connect directly to your host on your local network.",
       NSAppTransportSecurity: {
@@ -37,6 +40,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       ],
     },
     entitlements: {
+      "aps-environment": "$(BOTTO_APNS_ENVIRONMENT)",
       "keychain-access-groups": [
         `$(AppIdentifierPrefix)${bundleIdentifier}`,
         `$(AppIdentifierPrefix)${bundleIdentifier}.push`,
@@ -53,12 +57,12 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   plugins: [
     "expo-router",
-    ["expo-build-properties", { ios: { deploymentTarget: "18.0" } }],
+    ["expo-build-properties", { ios: { deploymentTarget } }],
     ["expo-dev-client", { addGeneratedScheme: false }],
     ["expo-camera", { cameraPermission, microphonePermission: false }],
     ["expo-image-picker", { cameraPermission, microphonePermission: false, photosPermission: false }],
-    // The notification service plugin will configure APNs per build configuration.
     ["expo-notifications", { enableRemoteNotifications: false }],
+    ["./plugins/withBottoNotificationService", { deploymentTarget }],
     ["expo-font", {
       ios: {
         fonts: readdirSync(join(__dirname, fontDirectory))
