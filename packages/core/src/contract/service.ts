@@ -15,6 +15,7 @@ import type {
   PendingRequest,
   PhonePairing,
   ProviderStatus,
+  QueuedMessage,
   RequestResponse,
   Routine,
   RoutineSchedule,
@@ -178,6 +179,22 @@ export interface BottoService {
   }): Promise<void>;
   /** Stops the running turn, if the Space is still open as `selection`. */
   stop(spaceId: string, selection: string): Promise<void>;
+  /** Steers the turn shown when the person pressed the action. Resolves on the engine receipt. */
+  steer(input: {
+    readonly spaceId: string;
+    readonly selection: string;
+    readonly turnId: string;
+    readonly text: string;
+  }): Promise<void>;
+  /** Interrupts the named turn, without interrupting a newer turn. */
+  stopTurn(input: { readonly spaceId: string; readonly selection: string; readonly turnId: string }): Promise<void>;
+  /** Replaces the queued revision the person opened for editing. */
+  replaceQueuedMessage(input: {
+    readonly spaceId: string;
+    readonly selection: string;
+    readonly message: QueuedMessage;
+    readonly text: string;
+  }): Promise<void>;
   /** Uploads a file for a later send. Images up to 10 MiB, other files up to the attachment limit. */
   uploadAttachment(input: {
     readonly spaceId: string;
@@ -395,6 +412,9 @@ export const bottoServiceMethods = Object.keys({
   setSpaceModel: true,
   send: true,
   stop: true,
+  steer: true,
+  stopTurn: true,
+  replaceQueuedMessage: true,
   uploadAttachment: true,
   downloadAttachment: true,
   respondToRequest: true,

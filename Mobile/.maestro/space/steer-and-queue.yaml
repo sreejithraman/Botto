@@ -1,0 +1,35 @@
+appId: com.sree.botto
+name: Steer the active turn and queue a later message
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    text: Explore the demo
+    optional: true
+- tapOn:
+    id: open-spaces
+- tapOn:
+    id: space-row-demo-milo-research
+- tapOn:
+    id: t3-space-message
+- inputText: Outline three sources.
+- tapOn:
+    id: t3-space-send
+- assertVisible:
+    id: chat-working-indicator
+- tapOn:
+    id: t3-space-message
+- inputText: Focus on public records.
+- tapOn:
+    id: t3-space-send
+- assertVisible: 'Focus on public records\.'
+- tapOn:
+    id: t3-space-message
+- inputText: Check the dates next.
+- longPressOn:
+    id: t3-space-send
+- tapOn:
+    text: '^Queue$'
+- assertVisible: Queued · 1
+- assertVisible: 'Check the dates next\.'
+- takeScreenshot: working-with-a-queued-message

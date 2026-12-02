@@ -11,8 +11,10 @@ import LicensesRoute from "../../app/settings/licenses";
 import BottoPush, { type PushPairing } from "../../modules/botto-push";
 import { type NotificationConnection, useNotifications } from "../notifications";
 import { ShellProvider, useShell } from "../shell/Shell";
+import { useSpaceDraft } from "../space/drafts";
 
 jest.mock("../avatar", () => ({ BotAvatar: () => null }));
+jest.mock("expo-sqlite/kv-store");
 jest.mock("expo-constants", () => ({ __esModule: true, default: { expoConfig: null } }));
 jest.mock("react-native/Libraries/AppState/AppState", () => ({
   __esModule: true,
@@ -41,12 +43,13 @@ function WorkspaceLayout({ notificationConnection }: { notificationConnection?: 
 
 function Home() {
   const shell = useShell();
+  const { draft, edit } = useSpaceDraft(shell.workspaceScope, shell.selected?.id ?? "home");
   const notifications = useNotifications();
   return (
     <>
       <Text>{shell.workspace.bot?.name}</Text>
       {notifications.scope && <Text>{notifications.scope.environmentID}</Text>}
-      <TextInput accessibilityLabel="Draft" value={shell.draft} onChangeText={shell.setDraft} />
+      <TextInput accessibilityLabel="Draft" value={draft.text} onChangeText={edit} />
       <Link href="/settings">Open Settings</Link>
     </>
   );

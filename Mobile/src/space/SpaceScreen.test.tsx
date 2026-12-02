@@ -1,7 +1,9 @@
 import type { BottoEvent, BottoService, Conversation, Space } from "@botto/core/contract";
 import { FakeBottoService, fakeSeeds } from "@botto/core/fake";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { Storage } from "expo-sqlite/kv-store";
 import { AppState, type AppStateStatus } from "react-native";
+import { haptics } from "../haptics";
 import { spaceCache } from "./spaceCache";
 import type { SpaceHistory } from "./spaceHistory";
 import { SpaceScreen } from "./SpaceScreen";
@@ -19,13 +21,40 @@ jest.mock("./spaceCache", () => {
     },
   };
 });
+jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
+jest.mock("expo-sqlite/kv-store");
+jest.mock("@expo/ui/swift-ui", () => {
+  const React = require("react");
+  const { Pressable, Text, View } = require("react-native");
+  const Button = ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <Pressable accessibilityRole="button" onPress={onPress}><Text>{label}</Text></Pressable>
+  );
+  function Menu({ label, children, onPrimaryAction, modifiers }: {
+    label: React.ReactNode; children: React.ReactNode; onPrimaryAction?: () => void;
+    modifiers?: { $type: string; label?: string }[];
+  }) {
+    const [open, setOpen] = React.useState(false);
+    const show = () => setOpen(true);
+    return <><Pressable accessibilityRole="button" onPress={onPrimaryAction ?? show} onLongPress={show}
+      accessibilityLabel={modifiers?.find(({ $type }) => $type === "accessibilityLabel")?.label}>
+      {typeof label === "string" ? <Text>{label}</Text> : null}
+    </Pressable>{open && children}</>;
+  }
+  return { ...jest.requireActual("@expo/ui/swift-ui"), Button, Host: View, Menu };
+});
 
 const garden = fakeSeeds.default.spaces.find((space) => space.id === "thread-garden")!;
 const lisbon = fakeSeeds.default.spaces.find((space) => space.id === "thread-lisbon")!;
 const gardenReply = "May I order the seed trays?";
 const lisbonReply = "Plan three days in Lisbon.";
 let testRun = 0;
-beforeEach(() => { testRun++; });
+let previousAppState: typeof AppState.currentState;
+beforeEach(() => {
+  testRun++;
+  previousAppState = AppState.currentState;
+  AppState.currentState = "active";
+});
+afterEach(() => { AppState.currentState = previousAppState; });
 
 function page(props: { service: BottoService; space?: Space; focused?: boolean; scope?: string; onOpenBotPage?: () => void }) {
   return <SpaceScreen service={props.service} workspaceScope={props.scope ?? `tests-${testRun}`} space={props.space ?? garden}
@@ -41,6 +70,255 @@ test("opens the selected Space, shows the header activity and opens the bot page
   await fireEvent.press(header);
   expect(onOpenBotPage).toHaveBeenCalledTimes(1);
   expect(screen.queryByTestId("chat-working-indicator")).toBeNull();
+});
+
+test("keeps unsent drafts in their own Spaces after the screen and service are recreated", async () => {
+  const view = await render(page({ service: new FakeBottoService() }));
+  await fireEvent.changeText(await screen.findByLabelText("Message Pip"), "Order seeds Saturday");
+  await view.rerender(page({ service: new FakeBottoService(), space: lisbon }));
+  expect(await screen.findByLabelText("Message Pip")).toHaveDisplayValue("");
+  await fireEvent.changeText(screen.getByLabelText("Message Pip"), "Book the train");
+  await view.unmount();
+
+  await render(page({ service: new FakeBottoService() }));
+  expect(await screen.findByLabelText("Message Pip")).toHaveDisplayValue("Order seeds Saturday");
+});
+
+test("dispatches one reserved send and clears only the draft that was accepted", async () => {
+  const service = new FakeBottoService();
+  const send = service.send.bind(service);
+  let accept!: () => void;
+  const receipt = new Promise<void>((resolve) => { accept = resolve; });
+  const dispatch = jest.spyOn(service, "send").mockImplementation(async (input) => {
+    await receipt;
+    await send(input);
+  });
+  await render(page({ service, space: lisbon }));
+  expect(await screen.findByText(lisbonReply)).toBeVisible();
+  const field = screen.getByLabelText("Message Pip");
+  await fireEvent.changeText(field, "Book the train");
+  const action = screen.getByRole("button", { name: "Send message" });
+  await fireEvent.press(action);
+  await fireEvent.press(action);
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  expect(field).toHaveDisplayValue("Book the train");
+  await act(() => accept());
+  await waitFor(() => expect(field).toHaveDisplayValue(""));
+  expect(await screen.findByText("Book the train")).toBeVisible();
+});
+
+test("keeps a blocked draft and sends it only after a deliberate retry", async () => {
+  const service = new FakeBottoService();
+  const dispatch = jest.spyOn(service, "send");
+  await render(page({ service, space: lisbon }));
+  expect(await screen.findByText(lisbonReply)).toBeVisible();
+  await act(() => service.disconnect());
+  const field = screen.getByLabelText("Message Pip");
+  await fireEvent.changeText(field, "Keep this plan");
+  expect(screen.queryByText("Reconnect to send. Your message is kept.")).toBeNull();
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+  expect(screen.getByText("Reconnect to send. Your message is kept.")).toBeVisible();
+  await act(() => service.connect());
+  expect(screen.queryByText("Reconnect to send. Your message is kept.")).toBeNull();
+  expect(field).toHaveDisplayValue("Keep this plan");
+  expect(dispatch).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  expect(await screen.findByText("Keep this plan")).toBeVisible();
+});
+
+test("a lost send receipt is reconciled against reopened history without replaying the send", async () => {
+  const service = new FakeBottoService({ replyDelayMs: 5_000 });
+  service.loseNextAck("send", { disconnect: true });
+  const dispatch = jest.spyOn(service, "send");
+  await render(page({ service, space: lisbon }));
+  expect(await screen.findByText(lisbonReply)).toBeVisible();
+  const field = screen.getByLabelText("Message Pip");
+  await fireEvent.changeText(field, "Keep the receipt");
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+  const check = await screen.findByRole("button", { name: "Check message" });
+  expect(field).toHaveDisplayValue("Keep the receipt");
+  const stored = () => Storage.getItemSync(JSON.stringify(["space-draft", `tests-${testRun}`, lisbon.id]));
+  expect(JSON.parse(stored()!)).toMatchObject({ text: "Keep the receipt", pending: { send: { text: "Keep the receipt" } } });
+  await act(() => service.connect());
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button", { name: "Stop response" })).toBeEnabled();
+  await fireEvent.press(check);
+  await waitFor(() => expect(field).toHaveDisplayValue(""));
+  expect(JSON.parse(stored()!)).not.toHaveProperty("pending");
+  expect(await screen.findByText("Keep the receipt")).toBeVisible();
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  await act(() => service.reset("default"));
+});
+
+test("checking an unconfirmed send that never arrived keeps the edited draft verbatim", async () => {
+  const service = new FakeBottoService();
+  service.failNext("send", { code: "uncertain", message: "Receipt lost" });
+  await render(page({ service, space: lisbon }));
+  expect(await screen.findByText(lisbonReply)).toBeVisible();
+  const field = screen.getByLabelText("Message Pip");
+  await fireEvent.changeText(field, "Book the train");
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+  const check = await screen.findByRole("button", { name: "Check message" });
+  await fireEvent.changeText(field, "Book the train tomorrow");
+  await fireEvent.press(check);
+  expect(field).toHaveDisplayValue("Book the train tomorrow");
+  expect(screen.queryByRole("button", { name: "Check message" })).toBeNull();
+});
+
+test("can stop the active turn once while a Steer receipt is pending", async () => {
+  const service = new FakeBottoService({ replyDelayMs: 5_000 });
+  const opening = (await service.selectSpace(lisbon.id))!;
+  await service.send({ spaceId: lisbon.id, selection: opening.selection, text: "First", attachments: [] });
+  const steerReceipt = Promise.withResolvers<void>();
+  const stopReceipt = Promise.withResolvers<void>();
+  const steer = jest.spyOn(service, "steer").mockReturnValue(steerReceipt.promise);
+  const stop = jest.spyOn(service, "stopTurn").mockReturnValue(stopReceipt.promise);
+  try {
+    await render(page({ service, space: lisbon }));
+    await fireEvent.changeText(await screen.findByLabelText("Message Pip"), "Follow up");
+    await fireEvent.press(screen.getByRole("button", { name: "Steer message" }));
+    expect(steer).toHaveBeenCalledTimes(1);
+    const action = screen.getByRole("button", { name: "Stop response" });
+    expect(action).toBeEnabled();
+    await fireEvent.press(action);
+    await fireEvent.press(action);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(stop.mock.calls[0]?.[0].turnId).toBe(steer.mock.calls[0]?.[0].turnId);
+  } finally {
+    await act(async () => {
+      stopReceipt.resolve();
+      steerReceipt.resolve();
+      service.reset("default");
+    });
+  }
+});
+
+test("steers the current turn by default and queues through the working action menu", async () => {
+  const service = new FakeBottoService({ replyDelayMs: 5_000 });
+  await render(page({ service, space: lisbon }));
+  expect(await screen.findByText(lisbonReply)).toBeVisible();
+  const field = screen.getByLabelText("Message Pip");
+  await fireEvent.changeText(field, "Outline the trip");
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+  const started = (await service.snapshot()).conversation;
+  expect(started?.activeTurnId).toEqual(expect.any(String));
+
+  await fireEvent.changeText(field, "Make it kid friendly");
+  await fireEvent.press(screen.getByRole("button", { name: "Steer message" }));
+  expect(await screen.findByText("Make it kid friendly")).toBeVisible();
+  expect((await service.snapshot()).conversation?.activeTurnId).toBe(started?.activeTurnId);
+
+  await fireEvent.changeText(field, "Check museum hours");
+  await fireEvent(screen.getByRole("button", { name: "Steer message" }), "longPress");
+  await fireEvent.press(screen.getByRole("button", { name: "Queue" }));
+  expect((await service.snapshot()).conversation?.queuedMessages.map(({ text }) => text)).toEqual(["Check museum hours"]);
+  await act(() => service.reset("default"));
+});
+
+test("changes the selected Space’s model from the composer chip", async () => {
+  const service = new FakeBottoService({ replyDelayMs: 5_000 });
+  const option = (await service.listModels()).find(({ label }) => label === "GPT Codex")!;
+  const opening = (await service.selectSpace(lisbon.id))!;
+  await service.send({ spaceId: lisbon.id, selection: opening.selection, text: "First", attachments: [] });
+  const receipt = Promise.withResolvers<void>();
+  const setModel = service.setSpaceModel.bind(service);
+  const changeModel = jest.spyOn(service, "setSpaceModel").mockImplementation(async (...args) => {
+    await receipt.promise;
+    await setModel(...args);
+  });
+  try {
+    await render(page({ service, space: lisbon }));
+    await fireEvent.changeText(await screen.findByLabelText("Message Pip"), "Follow up");
+    await fireEvent.press(await screen.findByRole("button", { name: "Model: Claude Opus" }));
+    await fireEvent.press(screen.getByRole("button", { name: "GPT Codex" }));
+    expect(changeModel).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Steer message" })).toBeVisible();
+    await act(() => receipt.resolve());
+    const space = (await service.snapshot()).spaces.find(({ id }) => id === lisbon.id);
+    expect(space?.model).toEqual({ providerInstanceId: option.providerInstanceId, model: option.modelId });
+  } finally {
+    await act(() => {
+      receipt.resolve();
+      service.reset("default");
+    });
+  }
+});
+
+test("saves an edited queued message and can keep later edits as a local draft", async () => {
+  const service = new FakeBottoService({ replyDelayMs: 5_000 });
+  const selection = (await service.selectSpace(lisbon.id))!.selection;
+  await service.send({ spaceId: lisbon.id, selection, text: "First", attachments: [] });
+  await service.send({ spaceId: lisbon.id, selection, text: "Original question", attachments: [] });
+  try {
+    await render(page({ service, space: lisbon }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Edit queued message 1" }));
+    await fireEvent.changeText(screen.getByLabelText("Queued message text"), "Revised question");
+    await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Revised question")).toBeVisible();
+    expect((await service.snapshot()).conversation?.queuedMessages[0]?.text).toBe("Revised question");
+
+    await fireEvent.press(screen.getByRole("button", { name: "Edit queued message 1" }));
+    await fireEvent.changeText(screen.getByLabelText("Queued message text"), "A different question");
+    await fireEvent.press(screen.getByRole("button", { name: "Keep as draft" }));
+    expect(screen.getByLabelText("Message Pip")).toHaveDisplayValue("A different question");
+    expect((await service.snapshot()).conversation?.queuedMessages[0]?.text).toBe("Revised question");
+  } finally {
+    await act(() => service.reset("default"));
+  }
+});
+
+test("keeps local edits when a queued message leaves before Save", async () => {
+  const service = new FakeBottoService({ replyDelayMs: 5_000 });
+  const selection = (await service.selectSpace(lisbon.id))!.selection;
+  await service.send({ spaceId: lisbon.id, selection, text: "First", attachments: [] });
+  await service.send({ spaceId: lisbon.id, selection, text: "Queued question", attachments: [] });
+  try {
+    await render(page({ service, space: lisbon }));
+    await fireEvent.changeText(await screen.findByLabelText("Message Pip"), "Current draft");
+    await fireEvent.press(screen.getByRole("button", { name: "Edit queued message 1" }));
+    await fireEvent.changeText(screen.getByLabelText("Queued message text"), "My edit");
+    await act(() => service.stop(lisbon.id, selection));
+    expect(await screen.findByRole("header", { name: "Message has left the queue" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await fireEvent.press(screen.getByRole("button", { name: "Keep as draft" }));
+    expect(screen.getByLabelText("Message Pip")).toHaveDisplayValue("Current draft\n\nMy edit");
+    expect(service.mutationLog().some(({ method }) => method === "replaceQueuedMessage")).toBe(false);
+  } finally {
+    await act(() => service.reset("default"));
+  }
+});
+
+test.each(["receipt first", "signal first"])("plays Stop feedback only after the receipt and the matching turn ending (%s)", async (order) => {
+  const service = new FakeBottoService({ replyDelayMs: 5_000 });
+  const selection = (await service.selectSpace(lisbon.id))!.selection;
+  await service.send({ spaceId: lisbon.id, selection, text: "First", attachments: [] });
+  await service.send({ spaceId: lisbon.id, selection, text: "Queued next", attachments: [] });
+  const accepted = Promise.withResolvers<void>();
+  const interrupt = service.stopTurn.bind(service);
+  const stop = jest.spyOn(service, "stopTurn").mockImplementation(async (input) => {
+    if (order === "signal first") {
+      await interrupt(input);
+      await accepted.promise;
+    }
+  });
+  const play = jest.spyOn(haptics, "play").mockImplementation(() => {});
+  try {
+    await render(page({ service, space: lisbon }));
+    const list = await screen.findByTestId("chat-transcript");
+    await fireEvent(list, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 640 } } });
+    await fireEvent.press(screen.getByRole("button", { name: "Stop response" }));
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(play).not.toHaveBeenCalled();
+    await act(async () => {
+      if (order === "receipt first") await interrupt(stop.mock.calls[0]![0]);
+      else accepted.resolve();
+    });
+    expect(play.mock.calls).toEqual([["stopped"]]);
+  } finally {
+    play.mockRestore();
+    await act(() => service.reset("default"));
+  }
 });
 
 test("keeps history readable after disconnect and during a quiet revalidation", async () => {
@@ -139,6 +417,9 @@ test("uses the selection restored by the paired service before its connected pub
   await render(page({ service, space: lisbon }));
   expect(await screen.findByText(lisbonReply)).toBeVisible();
   const initial = (await service.snapshot()).conversation!;
+  const send = jest.spyOn(service, "send").mockResolvedValue();
+  const field = screen.getByLabelText("Message Pip");
+  await fireEvent.changeText(field, "Draft through recovery");
   await act(() => {
     publish({ type: "connection", connection: { state: "connecting" } });
     publish({ type: "selection", spaceId: lisbon.id });
@@ -147,9 +428,17 @@ test("uses the selection restored by the paired service before its connected pub
         ...initial.messages, { id: "restored-message", text: "Reply from the restored selection.", role: "assistant", attachments: [] },
       ],
     } });
-    publish({ type: "connection", connection: { state: "connected" } });
   });
+  expect(screen.queryByText("Reply from the restored selection.")).toBeNull();
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+  expect(send).not.toHaveBeenCalled();
+  await act(() => publish({ type: "connection", connection: { state: "connected" } }));
   expect(await screen.findByText("Reply from the restored selection.")).toBeVisible();
+  expect(field).toHaveDisplayValue("Draft through recovery");
+  expect(send).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ selection: "restored", text: "Draft through recovery" }));
   expect(service.mutationLog().filter(({ method }) => method === "selectSpace")).toHaveLength(1);
 });
 

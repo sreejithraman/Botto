@@ -839,6 +839,14 @@ export class EngineBottoService implements BottoService {
     readonly attachments: readonly Attachment[];
     readonly model?: ModelOption;
   }): Promise<void> {
+    await this.dispatchMessage(input);
+  }
+
+  async steer(input: Parameters<BottoService["steer"]>[0]): Promise<void> {
+    await this.dispatchMessage({ ...input, attachments: [] }, input.turnId);
+  }
+
+  private async dispatchMessage(input: Parameters<BottoService["send"]>[0], steerTurn?: string): Promise<void> {
     const { session, selection: open } = this.requireOpening(input.spaceId, input.selection);
     const message = input.text.trim();
     if (!message && input.attachments.length === 0) throw failure("invalid", "Write a message or attach a file.");
@@ -859,6 +867,7 @@ export class EngineBottoService implements BottoService {
       throw failure("invalid", "That's more than one message can carry.");
     }
     const active = projection.activeRunID;
+    if (steerTurn !== undefined && active !== steerTurn) throw failure("conflict", "That turn has changed.");
     const messageId = operationID(this.options.platform);
     const seed = projection.hasUserMessages ? undefined : (titleSeed(message) ?? text(attachments[0]?.["name"]));
     await this.dispatch(session, input.spaceId, {
@@ -866,7 +875,9 @@ export class EngineBottoService implements BottoService {
       messageId,
       text: message,
       attachments,
-      dispatchMode: { type: active === undefined ? "start_immediately" : "queue_after_active" },
+      dispatchMode: steerTurn === undefined
+        ? { type: active === undefined ? "start_immediately" : "queue_after_active" }
+        : { type: "steer_active", targetRunId: steerTurn },
       createdBy: "user",
       creationSource: "mobile",
       // T3 titles an untitled Space from this seed and its first message, and ignores it afterwards.
@@ -884,6 +895,26 @@ export class EngineBottoService implements BottoService {
     const run = open.projection?.activeRunID;
     if (run === undefined) return;
     await this.dispatch(session, spaceId, { type: "run.interrupt", runId: run });
+  }
+
+  async stopTurn({ spaceId, selection, turnId }: Parameters<BottoService["stopTurn"]>[0]): Promise<void> {
+    const { session, selection: open } = this.requireOpening(spaceId, selection);
+    if (open.projection?.activeRunID !== turnId) throw failure("conflict", "That turn has changed.");
+    await this.dispatch(session, spaceId, { type: "run.interrupt", runId: turnId });
+  }
+
+  async replaceQueuedMessage(input: Parameters<BottoService["replaceQueuedMessage"]>[0]): Promise<void> {
+    const { spaceId, selection, message } = input;
+    const { session, selection: open } = this.requireOpening(spaceId, selection);
+    const body = input.text.trim();
+    if (!body) throw failure("invalid", "Write a message first.");
+    if (this.listed(session, spaceId)?.["archivedAt"] != null) throw failure("invalid", "Unarchive this Space to edit its queue.");
+    const matches = open.projection?.conversation().queuedMessages.filter(({ id }) => id === message.id);
+    const queued = matches?.[0];
+    if (matches?.length !== 1 || !queued?.canEdit || queued.isSteering || queued.text !== message.text) {
+      throw failure("conflict", "That queued message has changed.");
+    }
+    await this.dispatch(session, spaceId, { type: "queued-run.edit", runId: queued.id, text: body });
   }
 
   async uploadAttachment(input: {

@@ -1,14 +1,17 @@
-import type { BotLook, BottoService, Space } from "@botto/core/contract";
+import type { BotLook, BottoService, Conversation, Space } from "@botto/core/contract";
 import { displayTitle, resolveLook } from "@botto/core/domain";
 import { color, radius, space as spacing } from "@botto/core/tokens";
 import { renderAvatarSvg, validateAvatar, type AvatarState } from "open-bot-avatar";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, useColorScheme, View } from "react-native";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, AppState, KeyboardAvoidingView, Pressable, StyleSheet, Text, useColorScheme, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SvgXml } from "react-native-svg";
 import { textStyle } from "../design/fonts";
+import { createConversationHaptics, haptics } from "../haptics";
 import { useSpaceSelectionGate } from "../shell/Shell";
 import { SpaceIcon } from "../shell/SpaceIcon";
 import { SpaceIconSheet } from "../shell/SpaceIconPicker";
+import { SpaceComposer } from "./SpaceComposer";
 import { SpaceTranscript } from "./SpaceTranscript";
 import { useSpaceReader } from "./useSpaceReader";
 
@@ -27,7 +30,23 @@ export function SpaceScreen(props: SpaceScreenProps) {
 
 function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage }: SpaceScreenProps) {
   const canOpenSpace = useSpaceSelectionGate();
-  const reader = useSpaceReader(service, workspaceScope, space.id, focused, canOpenSpace);
+  const feedback = useMemo(() => createConversationHaptics(haptics), [service]);
+  const visibility = useRef(false);
+  const feedbackSelection = useRef<string | null>(null);
+  const observeConversation = useCallback((conversation: Conversation | undefined) => {
+    const selection = conversation?.selection ?? null;
+    feedbackSelection.current = selection;
+    feedback.setReader(selection);
+    if (selection === null) return;
+    feedback.setVisible(selection, visibility.current);
+    const signal = conversation?.signal;
+    if (signal?.kind === "succeeded" || signal?.kind === "failed") {
+      feedback.observe(selection, { lineage: selection, reaction: { id: signal.id, kind: signal.kind } });
+    } else {
+      feedback.observe(selection, { lineage: selection, signal });
+    }
+  }, [feedback]);
+  const reader = useSpaceReader(service, workspaceScope, space.id, focused, canOpenSpace, observeConversation);
   const { liveConversation, history } = reader;
   const [laidOut, setLaidOut] = useState(false);
   const [atLatest, setAtLatest] = useState(true);
@@ -35,7 +54,7 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
   const [pickingIcon, setPickingIcon] = useState(false);
   const marked = useRef<string>(undefined);
   const tone = useColorScheme() === "dark" ? "dark" : "light";
-  // T16b can pair this visibility with liveConversation.selection for conversation haptics.
+  const { top } = useSafeAreaInsets();
   const transcriptVisible = focused && appActive && laidOut;
   const working = liveConversation?.isWorking === true;
   const waiting = (liveConversation?.pendingRequests.length ?? 0) > 0;
@@ -55,10 +74,25 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
     if (!focused || !canPickIcon) setPickingIcon(false);
   }, [canPickIcon, focused]);
 
+  useLayoutEffect(() => {
+    visibility.current = transcriptVisible;
+    const selection = feedbackSelection.current;
+    if (selection !== null) feedback.setVisible(selection, transcriptVisible);
+    return () => {
+      if (selection !== null) feedback.setVisible(selection, false);
+    };
+  }, [feedback, transcriptVisible]);
+
   useEffect(() => {
-    const subscription = AppState.addEventListener("change", (state) => { setAppActive(state === "active"); });
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") {
+        visibility.current = false;
+        if (feedbackSelection.current !== null) feedback.setVisible(feedbackSelection.current, false);
+      }
+      setAppActive(state === "active");
+    });
     return () => subscription.remove();
-  }, []);
+  }, [feedback]);
 
   useEffect(() => {
     const through = liveConversation?.visitMark;
@@ -71,7 +105,7 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
   }, [service, liveConversation, transcriptVisible, atLatest, working, space.isUnread]);
 
   return (
-    <View style={[styles.page, { backgroundColor: color.paper[tone] }]}>
+    <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={top} style={[styles.page, { backgroundColor: color.paper[tone] }]}>
       <View style={styles.header}>
         <View style={[styles.pill, { backgroundColor: color.raised[tone], borderColor: color.lineSubtle[tone] }]}>
           <Pressable testID="t3-chat-header" accessibilityRole="button" accessibilityLabel={status ? `${title}, ${status}` : title}
@@ -123,7 +157,14 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
           No saved messages yet. Reconnect to pick this space up.
         </Text>
       )}
-    </View>
+      {!space.isArchived && (
+        <View style={styles.footer}>
+          <SpaceComposer workspaceScope={workspaceScope} selectedSpace={space} bot={reader.bot} botName={botName} tone={tone}
+            service={service} conversation={liveConversation} connection={reader.connection}
+            active={focused && appActive} canOpenSpace={canOpenSpace} feedback={feedback} />
+        </View>
+      )}
+    </KeyboardAvoidingView>
   );
 }
 
@@ -143,6 +184,7 @@ const HeaderFace = memo(function HeaderFace({ look, state }: { look?: BotLook; s
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
+  footer: { marginTop: "auto", paddingHorizontal: spacing[3], paddingBottom: spacing[2] },
   header: { alignItems: "center", paddingHorizontal: 60, paddingVertical: spacing[2] },
   pill: {
     flexDirection: "row", alignItems: "center", minHeight: 44,

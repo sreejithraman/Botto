@@ -24,6 +24,7 @@ function observe(snapshot: ServiceSnapshot, event: BottoEvent): ServiceSnapshot 
 
 export function useSpaceReader(
   service: BottoService, workspaceScope: string, spaceId: string, focused: boolean, canOpenSpace?: () => boolean,
+  onLiveConversation?: (conversation: Conversation | undefined) => void,
 ) {
   const [saved, setSaved] = useState<SpaceHistory>();
   const [cacheReady, setCacheReady] = useState(false);
@@ -69,6 +70,7 @@ export function useSpaceReader(
       const live = connection === "connected" && snapshot.selectedSpaceId === spaceId &&
         snapshot.conversation?.spaceId === spaceId ? snapshot.conversation : undefined;
       if (live !== latest) {
+        onLiveConversation?.(live);
         if (live) {
           failed = false;
           recentHistory = spaceHistory(live);
@@ -159,12 +161,14 @@ export function useSpaceReader(
       retry.current = undefined;
       unsubscribe();
       persist();
+      onLiveConversation?.(undefined);
     };
-  }, [canOpenSpace, focused, service, spaceId, workspaceScope]);
+  }, [canOpenSpace, focused, onLiveConversation, service, spaceId, workspaceScope]);
 
   const current = focused && opening?.service === service ? opening : undefined;
   return {
     bot: bot?.service === service ? bot.value : undefined,
+    connection: current?.connection,
     liveConversation: current?.liveConversation,
     history: saved,
     opening: !cacheReady || (focused && (current?.opening ?? true)),

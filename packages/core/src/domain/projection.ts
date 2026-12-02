@@ -11,6 +11,7 @@ import type {
   BotStatus,
   Conversation,
   ConversationActivity,
+  ConversationSignal,
   Message,
   ModelRef,
   PendingRequest,
@@ -373,6 +374,7 @@ export class ThreadProjection {
   private readonly hasMoreHistory: boolean;
   sequence: number;
   activity: ConversationActivity = {};
+  private signal: ConversationSignal | undefined;
 
   constructor(snapshot: JsonObject, sequence: number, hasMoreHistory: boolean) {
     this.thread = asObject(snapshot["thread"]) ?? {};
@@ -471,6 +473,7 @@ export class ThreadProjection {
   /** The conversation without its `selection`, which belongs to the opening that shows it. */
   conversation(): Omit<Conversation, "selection"> {
     const messagesByID = messageTextLookup(this.messages);
+    const activeTurnId = this.activeRunID;
     const queuedMessages = this.queuedRuns().flatMap((run): QueuedMessage[] => {
       const id = nonempty(run["id"]);
       const messageId = nonempty(run["userMessageId"]);
@@ -492,7 +495,9 @@ export class ThreadProjection {
       hasEarlierMessages: this.hasMoreHistory,
       pendingRequests: this.pendingRequests,
       queuedMessages,
-      isWorking: this.activeRunID !== undefined,
+      isWorking: activeTurnId !== undefined,
+      ...(activeTurnId === undefined ? {} : { activeTurnId }),
+      ...(this.signal && { signal: this.signal }),
       ...(Object.keys(this.activity).length > 0 ? { activity: this.activity } : {}),
     };
   }
@@ -507,6 +512,8 @@ export class ThreadProjection {
     const payload = asObject(event["payload"]) ?? {};
     const eventTime = date(event["occurredAt"]);
     const previousActive = this.activeRunID;
+    const id = live ? nonempty(event["id"]) : undefined;
+    let signal: ConversationSignal | undefined;
     let reaction: Reaction | undefined;
     switch (text(event["type"])) {
       case "run.created":
@@ -523,19 +530,39 @@ export class ThreadProjection {
         if (live && previous !== undefined && activeStatuses.has(previous)) {
           if (payload["status"] === "completed") reaction = "succeeded";
           else if (payload["status"] === "failed") reaction = "failed";
+          if (id && runID) {
+            if (reaction) signal = { id, kind: reaction };
+            else if (payload["status"] === "cancelled" || payload["status"] === "interrupted") {
+              signal = { id, kind: "stopped", turnId: runID };
+            }
+          }
         }
         break;
       }
-      case "runtime-request.updated":
+      case "runtime-request.updated": {
+        const wasPending = this.runtimeRequests.find((request) => request["id"] === payload["id"])?.["status"] === "pending";
         upsert(payload, this.runtimeRequests);
+        if (id && !wasPending && payload["status"] === "pending" && this.pendingRequests.some((request) => request.id === payload["id"])) {
+          signal = { id, kind: "request" };
+        }
         break;
+      }
       case "message.updated":
         upsert(payload, this.messages);
         break;
-      case "turn-item.updated":
+      case "turn-item.updated": {
+        if (id && payload["type"] === "assistant_message") {
+          const previous = this.turnItems.find((item) => item["id"] === payload["id"]);
+          const messagesByID = messageTextLookup(this.messages);
+          const nextText = resolvedText(payload, messagesByID);
+          if (nextText && (!previous || nextText !== resolvedText(previous, messagesByID))) {
+            signal = { id, kind: "replyText" };
+          }
+        }
         upsert(payload, this.turnItems);
         if (nonempty(payload["id"]) && chatMessage(payload)) this.updateTimeline(payload);
         break;
+      }
       default: {
         const type = text(event["type"]) ?? "";
         if (type.startsWith("thread.") && payload["id"] === this.threadID) {
@@ -545,7 +572,10 @@ export class ThreadProjection {
         return true;
       }
     }
-    this.refreshActivity(eventTime, reaction, previousActive === this.activeRunID);
+    const active = this.activeRunID;
+    if (id && active && active !== previousActive && !signal) signal = { id, kind: "turnStarted" };
+    if (signal) this.signal = signal;
+    this.refreshActivity(eventTime, reaction, previousActive === active);
     return true;
   }
 

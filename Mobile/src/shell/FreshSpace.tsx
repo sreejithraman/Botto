@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { textStyle } from "../design/fonts";
+import { setSpaceDraft } from "../space/drafts";
 import { pickFreshAttachments, validateFreshAttachments } from "./freshAttachments";
 import { emptyFreshDraft } from "./freshDraft";
 import { useShell } from "./Shell";
@@ -21,8 +22,11 @@ import { useTone } from "./ShellControls";
 import { useStillFace } from "./shellIcons";
 
 export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpenBotPage: () => void }) {
-  const { service, workspace, openSpace, fresh, openConversation, withFreshOpening, navigationVersion, opening, openError, ready, groups, setDraft } = useShell();
-  const { draft: { name, text, model, files, pending, error, created, uncertain }, lock, update } = fresh;
+  const {
+    service, workspace, workspaceScope, openSpace, openCreatedSpace, fresh, openConversation,
+    withFreshOpening, navigationVersion, opening, openError, ready, groups, connected,
+  } = useShell();
+  const { draft: { name, text, model, files, pending, error, created, uncertain, connectionBlocked }, lock, update } = fresh;
   const tone = useTone();
   const { top: topInset } = useSafeAreaInsets();
   const [models, setModels] = useState<readonly ModelOption[]>([]);
@@ -45,8 +49,8 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
 
   const needsMain = ready && !groups.main;
   useEffect(() => {
-    if (focused && needsMain && !lock.held) openConversation(null);
-  }, [focused, lock, needsMain, openConversation]);
+    if (focused && connected && needsMain && !lock.held) openConversation(null);
+  }, [connected, focused, lock, needsMain, openConversation]);
 
   useEffect(() => {
     if (!focused) return;
@@ -56,6 +60,10 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
     }, () => {});
     return () => { active = false; };
   }, [focused, service]);
+
+  useEffect(() => {
+    if (connected && connectionBlocked) update({ connectionBlocked: false });
+  }, [connected, connectionBlocked, update]);
 
   async function pick(source: "photos" | "files") {
     if (!exposure.current || !canEdit || lock.held) return;
@@ -77,6 +85,10 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
   async function start(existing?: string) {
     const startedHere = exposure.current;
     if (!startedHere || lock.held || (existing ? uncertain : !canSend)) return;
+    if (!connected) {
+      update({ connectionBlocked: true, error: undefined });
+      return;
+    }
     const startedAt = navigationVersion();
     const stillHere = () => exposure.current === startedHere && navigationVersion() === startedAt;
     const title = name.trim();
@@ -111,13 +123,15 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
       } else {
         update(emptyFreshDraft);
       }
-      if (stillHere()) openSpace(id, { preservePanel: true });
+      if (stillHere()) openCreatedSpace(id, startedAt);
     } catch (failure) {
-      const lostAcknowledgment = failure instanceof BottoServiceError && failure.code === "uncertain";
+      const code = failure instanceof BottoServiceError ? failure.code : undefined;
+      const lostAcknowledgment = code === "uncertain";
       update({
         uncertain: lostAcknowledgment,
-        error: lostAcknowledgment && !id
-          ? "The Space may have been created. Check Spaces before starting another."
+        connectionBlocked: code === "disconnected",
+        error: code === "disconnected" ? undefined
+          : lostAcknowledgment && !id ? "The Space may have been created. Check Spaces before starting another."
           : failure instanceof Error ? failure.message : "Couldn’t start the Space.",
       });
     } finally {
@@ -128,7 +142,7 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
 
   function recover(id: string) {
     if (!uncertain && files.length === 0) {
-      if (text.trim()) setDraft(text, id);
+      if (text.trim()) setSpaceDraft(workspaceScope, id, text);
       update(emptyFreshDraft);
     }
     openSpace(id);
@@ -182,6 +196,11 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
         )}
       </ScrollView>
       <View style={styles.form}>
+        {connectionBlocked && !connected && (
+          <Text style={[styles.caption, secondary]}>
+            {workspace.connection?.state === "connecting" ? "Connecting… Your message is kept." : "Reconnect to send. Your message is kept."}
+          </Text>
+        )}
         {(error ?? openError) && (
           <Text accessibilityRole="alert" style={[styles.caption, { color: color.error[tone] }]}>{error ?? openError}</Text>
         )}

@@ -246,6 +246,33 @@ describe("FakeBottoService", () => {
     expect(error.code).toBe("invalid");
   });
 
+  it("retains the active turn for a steer, rejects stale queued edits and stops only the named turn", async () => {
+    vi.useFakeTimers();
+    try {
+      const service = new FakeBottoService({ now });
+      const spaceId = mainSpaceId;
+      const selection = await opened(service, spaceId);
+      const opening = { spaceId, selection };
+      await service.send({ ...opening, text: "First", attachments: [] });
+      const turnId = (await service.snapshot()).conversation!.activeTurnId!;
+      await service.steer({ ...opening, turnId, text: "Follow the original plan" });
+      expect((await service.snapshot()).conversation).toMatchObject({ activeTurnId: turnId, queuedMessages: [] });
+
+      await service.send({ ...opening, text: "Later", attachments: [] });
+      const message = (await service.snapshot()).conversation!.queuedMessages[0]!;
+      await service.replaceQueuedMessage({ ...opening, message, text: "Later, revised" });
+      await expect(service.replaceQueuedMessage({ ...opening, message, text: "Stale edit" })).rejects.toMatchObject({ code: "conflict" });
+      await service.stopTurn({ ...opening, turnId });
+      const next = (await service.snapshot()).conversation!;
+      expect(next.messages.at(-1)?.text).toBe("Later, revised");
+      expect(next.activeTurnId).not.toBe(turnId);
+      await expect(service.stopTurn({ ...opening, turnId })).rejects.toMatchObject({ code: "conflict" });
+      expect((await service.snapshot()).conversation?.activeTurnId).toBe(next.activeTurnId);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("names an untitled Space from its first message, whole characters only", async () => {
     const service = new FakeBottoService({ now });
     const created = await service.createSpace();

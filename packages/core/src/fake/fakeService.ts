@@ -376,7 +376,10 @@ export class FakeBottoService implements BottoService, FakeControls {
 
   ask(spaceId: string, request: PendingRequest): void {
     const conversation = this.conversation(spaceId);
-    this.setConversation({ ...conversation, pendingRequests: [...conversation.pendingRequests, request] });
+    this.setConversation({
+      ...conversation, pendingRequests: [...conversation.pendingRequests, request],
+      signal: { id: this.makeID("event"), kind: "request" },
+    });
     this.updateSpace(spaceId, { status: "waiting", isUnread: spaceId !== this.selectedSpaceId, updatedAt: this.now().toISOString() });
   }
 
@@ -891,11 +894,57 @@ export class FakeBottoService implements BottoService, FakeControls {
   async stop(spaceId: string, selection: string): Promise<void> {
     this.begin("stop");
     this.requireSelection(spaceId, selection);
+    this.interruptTurn(spaceId);
+  }
+
+  async steer({ spaceId, selection, turnId, text }: Parameters<BottoService["steer"]>[0]): Promise<void> {
+    this.begin("steer");
+    this.requireSelection(spaceId, selection);
+    if (this.space(spaceId).isArchived || !text.trim()) throw invalid("Write a message in an open Space.");
+    const conversation = this.conversation(spaceId);
+    if (conversation.activeTurnId !== turnId) throw new BottoServiceError({ code: "conflict", message: "That turn has changed." });
+    const message: Message = {
+      id: this.makeID("message"), role: "user", text: text.trim(), timestamp: this.now().toISOString(), attachments: [],
+    };
+    this.setConversation({ ...conversation, messages: [...conversation.messages, message] });
+  }
+
+  async stopTurn({ spaceId, selection, turnId }: Parameters<BottoService["stopTurn"]>[0]): Promise<void> {
+    this.begin("stopTurn");
+    this.requireSelection(spaceId, selection);
+    if (this.conversation(spaceId).activeTurnId !== turnId) {
+      throw new BottoServiceError({ code: "conflict", message: "That turn has changed." });
+    }
+    this.interruptTurn(spaceId);
+  }
+
+  async replaceQueuedMessage(input: Parameters<BottoService["replaceQueuedMessage"]>[0]): Promise<void> {
+    this.begin("replaceQueuedMessage");
+    const { spaceId, selection, message } = input;
+    this.requireSelection(spaceId, selection);
+    const text = input.text.trim();
+    if (this.space(spaceId).isArchived || !text) throw invalid("Write a message in an open Space.");
+    const conversation = this.conversation(spaceId);
+    const matches = conversation.queuedMessages.filter(({ id }) => id === message.id);
+    const queued = matches[0];
+    if (matches.length !== 1 || !queued?.canEdit || queued.isSteering || queued.text !== message.text) {
+      throw new BottoServiceError({ code: "conflict", message: "That queued message has changed." });
+    }
+    this.setConversation({
+      ...conversation, queuedMessages: conversation.queuedMessages.map((entry) => entry === queued ? { ...entry, text } : entry),
+    });
+  }
+
+  private interruptTurn(spaceId: string): void {
     const conversation = this.conversation(spaceId);
     if (!conversation.isWorking) return;
     runtime.clearTimeout(this.replies.get(spaceId));
     this.replies.delete(spaceId);
-    this.setConversation({ ...conversation, isWorking: false, activity: { reaction: "failed" } });
+    const { activeTurnId, ...previous } = conversation;
+    this.setConversation({
+      ...previous, isWorking: false, activity: { reaction: "failed" },
+      ...(activeTurnId && { signal: { id: this.makeID("event"), kind: "stopped", turnId: activeTurnId } }),
+    });
     this.updateSpace(spaceId, { status: "idle" });
     this.startQueuedTurn(spaceId);
   }
@@ -1303,6 +1352,8 @@ export class FakeBottoService implements BottoService, FakeControls {
       ...conversation,
       messages: [...conversation.messages, message],
       isWorking: true,
+      activeTurnId: this.makeID("turn"),
+      signal: { id: this.makeID("event"), kind: "turnStarted" },
       activity: { phase: "thinking", workStartedAt: timestamp, phaseStartedAt: timestamp },
     });
     const space = this.space(spaceId);
@@ -1333,11 +1384,13 @@ export class FakeBottoService implements BottoService, FakeControls {
     if (!conversation) return;
     const { text, ...reason } = failure;
     const timestamp = this.now().toISOString();
+    const { activeTurnId: _turn, ...stopped } = conversation;
     this.setConversation({
-      ...conversation,
+      ...stopped,
       messages: [...conversation.messages, { id: this.makeID("message"), role: "failure", text, timestamp, attachments: [], failure: reason }],
       isWorking: false,
       activity: { reaction: "failed" },
+      signal: { id: this.makeID("event"), kind: "failed" },
     });
     this.updateSpace(spaceId, { status: conversation.pendingRequests.length > 0 ? "waiting" : "idle", updatedAt: timestamp });
     this.startQueuedTurn(spaceId);
@@ -1367,7 +1420,10 @@ export class FakeBottoService implements BottoService, FakeControls {
       runtime.clearTimeout(timer);
       this.replies.delete(spaceId);
       const conversation = this.conversations.get(spaceId);
-      if (conversation) this.setConversation({ ...conversation, isWorking: false, activity: { reaction: "failed" } });
+      if (conversation) {
+        const { activeTurnId: _turn, signal: _signal, ...ended } = conversation;
+        this.setConversation({ ...ended, isWorking: false, activity: { reaction: "failed" } });
+      }
       this.updateSpace(spaceId, { status: "idle" });
     }
   }
@@ -1387,19 +1443,22 @@ export class FakeBottoService implements BottoService, FakeControls {
       this.setConversation({
         ...conversation,
         messages: [...conversation.messages, { id: this.makeID("message"), role: "assistant", text, timestamp, attachments: [] }],
+        ...(text && { signal: { id: this.makeID("event"), kind: "replyText" } }),
       });
       this.updateSpace(spaceId, { preview: text, updatedAt: timestamp, hasMessages: true, isUnread: true });
       return;
     }
     const timestamp = this.now().toISOString();
+    const { activeTurnId: _turn, ...finished } = conversation;
     this.setConversation({
-      ...conversation,
+      ...finished,
       messages: [
         ...conversation.messages,
         { id: this.makeID("message"), role: "assistant", text, timestamp, attachments: [] },
       ],
       isWorking: false,
       activity: { reaction: "succeeded" },
+      signal: { id: this.makeID("event"), kind: "succeeded" },
     });
     this.updateSpace(spaceId, {
       status: conversation.pendingRequests.length > 0 ? "waiting" : "idle",

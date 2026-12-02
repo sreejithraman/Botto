@@ -1,0 +1,286 @@
+import { BottoServiceError, type Bot, type BottoService, type ConnectionState, type Conversation, type ModelOption, type Space } from "@botto/core/contract";
+import { currentModel, hasArrived, unconfirmedSend } from "@botto/core/presentation";
+import { color, space } from "@botto/core/tokens";
+import { Button, Host, Image, Menu } from "@expo/ui/swift-ui";
+import {
+  accessibilityHint, accessibilityIdentifier, accessibilityLabel, background, buttonStyle, clipShape,
+  disabled, frame, menuIndicator, menuStyle,
+} from "@expo/ui/swift-ui/modifiers";
+import { SymbolView } from "expo-symbols";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { AccessibilityInfo, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { textStyle } from "../design/fonts";
+import type { createConversationHaptics } from "../haptics";
+import { useSpaceDraft } from "./drafts";
+import { QueuedMessages, type QueuedEdit } from "./QueuedMessages";
+
+interface Props {
+  readonly workspaceScope: string;
+  readonly selectedSpace: Space;
+  readonly bot?: Bot;
+  readonly botName: string;
+  readonly tone: "light" | "dark";
+  readonly service: BottoService;
+  readonly conversation?: Conversation;
+  readonly connection?: ConnectionState;
+  readonly active: boolean;
+  readonly canOpenSpace?: () => boolean;
+  readonly feedback: ReturnType<typeof createConversationHaptics>;
+}
+
+interface Operation {
+  readonly busy: boolean;
+  readonly stopping: boolean;
+  readonly notice?: string | { readonly reconnect: string; readonly keepDraft: boolean };
+  readonly editing?: QueuedEdit;
+}
+
+const idle: Operation = { busy: false, stopping: false };
+const operations = new Map<string, Operation>();
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+function publish(key: string, patch: Partial<Operation>) {
+  const operation = { ...(operations.get(key) ?? idle), ...patch };
+  if (!operation.busy && !operation.stopping && !operation.notice && !operation.editing) operations.delete(key);
+  else operations.set(key, operation);
+  listeners.forEach((listener) => listener());
+}
+
+type Delivery = "queue" | "steer" | "stop";
+
+export function SpaceComposer({
+  workspaceScope, selectedSpace, bot, botName, tone, service, conversation, connection, active, canOpenSpace, feedback,
+}: Props) {
+  const spaceId = selectedSpace.id;
+  const { draft, edit, beginSend, finishSend } = useSpaceDraft(workspaceScope, spaceId);
+  const label = `Message ${botName}`;
+  const key = JSON.stringify([workspaceScope, spaceId]);
+  const { busy, stopping, notice, editing } = useSyncExternalStore(subscribe, () => operations.get(key) ?? idle);
+  const unconfirmed = draft.pending?.send;
+  const hasText = draft.text.trim().length > 0;
+  const turnId = conversation?.activeTurnId;
+  const working = conversation?.isWorking === true;
+  const offersStop = working && (!hasText || stopping || Boolean(unconfirmed));
+  const [modelList, setModelList] = useState<{ service: BottoService; options: readonly ModelOption[] }>();
+  const models = modelList?.service === service ? modelList.options : [];
+  const model = currentModel(models, selectedSpace.model, bot?.defaultModel);
+
+  useEffect(() => {
+    if (conversation && typeof operations.get(key)?.notice === "object") publish(key, { notice: undefined });
+  }, [conversation, key]);
+
+  useEffect(() => {
+    if (!active || connection !== "connected") return;
+    let current = true;
+    void service.listModels().then((options) => {
+      if (current) setModelList({ service, options });
+    }, () => {});
+    return () => { current = false; };
+  }, [active, connection, service]);
+
+  async function perform(
+    action: (opening: Conversation) => Promise<void>,
+    failure: string,
+    options: {
+      reconnect: string;
+      keepDraft?: boolean;
+      onUncertain?: () => void;
+      stopTurn?: string;
+      quiet?: boolean;
+    },
+  ) {
+    const reservation = options.stopTurn ? "stopping" : "busy";
+    if (!active || operations.get(key)?.[reservation]) return;
+    const blocked = { reconnect: options.reconnect, keepDraft: options.keepDraft === true };
+    if (!conversation || canOpenSpace?.() === false) {
+      publish(key, { notice: blocked });
+      return;
+    }
+    publish(key, { [reservation]: true, notice: undefined });
+    const finish = options.quiet ? undefined : options.stopTurn
+      ? feedback.beginStop(conversation.selection, options.stopTurn)
+      : feedback.beginAction(conversation.selection);
+    try {
+      await action(conversation);
+      finish?.("accepted");
+    } catch (error) {
+      const code = error instanceof BottoServiceError ? error.code : undefined;
+      if (code === "uncertain") options.onUncertain?.();
+      finish?.(code === "uncertain" ? "uncertain" : code === "disconnected" ? "cancelled" : "failed");
+      publish(key, {
+        notice: code === "disconnected" ? blocked : code === "uncertain"
+          ? "Botto couldn’t confirm the action. Check the conversation before trying again."
+          : failure,
+      });
+    } finally {
+      publish(key, { [reservation]: false });
+    }
+  }
+
+  function checkMessage() {
+    if (!unconfirmed || operations.get(key)?.stopping) return;
+    void perform(async () => {
+      const fresh = await service.selectSpace(spaceId);
+      if (fresh?.spaceId !== spaceId) {
+        throw new BottoServiceError({ code: "disconnected", message: "Open this Space again to check." });
+      }
+      const arrived = hasArrived(unconfirmed, fresh);
+      finishSend(unconfirmed, arrived);
+      if (arrived) {
+        AccessibilityInfo.announceForAccessibility("Your message arrived.");
+      } else {
+        publish(key, { notice: "The message didn’t arrive." });
+      }
+    }, "Couldn’t check your message.", { reconnect: "check the message", keepDraft: true, quiet: true });
+  }
+
+  function saveQueued() {
+    const text = editing?.text.trim();
+    if (!editing || !text || editing.uncertain || text === editing.message.text) return;
+    void perform(async ({ selection }) => {
+      await service.replaceQueuedMessage({ spaceId, selection, message: editing.message, text });
+      publish(key, { editing: undefined });
+      AccessibilityInfo.announceForAccessibility("Queued message updated.");
+    }, "Couldn’t update the queued message. Your edits are still here.", {
+      reconnect: "save the queued edit",
+      onUncertain: () => publish(key, { editing: { ...editing, uncertain: true } }),
+    });
+  }
+
+  function deliver(delivery: Delivery) {
+    if (delivery === "stop") {
+      if (!turnId) return;
+      void perform(({ selection }) => service.stopTurn({ spaceId, selection, turnId }), "Couldn’t stop the response.",
+        { reconnect: "stop the response", stopTurn: turnId });
+      return;
+    }
+    if (!hasText || unconfirmed || operations.get(key)?.stopping || (delivery === "steer" && !turnId)) return;
+    const text = draft.text.trim();
+    void perform(async (opening) => {
+      const { selection } = opening;
+      const send = unconfirmedSend(text, [], opening);
+      beginSend(send);
+      try {
+        if (delivery === "steer" && turnId) await service.steer({ spaceId, selection, turnId, text });
+        else await service.send({ spaceId, selection, text, attachments: [] });
+      } catch (error) {
+        if (!(error instanceof BottoServiceError && error.code === "uncertain")) finishSend(send, false);
+        throw error;
+      }
+      finishSend(send, true);
+    }, "That didn’t send. Your message is still here.", {
+      reconnect: "send", keepDraft: true,
+    });
+  }
+
+  const primary: Delivery = offersStop ? "stop" : turnId ? "steer" : "queue";
+  const actionLabel = offersStop ? "Stop response" : working ? (turnId ? "Steer message" : "Queue message") : "Send message";
+  const symbol = offersStop ? "stop.fill" : primary === "steer" ? "arrow.turn.up.right" : "arrow.up";
+  const canSend = !busy && !stopping && hasText && !unconfirmed;
+  const canStop = !stopping && Boolean(turnId);
+  const canAct = active && (offersStop ? canStop : canSend);
+  const fill = !canAct ? color.surface[tone] : offersStop ? color.ink[tone] : color.action[tone];
+  const tint = !canAct ? color.inkTertiary[tone] : offersStop ? color.paper[tone] : color.onAction[tone];
+  const noticeText = typeof notice === "object"
+    ? (connection === "disconnected" ? `Reconnect to ${notice.reconnect}.` :
+      connection === "connected" ? "Opening this Space…" : "Connecting…") +
+      (notice.keepDraft ? " Your message is kept." : "")
+    : notice ?? (unconfirmed && !busy ? "Botto couldn’t confirm your message." : undefined);
+  return (
+    <View>
+      <QueuedMessages messages={conversation?.queuedMessages ?? []} editing={editing} connected={Boolean(conversation)} busy={busy} tone={tone}
+        onEdit={(message) => publish(key, { editing: { message, text: message.text }, notice: undefined })}
+        onChange={(text) => editing && publish(key, { editing: { ...editing, text } })}
+        onCancel={() => publish(key, { editing: undefined, notice: undefined })}
+        onKeep={() => {
+          if (!editing) return;
+          edit(draft.text.trim() && draft.text !== editing.text ? `${draft.text}\n\n${editing.text}` : editing.text);
+          publish(key, { editing: undefined, notice: undefined });
+          AccessibilityInfo.announceForAccessibility("Kept as draft.");
+        }}
+        onSave={saveQueued}
+      />
+      {noticeText && (
+        <Text accessibilityRole={typeof notice === "object" ? "text" : "alert"}
+          style={[styles.notice, { color: color.inkSecondary[tone] }]}>{noticeText}</Text>
+      )}
+      {unconfirmed && !busy && (
+        <Pressable accessibilityRole="button" disabled={stopping} onPress={checkMessage} style={styles.check}>
+          <Text style={[styles.notice, { color: color.action[tone] }]}>Check message</Text>
+        </Pressable>
+      )}
+      <View style={[styles.composer, { backgroundColor: color.raised[tone], borderColor: color.line[tone] }]}>
+        <TextInput
+          testID="t3-space-message"
+          accessibilityLabel={label}
+          placeholder={label}
+          placeholderTextColor={color.inkTertiary[tone]}
+          style={[styles.message, { color: color.ink[tone] }]}
+          value={draft.text}
+          onChangeText={edit}
+          multiline
+        />
+        <View style={styles.controls}>
+          <View style={styles.model}>
+            {models.length > 0 && (
+              <Host matchContents>
+                <Menu label={model.label} modifiers={[frame({ minHeight: 44 }), accessibilityLabel(`Model: ${model.label}`)]}>
+                  {models.map((option) => (
+                    <Button key={option.id} label={option.label} systemImage={option.id === model.option?.id ? "checkmark" : undefined}
+                      onPress={() => void perform(() => service.setSpaceModel(spaceId, option), "The model didn’t change.",
+                        { reconnect: "change the model", quiet: true })} />
+                  ))}
+                </Menu>
+              </Host>
+            )}
+          </View>
+          {working ? (
+            <Host matchContents>
+              <Menu
+                label={<Image systemName={symbol} size={offersStop ? 14 : 19} color={tint}
+                  modifiers={[frame({ width: 44, height: 44 }), background(fill), clipShape("circle")]} />}
+                modifiers={[
+                  menuStyle("button"), buttonStyle("plain"), menuIndicator("hidden"), disabled(!canAct),
+                  accessibilityLabel(actionLabel), accessibilityIdentifier("t3-space-send"),
+                  accessibilityHint("Touch and hold for message options."),
+                ]}
+                onPrimaryAction={() => deliver(primary)}
+              >
+                <Button label="Steer" systemImage="arrow.turn.up.right" modifiers={[disabled(!canSend || !turnId)]}
+                  onPress={() => deliver("steer")} />
+                <Button label="Queue" systemImage="text.badge.plus" modifiers={[disabled(!canSend)]}
+                  onPress={() => deliver("queue")} />
+                <Button label="Stop response" systemImage="stop.fill" role="destructive" modifiers={[disabled(!canStop)]}
+                  onPress={() => deliver("stop")} />
+              </Menu>
+            </Host>
+          ) : (
+            <Pressable testID="t3-space-send" accessibilityRole="button" accessibilityLabel={actionLabel}
+              accessibilityState={{ busy }} disabled={!canAct} onPress={() => deliver(primary)}
+              style={[styles.send, { backgroundColor: fill }]}>
+              <SymbolView accessible={false} name={symbol} size={19} tintColor={tint} />
+            </Pressable>
+          )}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  composer: {
+    alignSelf: "center", width: "100%", maxWidth: 780, borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 26, padding: space[2],
+  },
+  message: { ...textStyle("body"), padding: space[2], minHeight: 44, maxHeight: 100 },
+  notice: { ...textStyle("footnote"), marginBottom: space[2], marginHorizontal: space[2] },
+  check: { alignSelf: "flex-start", minHeight: 44, justifyContent: "center" },
+  controls: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space[2] },
+  model: { flex: 1, alignItems: "flex-start" },
+  send: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
+});

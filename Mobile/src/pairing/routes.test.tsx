@@ -1,9 +1,11 @@
-import { encodeConnectionConfiguration } from "@botto/core/pairing";
+import { decodeConnectionConfiguration, encodeConnectionConfiguration } from "@botto/core/pairing";
 import { FakeBottoService } from "@botto/core/fake";
 import { act, fireEvent, renderRouter, screen } from "expo-router/testing-library";
+import { Storage } from "expo-sqlite/kv-store";
 import { Alert, Dimensions } from "react-native";
 import { redirectSystemPath } from "../../app/+native-intent";
 import { credentialStore, importLegacyData } from "../../modules/botto-continuity";
+import { setSpaceDraft } from "../space/drafts";
 import { createPairingRuntime } from "./connection";
 import { pairingFixture } from "./fixture";
 import { testConnection as configuration, mockSavedConnection } from "./testConnection";
@@ -11,6 +13,7 @@ import { testConnection as configuration, mockSavedConnection } from "./testConn
 jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
 jest.mock("@shopify/react-native-skia", () => ({ Skia: { Surface: { Make: () => null } } }));
 jest.mock("../avatar", () => ({ BotAvatar: () => null }));
+jest.mock("expo-sqlite/kv-store");
 jest.mock("./connection", () => ({ ...jest.requireActual("./connection"), createPairingRuntime: jest.fn() }));
 jest.mock("../../modules/botto-continuity", () => ({
   credentialStore: { load: jest.fn(), save: jest.fn(), clear: jest.fn() },
@@ -128,6 +131,9 @@ test("an older saved setup offers pairing and can be forgotten without connectin
   jest.spyOn(runtime, "service");
   jest.mocked(createPairingRuntime).mockReturnValue(runtime);
   jest.mocked(credentialStore.load).mockResolvedValue(encodeConnectionConfiguration({ ...configuration, t3: undefined }));
+  const draftKey = JSON.stringify(["space-draft", configuration.id, "thread-garden"]);
+  setSpaceDraft(configuration.id, "thread-garden", "Saved with the setup");
+  expect(Storage.getItemSync(draftKey)).not.toBeNull();
   jest.mocked(credentialStore.clear).mockImplementationOnce(async () => {
     jest.mocked(credentialStore.load).mockResolvedValue(undefined);
   });
@@ -140,6 +146,7 @@ test("an older saved setup offers pairing and can be forgotten without connectin
   await act(async () => { await confirm?.(); });
   expect(screen.queryByRole("button", { name: "Forget saved setup" })).toBeNull();
   expect(credentialStore.clear).toHaveBeenCalledTimes(1);
+  expect(Storage.getItemSync(draftKey)).toBeNull();
   expect(runtime.service).not.toHaveBeenCalled();
 });
 
@@ -186,6 +193,38 @@ test("a late legacy import preserves an explicit edit made in the mounted worksp
     drafts: [{ profileID: "bot-project", spaceID: "thread-garden", text: "Old imported draft" }],
   }));
   expect(screen.getByLabelText("Message Pip")).toHaveDisplayValue("Keep my current edit");
+});
+
+test("preserves the fresh Space draft when the same project is re-paired", async () => {
+  const runtime = mockSavedConnection(new FakeBottoService());
+  const original = runtime.service(configuration);
+  const replacement = Object.assign(new FakeBottoService(), {
+    pairingConfirmation: original.pairingConfirmation,
+  });
+  jest.spyOn(runtime, "service").mockReturnValueOnce(original).mockReturnValueOnce(replacement);
+  jest.mocked(runtime.exchange).mockResolvedValue({
+    ...configuration, id: "b25ef171-a870-4b26-a040-6e1b35d9248b",
+    t3: { ...configuration.t3!, accessToken: "new-pairing-token" },
+  });
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
+  await fireEvent.changeText(await screen.findByTestId("t3-space-name"), "Kyoto");
+  await fireEvent.changeText(screen.getByTestId("t3-fresh-message"), "Find a quiet garden.");
+  await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Settings" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Connection details" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Type it instead" }));
+  await fireEvent.changeText(screen.getByLabelText("Pairing link or address"), "https://studio.example/pair#token=sample");
+  await fireEvent.press(screen.getByRole("button", { name: "Review address" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Connect" }));
+
+  const saved = jest.mocked(credentialStore.save).mock.lastCall?.[0];
+  expect(saved && decodeConnectionConfiguration(saved)?.id).toBe(configuration.id);
+  if (!screen.queryByTestId("t3-fresh-message")) {
+    await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
+  }
+  expect(await screen.findByTestId("t3-fresh-message")).toHaveDisplayValue("Find a quiet garden.");
+  expect(screen.getByTestId("t3-space-name")).toHaveDisplayValue("Kyoto");
 });
 
 

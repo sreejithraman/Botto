@@ -1,0 +1,30 @@
+appId: com.sree.botto
+name: Space drafts survive relaunch and a Space switch
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    text: Explore the demo
+    optional: true
+- tapOn:
+    id: t3-space-message
+- inputText: Save the main draft for tomorrow.
+- tapOn:
+    id: open-spaces
+- tapOn:
+    id: space-row-demo-milo-research
+- tapOn:
+    id: t3-space-message
+- inputText: Draft a separate research note.
+- stopApp
+- launchApp
+- tapOn:
+    text: Explore the demo
+    optional: true
+- assertVisible: 'Save the main draft for tomorrow\.'
+- tapOn:
+    id: open-spaces
+- tapOn:
+    id: space-row-demo-milo-research
+- assertVisible: 'Draft a separate research note\.'
+- takeScreenshot: draft-restored-after-relaunch
