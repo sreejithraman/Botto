@@ -82,3 +82,5 @@ const styles = StyleSheet.create({
   callout: textStyle("callout"),
   row: { padding: space[4], gap: space[1], borderRadius: radius.card },
 });
+
+// Mobile-only change for CI path selection proof.
