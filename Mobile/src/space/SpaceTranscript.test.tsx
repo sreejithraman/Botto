@@ -1,6 +1,7 @@
 import type { Message } from "@botto/core/contract";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, within } from "@testing-library/react-native";
 import { performance } from "node:perf_hooks";
+import { StyleSheet } from "react-native";
 import { performanceChunks, performanceHistory } from "./performanceFixture";
 import { SpaceTranscript, type SpaceTranscriptProps } from "./SpaceTranscript";
 
@@ -67,6 +68,86 @@ test("web and email autolinks show their destination once", async () => {
   const reply = assistant("links", "<https://example.com>, [https://example.org](https://example.org), and <pip@example.com>");
   await render(renderTranscript({ messages: [reply] }));
   expect(screen.getByTestId("transcript-text-links")).toHaveTextContent("https://example.com, https://example.org, and pip@example.com");
+});
+
+test("strikes through text in a GitHub-flavored reply", async () => {
+  await render(renderTranscript({ messages: [assistant("strike", "Use ~~the old plan~~ the new plan.")] }));
+
+  expect(screen.getByText("the old plan", { exact: true })).toHaveStyle({ textDecorationLine: "line-through" });
+  expect(screen.getByTestId("transcript-text-strike")).toHaveTextContent("Use the old plan the new plan.");
+});
+
+test("renders a GitHub-flavored table with headers and aligned cells", async () => {
+  const source = "| Name | Count |\n| --- | ---: |\n| Pip | 12 |";
+  await render(renderTranscript({ messages: [assistant("table", source)] }));
+
+  const table = within(screen.getByLabelText("Table"));
+  expect(table.getByRole("header", { name: "Name" })).toBeVisible();
+  expect(table.getByRole("header", { name: "Count" })).toHaveStyle({ textAlign: "right" });
+  expect(table.getByText("Pip")).toBeVisible();
+  expect(table.getByText("12")).toBeVisible();
+  expect(table.queryByText(/\|/u)).toBeNull();
+});
+
+test("refreshes native table text on appearance and stream completion while keeping the scroller", async () => {
+  const messages = [assistant("table", "| Name |\n| --- |\n| Pip |")];
+  const view = await render(renderTranscript({ messages, isWorking: true }));
+  const scroller = screen.getByLabelText("Table");
+  const header = () => within(scroller).getByRole("header", { name: "Name" });
+  const lightHeader = header();
+
+  await view.rerender(renderTranscript({ messages, isWorking: true, tone: "dark" }));
+  expect(screen.getByLabelText("Table")).toBe(scroller);
+  const darkHeader = header();
+  expect(darkHeader).not.toBe(lightHeader);
+
+  await view.rerender(renderTranscript({ messages, tone: "dark" }));
+  expect(screen.getByLabelText("Table")).toBe(scroller);
+  expect(header()).not.toBe(darkHeader);
+});
+
+test("keeps a wide table inside its message and scrolls across all columns", async () => {
+  const source = "| Day | Area | Stop | Time | Cost | Note |\n| --- | --- | --- | --- | --- | --- |\n" +
+    "| Friday | Alfama | Lookout | Morning | Free | Bring water |";
+  await render(renderTranscript({ messages: [assistant("wide", source)] }));
+
+  const table = within(screen.getByTestId("transcript-message-wide")).getByLabelText("Table");
+  expect(table.props.horizontal).toBe(true);
+  expect(table).toHaveStyle({ maxWidth: "100%" });
+  expect(StyleSheet.flatten(table.props.contentContainerStyle)).toHaveProperty("flexDirection", "column");
+  expect(StyleSheet.flatten(table.props.contentContainerStyle)?.width).toBeGreaterThan(390);
+  expect(within(table).getAllByRole("header")).toHaveLength(6);
+  expect(within(table).getByText("Bring water")).toBeVisible();
+});
+
+test("keeps a quoted table in order with formatted prose, code, tasks and autolinks", async () => {
+  const source = [
+    "First **paragraph**.",
+    "",
+    "Second paragraph with `~~literal~~`.",
+    "",
+    "> | Change |",
+    "> | --- |",
+    "> | ~~Old stop~~ New stop |",
+    "",
+    "- [x] Check in",
+    "- [ ] Pack",
+    "",
+    "See www.example.com or pip@example.com.",
+    "",
+    "```javascript",
+    "const answer = 42;",
+    "```",
+  ].join("\n");
+  await render(renderTranscript({ messages: [assistant("mixed", source)] }));
+
+  expect(screen.getByTestId("transcript-text-mixed")).toHaveTextContent(/First paragraph\.\s+Second paragraph with ~~literal~~\./u);
+  const table = within(screen.getByLabelText("Table"));
+  expect(table.getByText("Old stop", { exact: true })).toHaveStyle({ textDecorationLine: "line-through" });
+  expect(screen.getByTestId("transcript-text-mixed-part-2")).toHaveTextContent(
+    /☑ Check in\s+☐ Pack\s+See www\.example\.com or pip@example\.com\.\s+const answer = 42;/u,
+  );
+  expect(screen.getByText("const", { exact: true })).toBeVisible();
 });
 
 test("preserves duplicate occurrences as text and keeps silence-like replies visible", async () => {
