@@ -121,6 +121,14 @@ export interface PinsWritten {
   readonly pinned: readonly Space[];
 }
 
+// A move or pin the sidebar may say: the Space, whether it was a pin, where it was asked to go, and the keys written.
+interface PinChange {
+  readonly space: Space;
+  readonly pin: boolean;
+  readonly before: string | undefined;
+  readonly writes: readonly PinWrite[];
+}
+
 export function Sidebar(props: SidebarProps): ReactNode {
   const { spaces, atHome, go, botName, look, activity, os, open, onToggle, onOpen, onClose, search, onCreateSpace, creating } = props;
   const { onSettings, atSettings, onMovePinned, onPinAt, hidden, botMenu, botMenuRequested, onBotMenuShown, onLeave } = props;
@@ -174,38 +182,59 @@ export function Sidebar(props: SidebarProps): ReactNode {
   // A move or pin is said once the service has written it and its Spaces show every key it wrote, from the
   // order they then show, Main Space included. The service answers only once they do, so if they don't then,
   // a later move or another device has changed them since: it's past, and never said. One that wrote nothing
-  // changed nothing, so it says nothing; several answered together are said together.
+  // changed nothing, so it says nothing.
   const pinnedIds = spaces.pinned.map((space) => space.id);
   const shownPins = useRef(pinnedIds);
   shownPins.current = pinnedIds;
-  // Changes said before the window next shows join one announcement, so replies that come together are all said.
-  const saying = useRef(false);
-  useEffect(() => {
-    saying.current = false;
-  }, [moved]);
+  // Changes asked while another still waits are said in one announcement, so replies that come close together are
+  // all said, however the window renders between them. A reply that says its own change says the others again from
+  // the order it shows, so their places are up to date and one no longer showing drops out; a later change of the
+  // same Space replaces its earlier one, and is said last. The first asked once none waits starts a new announcement.
+  const waiting = useRef(0);
+  const sayings = useRef<Map<string, PinChange>>(undefined);
   const pinnedKey = spaces.pinned.map((space) => `${space.id}=${space.pinOrder ?? ""}`).join("\n");
   useEffect(() => {
     // The tip sits by its pin's row: once that pin's place changes, it closes.
     setTip((shown) => (shown && shownPins.current.indexOf(shown.id) !== shown.at ? undefined : shown));
   }, [pinnedKey]);
+  // What a change says from the pins as they show, or nothing if they no longer show it.
+  const saying = ({ space, pin, before, writes }: PinChange, pinned: readonly Space[]): string | undefined => {
+    const keys = new Map(pinned.map((shown) => [shown.id, shown.pinOrder ?? ""]));
+    const shows = writes.every((write) => keys.get(write.id) === (write.orderKey ?? ""));
+    // A move that wrote only other pins' keys shows them even after another device moves the Space itself, so
+    // then the Space must also be where it was asked to go: just before `before`, or last.
+    const at = pinned.findIndex((shown) => shown.id === space.id);
+    const keptOwnKey = !writes.some((write) => write.id === space.id);
+    if (!shows || at < 0 || (keptOwnKey && pinned[at + 1]?.id !== before)) return undefined;
+    const place = `place ${at + 1} of ${pinned.length}`;
+    const title = rowTitle(pinned[at]!, botName);
+    return pin ? `${title} pinned at ${place}.` : `${title} moved to ${place} pinned.`;
+  };
   // Said once the service has written it; a failure says so in a toast.
   const track = (space: Space, pin: boolean, before: string | undefined, written: Promise<PinsWritten | undefined>) => {
-    saying.current = false;
-    setMoved("");
-    void written.then((answer) => {
+    if (waiting.current === 0 || !sayings.current) {
+      sayings.current = new Map();
+      setMoved("");
+    }
+    waiting.current += 1;
+    const changes = sayings.current;
+    void written.catch(() => undefined).then((answer) => {
+      waiting.current -= 1;
       if (!answer?.writes.length) return;
-      const keys = new Map(answer.pinned.map((shown) => [shown.id, shown.pinOrder ?? ""]));
-      const shows = answer.writes.every((write) => keys.get(write.id) === (write.orderKey ?? ""));
-      // A move that wrote only other pins' keys shows them even after another device moves the Space itself, so
-      // then the Space must also be where it was asked to go: just before `before`, or last.
-      const at = answer.pinned.findIndex((shown) => shown.id === space.id);
-      const keptOwnKey = !answer.writes.some((write) => write.id === space.id);
-      if (!shows || at < 0 || (keptOwnKey && answer.pinned[at + 1]?.id !== before)) return;
-      const place = `place ${at + 1} of ${answer.pinned.length}`;
-      const said = pin ? `${rowTitle(space, botName)} pinned at ${place}.` : `${rowTitle(space, botName)} moved to ${place} pinned.`;
-      const joins = saying.current;
-      saying.current = true;
-      setMoved((now) => (joins && now ? `${now} ${said}` : said));
+      changes.delete(space.id);
+      const change: PinChange = { space, pin, before, writes: answer.writes };
+      if (!saying(change, answer.pinned)) return;
+      // Once said, it stays said while its Space keeps the key it shows now, wherever later changes put the others.
+      const own = answer.writes.some((write) => write.id === space.id);
+      const key = answer.pinned.find((shown) => shown.id === space.id)?.pinOrder;
+      changes.set(space.id, own ? change : { ...change, writes: [...answer.writes, { id: space.id, orderKey: key }] });
+      const said: string[] = [];
+      for (const [id, each] of changes) {
+        const words = saying(each, answer.pinned);
+        if (words) said.push(words);
+        else changes.delete(id);
+      }
+      setMoved(said.join(" "));
     });
   };
   const move = (space: Space, before: string | undefined) => {

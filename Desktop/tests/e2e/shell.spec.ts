@@ -867,6 +867,140 @@ test("says moves whose replies come together, every one", async ({ app, page }) 
   await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 4 of 4 pinned. Garden plan moved to place 3 of 4 pinned.");
 });
 
+test("says every move asked while another waits, though the window shows the first before the second answers", async ({ app, page }) => {
+  await withFake(app, async (fake) => {
+    await fake.setSpacePinned("thread-taxes", true);
+    await fake.setSpacePinned("thread-garden", true);
+  });
+  await showSidebar(page);
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Tax documents/u, /Garden plan/u]);
+  // Each move is made at once, but its reply waits until it's let go, one at a time.
+  await withFake(app, (fake) => {
+    const gate = globalThis as unknown as { releaseMove?: Array<() => void> };
+    gate.releaseMove = [];
+    const move = fake.movePinnedSpace.bind(fake);
+    fake.movePinnedSpace = async (spaceId: string, options: { readonly before?: string }) => {
+      const writes = await move(spaceId, options);
+      await new Promise<void>((resolve) => gate.releaseMove!.push(resolve));
+      return writes;
+    };
+  });
+  await row(page, "Lisbon trip").focus();
+  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
+  await row(page, "Garden plan, needs you, unread").focus();
+  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Garden plan/u, /Lisbon trip/u]);
+  const release = () => app.evaluate(() => (globalThis as unknown as { releaseMove: Array<() => void> }).releaseMove.shift()!());
+  await release();
+  // The first is said, and shown, while the second still waits.
+  await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 4 of 4 pinned.");
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await release();
+  await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 4 of 4 pinned. Garden plan moved to place 3 of 4 pinned.");
+  // Once nothing waits, the next move is said on its own.
+  await withFake(app, (fake) => {
+    (globalThis as unknown as { releaseMove: Array<() => void> }).releaseMove = [];
+    delete (fake as { movePinnedSpace?: unknown }).movePinnedSpace;
+  });
+  await row(page, "Lisbon trip").focus();
+  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
+  await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 3 of 4 pinned.");
+});
+
+test("says each Space of an announcement at the place it shows now, not where an earlier reply left it", async ({ app, page }) => {
+  await withFake(app, async (fake) => {
+    await fake.setSpacePinned("thread-taxes", true);
+    await fake.setSpacePinned("thread-garden", true);
+  });
+  await showSidebar(page);
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Tax documents/u, /Garden plan/u]);
+  // Each move is made at once, but its reply waits until its Space's is let go.
+  await withFake(app, (fake) => {
+    const gate = globalThis as unknown as { releaseOf?: Map<string, () => void> };
+    gate.releaseOf = new Map();
+    const move = fake.movePinnedSpace.bind(fake);
+    fake.movePinnedSpace = async (spaceId: string, options: { readonly before?: string }) => {
+      const writes = await move(spaceId, options);
+      await new Promise<void>((resolve) => gate.releaseOf!.set(spaceId, resolve));
+      return writes;
+    };
+  });
+  const release = (id: string) =>
+    app.evaluate((_electron, spaceId) => (globalThis as unknown as { releaseOf: Map<string, () => void> }).releaseOf.get(spaceId)!(), id);
+  await row(page, "Garden plan, needs you, unread").focus();
+  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Garden plan/u, /Tax documents/u]);
+  await row(page, "Lisbon trip").focus();
+  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await expect(pinned).toHaveText([/Pip/u, /Garden plan/u, /Lisbon trip/u, /Tax documents/u]);
+  await release("thread-lisbon");
+  await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 3 of 4 pinned.");
+  // While Garden plan's reply still waits, Tax documents moves above Lisbon trip.
+  await row(page, "Tax documents").focus();
+  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await expect(pinned).toHaveText([/Pip/u, /Garden plan/u, /Tax documents/u, /Lisbon trip/u]);
+  await release("thread-garden");
+  await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 4 of 4 pinned. Garden plan moved to place 2 of 4 pinned.");
+  await release("thread-taxes");
+  await expect(moveStatus(page)).toHaveText(
+    "Lisbon trip moved to place 4 of 4 pinned. Garden plan moved to place 2 of 4 pinned. Tax documents moved to place 3 of 4 pinned.",
+  );
+});
+
+test("keeps saying a move that left its Space's key alone when a later pin lands after it", async ({ app, page }) => {
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  // Lisbon trip has a key; Garden plan is a pin without one, after it.
+  await withFake(app, (fake) => {
+    const shown = fake as unknown as { updateSpace(id: string, fields: { isPinned?: boolean; pinOrder?: string }): void };
+    shown.updateSpace("thread-lisbon", { pinOrder: "rj" });
+    shown.updateSpace("thread-garden", { isPinned: true });
+  });
+  await showSidebar(page);
+  const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
+  await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Garden plan/u]);
+  // A move is made at once and its reply waits; a pin waits before it's made. Each is let go by hand.
+  await withFake(app, (fake) => {
+    const gate = globalThis as unknown as { releaseMove?: () => void; releasePin?: () => void };
+    const move = fake.movePinnedSpace.bind(fake);
+    fake.movePinnedSpace = async (spaceId: string, options: { readonly before?: string }) => {
+      const writes = await move(spaceId, options);
+      await new Promise<void>((resolve) => (gate.releaseMove = resolve));
+      return writes;
+    };
+    const pin = fake.setSpacePinned.bind(fake);
+    fake.setSpacePinned = async (spaceId: string, pinned: boolean, options?: { readonly before?: string }) => {
+      await new Promise<void>((resolve) => (gate.releasePin = resolve));
+      return pin(spaceId, pinned, options);
+    };
+  });
+  // To the end: only Garden plan is keyed, before Lisbon trip's own key.
+  await row(page, "Lisbon trip").focus();
+  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await expect(pinned).toHaveText([/Pip/u, /Garden plan/u, /Lisbon trip/u]);
+  // Tax documents is dragged in after it, at the end.
+  const card = page.locator('.spaces__card[data-space-id="thread-taxes"] .b-tile__open');
+  await card.hover();
+  const last = (await row(page, "Lisbon trip").boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(last.x + last.width / 2, last.y + last.height / 2, { steps: 8 });
+  const end = page.locator(".b-sidebar__drop-end");
+  const slot = (await end.boundingBox())!;
+  await page.mouse.move(slot.x + slot.width / 2, slot.y + slot.height / 2, { steps: 4 });
+  await page.mouse.move(slot.x + slot.width / 2 + 2, slot.y + slot.height / 2, { steps: 2 });
+  await expect(end).toHaveClass(/is-drop-target/u);
+  await page.mouse.up();
+  await expect.poll(() => app.evaluate(() => typeof (globalThis as unknown as { releasePin?: unknown }).releasePin)).toBe("function");
+  await app.evaluate(() => (globalThis as unknown as { releaseMove: () => void }).releaseMove());
+  await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 3 of 3 pinned.");
+  await app.evaluate(() => (globalThis as unknown as { releasePin: () => void }).releasePin());
+  await expect(pinned).toHaveText([/Pip/u, /Garden plan/u, /Lisbon trip/u, /Tax documents/u]);
+  await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 3 of 4 pinned. Tax documents pinned at place 4 of 4.");
+});
+
 test("keeps the sidebar's controls in reach in the narrowest window", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 720, height: 560 });
   await showSidebar(page);
