@@ -8,7 +8,7 @@ import { useVisibleNotificationSpace } from "../notifications";
 import { SpaceScreen } from "../space/SpaceScreen";
 import { FreshSpace } from "./FreshSpace";
 import { useShell } from "./Shell";
-import { DraftPill, ShellButton, useTone } from "./ShellControls";
+import { ShellButton, useTone } from "./ShellControls";
 import { SpaceRow } from "./SpaceRow";
 import type { SpaceTabName } from "./spaceTabs";
 
@@ -67,16 +67,13 @@ function ShellSurface({ wide = false }: { wide?: boolean }) {
             </ScrollView>
           </>
         ) : shell.selected ? (
-          <>
-            <SpaceScreen
-              service={shell.service}
-              workspaceScope={shell.workspaceScope}
-              space={shell.selected}
-              focused={focused && !shell.selectionReserved}
-              onOpenBotPage={() => router.push("/bot")}
-            />
-            {!shell.selected.isArchived && <DraftPill />}
-          </>
+          <SpaceScreen
+            service={shell.service}
+            workspaceScope={shell.workspaceScope}
+            space={shell.selected}
+            focused={focused && !shell.selectionReserved}
+            onOpenBotPage={() => router.push("/bot")}
+          />
         ) : <FreshSpace key={shell.workspaceScope} focused={routeFocused} onOpenBotPage={() => router.push("/bot")} />}
         {!wide && (
           <GestureDetector gesture={edgeSwipe}>

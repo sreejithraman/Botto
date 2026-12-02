@@ -210,6 +210,13 @@ export type WorkPhase = "working" | "thinking" | "tools" | "replying";
 /** `TurnReaction`: how the last turn ended. */
 export type TurnReaction = "succeeded" | "failed";
 
+/** A live thread event. Restored history never publishes one. */
+export type ConversationSignal =
+  | { readonly id: string; readonly kind: "turnStarted" | "replyText" | "request" }
+  | { readonly id: string; readonly kind: "succeeded" }
+  | { readonly id: string; readonly kind: "failed" }
+  | { readonly id: string; readonly kind: "stopped"; readonly turnId: string };
+
 /** `ConversationActivity`: the Activity cue for the open Space. */
 export interface ConversationActivity {
   readonly phase?: WorkPhase;
@@ -235,6 +242,8 @@ export interface Conversation {
   readonly queuedMessages: readonly QueuedMessage[];
   readonly isWorking: boolean;
   readonly activity?: ConversationActivity;
+  readonly activeTurnId?: string;
+  readonly signal?: ConversationSignal;
 }
 
 /** `DownloadedArtifact`: bytes of a host file. At most 25 MiB. */

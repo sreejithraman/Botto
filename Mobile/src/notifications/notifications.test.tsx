@@ -243,6 +243,35 @@ test("a cold tap waits for the saved Mac when it is offline at launch", async ()
   expect(await screen.findByText("Lisbon trip")).toBeVisible();
 });
 
+test("opens the newest notification tap after a fresh Space's first send settles", async () => {
+  mockAuthenticatedAlerts();
+  const dispatch = service.send.bind(service);
+  const firstSend = Promise.withResolvers<void>();
+  const send = jest.spyOn(service, "send").mockImplementation(async (input) => {
+    await firstSend.promise;
+    await dispatch(input);
+  });
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
+  await fireEvent.changeText(await screen.findByLabelText("Name this space (optional)"), "Kyoto trip");
+  await fireEvent.changeText(screen.getByLabelText("Message Pip"), "Find a quiet garden.");
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  const created = send.mock.calls[0]![0].spaceId;
+  expect((await service.snapshot()).selectedSpaceId).toBe(created);
+
+  const receive = jest.mocked(Notifications.addNotificationResponseReceivedListener).mock.lastCall?.[0]!;
+  await act(async () => receive(response("during-send", "thread-lisbon")));
+  await act(async () => receive(response("newest-during-send", "thread-taxes")));
+  expect((await service.snapshot()).selectedSpaceId).toBe(created);
+  await act(async () => firstSend.resolve());
+
+  await waitFor(() => expect(screen.getByTestId("space-title")).toHaveTextContent("Tax documents"));
+  expect((await service.snapshot()).selectedSpaceId).toBe("thread-taxes");
+  expect(service.mutationLog()).not.toContainEqual({ method: "selectSpace", args: ["thread-lisbon"] });
+  expect(send).toHaveBeenCalledTimes(1);
+}, 20_000);
+
 test.each([
   { title: "Garden plan", row: "Garden plan, Needs you", id: "thread-garden" },
   { title: "Pip", row: "Pip, Main Space", id: "thread-main" },

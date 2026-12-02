@@ -7,6 +7,7 @@ import { Platform, useWindowDimensions } from "react-native";
 import { type NotificationConnection, NotificationsProvider } from "../notifications";
 import { applyAppearance, readAppearance } from "../settings/appearance";
 import type { SettingsConnectionSource } from "../settings/connection";
+import { forgetSpaceDrafts, seedSpaceDrafts } from "../space/drafts";
 import { useFreshDraft } from "./freshDraft";
 import { createSpaceIconChanges } from "./spaceIconChanges";
 import { type SpaceTabName, spaceTabs, tabForSpace } from "./spaceTabs";
@@ -33,7 +34,7 @@ interface Selection {
 
 const emptyWorkspace: Workspace = { spaces: [] };
 
-function useShellState(service: BottoService, workspaceScope: string, initialDrafts?: ReadonlyMap<string, string>) {
+function useShellState(service: BottoService, workspaceScope: string) {
   const fresh = useFreshDraft(service, workspaceScope);
   const iconChanges = useMemo(() => createSpaceIconChanges(service), [service, workspaceScope]);
   const [workspace, setWorkspace] = useState(emptyWorkspace);
@@ -45,16 +46,6 @@ function useShellState(service: BottoService, workspaceScope: string, initialDra
   const [openError, setOpenError] = useState<string>();
   const [pinError, setPinError] = useState<string>();
   const [panelOpen, setPanelOpen] = useState(false);
-  const [drafts, setDrafts] = useState(() => ({
-    scope: workspaceScope, seed: initialDrafts, values: new Map<string | null, string>(initialDrafts),
-  }));
-  if (drafts.scope !== workspaceScope) {
-    setDrafts({ scope: workspaceScope, seed: initialDrafts, values: new Map(initialDrafts) });
-  } else if (drafts.seed !== initialDrafts) {
-    const values = new Map(drafts.values);
-    for (const [id, text] of initialDrafts ?? []) if (!values.has(id)) values.set(id, text);
-    setDrafts({ scope: workspaceScope, seed: initialDrafts, values });
-  }
   const launchPending = useRef(true);
   const mainRequest = useRef<symbol>(undefined);
   const reserved = useRef<BottoService>(undefined);
@@ -80,6 +71,12 @@ function useShellState(service: BottoService, workspaceScope: string, initialDra
     navigationRevision.current += 1;
     commitSpace(id, options);
   }, [commitSpace]);
+
+  // Completing a send is not a new navigation intent. A notification queued
+  // behind that send may still open its destination after the receipt.
+  const openCreatedSpace = useCallback((id: string, startedAt: number) => {
+    if (navigationVersion() === startedAt) commitSpace(id, { preservePanel: true });
+  }, [commitSpace, navigationVersion]);
 
   // Notification attachment and the first send both need an exclusive service
   // selection. The ref also stops a reader whose focus update has not rendered.
@@ -263,7 +260,6 @@ function useShellState(service: BottoService, workspaceScope: string, initialDra
     setOpening(false);
     setPinError(undefined);
     setMoreSpaceId(undefined);
-    setDrafts({ scope: workspaceScope, seed: initialDrafts, values: new Map() });
     openSpace(id);
   }
 
@@ -272,13 +268,9 @@ function useShellState(service: BottoService, workspaceScope: string, initialDra
     connected: workspace.connection?.state === "connected", navigationVersion, openNotificationSpace,
     selectionReserved: reservedService === service, canOpenSpace,
     showMoreList: activeTab === "more" && Boolean(selection.moreList),
-    openSpace, openConversation, withFreshOpening, openMoreSpace, showMore, selectTab, movePin,
+    openSpace, openCreatedSpace, openConversation, withFreshOpening, openMoreSpace, showMore, selectTab, movePin,
     resetWorkspace,
     panelOpen, setPanelOpen, fresh, iconChanges,
-    draft: drafts.scope === workspaceScope ? drafts.values.get(selection.id) ?? "" : "",
-    setDraft: (text: string, id = selection.id) => setDrafts((current) => current.scope === workspaceScope
-      ? { ...current, values: new Map(current.values).set(id, text) }
-      : current),
   };
 }
 
@@ -300,7 +292,7 @@ const ShellContext = createContext<(ReturnType<typeof useShellState> & Workspace
 export function ShellProvider({
   service, workspaceScope, initialDrafts, notificationConnection, settingsConnection, children,
 }: PropsWithChildren<WorkspaceConnection>) {
-  const shell = useShellState(service, workspaceScope, initialDrafts);
+  const shell = useShellState(service, workspaceScope);
   const [demoService] = useState(() => new FakeBottoService({ seed: "milo" }));
   const demo = useShellState(demoService, demoScope);
   const [isDemo, setIsDemo] = useState(false);
@@ -308,6 +300,16 @@ export function ShellProvider({
   const activeService = isDemo ? demoService : service;
 
   useEffect(() => { applyAppearance(readAppearance()); }, []);
+  useEffect(() => {
+    if (initialDrafts) seedSpaceDrafts(workspaceScope, initialDrafts);
+  }, [initialDrafts, workspaceScope]);
+  const notifications = useMemo(() => notificationConnection && {
+    ...notificationConnection,
+    onForget() {
+      try { forgetSpaceDrafts(workspaceScope); }
+      finally { notificationConnection.onForget(); }
+    },
+  }, [notificationConnection, workspaceScope]);
 
   function setDemoMode(enabled: boolean) {
     if (enabled === isDemo) return;
@@ -318,6 +320,7 @@ export function ShellProvider({
       demoService.reset("milo");
     } else {
       demo.setPanelOpen(false);
+      forgetSpaceDrafts(demoScope);
     }
     setIsDemo(enabled);
   }
@@ -329,7 +332,7 @@ export function ShellProvider({
       workspaceScope: isDemo ? demoScope : workspaceScope,
       isDemo, setDemoMode, settingsConnection,
     }}>
-      <NotificationsProvider connection={isDemo ? undefined : notificationConnection} workspace={{
+      <NotificationsProvider connection={isDemo ? undefined : notifications} workspace={{
         service: activeService,
         ready: !isDemo && activeShell.ready && activeShell.connected,
         navigationVersion: activeShell.navigationVersion,

@@ -11,6 +11,26 @@ const spaces = (shells: JsonObject[], main?: string, previews = new Map<string, 
 const event = (type: string, payload: string) =>
   json(`{"id":"event-${type}","threadId":"thread","type":"${type}","occurredAt":"2026-11-24T12:01:04Z","payload":${payload}}`);
 
+test("publishes live reply and stopped signals from the thread event and never from history replay", () => {
+  const initial = json(`{"thread":{"id":"thread"},"runs":[{"id":"working-turn","status":"running","ordinal":1}]}`);
+  const projection = new ThreadProjection(initial, 10, false);
+  const chunk = event("turn-item.updated",
+    `{"id":"reply","type":"assistant_message","text":"Hello","runId":"working-turn","streaming":true,"ordinal":1}`);
+  const stop = event("run.updated", `{"id":"working-turn","status":"interrupted","ordinal":1}`);
+  expect(projection.conversation()).toMatchObject({ activeTurnId: "working-turn" });
+  expect(projection.conversation().signal).toBeUndefined();
+  projection.apply(chunk, 11, true);
+  expect(projection.conversation().signal).toEqual({ id: "event-turn-item.updated", kind: "replyText" });
+  projection.apply(stop, 12, true);
+  expect(projection.conversation().signal).toEqual({ id: "event-run.updated", kind: "stopped", turnId: "working-turn" });
+  expect(projection.conversation().activeTurnId).toBeUndefined();
+
+  const reopened = new ThreadProjection(initial, 10, false);
+  reopened.apply(chunk, 11, false);
+  reopened.apply(stop, 12, false);
+  expect(reopened.conversation().signal).toBeUndefined();
+});
+
 describe("Spaces from thread shells", () => {
   const shells = JSON.parse(`[
     {"id":"archive","title":"Done","archivedAt":"2026-11-24T12:00:00Z","status":"completed","updatedAt":"2026-11-24T12:10:00Z"},

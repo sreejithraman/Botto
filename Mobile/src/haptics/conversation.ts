@@ -118,13 +118,14 @@ export function createConversationHaptics(haptics: Haptics) {
       if (restored) return;
 
       if (newReaction) {
-        stop = undefined;
+        if (!stop?.stopped) stop = undefined;
         emit(reaction.kind === "succeeded" ? "replyFinished" : "error");
       }
       if (!newSignal) return;
       switch (signal.kind) {
         case "turnStarted":
-          stop = undefined;
+          // A queued turn can start after the stopped signal and before the receipt.
+          if (!stop?.stopped) stop = undefined;
           break;
         case "replyText":
           emit("streaming");

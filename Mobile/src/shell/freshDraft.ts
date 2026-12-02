@@ -10,12 +10,13 @@ export interface FreshDraft {
   readonly pending: "pick" | "start" | undefined;
   readonly created: string | undefined;
   readonly uncertain: boolean;
+  readonly connectionBlocked: boolean;
   readonly error: string | undefined;
 }
 
 export const emptyFreshDraft: FreshDraft = {
   name: "", text: "", model: undefined, files: [], pending: undefined,
-  created: undefined, uncertain: false, error: undefined,
+  created: undefined, uncertain: false, connectionBlocked: false, error: undefined,
 };
 
 // Keep the draft and its operation lock above the native tab slots. Those slots
@@ -23,7 +24,13 @@ export const emptyFreshDraft: FreshDraft = {
 export function useFreshDraft(service: BottoService, scope: string) {
   const makeState = () => ({ service, scope, lock: { held: false }, draft: emptyFreshDraft });
   const [state, setState] = useState(makeState);
-  if (state.service !== service || state.scope !== scope) setState(makeState());
+  if (state.scope !== scope) {
+    setState(makeState());
+  } else if (state.service !== service) {
+    // Local input belongs to the saved setup. The old transport's pending
+    // callbacks may settle, but they can't edit this setup's new composer.
+    setState({ ...makeState(), draft: { ...state.draft, pending: undefined } });
+  }
 
   function update(patch: Partial<FreshDraft>) {
     setState((current) => current.lock === state.lock
