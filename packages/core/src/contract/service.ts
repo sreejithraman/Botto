@@ -202,7 +202,9 @@ export interface BottoService {
   }): Promise<Attachment>;
   /**
    * Downloads a message's file. With `spaceId`, it rejects with `invalid` unless
-   * that Space is the open one, so a file a reply names never resolves in another Space.
+   * that Space is the open one. Pass the file and origin from the same parsed
+   * message. An origin requires its opening, unique message ID and exact text
+   * to remain current when signing, fetching and returning the file.
    */
   downloadAttachment(attachment: Attachment, options?: AttachmentDownloadOptions): Promise<DownloadedFile>;
   /** Answers a request. One whose ID shows more than once is refused with `invalid` (ADR 0015). */

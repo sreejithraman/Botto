@@ -12,7 +12,9 @@ const workspaceRoot = "/Users/fixture/Botto";
 const envPath = "/.well-known/t3/environment";
 const ticketPath = "/api/auth/websocket-ticket/rpc";
 
-function workspaceSocket(fileSpace?: { onSign(): void }): Socket {
+interface FileSpaceFixture { onSign(): void; changeReply?: (text: string) => void }
+
+function workspaceSocket(fileSpace?: FileSpaceFixture): Socket {
   const thread = { id: "canvas", projectId: projectID, title: "Canvas", status: "idle", archivedAt: null };
   const socket: Socket = {
     onMessage: null,
@@ -32,13 +34,14 @@ function workspaceSocket(fileSpace?: { onSign(): void }): Socket {
             { kind: "snapshot", snapshot: { projects: [{ id: projectID, workspaceRoot }], threads: fileSpace ? [thread] : [] } },
             { kind: "synchronized" },
           ] });
-        case "orchestration.subscribeThread":
-          return reply({ _tag: "Chunk", values: [
-            { kind: "snapshot", snapshotSequence: 1, projection: { thread, visibleTurnItems: [
-              { position: 0, visibility: "local", item: { id: "reply", type: "assistant_message", text: "Read report.html" } },
-            ] } },
-            { kind: "synchronized" },
-          ] });
+        case "orchestration.subscribeThread": {
+          if (!fileSpace) throw new Error("Unexpected thread request");
+          const snapshot = (text: string) => ({ kind: "snapshot", snapshotSequence: 1, projection: { thread, visibleTurnItems: [
+            { position: 0, visibility: "local", item: { id: "reply", type: "assistant_message", text } },
+          ] } });
+          fileSpace.changeReply = (text) => reply({ _tag: "Chunk", values: [snapshot(text)] });
+          return reply({ _tag: "Chunk", values: [snapshot("Read report.html"), { kind: "synchronized" }] });
+        }
         case "orchestration.dispatchCommand":
           return success({});
         case "assets.createUrl":
@@ -126,18 +129,22 @@ test("re-pairing preserves a setup only through the route that reached its works
   expect(service.pairingConfirmation()).toBeUndefined();
 });
 
-test("a remote attachment read validates its originating opening and reply before signing", async () => {
+test("a remote attachment read validates its originating opening and reply through signing and fetching", async () => {
   const onSign = vi.fn();
+  const onFetch = vi.fn();
+  const fixture = { onSign } as FileSpaceFixture;
   const platform: Platform = {
     randomUUID: () => crypto.randomUUID(),
     encodeBase64: vi.fn(), decodeBase64: vi.fn(), encodeUTF8: vi.fn(), decodeUTF8: vi.fn(), deepEqual: vi.fn(),
-    openSocket: async () => workspaceSocket({ onSign }),
+    openSocket: async () => workspaceSocket(fixture),
     fetchWithTimeout: async (address) => {
       switch (new URL(address).pathname) {
         case envPath: return Response.json({ environmentId: environmentID, orchestrationProtocolVersion: 2 });
         case ticketPath: return Response.json({ ticket: "short" });
         case "/api/projects": return Response.json({ projects: [{ id: projectID, workspaceRoot }] });
-        case "/api/assets/report": return new Response("Offline report");
+        case "/api/assets/report":
+          onFetch();
+          return new Response("Offline report");
         default: throw new Error("Unexpected HTTP " + address);
       }
     },
@@ -159,6 +166,17 @@ test("a remote attachment read validates its originating opening and reply befor
     await service.selectSpace("canvas");
     await expect(service.downloadAttachment(file, { origin })).rejects.toMatchObject({ code: "invalid" });
     expect(onSign).toHaveBeenCalledTimes(2);
+
+    const current = (await service.snapshot()).conversation!;
+    const reopened = { ...origin, selection: current.selection };
+    onSign.mockImplementationOnce(() => fixture.changeReply!("Updated during signing"));
+    await expect(service.downloadAttachment(file, { origin: reopened })).rejects.toMatchObject({ code: "invalid" });
+    expect(onFetch).toHaveBeenCalledTimes(2);
+
+    onFetch.mockImplementationOnce(() => fixture.changeReply!("Updated during fetch"));
+    await expect(service.downloadAttachment(file, { origin: { ...reopened, text: "Updated during signing" } }))
+      .rejects.toMatchObject({ code: "invalid" });
+    expect(onFetch).toHaveBeenCalledTimes(3);
   } finally {
     await service.disconnect();
   }
