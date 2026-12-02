@@ -1,8 +1,8 @@
 import type { QueuedMessage } from "@botto/core/contract";
 import { repeatedIds } from "@botto/core/presentation";
 import { color, radius, space } from "@botto/core/tokens";
-import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useEffect, useState } from "react";
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { textStyle } from "../design/fonts";
 
 export interface QueuedEdit {
@@ -31,13 +31,17 @@ export function QueuedMessages({ messages, editing, connected, busy, tone, onEdi
   const action = { color: color.action[tone] };
   const repeated = repeatedIds(messages);
   const editable = (message: QueuedMessage) => message.canEdit && !message.isSteering && !repeated.has(message.id);
+  const current = editing && messages.find(({ id }) => id === editing.message.id);
+  const canSave = current && editable(current) && current.text === editing?.message.text;
+  const title = !connected || canSave ? "Edit queued message" : current ? "Queue changed" : "Message has left the queue";
+  const editingID = editing?.message.id;
+  useEffect(() => {
+    if (editingID && connected && !busy && !canSave) AccessibilityInfo.announceForAccessibility(title);
+  }, [editingID, connected, busy, canSave, title]);
   if (!editing && !messages.length) return null;
 
   if (editing) {
-    const current = messages.find(({ id }) => id === editing.message.id);
-    const canSave = current && editable(current) && current.text === editing.message.text;
     const text = editing.text.trim();
-    const title = !connected || canSave ? "Edit queued message" : current ? "Queue changed" : "Message has left the queue";
     return (
       <View style={[styles.card, { backgroundColor: color.surface[tone] }]}>
         <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[styles.title, ink]}>{title}</Text>

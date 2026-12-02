@@ -49,8 +49,8 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
 
   const needsMain = ready && !groups.main;
   useEffect(() => {
-    if (focused && needsMain && !lock.held) openConversation(null);
-  }, [focused, lock, needsMain, openConversation]);
+    if (focused && connected && needsMain && !lock.held) openConversation(null);
+  }, [connected, focused, lock, needsMain, openConversation]);
 
   useEffect(() => {
     if (!focused) return;

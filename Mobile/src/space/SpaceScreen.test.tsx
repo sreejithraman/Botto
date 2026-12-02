@@ -167,6 +167,16 @@ test("steers the current turn by default and queues through the working action m
   await act(() => service.reset("default"));
 });
 
+test("changes the selected Space’s model from the composer chip", async () => {
+  const service = new FakeBottoService();
+  const option = (await service.listModels()).find(({ label }) => label === "GPT Codex")!;
+  await render(page({ service, space: lisbon }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Model: Claude Opus" }));
+  await fireEvent.press(screen.getByRole("button", { name: "GPT Codex" }));
+  const space = (await service.snapshot()).spaces.find(({ id }) => id === lisbon.id);
+  expect(space?.model).toEqual({ providerInstanceId: option.providerInstanceId, model: option.modelId });
+});
+
 test("saves an edited queued message and can keep later edits as a local draft", async () => {
   const service = new FakeBottoService({ replyDelayMs: 5_000 });
   const selection = (await service.selectSpace(lisbon.id))!.selection;
@@ -185,6 +195,27 @@ test("saves an edited queued message and can keep later edits as a local draft",
     await fireEvent.press(screen.getByRole("button", { name: "Keep as draft" }));
     expect(screen.getByLabelText("Message Pip")).toHaveDisplayValue("A different question");
     expect((await service.snapshot()).conversation?.queuedMessages[0]?.text).toBe("Revised question");
+  } finally {
+    await act(() => service.reset("default"));
+  }
+});
+
+test("keeps local edits when a queued message leaves before Save", async () => {
+  const service = new FakeBottoService({ replyDelayMs: 5_000 });
+  const selection = (await service.selectSpace(lisbon.id))!.selection;
+  await service.send({ spaceId: lisbon.id, selection, text: "First", attachments: [] });
+  await service.send({ spaceId: lisbon.id, selection, text: "Queued question", attachments: [] });
+  try {
+    await render(page({ service, space: lisbon }));
+    await fireEvent.changeText(await screen.findByLabelText("Message Pip"), "Current draft");
+    await fireEvent.press(screen.getByRole("button", { name: "Edit queued message 1" }));
+    await fireEvent.changeText(screen.getByLabelText("Queued message text"), "My edit");
+    await act(() => service.stop(lisbon.id, selection));
+    expect(await screen.findByRole("header", { name: "Message has left the queue" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await fireEvent.press(screen.getByRole("button", { name: "Keep as draft" }));
+    expect(screen.getByLabelText("Message Pip")).toHaveDisplayValue("Current draft\n\nMy edit");
+    expect(service.mutationLog().some(({ method }) => method === "replaceQueuedMessage")).toBe(false);
   } finally {
     await act(() => service.reset("default"));
   }

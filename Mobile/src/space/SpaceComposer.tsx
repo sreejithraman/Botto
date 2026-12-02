@@ -30,7 +30,7 @@ interface Props {
 
 interface Operation {
   readonly busy: boolean;
-  readonly notice?: "connection" | string;
+  readonly notice?: string | { readonly reconnect: string; readonly keepDraft: boolean };
   readonly editing?: QueuedEdit;
   readonly unconfirmed?: { readonly send: Unconfirmed; readonly draft: Draft };
 }
@@ -70,7 +70,7 @@ export function SpaceComposer({
   const model = currentModel(models, selectedSpace.model, bot?.defaultModel);
 
   useEffect(() => {
-    if (conversation && operations.get(key)?.notice === "connection") publish(key, { notice: undefined });
+    if (conversation && typeof operations.get(key)?.notice === "object") publish(key, { notice: undefined });
   }, [conversation, key]);
 
   useEffect(() => {
@@ -85,15 +85,22 @@ export function SpaceComposer({
   async function perform(
     action: (opening: Conversation) => Promise<void>,
     failure: string,
-    options?: { onUncertain?: (opening: Conversation) => void; stopTurn?: string; quiet?: boolean },
+    options: {
+      reconnect: string;
+      keepDraft?: boolean;
+      onUncertain?: (opening: Conversation) => void;
+      stopTurn?: string;
+      quiet?: boolean;
+    },
   ) {
     if (!active || operations.get(key)?.busy) return;
+    const blocked = { reconnect: options.reconnect, keepDraft: options.keepDraft === true };
     if (!conversation || canOpenSpace?.() === false) {
-      publish(key, { busy: false, notice: "connection" });
+      publish(key, { busy: false, notice: blocked });
       return;
     }
     publish(key, { busy: true, notice: undefined });
-    const finish = options?.quiet ? undefined : options?.stopTurn
+    const finish = options.quiet ? undefined : options.stopTurn
       ? feedback.beginStop(conversation.selection, options.stopTurn)
       : feedback.beginAction(conversation.selection);
     try {
@@ -102,11 +109,11 @@ export function SpaceComposer({
       publish(key, { busy: false });
     } catch (error) {
       const code = error instanceof BottoServiceError ? error.code : undefined;
-      if (code === "uncertain") options?.onUncertain?.(conversation);
+      if (code === "uncertain") options.onUncertain?.(conversation);
       finish?.(code === "uncertain" ? "uncertain" : code === "disconnected" ? "cancelled" : "failed");
       publish(key, {
         busy: false,
-        notice: code === "disconnected" ? "connection" : code === "uncertain"
+        notice: code === "disconnected" ? blocked : code === "uncertain"
           ? "Botto couldn’t confirm the action. Check the conversation before trying again."
           : failure,
       });
@@ -128,7 +135,7 @@ export function SpaceComposer({
         publish(key, { notice: "The message is still here. Send it when you’re ready." });
       }
       publish(key, { unconfirmed: undefined });
-    }, "Couldn’t check your message.", { quiet: true });
+    }, "Couldn’t check your message.", { reconnect: "check the message", keepDraft: true, quiet: true });
   }
 
   function saveQueued() {
@@ -139,6 +146,7 @@ export function SpaceComposer({
       publish(key, { editing: undefined });
       AccessibilityInfo.announceForAccessibility("Queued message updated.");
     }, "Couldn’t update the queued message. Your edits are still here.", {
+      reconnect: "save the queued edit",
       onUncertain: () => publish(key, { editing: { ...editing, uncertain: true } }),
     });
   }
@@ -146,7 +154,8 @@ export function SpaceComposer({
   function deliver(delivery: Delivery) {
     if (delivery === "stop") {
       if (!turnId) return;
-      void perform(({ selection }) => service.stopTurn({ spaceId, selection, turnId }), "Couldn’t stop the response.", { stopTurn: turnId });
+      void perform(({ selection }) => service.stopTurn({ spaceId, selection, turnId }), "Couldn’t stop the response.",
+        { reconnect: "stop the response", stopTurn: turnId });
       return;
     }
     if (!hasText || unconfirmed || (delivery === "steer" && !turnId)) return;
@@ -156,6 +165,7 @@ export function SpaceComposer({
       else await service.send({ spaceId, selection, text, attachments: [] });
       clear(draft);
     }, "That didn’t send. Your message is still here.", {
+      reconnect: "send", keepDraft: true,
       onUncertain: (opening) => publish(key, { unconfirmed: { send: unconfirmedSend(text, [], opening), draft } }),
     });
   }
@@ -166,9 +176,10 @@ export function SpaceComposer({
   const canAct = active && !busy && (stopping ? Boolean(turnId) : hasText && !unconfirmed);
   const fill = !canAct ? color.surface[tone] : stopping ? color.ink[tone] : color.action[tone];
   const tint = !canAct ? color.inkTertiary[tone] : stopping ? color.paper[tone] : color.onAction[tone];
-  const noticeText = notice === "connection"
-    ? connection === "disconnected" ? "Reconnect to send. Your message is kept." : "Connecting… Your message is kept."
-    : notice;
+  const noticeText = typeof notice === "object"
+    ? (connection === "disconnected" ? `Reconnect to ${notice.reconnect}.` : "Connecting…") +
+      (notice.keepDraft ? " Your message is kept." : "")
+    : notice ?? (unconfirmed ? "Botto couldn’t confirm your message." : undefined);
   return (
     <View>
       <QueuedMessages messages={conversation?.queuedMessages ?? []} editing={editing} connected={Boolean(conversation)} busy={busy} tone={tone}
@@ -184,7 +195,7 @@ export function SpaceComposer({
         onSave={saveQueued}
       />
       {noticeText && (
-        <Text accessibilityRole={notice === "connection" ? "text" : "alert"}
+        <Text accessibilityRole={typeof notice === "object" ? "text" : "alert"}
           style={[styles.notice, { color: color.inkSecondary[tone] }]}>{noticeText}</Text>
       )}
       {unconfirmed && (
@@ -210,7 +221,8 @@ export function SpaceComposer({
                 <Menu label={model.label} modifiers={[frame({ minHeight: 44 }), accessibilityLabel(`Model: ${model.label}`)]}>
                   {models.map((option) => (
                     <Button key={option.id} label={option.label} systemImage={option.id === model.option?.id ? "checkmark" : undefined}
-                      onPress={() => void perform(() => service.setSpaceModel(spaceId, option), "The model didn’t change.", { quiet: true })} />
+                      onPress={() => void perform(() => service.setSpaceModel(spaceId, option), "The model didn’t change.",
+                        { reconnect: "change the model", quiet: true })} />
                   ))}
                 </Menu>
               </Host>

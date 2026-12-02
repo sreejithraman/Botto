@@ -1,4 +1,4 @@
-import { encodeConnectionConfiguration } from "@botto/core/pairing";
+import { decodeConnectionConfiguration, encodeConnectionConfiguration } from "@botto/core/pairing";
 import { FakeBottoService } from "@botto/core/fake";
 import { act, fireEvent, renderRouter, screen } from "expo-router/testing-library";
 import { Alert, Dimensions } from "react-native";
@@ -187,6 +187,38 @@ test("a late legacy import preserves an explicit edit made in the mounted worksp
     drafts: [{ profileID: "bot-project", spaceID: "thread-garden", text: "Old imported draft" }],
   }));
   expect(screen.getByLabelText("Message Pip")).toHaveDisplayValue("Keep my current edit");
+});
+
+test("preserves the fresh Space draft when the same project is re-paired", async () => {
+  const runtime = mockSavedConnection(new FakeBottoService());
+  const original = runtime.service(configuration);
+  const replacement = Object.assign(new FakeBottoService(), {
+    pairingConfirmation: original.pairingConfirmation,
+  });
+  jest.spyOn(runtime, "service").mockReturnValueOnce(original).mockReturnValueOnce(replacement);
+  jest.mocked(runtime.exchange).mockResolvedValue({
+    ...configuration, id: "b25ef171-a870-4b26-a040-6e1b35d9248b",
+    t3: { ...configuration.t3!, accessToken: "new-pairing-token" },
+  });
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
+  await fireEvent.changeText(await screen.findByTestId("t3-space-name"), "Kyoto");
+  await fireEvent.changeText(screen.getByTestId("t3-fresh-message"), "Find a quiet garden.");
+  await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Settings" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Connection details" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Type it instead" }));
+  await fireEvent.changeText(screen.getByLabelText("Pairing link or address"), "https://studio.example/pair#token=sample");
+  await fireEvent.press(screen.getByRole("button", { name: "Review address" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Connect" }));
+
+  const saved = jest.mocked(credentialStore.save).mock.lastCall?.[0];
+  expect(saved && decodeConnectionConfiguration(saved)?.id).toBe(configuration.id);
+  if (!screen.queryByTestId("t3-fresh-message")) {
+    await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
+  }
+  expect(await screen.findByTestId("t3-fresh-message")).toHaveDisplayValue("Find a quiet garden.");
+  expect(screen.getByTestId("t3-space-name")).toHaveDisplayValue("Kyoto");
 });
 
 
