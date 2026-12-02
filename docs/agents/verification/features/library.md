@@ -15,3 +15,15 @@ are draft. Searching the Spaces drawer is [`inbox.find`](inbox.md).
 
 Follow the [artifact](artifacts.md) and [rich replies](rich.md) recipes for
 export and rendering.
+
+## In the Expo app
+
+See [what the Expo app has today](../index.md#what-the-expo-app-has-today)
+and its [check kinds](../index.md#expo-targets-and-launch-modes). No row has
+run yet.
+
+| Workflow | Check |
+| --- | --- |
+| `library.navigation` | Maestro, demo. |
+| `library.outputs` | Maestro, engine. |
+| `library.captures` | Maestro, engine. |

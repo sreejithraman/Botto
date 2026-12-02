@@ -13,3 +13,18 @@ Space, other Spaces, and one archived Space. Treat these checks as draft.
 - `inbox.navigation` — Open a Space, return to the drawer and choose another.
   Check the displayed title, history, and draft. Open the archived section
   separately.
+
+## In the Expo app
+
+See [what the Expo app has today](../index.md#what-the-expo-app-has-today)
+and its [check kinds](../index.md#expo-targets-and-launch-modes). No row has
+run yet.
+
+Run each workflow on iPhone (Spaces panel) and iPad (rail and sidebar).
+
+| Workflow | Check |
+| --- | --- |
+| `inbox.find` | Maestro, demo. |
+| `inbox.activity` | Maestro, engine. |
+| `inbox.pins` | Maestro, demo, including drag to pin on iPad. |
+| `inbox.navigation` | Maestro, demo. |

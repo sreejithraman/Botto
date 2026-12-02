@@ -21,3 +21,16 @@ are draft.
 
 Use the [request](requests.md), [upload](uploads.md), and [rich](rich.md)
 recipes for their additional assertions.
+
+## In the Expo app
+
+See [what the Expo app has today](../index.md#what-the-expo-app-has-today)
+and its [check kinds](../index.md#expo-targets-and-launch-modes). No row has
+run yet.
+
+| Workflow | Check |
+| --- | --- |
+| `chat.send` | Maestro, engine. |
+| `chat.drafts` | Maestro, engine: drafts survive relaunch and Space switches. |
+| `chat.history` | Maestro, engine. |
+| `chat.reading-position` | Maestro, engine, including large Dynamic Type. |

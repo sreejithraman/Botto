@@ -51,3 +51,16 @@ and a harmless provider action that requires approval or input. Draft.
 The [workspace retry tests](../../../../AppTests/ConversationAnswerRetryTests.swift)
 cover rejected and uncertain answers. Live provider behavior requires separate
 proof through the same T3 Space.
+
+## In the Expo app
+
+See [what the Expo app has today](../index.md#what-the-expo-app-has-today)
+and its [check kinds](../index.md#expo-targets-and-launch-modes). No row has
+run yet.
+
+| Workflow | Check |
+| --- | --- |
+| `requests.approval` | Maestro, demo, for the pending approval. Maestro, engine, for the outcome and the lasting grant. |
+| `requests.question` | Maestro, engine. |
+| `requests.recovery` | Maestro, engine. |
+| `requests.stop` | Maestro, engine. Signed iPhone for VoiceOver in `.a3`. |

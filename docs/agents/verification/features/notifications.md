@@ -19,3 +19,22 @@ a physical iPhone.
   it stops receiving alerts while another enrolled device remains active.
 - `notifications.recovery` — Rotate or replace an owned registration and
   recover from an interrupted enrollment without reusing expired credentials.
+
+## In the Expo app
+
+See [what the Expo app has today](../index.md#what-the-expo-app-has-today)
+and its [check kinds](../index.md#expo-targets-and-launch-modes). No row has
+run yet.
+
+The Expo app will keep a native notification extension. It doesn't have one yet,
+and its remote notifications are off.
+
+| Workflow | Check |
+| --- | --- |
+| `notifications.setup` | Signed iPhone. |
+| `notifications.delivery` | Signed iPhone. |
+| `notifications.previews` | Signed iPhone. |
+| `notifications.routing` | Signed iPhone. |
+| `notifications.visibility` | Signed iPhone. |
+| `notifications.removal` | Signed iPhone. |
+| `notifications.recovery` | Signed iPhone. |
