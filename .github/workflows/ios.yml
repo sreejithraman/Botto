@@ -261,6 +261,7 @@ jobs:
           # Keep first-run, Space, and provider-help screenshots without pairing captures or app profiles.
           path: |
             Desktop/playwright-report
+            Desktop/test-results/**/electron-close.jsonl
             Desktop/test-results/engine/engineClient-*/engine-*.png
             Desktop/test-results/engine/failureHelpEngine-*/engine-*.png
             Desktop/test-results/engine/firstRunEngine-*/engine-*.png

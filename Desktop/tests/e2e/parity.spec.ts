@@ -16,7 +16,7 @@ import { EngineBottoService } from "../../src/core/engineService.ts";
 import { routePairingURL } from "@botto/core/pairing";
 import type { MenuBarItem } from "../../src/main/menuBar/index.ts";
 import { type EngineSandbox, MemoryCredentials } from "../engine/disposableEngine.ts";
-import { expect as baseExpect, chooseFromMenuBar, launchBotto, menuBarLabels, shootMenuBar, test } from "./fixtures.ts";
+import { closeBotto, expect as baseExpect, chooseFromMenuBar, launchBotto, menuBarLabels, shootMenuBar, test } from "./fixtures.ts";
 import { readQRCode } from "./qr.ts";
 
 test.skip(process.env["BOTTO_E2E_ENGINE"] !== "1", "Set BOTTO_E2E_ENGINE=1 (npm run test:e2e:parity) to run against a real engine.");
@@ -136,7 +136,7 @@ test.describe("desktop.engine", () => {
       await expect(problem.getByRole("button", { name: "Open Settings" })).toBeVisible();
       await shoot(page, testInfo, "engine-failed");
     } finally {
-      await app.close();
+      await closeBotto(app);
     }
   });
 
@@ -595,7 +595,7 @@ test.describe("desktop.bot", () => {
     await page.getByRole("dialog", { name: "Juno’s look" }).getByRole("radio", { name: shape, exact: true }).click();
     await expect.poll(() => botFile(engine).look.shape).toBe(shape.toLowerCase());
     await page.keyboard.press("Escape");
-    await app.close();
+    await closeBotto(app);
 
     const again = await launchBotto({ service: "engine", fakeSeed: "default", engine, userData: testInfo.outputPath("user-data") });
     try {
@@ -604,7 +604,7 @@ test.describe("desktop.bot", () => {
       await expect(reopened.getByRole("textbox", { name: "Name" })).toHaveValue("Juno");
       expect(botFile(engine)).toMatchObject({ displayName: "Juno", look: { v: 2, shape: shape.toLowerCase() } });
     } finally {
-      await again.close();
+      await closeBotto(again);
     }
   });
 
@@ -764,7 +764,7 @@ test.describe("desktop.notifications", () => {
       await notifications.scrollIntoViewIfNeeded();
       await shoot(page, testInfo, "settings-notifications", [page.locator(".settings__path")]);
     } finally {
-      await app?.close();
+      if (app) await closeBotto(app);
       for (const [key, value] of [["BOTTO_DESKTOP_PUSH_RELAY_URL", saved.relay], ["BOTTO_DESKTOP_PUSH_PORT", saved.port]] as const) {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;
@@ -881,6 +881,6 @@ test("desktop.quit.a1-a2: quitting saves waiting prose, and is refused when it c
     await question.getByRole("button", { name: "Quit without saving" }).click().catch(() => undefined);
     await ended;
   } finally {
-    await again.close().catch(() => undefined);
+    await closeBotto(again).catch(() => undefined);
   }
 });

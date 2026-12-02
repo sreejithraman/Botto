@@ -2,9 +2,9 @@ import { _electron as electron, type ElectronApplication, expect, type Locator, 
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
+import { closeBotto, traceLaunch } from "./closeBotto.ts";
 import type { FakeBottoService } from "@botto/core/fake";
 import type { MenuBarItem } from "../../src/main/menuBar/index.ts";
 import { EngineBottoService } from "../../src/core/engineService.ts";
@@ -67,30 +67,10 @@ export const test = base.extend<BottoFixtures>({
   }, { timeout: 60_000 }],
   app: async ({ service, fakeSeed, fakeReplyMs, engine }, use, testInfo) => {
     const app = await launchBotto({ service, fakeSeed, fakeReplyMs, engine, userData: testInfo.outputPath("user-data") });
-    let closed = false;
-    app.once("close", () => { closed = true; });
     try {
       await use(app);
     } finally {
-      if (process.env["CI"]) {
-        // Capture what Node can see before Playwright sends Quit and detaches its debugger.
-        const state = closed
-          ? { skipped: "application already closed" }
-          : await Promise.race([
-            Promise.resolve().then(() => app.evaluate(({ BrowserWindow }) => ({
-              pid: process.pid,
-              resources: process.getActiveResourcesInfo(),
-              windows: BrowserWindow.getAllWindows().map(({ webContents }) => ({
-                id: webContents.id,
-                loading: webContents.isLoading(),
-                crashed: webContents.isCrashed(),
-              })),
-            }))),
-            delay(1_000, { skipped: "main process did not respond within one second" }, { ref: false }),
-          ]).catch((error: unknown) => ({ skipped: "snapshot unavailable", error: String(error) }));
-        console.info("[electron close]", JSON.stringify({ test: testInfo.title, ...state }));
-      }
-      await app.close();
+      await closeBotto(app);
     }
   },
   page: async ({ app }, use) => {
@@ -101,6 +81,7 @@ export const test = base.extend<BottoFixtures>({
 });
 
 export { expect } from "@playwright/test";
+export { closeBotto };
 
 /** Launches the built app as the `app` fixture does; a test that quits mid-way launches it again with this. */
 export async function launchBotto(options: {
@@ -120,13 +101,15 @@ export async function launchBotto(options: {
     mkdirSync(userData, { recursive: true });
     writeFileSync(join(userData, "engine.json"), JSON.stringify({ executableOverride: engine.wrapper }));
   }
-  return electron.launch({
+  const path = test.info().outputPath("electron-close.jsonl");
+  const app = await electron.launch({
     ...(process.env["BOTTO_E2E_PACKAGED_APP"]
       ? { executablePath: resolve(appRoot, process.env["BOTTO_E2E_PACKAGED_APP"]) }
       : { args: [appRoot] }),
     cwd: appRoot,
     env: {
       ...env,
+      BOTTO_DESKTOP_QUIT_TRACE: path,
       BOTTO_DESKTOP_SERVICE: service,
       BOTTO_DESKTOP_FAKE_SEED: fakeSeed,
       BOTTO_DESKTOP_FAKE_REPLY_MS: String(fakeReplyMs),
@@ -140,6 +123,8 @@ export async function launchBotto(options: {
         : {}),
     },
   });
+  traceLaunch(app, path);
+  return app;
 }
 
 /** Sets the bot up as first run would, through another client, keeping the name Botto. */

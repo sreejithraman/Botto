@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page, TestInfo } from "@playwright/test";
 
-import { expect, launchBotto, test } from "./fixtures.ts";
+import { closeBotto, expect, launchBotto, test } from "./fixtures.ts";
 
 test.skip(process.env["BOTTO_E2E_ENGINE"] !== "1", "Set BOTTO_E2E_ENGINE=1 (npm run test:e2e:engine) to run against a real engine.");
 test.use({ service: "engine", engineBotSetUp: false });
@@ -35,7 +35,7 @@ test("quitting mid-flow writes nothing; setup saves the name, the face and the M
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Say hello to Juno" })).toBeVisible();
-  await app.close();
+  await closeBotto(app);
   expect(readFileSync(botFile, "utf8"), "quitting mid-flow left bot.json as it was").toBe(fresh);
 
   const again = await launchBotto({ service: "engine", fakeSeed: "default", engine, userData: testInfo.outputPath("user-data") });
@@ -60,6 +60,6 @@ test("quitting mid-flow writes nothing; setup saves the name, the face and the M
     await expect(home.getByRole("region", { name: "Spaces" }).getByRole("heading", { level: 3 })).toHaveText(["Juno"]);
     await shoot(window, testInfo, "engine-home");
   } finally {
-    await again.close();
+    await closeBotto(again);
   }
 });

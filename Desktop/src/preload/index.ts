@@ -5,7 +5,8 @@ import type { BottoEvent } from "@botto/core/contract";
 import { onMenuCommand } from "./menuCommands.ts";
 
 let leaveHandler: ((reason: LeaveReason) => Promise<boolean>) | undefined;
-ipcRenderer.on(ipcChannels.leaveRequest, (_event: IpcRendererEvent, id: unknown, reason: unknown) => {
+ipcRenderer.on(ipcChannels.leaveRequest, (_event: IpcRendererEvent, id: unknown, reason: unknown, trace: unknown) => {
+  if (trace === true) ipcRenderer.send(ipcChannels.leaveReceived, id);
   const handler = leaveHandler;
   const answer = handler ? handler(reason === "close" ? "close" : "quit").catch(() => false) : Promise.resolve(true);
   void answer.then((go) => ipcRenderer.send(ipcChannels.leaveAnswer, id, go === true));
