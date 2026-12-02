@@ -138,7 +138,9 @@ jobs:
       - name: Test Mobile native Swift packages
         run: |
           for manifest in Mobile/modules/*/Package.swift; do
-            swift test --package-path "${manifest%/Package.swift}"
+            package=${manifest%/Package.swift}
+            swift test --package-path "$package" \
+              --scratch-path "$RUNNER_TEMP/mobile-swift-packages/${package##*/}"
           done
       - name: Identify native build inputs
         id: native-inputs
