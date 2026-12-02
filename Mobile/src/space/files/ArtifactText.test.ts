@@ -1,4 +1,4 @@
-import { decodeArtifactText, safeArtifactFilename } from "@botto/core/presentation";
+import { decodeArtifactText, decodeArtifactTextAsync, safeArtifactFilename } from "@botto/core/presentation";
 
 const text = (data: number[], mimeType = "text/plain") => decodeArtifactText(Uint8Array.from(data), mimeType);
 
@@ -49,4 +49,22 @@ test("keeps the extension and bounds Unicode by UTF-8 bytes", () => {
   expect(name.endsWith(".pdf")).toBe(true);
   expect(new TextEncoder().encode(name).length).toBeLessThanOrEqual(200);
   expect(name).not.toContain("�");
+});
+
+test("decodes a multi-megabyte file in turns and rejects a malformed tail", async () => {
+  const bytes = new Uint8Array(3 * 1024 * 1024).fill(65);
+  let nextTurn = false;
+  setTimeout(() => { nextTurn = true; }, 0);
+  const result = await decodeArtifactTextAsync(bytes, "text/plain", new AbortController().signal);
+  expect(nextTurn).toBe(true);
+  expect("text" in result && result.text.length).toBe(bytes.length);
+  bytes.set([0xc0, 0x80], bytes.length - 2);
+  expect(await decodeArtifactTextAsync(bytes, "text/plain", new AbortController().signal)).toEqual({ error: "invalidText" });
+});
+
+test("stops a long decode once the selected page retires", async () => {
+  const controller = new AbortController();
+  const bytes = new Uint8Array(3 * 1024 * 1024).fill(65);
+  setTimeout(() => controller.abort(), 0);
+  await expect(decodeArtifactTextAsync(bytes, "text/plain", controller.signal)).rejects.toThrow("cancelled");
 });

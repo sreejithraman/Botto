@@ -1,16 +1,17 @@
 import type { Attachment, Message } from "@botto/core/contract";
+import { decodeArtifactTextAsync } from "@botto/core/presentation";
 import { color, space } from "@botto/core/tokens";
 import { Button, Host, Menu } from "@expo/ui/swift-ui";
 import { accessibilityIdentifier, disabled, frame, labelStyle } from "@expo/ui/swift-ui/modifiers";
 import { shareAsync } from "expo-sharing";
 import { SymbolView } from "expo-symbols";
-import { useCallback, useLayoutEffect, useRef, useState, type ComponentRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from "react";
 import {
   ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View,
   type NativeScrollEvent, type NativeSyntheticEvent,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import BottoFiles, { QuickLook } from "../../../modules/botto-files";
+import BottoFiles, { QuickLook, TextReader } from "../../../modules/botto-files";
 import { textStyle } from "../../design/fonts";
 import type { SpaceTone } from "../ReplyText";
 import { currentFileOrigin, type ArtifactSource } from "./artifactSource";
@@ -151,7 +152,7 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
               const staged = prepared.get(page);
               return (
                 <View key={file.path} style={[styles.page, { width }]} accessibilityElementsHidden={!activePage}>
-                  {staged ? (
+                  {staged && (activePage || staged.kind !== "text") ? (
                     <ArtifactPage key={staged.uri} file={staged} tone={tone} zoomChanged={activePage ? setZoomed : undefined} />
                   ) : (activePage ? loading : Math.abs(page - index) === 1) ? (
                     <View style={styles.message}>
@@ -196,13 +197,7 @@ function ArtifactPage({ file, tone, zoomChanged }: {
 }) {
   const [imageFailed, setImageFailed] = useState(false);
   const [imageHeight, setImageHeight] = useState<number>();
-  if (file.kind === "text" && "text" in file.decoded) {
-    return (
-      <ScrollView directionalLockEnabled style={styles.reader} contentContainerStyle={styles.textContent}>
-        <Text selectable testID="artifact-text" style={[styles.body, { color: color.ink[tone] }]}>{file.decoded.text}</Text>
-      </ScrollView>
-    );
-  }
+  if (file.kind === "text") return <ArtifactTextPage uri={file.uri} mimeType={file.mimeType} tone={tone} />;
   if (file.kind === "image" && !imageFailed) {
     return (
       <ScrollView style={styles.reader} centerContent minimumZoomScale={1} maximumZoomScale={5} pinchGestureEnabled
@@ -216,9 +211,36 @@ function ArtifactPage({ file, tone, zoomChanged }: {
   if (file.kind === "quickLook") {
     return <QuickLook uri={file.uri} style={styles.reader} accessibilityLabel="Artifact preview" testID="artifact-quick-look" />;
   }
-  const title = file.kind === "empty" ? "Empty File" : file.kind === "text"
-    ? ("error" in file.decoded && file.decoded.error === "unsupportedEncoding" ? "Text Encoding Not Supported" : "Could Not Read Text")
-    : "Preview Unavailable";
+  return <ArtifactUnavailable title={file.kind === "empty" ? "Empty File" : "Preview Unavailable"} tone={tone} />;
+}
+
+function ArtifactTextPage({ uri, mimeType, tone }: { uri: string; mimeType: string; tone: SpaceTone }) {
+  const [decoded, setDecoded] = useState<Awaited<ReturnType<typeof decodeArtifactTextAsync>>>();
+  useEffect(() => {
+    const attempt = new AbortController();
+    void BottoFiles.stagedBytes(uri)
+      .then((bytes) => decodeArtifactTextAsync(new Uint8Array(bytes), mimeType, attempt.signal))
+      .then((result) => { if (!attempt.signal.aborted) setDecoded(result); })
+      .catch(() => { if (!attempt.signal.aborted) setDecoded({ error: "invalidText" }); });
+    return () => attempt.abort();
+  }, [mimeType, uri]);
+
+  if (!decoded) {
+    return (
+      <View style={styles.message}>
+        <ActivityIndicator color={color.action[tone]} />
+        <Text style={[styles.body, { color: color.ink[tone] }]}>Opening file…</Text>
+      </View>
+    );
+  }
+  if ("text" in decoded) {
+    return <TextReader style={styles.reader} text={decoded.text} appearance={tone} />;
+  }
+  const title = decoded.error === "unsupportedEncoding" ? "Text Encoding Not Supported" : "Could Not Read Text";
+  return <ArtifactUnavailable title={title} tone={tone} />;
+}
+
+function ArtifactUnavailable({ title, tone }: { title: string; tone: SpaceTone }) {
   return (
     <View style={styles.message}>
       <Text accessibilityRole="header" style={[styles.titleWords, { color: color.ink[tone] }]}>{title}</Text>
@@ -241,5 +263,4 @@ const styles = StyleSheet.create({
   message: { flex: 1, alignItems: "center", justifyContent: "center", padding: space[5], gap: space[3] },
   control: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   paging: { flexDirection: "row", justifyContent: "center", gap: space[4], borderTopWidth: StyleSheet.hairlineWidth },
-  textContent: { paddingHorizontal: space[5], paddingVertical: space[4] },
 });

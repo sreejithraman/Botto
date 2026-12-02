@@ -37,6 +37,11 @@ public final class BottoFilesModule: Module {
             }
         }
 
+        AsyncFunction("stagedBytes") { (uri: URL) -> ExpoModulesCore.ArrayBuffer in
+            guard let file = self.stagedFile(uri) else { throw FilePresentationError.missingFile }
+            return try .copy(data: Data(contentsOf: file, options: .mappedIfSafe))
+        }
+
         AsyncFunction("canPreview") { (uri: URL) in
             MainActor.assumeIsolated {
                 guard let file = self.stagedFile(uri) else { return false }
@@ -57,6 +62,12 @@ public final class BottoFilesModule: Module {
 
         View(ArtifactQuickLookView.self) {
             Prop("uri") { (view, uri: URL) in view.show(self.stagedFile(uri)) }
+        }
+        View(ArtifactTextView.self) {
+            Prop("text") { (view, text: String) in view.show(text) }
+            Prop("appearance") { (view, appearance: String) in
+                view.overrideUserInterfaceStyle = appearance == "dark" ? .dark : .light
+            }
         }
     }
 

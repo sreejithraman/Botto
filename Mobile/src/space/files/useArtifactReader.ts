@@ -1,5 +1,5 @@
 import { attachmentLimits, type Attachment, type Message } from "@botto/core/contract";
-import { decodeArtifactText, previewKind, safeArtifactFilename } from "@botto/core/presentation";
+import { previewKind, safeArtifactFilename } from "@botto/core/presentation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import BottoFiles from "../../../modules/botto-files";
@@ -10,7 +10,7 @@ export type PreparedArtifact = {
   readonly name: string;
   readonly uri: string;
 } & (
-  | { readonly kind: "text"; readonly decoded: ReturnType<typeof decodeArtifactText> }
+  | { readonly kind: "text"; readonly mimeType: string }
   | { readonly kind: "image" | "quickLook" | "empty" | "unsupported" }
 );
 
@@ -113,7 +113,7 @@ export function useArtifactReader(
         if (result.data.byteLength === 0) {
           prepared = { ...identity, kind: "empty" };
         } else if (type === "text" || type === "code" || type === "markdown") {
-          prepared = { ...identity, kind: "text", decoded: decodeArtifactText(result.data, result.mimeType) };
+          prepared = { ...identity, kind: "text", mimeType: result.mimeType };
         } else if (type === "image") {
           prepared = { ...identity, kind: "image" };
         } else {

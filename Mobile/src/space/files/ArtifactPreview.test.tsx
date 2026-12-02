@@ -7,17 +7,27 @@ import { SpaceTranscript } from "../SpaceTranscript";
 import type { ArtifactSource } from "./artifactSource";
 
 jest.mock("expo-sharing", () => ({ shareAsync: jest.fn(async () => {}) }));
-jest.mock("../../../modules/botto-files", () => ({
-  __esModule: true,
-  default: {
-    stage: jest.fn(async (name: string) => `file:///test/${encodeURIComponent(name)}`),
-    release: jest.fn(async () => {}),
-    canPreview: jest.fn(async () => true),
-    save: jest.fn(async () => true),
-    cancelSave: jest.fn(async () => {}),
-  },
-  QuickLook: "QuickLook",
-}));
+jest.mock("../../../modules/botto-files", () => {
+  const { Text } = jest.requireActual("react-native");
+  const files = new Map<string, Uint8Array>();
+  return {
+    __esModule: true,
+    default: {
+      stage: jest.fn(async (name: string, bytes: Uint8Array) => {
+        const uri = `file:///test/${encodeURIComponent(name)}`;
+        files.set(uri, bytes);
+        return uri;
+      }),
+      release: jest.fn(async (uri: string) => { files.delete(uri); }),
+      stagedBytes: jest.fn(async (uri: string) => Uint8Array.from(files.get(uri)!).buffer),
+      canPreview: jest.fn(async () => true),
+      save: jest.fn(async () => true),
+      cancelSave: jest.fn(async () => {}),
+    },
+    QuickLook: "QuickLook",
+    TextReader: ({ text }: { text: string }) => <Text testID="artifact-text">{text}</Text>,
+  };
+});
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 jest.mock("@expo/ui/swift-ui", () => {
   const { useState } = jest.requireActual("react");
@@ -208,4 +218,22 @@ test("changing the same Space's opening rejects a delayed older read", async () 
   await act(() => resolve(original));
   expect(BottoFiles.stage).not.toHaveBeenCalled();
   expect(await screen.findByRole("button", { name: "Try Again" })).toBeVisible();
+});
+
+test("stages a large adjacent text original quietly and reads it only on selection", async () => {
+  const large = { name: "large.log", path: "/demo/large.log", mimeType: notes.mimeType };
+  const deck = { ...reply, attachments: [notes, large] };
+  const context = await source(deck);
+  const data = new Uint8Array(3 * 1024 * 1024).fill(65);
+  jest.spyOn(context.service, "downloadAttachment")
+    .mockImplementation(async (file) => file.path === notes.path ? original : { ...large, data });
+  await render(transcript(deck, context));
+  await fireEvent.press(screen.getByRole("button", { name: "Open notes.txt" }));
+  expect(await screen.findByText("Original bytes\r\n")).toBeVisible();
+  await waitFor(() => expect(BottoFiles.stage).toHaveBeenCalledWith("large.log", data));
+  expect(BottoFiles.stagedBytes).toHaveBeenCalledTimes(1);
+  await fireEvent.press(screen.getByRole("button", { name: "Next file" }));
+  const reader = await screen.findByTestId("artifact-text");
+  expect(reader.props.children).toHaveLength(data.length);
+  expect(BottoFiles.stagedBytes).toHaveBeenLastCalledWith("file:///test/large.log");
 });

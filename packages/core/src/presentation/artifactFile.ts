@@ -1,8 +1,8 @@
 import { runtime } from "../runtime.ts";
 
 type Encoding = "utf8" | "ascii" | "utf16le" | "utf16be" | "utf32le" | "utf32be";
-type DecodedText = { readonly text: string } | { readonly error: "invalidText" | "unsupportedEncoding" };
-const invalidText = { error: "invalidText" } as const;
+type TextError = "invalidText" | "unsupportedEncoding";
+type DecodedText = { readonly text: string } | { readonly error: TextError };
 
 const signatures: readonly [readonly number[], Encoding][] = [
   [[0xff, 0xfe, 0, 0], "utf32le"],
@@ -32,18 +32,17 @@ function declaredEncoding(mimeType: string): Encoding | undefined {
   }
 }
 
-/** Decodes preview text with the native reader's BOM precedence and strict scalar rules. */
-export function decodeArtifactText(bytes: Uint8Array, mimeType: string): DecodedText {
+/** A block ends on a complete Unicode scalar, so both readers share the same strict decoder. */
+function* artifactTextParts(bytes: Uint8Array, mimeType: string): Generator<string, TextError | undefined> {
   const signature = signatures.find(([prefix]) => prefix.every((byte, index) => byte === bytes[index]));
   const encoding = signature?.[1] ?? declaredEncoding(mimeType);
-  if (!encoding) return { error: "unsupportedEncoding" };
+  if (!encoding) return "unsupportedEncoding";
   const offset = signature?.[0].length ?? 0;
   const data = new DataView(bytes.buffer, bytes.byteOffset + offset, bytes.byteLength - offset);
   const littleEndian = encoding.endsWith("le");
   const width = encoding.startsWith("utf32") ? 4 : encoding.startsWith("utf16") ? 2 : 1;
-  if (data.byteLength % width !== 0) return invalidText;
+  if (data.byteLength % width !== 0) return "invalidText";
 
-  const parts: string[] = [];
   const codePoints: number[] = [];
   for (let index = 0; index < data.byteLength; index += width) {
     let point: number;
@@ -53,36 +52,61 @@ export function decodeArtifactText(bytes: Uint8Array, mimeType: string): Decoded
       point = data.getUint16(index, littleEndian);
       if (point >= 0xd800 && point <= 0xdbff) {
         index += width;
-        if (index >= data.byteLength) return invalidText;
+        if (index >= data.byteLength) return "invalidText";
         const low = data.getUint16(index, littleEndian);
-        if (low < 0xdc00 || low > 0xdfff) return invalidText;
+        if (low < 0xdc00 || low > 0xdfff) return "invalidText";
         point = 0x10000 + ((point - 0xd800) << 10) + low - 0xdc00;
       }
     } else {
       point = data.getUint8(index);
       if (point >= 0x80) {
-        if (encoding === "ascii" || point < 0xc2 || point > 0xf4) return invalidText;
+        if (encoding === "ascii" || point < 0xc2 || point > 0xf4) return "invalidText";
         const length = point < 0xe0 ? 2 : point < 0xf0 ? 3 : 4;
-        if (index + length > data.byteLength) return invalidText;
+        if (index + length > data.byteLength) return "invalidText";
         point &= 0x7f >> length;
         for (let tail = 1; tail < length; tail++) {
           const continuation = data.getUint8(++index);
-          if ((continuation & 0xc0) !== 0x80) return invalidText;
+          if ((continuation & 0xc0) !== 0x80) return "invalidText";
           point = (point << 6) | (continuation & 0x3f);
         }
         const minimum = length === 2 ? 0x80 : length === 3 ? 0x800 : 0x10000;
-        if (point < minimum) return invalidText;
+        if (point < minimum) return "invalidText";
       }
     }
-    if (point === 0 || point > 0x10ffff || (point >= 0xd800 && point <= 0xdfff)) return invalidText;
+    if (point === 0 || point > 0x10ffff || (point >= 0xd800 && point <= 0xdfff)) return "invalidText";
     codePoints.push(point);
     if (codePoints.length === 8192) {
-      parts.push(String.fromCodePoint(...codePoints));
+      yield String.fromCodePoint(...codePoints);
       codePoints.length = 0;
     }
   }
-  parts.push(String.fromCodePoint(...codePoints));
-  return { text: parts.join("") };
+  if (codePoints.length) yield String.fromCodePoint(...codePoints);
+}
+
+export function decodeArtifactText(bytes: Uint8Array, mimeType: string): DecodedText {
+  const decoder = artifactTextParts(bytes, mimeType);
+  const parts: string[] = [];
+  for (let part = decoder.next(); ; part = decoder.next()) {
+    if (part.done) return part.value ? { error: part.value } : { text: parts.join("") };
+    parts.push(part.value);
+  }
+}
+
+/** Decode an active reader's original in bounded turns so gestures and cancellation can run. */
+export async function decodeArtifactTextAsync(
+  bytes: Uint8Array, mimeType: string, signal: { readonly aborted: boolean },
+): Promise<DecodedText> {
+  const decoder = artifactTextParts(bytes, mimeType);
+  const parts: string[] = [];
+  for (;;) {
+    if (signal.aborted) throw new Error("Text decoding was cancelled.");
+    const part = decoder.next();
+    if (part.done) return part.value ? { error: part.value } : { text: parts.join("") };
+    parts.push(part.value);
+    if (parts.length % 16 === 0) {
+      await new Promise<void>((resume) => { runtime.setTimeout(resume, 0); });
+    }
+  }
 }
 
 const reserved = /^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³])(?:\.|$)/iu;
