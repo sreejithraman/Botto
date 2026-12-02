@@ -164,10 +164,11 @@ test("selection retirement keeps history readable and offers a fresh retry", asy
 
 test("marks only the live watermark once the unread transcript is visible at Latest", async () => {
   let onAppStateChange: (state: AppStateStatus) => void = () => {};
-  const appState = jest.spyOn(AppState, "addEventListener").mockImplementation((_event, listener) => {
-    onAppStateChange = listener;
+  const addEventListener = AppState.addEventListener;
+  AppState.addEventListener = (event, listener) => {
+    if (event === "change") onAppStateChange = listener as (state: AppStateStatus) => void;
     return { remove: () => {} };
-  });
+  };
   try {
     const service = new FakeBottoService();
     const markReadThrough = jest.spyOn(service, "markSpaceReadThrough");
@@ -193,7 +194,7 @@ test("marks only the live watermark once the unread transcript is visible at Lat
     expect(screen.getByTestId("t3-chat-header").props.accessibilityHint).toBe("Open Pip’s page.");
     expect(markReadThrough).toHaveBeenCalledTimes(1);
   } finally {
-    appState.mockRestore();
+    AppState.addEventListener = addEventListener;
   }
 });
 
