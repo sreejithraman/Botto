@@ -25,15 +25,26 @@ writeFileSync(join(ios, simulatorInfo), plist.build(info));
 debug.buildSettings['"INFOPLIST_FILE[sdk=iphonesimulator*]"'] = simulatorInfo;
 debug.buildSettings['"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]"'] = '../scripts/ci-simulator.entitlements';
 
-const bundlePhase = app.buildPhases.find(({ comment }) => comment === 'Bundle React Native code and images');
-const bundle = project.hash.project.objects.PBXShellScriptBuildPhase[bundlePhase.value];
-const originalScript = JSON.parse(bundle.shellScript);
-bundle.shellScript = JSON.stringify(`
+function configureSimulatorPhase(name, simulatorScript) {
+  const reference = app.buildPhases.find(({ comment }) => comment === name);
+  if (!reference) throw new Error(`The generated Botto target is missing the ${name} phase.`);
+  const phase = project.hash.project.objects.PBXShellScriptBuildPhase[reference.value];
+  const originalScript = JSON.parse(phase.shellScript);
+  phase.shellScript = JSON.stringify(`
 if [ "$PLATFORM_NAME" = iphonesimulator ] && [ "$CONFIGURATION" = Debug ]; then
-  /bin/bash "$PROJECT_DIR/../scripts/embed-ci-simulator.sh"
+${simulatorScript}
 else
 ${originalScript}
 fi
+`);
+}
+
+configureSimulatorPhase('Bundle React Native code and images', '  /bin/bash "$PROJECT_DIR/../scripts/embed-ci-simulator.sh"');
+configureSimulatorPhase('[Expo] Configure project', `
+  if [ ! -s "$PODS_ROOT/Target Support Files/Pods-Botto/ExpoModulesProvider.swift" ]; then
+    echo 'error: Prepare the CI Expo modules provider before compiling the simulator app.' >&2
+    exit 1
+  fi
 `);
 
 writeFileSync(projectPath, project.writeSync());

@@ -32,6 +32,7 @@ jobs:
       native: ${{ steps.classify.outputs.native }}
       desktop: ${{ steps.classify.outputs.desktop }}
       mobile: ${{ steps.classify.outputs.mobile }}
+      reuse_mobile_app: ${{ steps.classify.outputs.reuse_mobile_app }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: github.event_name == 'pull_request'
@@ -100,6 +101,9 @@ jobs:
     if: needs.changes.outputs.mobile == 'true'
     runs-on: xcode-27
     timeout-minutes: 50
+    permissions:
+      actions: read
+      contents: read
     defaults:
       run:
         shell: bash
@@ -134,13 +138,55 @@ jobs:
       - name: Identify native build inputs
         id: native-inputs
         env:
-          NATIVE_INPUTS: ${{ hashFiles('.github/workflows/ios.yml', 'package.json', 'package-lock.json', 'packages/*/package.json', 'Mobile/package.json', 'Mobile/app.config.ts', 'Mobile/modules/**', 'Mobile/plugins/**', 'Mobile/targets/**', 'Mobile/assets/**', 'Mobile/scripts/*ci-simulator*', 'Mobile/ios/Podfile', 'Mobile/ios/Podfile.properties.json', 'App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png') }}
+          NATIVE_INPUTS: ${{ hashFiles('.github/workflows/ios.yml', 'package.json', 'package-lock.json', 'packages/*/package.json', 'Mobile/package.json', 'Mobile/app.config.ts', 'Mobile/modules/**', 'Mobile/plugins/**', 'Mobile/targets/**', 'Mobile/assets/**', 'Mobile/scripts/**', 'Mobile/ios/Podfile', 'Mobile/ios/Podfile.properties.json', 'App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png') }}
         run: |
           toolchain=$( (xcodebuild -version; pod --version) | shasum -a 256 | cut -d ' ' -f 1)
           echo "key=$RUNNER_OS-$RUNNER_ARCH-$toolchain-$NATIVE_INPUTS" >> "$GITHUB_OUTPUT"
           echo "app=$RUNNER_TEMP/Botto.app" >> "$GITHUB_OUTPUT"
+      - name: Download a matching simulator app from main
+        id: main-app
+        if: github.event_name == 'pull_request' && needs.changes.outputs.reuse_mobile_app == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NATIVE_KEY: ${{ steps.native-inputs.outputs.key }}
+        run: |
+          if python3 Mobile/scripts/restore-ci-simulator-app.py "$NATIVE_KEY" "$RUNNER_TEMP/botto-from-main/Botto.app"; then
+            echo 'restored=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::A matching main simulator app could not be restored. Building it from source.'
+          fi
+      - name: Embed the PR JavaScript in the main simulator app
+        id: reuse-app
+        if: steps.main-app.outputs.restored == 'true'
+        env:
+          APP_PATH: ${{ steps.native-inputs.outputs.app }}
+        run: |
+          candidate="$RUNNER_TEMP/botto-from-main/Botto.app"
+          if bash Mobile/scripts/embed-ci-simulator.sh "$candidate" &&
+             codesign --force --sign - --preserve-metadata=entitlements "$candidate" &&
+             codesign --verify --strict "$candidate" &&
+             python3 Mobile/scripts/verify-ci-simulator-app.py "$candidate" &&
+             mv "$candidate" "$APP_PATH"; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::warning::The reused app could not be prepared for smoke. Building it from source.'
+          fi
+      - name: Verify notification extension prebuild and embedding
+        if: steps.reuse-app.outputs.ready != 'true'
+        run: |
+          python3 Mobile/scripts/verify-notification-prebuild.py
+          node Mobile/scripts/verify-notification-embedding.cjs
+      - name: Test Mobile native Swift packages
+        if: steps.reuse-app.outputs.ready != 'true'
+        run: |
+          for manifest in Mobile/modules/*/Package.swift; do
+            package=${manifest%/Package.swift}
+            swift test --package-path "$package" \
+              --scratch-path "$RUNNER_TEMP/mobile-swift-packages/${package##*/}"
+          done
       - name: Restore CocoaPods lock and downloads
         id: pods
+        if: steps.reuse-app.outputs.ready != 'true'
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
@@ -150,6 +196,7 @@ jobs:
           key: mobile-pods-${{ steps.native-inputs.outputs.key }}-${{ hashFiles('Mobile/ios/Podfile.lock') }}
           restore-keys: mobile-pods-${{ steps.native-inputs.outputs.key }}-
       - name: Install CocoaPods with prebuilt React Native core
+        if: steps.reuse-app.outputs.ready != 'true'
         working-directory: Mobile/ios
         env:
           RCT_USE_RN_DEP: '1'
@@ -158,16 +205,7 @@ jobs:
           # React Native's podspec downloads the Hermes archives with curl.
           export CURL_HOME="$RUNNER_TEMP/mobile-curl"
           mkdir -p "$CURL_HOME"
-          cat > "$CURL_HOME/.curlrc" <<'EOF'
-          connect-timeout = 15
-          max-time = 120
-          speed-limit = 1024
-          speed-time = 30
-          retry = 2
-          retry-all-errors
-          retry-max-time = 120
-          show-error
-          EOF
+          cp ../scripts/ci-cocoapods.curlrc "$CURL_HOME/.curlrc"
           if [[ -f Podfile.lock ]]; then
             pod install --deployment
           else
@@ -175,7 +213,7 @@ jobs:
           fi
           grep -F 'React-Core-prebuilt (' Podfile.lock
       - name: Save CocoaPods lock and downloads
-        if: steps.pods.outputs.cache-matched-key == ''
+        if: steps.reuse-app.outputs.ready != 'true' && steps.pods.outputs.cache-matched-key == ''
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
@@ -185,11 +223,19 @@ jobs:
           key: mobile-pods-${{ steps.native-inputs.outputs.key }}-${{ hashFiles('Mobile/ios/Podfile.lock') }}
       - name: Restore simulator build intermediates
         id: native-build
+        if: steps.reuse-app.outputs.ready != 'true'
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
-          path: ${{ runner.temp }}/botto-mobile/Build
+          path: |
+            ${{ runner.temp }}/botto-mobile/Build
+            ${{ runner.temp }}/botto-mobile/ExpoModulesProvider.swift
           key: mobile-debug-build-${{ steps.native-inputs.outputs.key }}-${{ hashFiles('Mobile/ios/Podfile.lock') }}
+      - name: Prepare Expo modules provider before Xcode compilation
+        if: steps.reuse-app.outputs.ready != 'true'
+        working-directory: Mobile/ios
+        run: bash ../scripts/prepare-ci-simulator-provider.sh "$RUNNER_TEMP/botto-mobile/ExpoModulesProvider.swift"
       - name: Build the Debug simulator app
+        if: steps.reuse-app.outputs.ready != 'true'
         env:
           APP_PATH: ${{ steps.native-inputs.outputs.app }}
         run: |
@@ -201,16 +247,21 @@ jobs:
           # Cache the intermediates without the installable app or its embedded JavaScript.
           mv "$RUNNER_TEMP/botto-mobile/Build/Products/Debug-iphonesimulator/Botto.app" "$APP_PATH"
           codesign --verify --strict "$APP_PATH"
+          python3 Mobile/scripts/verify-ci-simulator-app.py "$APP_PATH"
       - name: Save simulator build intermediates
-        if: steps.native-build.outputs.cache-hit != 'true'
+        if: steps.reuse-app.outputs.ready != 'true' && steps.native-build.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
-          path: ${{ runner.temp }}/botto-mobile/Build
+          path: |
+            ${{ runner.temp }}/botto-mobile/Build
+            ${{ runner.temp }}/botto-mobile/ExpoModulesProvider.swift
           key: ${{ steps.native-build.outputs.cache-primary-key }}
       - name: Run demo smoke on iPhone and on main also on iPad
         env:
           APP_PATH: ${{ steps.native-inputs.outputs.app }}
           MAESTRO_CLI_NO_ANALYTICS: '1'
+          # Hosted XCTest startup can exceed Maestro's default 120 seconds.
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: '180000'
           RUN_IPAD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run: |
           families=(iPhone)
@@ -243,6 +294,19 @@ jobs:
           name: mobile-ios-smoke-${{ github.run_attempt }}
           path: ${{ runner.temp }}/mobile-smoke
           if-no-files-found: ignore
+          retention-days: 7
+      - name: Archive the successful main simulator app
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: tar -czf "$RUNNER_TEMP/Botto.app.tar.gz" -C "$RUNNER_TEMP" Botto.app
+      - name: Publish the main simulator app for JS-only PRs
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mobile-ios-app-${{ steps.native-inputs.outputs.key }}
+          path: ${{ runner.temp }}/Botto.app.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
           retention-days: 7
 
   native:

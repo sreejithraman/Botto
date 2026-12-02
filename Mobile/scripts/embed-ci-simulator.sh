@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 
-cd "$PROJECT_DIR/.."
-app_path="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+app_path=${1:-"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"}
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 export EXPO_PUBLIC_BOTTO_DEMO_SMOKE=1
 export EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE=paired
