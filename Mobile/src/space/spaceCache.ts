@@ -1,0 +1,87 @@
+import { openDatabaseAsync } from "expo-sqlite";
+import type { SpaceHistory } from "./spaceHistory";
+
+const maxMessages = 400;
+const maxPayloadCharacters = 2 * 1024 * 1024;
+const databaseName = "space-history.db";
+
+interface SpaceCacheDatabase {
+  execAsync(sql: string): Promise<void>;
+  getFirstAsync<T>(sql: string, ...values: string[]): Promise<T | null>;
+  runAsync(sql: string, ...values: string[]): Promise<unknown>;
+}
+
+export function createSpaceCache(open: () => Promise<SpaceCacheDatabase>) {
+  let database: Promise<SpaceCacheDatabase> | undefined;
+  let writes = Promise.resolve();
+
+  function ready() {
+    return database ??= open().then(async (db) => {
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS space_history (
+          scope TEXT NOT NULL,
+          space_id TEXT NOT NULL,
+          history TEXT NOT NULL,
+          PRIMARY KEY (scope, space_id)
+        );
+      `);
+      return db;
+    }).catch((error: unknown) => {
+      database = undefined;
+      throw error;
+    });
+  }
+
+  function write(operation: (db: SpaceCacheDatabase) => Promise<unknown>) {
+    const next = writes.then(async () => { await operation(await ready()); });
+    writes = next.catch(() => {});
+    return next;
+  }
+
+  return {
+    async load(scope: string, spaceId: string): Promise<SpaceHistory | undefined> {
+      await writes;
+      const db = await ready();
+      const row = await db.getFirstAsync<{ history: string }>(
+        "SELECT history FROM space_history WHERE scope = ? AND space_id = ?", scope, spaceId,
+      );
+      if (!row) return undefined;
+      try {
+        const history: SpaceHistory = JSON.parse(row.history);
+        if (Array.isArray(history.messages) && typeof history.hasEarlierMessages === "boolean" &&
+            (history.status === "idle" || history.status === "working" || history.status === "waiting")) return history;
+      } catch {
+        // A damaged entry can be replaced the next time the Space opens.
+      }
+      return undefined;
+    },
+
+    save(scope: string, spaceId: string, history: SpaceHistory): Promise<void> {
+      return write((db) => db.runAsync(
+        `INSERT INTO space_history (scope, space_id, history) VALUES (?, ?, ?)
+         ON CONFLICT (scope, space_id) DO UPDATE SET history = excluded.history`,
+        scope, spaceId, encodeHistory(history),
+      ));
+    },
+
+    /** Call after retiring this scope's screens and service when forgetting a pairing. */
+    forget(scope: string): Promise<void> {
+      return write((db) => db.runAsync("DELETE FROM space_history WHERE scope = ?", scope));
+    },
+  };
+}
+
+function encodeHistory(history: SpaceHistory) {
+  const entries: string[] = [];
+  let size = 0;
+  for (let index = history.messages.length - 1; index >= 0 && entries.length < maxMessages; index--) {
+    const entry = JSON.stringify(history.messages[index]);
+    size += entry.length + 1;
+    if (size > maxPayloadCharacters) break;
+    entries.push(entry);
+  }
+  const hasEarlierMessages = history.hasEarlierMessages || entries.length < history.messages.length;
+  return `{"messages":[${entries.reverse().join(",")}],"hasEarlierMessages":${hasEarlierMessages},"status":"${history.status}"}`;
+}
+
+export const spaceCache = createSpaceCache(() => openDatabaseAsync(databaseName));

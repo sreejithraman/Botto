@@ -1,0 +1,109 @@
+import type { BottoService, Conversation, Space } from "@botto/core/contract";
+import { FakeBottoService, fakeSeeds } from "@botto/core/fake";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { spaceCache } from "./spaceCache";
+import type { SpaceHistory } from "./spaceHistory";
+import { SpaceScreen } from "./SpaceScreen";
+
+jest.mock("./spaceCache", () => {
+  const cache = new Map<string, unknown>();
+  const key = (scope: string, spaceId: string) => JSON.stringify([scope, spaceId]);
+  return {
+    spaceCache: {
+      async load(scope: string, spaceId: string) { return cache.get(key(scope, spaceId)); },
+      async save(scope: string, spaceId: string, history: SpaceHistory) { cache.set(key(scope, spaceId), history); },
+    },
+  };
+});
+
+const garden = fakeSeeds.default.spaces.find((space) => space.id === "thread-garden")!;
+const lisbon = fakeSeeds.default.spaces.find((space) => space.id === "thread-lisbon")!;
+const gardenReply = "May I order the seed trays?";
+const lisbonReply = "Plan three days in Lisbon.";
+const scope = "tests";
+
+function page(props: { service: BottoService; space?: Space; focused?: boolean; scope?: string; onOpenBotPage?: () => void }) {
+  return <SpaceScreen service={props.service} workspaceScope={props.scope ?? scope} space={props.space ?? garden}
+    focused={props.focused ?? true} onOpenBotPage={props.onOpenBotPage ?? (() => {})} />;
+}
+
+test("opens the selected Space, shows the header activity and opens the bot page", async () => {
+  const service = new FakeBottoService();
+  const onOpenBotPage = jest.fn();
+  await render(page({ service, onOpenBotPage }));
+  expect(await screen.findByText(gardenReply)).toBeVisible();
+  const header = screen.getByRole("button", { name: "Garden plan, Needs you" });
+  await fireEvent.press(header);
+  expect(onOpenBotPage).toHaveBeenCalledTimes(1);
+  expect(screen.queryByTestId("chat-working-indicator")).toBeNull();
+});
+
+test("keeps history readable after disconnect and during a quiet revalidation", async () => {
+  const service = new FakeBottoService();
+  await render(page({ service }));
+  expect(await screen.findByText(gardenReply)).toBeVisible();
+  await act(() => service.disconnect());
+  expect(screen.getByText(gardenReply)).toBeVisible();
+  expect(screen.getByText("Previously waiting")).toBeVisible();
+  expect(screen.queryByText("Needs you")).toBeNull();
+  expect(screen.queryByText("Opening your space…")).toBeNull();
+  await act(() => service.connect());
+  expect(await screen.findByText("Needs you")).toBeVisible();
+  expect(screen.getByText(gardenReply)).toBeVisible();
+});
+
+test("a new screen can read cached history offline and keeps it through a failed refresh", async () => {
+  const readingScope = "offline-reopen";
+  const seeded = new FakeBottoService();
+  const view = await render(page({ service: seeded, scope: readingScope }));
+  expect(await screen.findByText(gardenReply)).toBeVisible();
+  await view.unmount();
+
+  const offline = new FakeBottoService({ connected: false });
+  offline.failNext("selectSpace", { code: "failed", message: "Opening failed" });
+  await render(page({ service: offline, scope: readingScope }));
+  expect(await screen.findByText(gardenReply)).toBeVisible();
+  expect(screen.getByText("Previously waiting")).toBeVisible();
+  await act(() => offline.connect());
+  const retry = await screen.findByRole("button", { name: "Retry opening this space" });
+  expect(screen.getByText(gardenReply)).toBeVisible();
+  await fireEvent.press(retry);
+  expect(await screen.findByText("Needs you")).toBeVisible();
+  expect(screen.queryByTestId("chat-opening-retry")).toBeNull();
+});
+
+test("an uncached open can fail and the retry loads the current Space exactly once", async () => {
+  const service = new FakeBottoService();
+  service.failNext("selectSpace", { code: "failed", message: "Opening failed" });
+  await render(page({ service, space: lisbon, scope: "retry" }));
+  const retry = await screen.findByRole("button", { name: "Retry opening this space" });
+  expect(screen.queryByText(lisbonReply)).toBeNull();
+  await fireEvent.press(retry);
+  expect(await screen.findByText(lisbonReply)).toBeVisible();
+  expect(screen.getByTestId("chat-earlier-history")).toBeVisible();
+  expect(service.mutationLog().filter(({ method }) => method === "selectSpace")).toHaveLength(2);
+});
+
+test("ignores an opening that finishes after selection changes", async () => {
+  const service = new FakeBottoService();
+  const selectSpace = service.selectSpace.bind(service);
+  let finish: (value: Conversation | null) => void = () => {};
+  const late = new Promise<Conversation | null>((resolve) => { finish = resolve; });
+  const choose = jest.spyOn(service, "selectSpace").mockImplementation((id) => id === garden.id ? late : selectSpace(id));
+  const view = await render(page({ service, scope: "late" }));
+  await waitFor(() => expect(choose).toHaveBeenCalledWith(garden.id));
+  await view.rerender(page({ service, space: lisbon, scope: "late" }));
+  expect(await screen.findByText(lisbonReply)).toBeVisible();
+  await act(() => finish({ ...fakeSeeds.default.conversations.find((item) => item.spaceId === garden.id)!, selection: "retired" }));
+  expect(screen.queryByText(gardenReply)).toBeNull();
+  expect(await spaceCache.load("late", garden.id)).toBeUndefined();
+});
+
+test("a covered reader leaves the selection to the focused screen", async () => {
+  const service = new FakeBottoService();
+  const view = await render(page({ service, focused: false }));
+  expect(service.mutationLog().filter(({ method }) => method === "selectSpace")).toHaveLength(0);
+  await view.rerender(page({ service, focused: true }));
+  expect(await screen.findByText(gardenReply)).toBeVisible();
+  expect(service.mutationLog().filter(({ method }) => method === "selectSpace")).toHaveLength(1);
+});
