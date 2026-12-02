@@ -22,3 +22,8 @@ appId: com.sree.botto
 - extendedWaitUntil:
     visible: 'Plan three days in Lisbon\.'
     timeout: 15000
+- takeScreenshot: w111-before-planted-wait
+- extendedWaitUntil:
+    visible:
+      id: w111-intentional-smoke-hang
+    timeout: 1200000
