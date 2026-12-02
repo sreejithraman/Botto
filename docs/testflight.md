@@ -4,17 +4,17 @@ Botto keeps contributor checks separate from official distribution. Pull
 requests, including forks, run tests and unsigned builds without Apple
 credentials. The [TestFlight workflow](../.github/workflows/testflight.yml)
 publishes a tested commit from protected `main` to an internal tester group.
-PRs run core tests, tooling tests, and an unsigned app/test build. Merging runs
-the full native suite; a failure blocks distribution. Maintainers need only
-push their PR and merge it after the fast checks pass. Fork PRs never receive
-Apple secrets or upload builds.
+PRs run the checks for changed files, including an unsigned app/test build
+for native changes. Main pushes select the full suite, and a failure blocks
+distribution. Maintainers need only push their PR and merge it after the
+required check passes. Fork PRs never receive Apple secrets or upload builds.
 It does not submit an App Store release or invite external testers.
 
-Checks for pushes to `main` run independently, so an older run cannot cancel
-a newer check. Publishing skips superseded sources and ships the latest tested
-main with notes covering all changes since the last confirmed beta. An upload
-already in progress finishes; the next delivery rechecks its source and baseline
-after queueing. Rapid merges may run extra checks, without an extra release step.
+An iOS check already running on `main` can finish. Each new main run replaces
+any older pending run. Publishing skips superseded sources and ships the latest
+tested main with notes covering all changes since the last confirmed beta.
+An upload already in progress finishes. The next delivery rechecks its source
+and baseline after queueing.
 
 ## Delivery flow
 
