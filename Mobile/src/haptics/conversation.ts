@@ -29,7 +29,7 @@ interface PendingStop {
 export function createConversationHaptics(haptics: Haptics) {
   let reader: string | null = null;
   let visible = false;
-  let presentation = 0;
+  let readerLifetime = 0;
   let lineage: string | undefined;
   let stop: PendingStop | undefined;
   const reactions = new Set<string>();
@@ -38,14 +38,26 @@ export function createConversationHaptics(haptics: Haptics) {
   function hide() {
     if (visible) haptics.cancel();
     visible = false;
-    presentation++;
-    stop = undefined;
+  }
+
+  function emit(event: HapticEvent | undefined) {
+    if (visible && event) haptics.play(event);
+  }
+
+  function beginOperation(selection: string, settle: (outcome: ActionOutcome) => void) {
+    const lifetime = readerLifetime;
+    let pending = selection === reader;
+    return (outcome: ActionOutcome) => {
+      if (!pending || lifetime !== readerLifetime) return;
+      pending = false;
+      settle(outcome);
+    };
   }
 
   function finishStop() {
     if (!stop?.acknowledged || !stop.stopped) return;
     stop = undefined;
-    haptics.play("stopped");
+    emit("stopped");
   }
 
   return {
@@ -54,7 +66,9 @@ export function createConversationHaptics(haptics: Haptics) {
       if (selection === reader) return;
       hide();
       reader = selection;
+      readerLifetime++;
       lineage = undefined;
+      stop = undefined;
       reactions.clear();
       signals.clear();
     },
@@ -67,30 +81,22 @@ export function createConversationHaptics(haptics: Haptics) {
     },
 
     beginAction(selection: string) {
-      const lifetime = presentation;
-      let pending = visible && selection === reader;
-      return (outcome: ActionOutcome) => {
-        if (!pending) return;
-        pending = false;
-        const event = actionEvents[outcome];
-        if (event && lifetime === presentation) haptics.play(event);
-      };
+      return beginOperation(selection, (outcome) => emit(actionEvents[outcome]));
     },
 
     beginStop(selection: string, turnId: string) {
       const operation: PendingStop = { turnId, acknowledged: false, stopped: false };
-      if (visible && selection === reader) stop = operation;
-      return (outcome: ActionOutcome) => {
-        if (stop !== operation || operation.acknowledged) return;
+      if (selection === reader) stop = operation;
+      return beginOperation(selection, (outcome) => {
         if (outcome === "accepted") {
+          if (stop !== operation) return;
           operation.acknowledged = true;
           finishStop();
         } else {
-          stop = undefined;
-          const event = actionEvents[outcome];
-          if (event) haptics.play(event);
+          if (stop === operation) stop = undefined;
+          emit(actionEvents[outcome]);
         }
-      };
+      });
     },
 
     /** A lineage's first update seeds deduplication. A live request signal means a new actionable card. */
@@ -109,11 +115,11 @@ export function createConversationHaptics(haptics: Haptics) {
       const newSignal = signal && !signals.has(signal.id);
       if (reaction) reactions.add(reaction.id);
       if (signal) signals.add(signal.id);
-      if (restored || !visible) return;
+      if (restored) return;
 
       if (newReaction) {
         stop = undefined;
-        haptics.play(reaction.kind === "succeeded" ? "replyFinished" : "error");
+        emit(reaction.kind === "succeeded" ? "replyFinished" : "error");
       }
       if (!newSignal) return;
       switch (signal.kind) {
@@ -121,16 +127,19 @@ export function createConversationHaptics(haptics: Haptics) {
           stop = undefined;
           break;
         case "replyText":
-          haptics.play("streaming");
+          emit("streaming");
           break;
         case "request":
-          haptics.play("attention");
+          emit("attention");
           break;
         case "stopped":
-          if (stop?.turnId === signal.turnId) {
-            stop.stopped = true;
-            finishStop();
+          if (stop?.turnId !== signal.turnId) break;
+          if (!visible) {
+            stop = undefined;
+            break;
           }
+          stop.stopped = true;
+          finishStop();
           break;
       }
     },

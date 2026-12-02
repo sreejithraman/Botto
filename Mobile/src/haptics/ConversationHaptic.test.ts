@@ -61,6 +61,17 @@ test("a refreshed access grant keeps the same reader eligible for feedback", asy
   expect(play.mock.calls).toEqual([["accepted"]]);
 });
 
+test("a receipt still plays if the same reader is visible again before it arrives", async () => {
+  const { play, feedback, reader, send } = await fixture();
+  const receipt = Promise.withResolvers<void>();
+  const pending = send("Still current", receipt.promise);
+  feedback.setVisible(reader, false);
+  feedback.setVisible(reader, true);
+  receipt.resolve();
+  await pending;
+  expect(play.mock.calls).toEqual([["accepted"]]);
+});
+
 test("failure, uncertainty and cancellation reflect the actual outcome once", async () => {
   const { play, feedback, reader } = await fixture();
   const finish = feedback.beginAction(reader);
@@ -134,6 +145,20 @@ test("a stopped signal observed while covered cannot replay with a delayed recei
   expect(play).not.toHaveBeenCalled();
 });
 
+test("a Stop chosen from a covering menu can play when the verified outcome appears", async () => {
+  const { play, feedback, reader } = await fixture();
+  feedback.setVisible(reader, false);
+  const finish = feedback.beginStop(reader, "active turn");
+  finish("accepted");
+  expect(play).not.toHaveBeenCalled();
+  feedback.setVisible(reader, true);
+  feedback.observe(reader, {
+    lineage: "live",
+    signal: { id: "stop-1", turnId: "active turn", kind: "stopped" },
+  });
+  expect(play.mock.calls).toEqual([["stopped"]]);
+});
+
 test("natural completion wins over an outstanding Stop", async () => {
   const { play, feedback, reader } = await fixture();
   const finish = feedback.beginStop(reader, "active turn");
@@ -144,6 +169,17 @@ test("natural completion wins over an outstanding Stop", async () => {
     signal: { id: "stop-1", turnId: "active turn", kind: "stopped" },
   });
   expect(play.mock.calls).toEqual([["replyFinished"]]);
+});
+
+test("a Stop failure still plays when the current turn already ended naturally", async () => {
+  const { play, feedback, reader } = await fixture();
+  const finish = feedback.beginStop(reader, "active turn");
+  feedback.setVisible(reader, false);
+  feedback.observe(reader, { lineage: "live", reaction: { id: "done-1", kind: "succeeded" } });
+  feedback.setVisible(reader, true);
+  finish("uncertain");
+  finish("failed");
+  expect(play.mock.calls).toEqual([["warning"]]);
 });
 
 test.each([false, true])("a warning reaches playback before a following reply delta, streaming: %s", async (streamingEnabled) => {

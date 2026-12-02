@@ -6,7 +6,7 @@ import { useCallback, useState } from "react";
 import { AppState, Pressable, ScrollView, StyleSheet, Text, useColorScheme, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { textStyle } from "../src/design/fonts";
-import { internalHapticsToolsEnabled } from "../src/haptics/DeveloperMenuHapticsLink";
+import { internalHapticsToolsEnabled } from "../src/haptics/internalTools";
 import { createHapticPresentation, haptics, type HapticEvent } from "../src/haptics";
 import { TouchSettingsRows } from "../src/haptics/TouchSettingsRows";
 

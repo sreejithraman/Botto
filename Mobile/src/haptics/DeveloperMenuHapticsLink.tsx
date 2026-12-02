@@ -1,12 +1,8 @@
 import { color } from "@botto/core/tokens";
-import Constants from "expo-constants";
 import { Link } from "expo-router";
 import { Pressable, Text, useColorScheme } from "react-native";
 import { textStyle } from "../design/fonts";
-
-export function internalHapticsToolsEnabled(): boolean {
-  return __DEV__ || Constants.expoConfig?.extra?.internalTools === true;
-}
+import { internalHapticsToolsEnabled } from "./internalTools";
 
 /** Mount under Developer menu in Settings. */
 export function DeveloperMenuHapticsLink() {
