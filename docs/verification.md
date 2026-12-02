@@ -15,6 +15,10 @@ being reviewed.
 Signed physical iPhone pairing over LAN, Tailscale, or a public HTTPS tunnel
 and background APNs delivery require their own evidence.
 
+These iOS checks cover the SwiftUI app in `App/`. The Expo app in `Mobile/`
+has no recorded recipe results yet. Each iPhone and iPad recipe says how it
+will be checked there ([two iPhone and iPad apps](agents/verification/index.md#two-iphone-and-ipad-apps)).
+
 ## Botto Desktop
 
 The [parity checklist](agents/verification/features/desktop.md) says how to run

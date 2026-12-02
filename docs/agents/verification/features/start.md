@@ -5,7 +5,9 @@ profile. Draft until each selected path runs on its target.
 
 - `start.first-run` — Open iOS with no pairing. Expect **Pair with your Mac**
   and **Explore the demo**. Relaunch and expect the same choices. With a saved
-  setup whose vault is temporarily locked, restore access before retrying.
+  setup that can't be read, restore access before retrying. An ordinary
+  device lock doesn't cause this: the saved setup stays readable after the
+  first unlock, so show the failed read first.
   Check that pairing recovery offers **Forget saved setup** for the older setup.
 - `start.demo` — Explore the demo. Open the Main Space and another sample
   Space in the drawer. Send a sample message and verify only demo state changes.
@@ -30,3 +32,18 @@ profile. Draft until each selected path runs on its target.
   leaving the current workspace.
 
 [Setup](../../../setup.md) describes supported routes and signing.
+
+## In the Expo app
+
+See [what the Expo app has today](../index.md#what-the-expo-app-has-today)
+and its [check kinds](../index.md#expo-targets-and-launch-modes). No row has
+run yet.
+
+| Workflow | Check |
+| --- | --- |
+| `start.first-run` | Maestro, demo, on a fresh install. Maestro, demo, in the isolated launch mode, for the recovery screen when the saved setup can't be read. Signed iPhone for recovery from a real unreadable item. That part is blocked: the saved setup stays readable through an ordinary lock after the first unlock, so a run must first show the read failing. |
+| `start.demo` | Maestro, demo: enter and leave the demo. |
+| `start.pair` | Maestro, engine, for `.a1` and `.a2`. `.a3` is Mac only. |
+| `start.address` | Maestro, engine. |
+| `start.qr` | Signed iPhone: scan the Mac’s QR with the camera. |
+| `start.external` | Maestro, engine: open the `t3code://pair` link from outside the app. |

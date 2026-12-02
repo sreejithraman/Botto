@@ -47,5 +47,20 @@ known Mac Space history to verify the effect.
 
 [History transition tests](../../../../AppTests/AppStoreHistoryTests.swift)
 and [T3 workspace tests](../../../../AppTests/T3WorkspaceTests.swift) cover
-injected failures and launch recovery. Use a signed physical iPhone for
-actual Keychain lock and unlock proof.
+injected failures and launch recovery. Recovery proof on a signed physical
+iPhone needs a read that actually fails first. An ordinary lock doesn't cause
+one: the saved setup stays readable after the first unlock.
+
+## In the Expo app
+
+See [what the Expo app has today](../index.md#what-the-expo-app-has-today)
+and its [check kinds](../index.md#expo-targets-and-launch-modes). No row has
+run yet.
+
+| Workflow | Check |
+| --- | --- |
+| `settings.appearance` | Maestro, demo. |
+| `settings.developer` | Maestro, demo, in an internal build (`EXPO_PUBLIC_BOTTO_INTERNAL_TOOLS=1`) and a Release build without it. |
+| `settings.about` | Maestro, demo. |
+| `settings.forget` | Maestro, engine. Signed iPhone for the Keychain readback. |
+| `settings.storage-recovery` | Maestro, engine, with the isolated launch mode. Signed iPhone for recovery from a real unreadable item. That part is blocked: the saved setup stays readable through an ordinary lock after the first unlock, so a run must first show the read failing. |

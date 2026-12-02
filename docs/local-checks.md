@@ -24,17 +24,83 @@ additional coverage.
 
 The two WKWebView material tests need a canvas-capable Mac to compare mounted avatar pixels and verify exported PNGs. Each test first reads a pixel from a plain 320 × 320 canvas. If that readback is unavailable, Swift Testing reports the test as skipped. On a capable Mac, both run as part of `scripts/check.sh`. [Hosted canvas failure](https://github.com/sreejithraman/Botto/actions/runs/46330951883/job/141560381625)
 
+## Expo app and shared core
+
+The Expo app in `Mobile/` and the shared TypeScript core in `packages/core/`
+have their own checks. Run them from the repository root with Node 22,
+version 22.13 or newer, as the `mobile-js` CI job does:
+
+```sh
+npm ci -w @botto/core -w @botto/mobile
+npm run check:test-isolation -w @botto/mobile
+NODE_OPTIONS="--import=\"$PWD/Mobile/scripts/guard-test-ports.mjs\"" \
+  npm run typecheck -w @botto/core -w @botto/mobile
+NODE_OPTIONS="--import=\"$PWD/Mobile/scripts/guard-test-ports.mjs\"" \
+  npm test -w @botto/core -w @botto/mobile
+```
+
+`check:test-isolation` fails if a core or Mobile test names a real `~/.botto`
+path. The port guard makes any test that opens a socket on ports 3774 or 3775
+throw, so unit tests inject their transport instead. Core's tests run in
+Vitest. The app's run in Jest on core's in-memory fake service, with mocks of
+the local native modules in `Mobile/modules/`. Neither needs a simulator.
+
+The `botto-push` module's Swift tests run on a Mac, outside CI for now:
+
+```sh
+swift test --package-path Mobile/modules/botto-push
+```
+
+There are no Maestro flows or simulator builds of the Expo app in CI yet. A
+macOS `mobile-ios` job is planned for them. Until the Expo app replaces the
+SwiftUI app, the SwiftUI checks below still run on pull requests that change
+their paths, and on every push to `main`, which gates TestFlight.
+[Setup](setup.md#run-the-expo-app) says how to run the app.
+
 ## Contributor CI and native diagnosis
 
 The [iOS workflow](../.github/workflows/ios.yml) runs independent core, tooling,
-and native jobs. Core checks use the Swift toolchain and also exercise process
-ownership on macOS. The tooling job runs the complete Python suite on Linux.
+`mobile-js`, native, Botto Desktop and Desktop engine jobs. Core checks use the
+Swift toolchain and also exercise process ownership on macOS. The tooling job
+runs the complete Python suite on Linux. The `mobile-js` job runs the
+[Expo app and shared core](#expo-app-and-shared-core) checks on Linux.
 On pull requests, the native job builds the app and all tests without running
 the Simulator suite. After a merge to `main`, it runs all `BottoTests` serially.
-The required `verify` check fails unless all three jobs succeed, including when
-a dependency fails, is cancelled, or is skipped. A passing PR build cannot
-authorize TestFlight: delivery requires the full successful iOS **push** run
-for the exact current `main` revision.
+
+On a pull request, a `changes` job selects which test jobs to run, using
+[classify-ci-changes.py](../scripts/classify-ci-changes.py). It compares the
+pull request's merge commit with its first parent, and counts both paths of a
+rename. The `changes`, tooling and `verify` jobs always run.
+
+| Job | Runs when the pull request changes |
+| --- | --- |
+| core | `Sources/`, `Tests/BottoCoreTests/`, `Push/fixtures/`, `Package.swift` or `Package.resolved` |
+| native | `App/`, `AppTests/`, `AppUITests/`, `Push/`, `Sources/`, `Tests/` (except the shared fixtures), `Botto.xcodeproj/`, `project.yml`, the Swift package files or the license files |
+| `mobile-js` | `Mobile/` or anything shared |
+| Botto Desktop and Desktop engine | `Desktop/`, `Push/fixtures/`, `Mobile/package.json`, the license files or anything shared |
+
+"Anything shared" means:
+- `packages/`;
+- the shared fixtures in `Tests/BottoCoreTests/Fixtures/`;
+- `Sources/BottoCore/Resources/BottoAvatarCatalog.json` and `SpaceGlyphs.json`;
+- each colour set's `Contents.json` under `App/Resources/Assets.xcassets/`;
+- the root `package.json`, `package-lock.json` and `tsconfig.base.json`.
+
+The license files are `LICENSE`, `THIRD_PARTY_NOTICES.md` and `LICENSES/`.
+A change under `.github/workflows/`, `.github/actions/` or `scripts/` runs every
+job. A change to anything else, such as docs, runs no test job. Pushes to
+`main` and manual runs with a blank `native_test` run every job. A manual run
+with `native_test` set is a focused native diagnostic: it runs core, tooling
+and the selected native tests, skips the Botto Desktop and `mobile-js` jobs,
+and reports `diagnostic-result` instead of `verify`.
+
+The required `verify` check passes only when the `changes` and tooling jobs
+succeed, and each test job either succeeded because it was selected or was
+skipped because it wasn't. It fails if a selected job fails, is cancelled or
+is skipped. A selected Botto Desktop job needs both of its shards to succeed. The Desktop engine job isn't part of `verify` yet. On `main`, a
+newer push replaces an older check that is still waiting, but never cancels a
+running one. A passing PR build cannot authorize TestFlight: delivery requires
+the full successful iOS **push** run for the exact current `main` revision.
 
 Public repositories run automatically; private repositories use manual dispatch.
 Hosted `verify` passed in

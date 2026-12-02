@@ -14,3 +14,18 @@ are draft.
 - `bots.profile` — Open the Botto inspector. Read the name, appearance,
   model, and project folder. Change the bot's name after setup and verify
   the Main Space keeps its existing title.
+
+## In the Expo app
+
+See [what the Expo app has today](../index.md#what-the-expo-app-has-today)
+and its [check kinds](../index.md#expo-targets-and-launch-modes). No row has
+run yet.
+
+This recipe starts BottoMac, and Botto Desktop's `desktop.first-run` and
+`desktop.bot` cover related ground. The phone's first run is `start.pair.a2`.
+
+| Workflow | Check |
+| --- | --- |
+| `bots.create` | Mac only. |
+| `bots.interruption` | Mac only. |
+| `bots.profile` | Mac only. |

@@ -15,3 +15,15 @@ secure-storage readback. These are draft checks.
   Verify history and the selected Space after reconnection. For a changed
   origin, generate and review a fresh link. Confirm the expected environment
   before using any saved identity.
+
+## In the Expo app
+
+See [what the Expo app has today](../index.md#what-the-expo-app-has-today)
+and its [check kinds](../index.md#expo-targets-and-launch-modes). No row has
+run yet.
+
+| Workflow | Check |
+| --- | --- |
+| `auth.access` | Maestro, engine, for pairing and relaunch. Signed iPhone for the saved credential after lock and for LAN, Tailscale and HTTPS routes. |
+| `auth.interruption` | Maestro, engine. |
+| `auth.recovery` | Maestro, engine. |
