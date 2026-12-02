@@ -312,6 +312,7 @@ test("keeps the letter and description when a drawing fails after Done", async (
   await renderRouter();
   await fireEvent.press(await screen.findByRole("button", { name: "Change icon for Garden plan" }));
   let picker = within(await screen.findByTestId("space-icon-picker"));
+  await fireEvent.press(picker.getByRole("button", { name: "Plum" }));
   await fireEvent.press(picker.getByRole("button", { name: "Describe it…" }));
   await fireEvent.changeText(picker.getByLabelText("Describe the icon"), "  A watering can  ");
   await fireEvent.press(picker.getByRole("button", { name: "Draw" }));
@@ -324,12 +325,49 @@ test("keeps the letter and description when a drawing fails after Done", async (
   expect(picker.getByText("Shows its first letter")).toBeVisible();
   expect(picker.getByText("G", { includeHiddenElements: true })).toBeOnTheScreen();
   expect(picker.getByLabelText("Describe the icon")).toHaveDisplayValue("A watering can");
+  expect(picker.getByRole("button", { name: "Plum", selected: true })).toBeVisible();
   expect(draw).toHaveBeenCalledTimes(1);
   await fireEvent.changeText(picker.getByLabelText("Describe the icon"), "A seed tray");
+  await fireEvent.press(picker.getByRole("button", { name: "Teal" }));
   await fireEvent.press(picker.getByRole("button", { name: "Try again" }));
   expect(await picker.findByText("Drawn by Pip")).toBeVisible();
+  expect(picker.getByRole("button", { name: "Teal", selected: true })).toBeVisible();
   expect(picker.queryByLabelText("Describe the icon")).toBeNull();
   expect(draw.mock.calls).toEqual([["Garden plan", "A watering can"], ["Garden plan", "A seed tray"]]);
+  expect(service.mutationLog().filter(({ method }) => method === "redrawSpaceIcon")).toEqual([
+    { method: "redrawSpaceIcon", args: ["thread-garden", "A watering can", "#85558F"] },
+    { method: "redrawSpaceIcon", args: ["thread-garden", "A seed tray", "#2B7C8C"] },
+  ]);
+});
+
+test.each([
+  { situation: "with the picker open", dismissed: false },
+  { situation: "after Done", dismissed: true },
+])("an uncertain drawing offers no retry $situation", async ({ dismissed }) => {
+  const service = new FakeBottoService();
+  const redraw = service.redrawSpaceIcon.bind(service);
+  const release = Promise.withResolvers<void>();
+  service.failNext("redrawSpaceIcon", { code: "uncertain", message: "The connection closed." });
+  jest.spyOn(service, "redrawSpaceIcon").mockImplementationOnce(async (...args) => {
+    await release.promise;
+    return redraw(...args);
+  });
+  mockSavedConnection(service);
+  await renderRouter();
+  const openPicker = async () => {
+    await fireEvent.press(await screen.findByRole("button", { name: "Change icon for Garden plan" }));
+    return within(await screen.findByTestId("space-icon-picker"));
+  };
+  let picker = await openPicker();
+  await fireEvent.press(picker.getByRole("button", { name: "Redraw" }));
+  if (dismissed) await fireEvent.press(picker.getByRole("button", { name: "Done" }));
+  await act(async () => release.resolve());
+  if (dismissed) picker = await openPicker();
+
+  expect(await picker.findByRole("alert")).toHaveTextContent("The drawing may still arrive. Check the icon before redrawing.");
+  expect(picker.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(picker.getByText("Shows its first letter")).toBeVisible();
+  expect(service.mutationLog().filter(({ method }) => method === "redrawSpaceIcon")).toHaveLength(1);
 });
 
 test("keeps the iPhone tabs in landscape", async () => {
