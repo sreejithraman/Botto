@@ -1,15 +1,17 @@
 import { FakeBottoService, fakeSeeds } from "@botto/core/fake";
 import { setStringAsync } from "expo-clipboard";
-import { Link, Stack } from "expo-router";
+import { Stack } from "expo-router";
 import { fireEvent, renderRouter, screen } from "expo-router/testing-library";
 import { useState } from "react";
 import { Text } from "react-native";
 import BotRoute from "../../app/bot";
 import LookRoute from "../../app/bot/look";
+import SpaceRoute from "../../app/space/[spaceId]";
 import { ShellProvider } from "../shell/Shell";
-import { DraftPill } from "../shell/ShellControls";
 
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
+jest.mock("expo-sqlite/kv-store");
+jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
 jest.mock("../avatar", () => ({ BotAvatar: () => null }));
 
 function WorkspaceLayout() {
@@ -25,12 +27,12 @@ const botRoutes = { _layout: WorkspaceLayout, "bot/index": BotRoute };
 
 test("chooses a look from Botto’s page and returns with the Space draft", async () => {
   await renderRouter({
-    index: () => <><DraftPill /><Link href="/bot">Botto</Link></>,
     ...botRoutes,
+    "space/[spaceId]": SpaceRoute,
     "bot/look": LookRoute,
-  });
+  }, { initialUrl: "/space/thread-garden" });
   await fireEvent.changeText(await screen.findByLabelText("Message Pip"), "A draft for later");
-  await fireEvent.press(screen.getByRole("link", { name: "Botto" }));
+  await fireEvent.press(screen.getByTestId("t3-chat-header"));
   expect(await screen.findByDisplayValue("Pip")).toBeVisible();
   await fireEvent.press(screen.getByRole("link", { name: "Change look" }));
   expect(await screen.findByRole("header", { name: "Change look" })).toBeVisible();
@@ -39,8 +41,7 @@ test("chooses a look from Botto’s page and returns with the Space draft", asyn
   await fireEvent.press(screen.getByRole("button", { name: "Back" }));
   expect(await screen.findByDisplayValue("Pip")).toBeVisible();
   await fireEvent.press(screen.getByRole("button", { name: "Done" }));
-  expect(await screen.findByRole("link", { name: "Botto" })).toBeVisible();
-  expect(screen.getByLabelText("Message Pip")).toHaveDisplayValue("A draft for later");
+  expect(await screen.findByLabelText("Message Pip")).toHaveDisplayValue("A draft for later");
 });
 
 test("copies the host folder and opens Pairing", async () => {
