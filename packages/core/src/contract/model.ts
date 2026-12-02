@@ -431,3 +431,6 @@ export interface ServiceSnapshot {
   readonly selectedSpaceId?: string;
   readonly conversation?: Conversation;
 }
+
+/** The attachment budget shared by Botto clients. */
+export const attachmentLimits = { count: 10, imageBytes: 10 * 1024 * 1024, fileBytes: 25 * 1024 * 1024, totalBytes: 50 * 1024 * 1024 } as const;

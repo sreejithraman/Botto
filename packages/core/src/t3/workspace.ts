@@ -1,6 +1,4 @@
-import { basename, extname } from "node:path/posix";
-import { isDeepStrictEqual } from "node:util";
-
+import type { Platform } from "../platform.ts";
 import type {
   BotBrain,
   DownloadedFile,
@@ -107,7 +105,7 @@ export class Workspace {
   private readonly workflowWrites = new Set<string>();
   private readonly workflowAnswers = new Set<string>();
 
-  constructor(private readonly access: WorkspaceAccess) {}
+  constructor(private readonly platform: Platform, private readonly access: WorkspaceAccess) {}
 
   async bootstrapBrain(manifest: Manifest): Promise<void> {
     const instructions = agentsMarkdown(manifest);
@@ -203,7 +201,7 @@ export class Workspace {
     const schedule = checkedSchedule(input.schedule);
     const threadId = await createSpace(title);
     const { task } = await this.access.mutate("scheduledTasks.upsert", {
-      commandId: operationID(), title, prompt, enabled: true,
+      commandId: operationID(this.platform), title, prompt, enabled: true,
       schedule: {
         type: "fixed_time", timeOfDay: timeOfDay(schedule),
         ...(schedule.days.length === 7 ? {} : { weekdays: schedule.days }),
@@ -256,17 +254,17 @@ export class Workspace {
   proposeWorkflowRoutine(input: Omit<WorkflowRoutineProposal, "id">): WorkflowRoutineProposal {
     this.requireWorkflows();
     this.requireActiveSpace(input.spaceId);
-    return workflowProposal(operationID(), input);
+    return workflowProposal(operationID(this.platform), input);
   }
 
   async turnOnWorkflowRoutine(proposal: WorkflowRoutineProposal): Promise<WorkflowRoutine> {
     return this.writeWorkflow(proposal.id, async () => {
       this.requireActiveSpace(proposal.spaceId);
-      if (!isDeepStrictEqual(workflowProposal(proposal.id, proposal), proposal)) throw workflowChanged();
+      if (!this.platform.deepEqual(workflowProposal(proposal.id, proposal), proposal)) throw workflowChanged();
       const routine = { id: proposal.id, proposal, enabled: true, version: 1 };
       const file = await this.workflowFile(routine.id);
       if (file) {
-        if (!isDeepStrictEqual(this.readWorkflow(file), routine)) throw workflowChanged();
+        if (!this.platform.deepEqual(this.readWorkflow(file), routine)) throw workflowChanged();
         return routine;
       }
       this.requireActiveSpace(proposal.spaceId);
@@ -279,10 +277,10 @@ export class Workspace {
     return this.writeWorkflow(routine.id, async () => {
       const file = await this.workflowFile(routine.id);
       const current = file && this.readWorkflow(file);
-      if (!current || !isDeepStrictEqual(current.proposal, routine.proposal)) throw workflowChanged();
+      if (!current || !this.platform.deepEqual(current.proposal, routine.proposal)) throw workflowChanged();
       const version = routine.enabled === enabled ? routine.version : routine.version + 1;
       if (current.version === version) return current;
-      if (!isDeepStrictEqual(current, routine)) throw workflowChanged();
+      if (!this.platform.deepEqual(current, routine)) throw workflowChanged();
       if (enabled) this.requireActiveSpace(routine.proposal.spaceId);
       const updated = { ...current, enabled, version };
       await this.saveWorkflow(updated);
@@ -294,7 +292,7 @@ export class Workspace {
     await this.writeWorkflow(routine.id, async () => {
       const file = await this.workflowFile(routine.id);
       if (!file) return;
-      if (!isDeepStrictEqual(this.readWorkflow(file), routine)) throw workflowChanged();
+      if (!this.platform.deepEqual(this.readWorkflow(file), routine)) throw workflowChanged();
       const { changed } = await this.access.mutate("workflows.deleteDefinition", { name: file.name });
       if (!changed) throw failure("failed", "Couldn’t delete this Routine. Finish any open question or check its run in T3 Code, then try again.");
       await this.confirmWorkflow(async () => (await this.workflowFile(routine.id)) === undefined);
@@ -306,7 +304,7 @@ export class Workspace {
     const routines = await this.workflowRoutines(spaceId);
     if (routines.length === 0) return [];
     const snapshot = await this.access.first("workflows.subscribe", {});
-    return workflowActivity(snapshot, routines);
+    return workflowActivity(this.platform, snapshot, routines);
   }
 
   canWatchWorkflowRoutineActivity(spaceId: string): boolean {
@@ -326,7 +324,7 @@ export class Workspace {
           routines = await this.workflowRoutines(spaceId);
           revision = latest;
         }
-        if (watching && this.canWatchWorkflowRoutineActivity(spaceId)) publish(workflowActivity(snapshot, routines));
+        if (watching && this.canWatchWorkflowRoutineActivity(spaceId)) publish(workflowActivity(this.platform, snapshot, routines));
       }
     })().catch(() => {}).finally(() => stream.close());
     return () => {
@@ -341,7 +339,7 @@ export class Workspace {
     this.workflowAnswers.add(question.runId);
     try {
       const activity = await this.listWorkflowRoutineActivity(spaceId);
-      if (!activity.some((run) => isDeepStrictEqual(run.question, question))) throw changed();
+      if (!activity.some((run) => this.platform.deepEqual(run.question, question))) throw changed();
       checkSelection();
       this.requireActiveSpace(spaceId);
       await this.access.mutate("workflows.answer", { runId: question.runId, name: workflowQuestionName, choice });
@@ -390,17 +388,17 @@ export class Workspace {
   }
 
   private readWorkflow(file: WorkflowFile): WorkflowRoutine | undefined {
-    return readWorkflow(file, this.access.environmentId, this.access.projectId);
+    return readWorkflow(this.platform, file, this.access.environmentId, this.access.projectId);
   }
 
   private async saveWorkflow(routine: WorkflowRoutine): Promise<void> {
     const name = workflowFileName(routine.id);
-    const source = workflowSource(routine, this.access.environmentId, this.access.projectId);
+    const source = workflowSource(this.platform, routine, this.access.environmentId, this.access.projectId);
     const { changed } = await this.access.mutate("workflows.saveDefinition", { name, source });
     if (!changed) throw failure("failed", "Couldn’t save this Routine. Check T3 Code and try again.");
     await this.confirmWorkflow(async () => {
       const file = await this.workflowFile(routine.id);
-      return file !== undefined && isDeepStrictEqual(this.readWorkflow(file), routine);
+      return file !== undefined && this.platform.deepEqual(this.readWorkflow(file), routine);
     });
   }
 
@@ -431,8 +429,9 @@ const outputTypes: Readonly<Record<string, string>> = {
 };
 
 function outputFile(relativePath: string): OutputFile {
-  const name = basename(relativePath);
-  const mimeType = outputTypes[extname(name).toLowerCase()] ?? "application/octet-stream";
+  const name = relativePath.slice(relativePath.lastIndexOf("/") + 1);
+  const dot = name.lastIndexOf(".");
+  const mimeType = outputTypes[dot > 0 ? name.slice(dot).toLowerCase() : ""] ?? "application/octet-stream";
   return { relativePath, name, mimeType };
 }
 
@@ -527,12 +526,12 @@ function workflowFileName(id: string): string {
   return `${workflowName(id)}.ts`;
 }
 
-function readWorkflow(file: WorkflowFile, environmentId: string, projectId: string): WorkflowRoutine | undefined {
+function readWorkflow(platform: Platform, file: WorkflowFile, environmentId: string, projectId: string): WorkflowRoutine | undefined {
   const line = file.source.split("\n", 1)[0];
   if (file.problems.length || !line?.startsWith(workflowMarker)) return undefined;
   let metadata;
   try {
-    metadata = asObject(JSON.parse(Buffer.from(line.slice(workflowMarker.length), "base64").toString("utf8")));
+    metadata = asObject(JSON.parse(platform.decodeUTF8(platform.decodeBase64(line.slice(workflowMarker.length)))));
   } catch {
     return undefined;
   }
@@ -544,16 +543,16 @@ function readWorkflow(file: WorkflowFile, environmentId: string, projectId: stri
   const schedule = scheduleOf(hour, minute, days);
   if (!schedule || file.name !== workflowFileName(id) || !file.workflows.includes(`${workflowName(id)}@${version}`)) return undefined;
   const routine = { id, proposal: { id, name, prompt, schedule, spaceId: threadID }, enabled: version % 2 === 1, version };
-  return file.source === workflowSource(routine, environmentId, projectId) ? routine : undefined;
+  return file.source === workflowSource(platform, routine, environmentId, projectId) ? routine : undefined;
 }
 
 /** Same bytes as T3WorkflowRoutine.definitionSource, so both Botto clients recognize the file. */
-function workflowSource({ proposal, version }: WorkflowRoutine, environmentId: string, projectId: string): string {
+function workflowSource(platform: Platform, { proposal, version }: WorkflowRoutine, environmentId: string, projectId: string): string {
   const { id, name, prompt, spaceId, schedule } = proposal;
   const { hour, minute, days } = schedule;
   // BottoCore's metadata is compact JSON with sorted keys and an uppercase UUID.
   const metadata = { days, environmentID: environmentId, hour, id: id.toUpperCase(), minute, name, projectID: projectId, prompt, threadID: spaceId, version };
-  const marker = workflowMarker + Buffer.from(JSON.stringify(metadata)).toString("base64");
+  const marker = workflowMarker + platform.encodeBase64(platform.encodeUTF8(JSON.stringify(metadata)));
   const literal = (value: string | readonly number[]) => JSON.stringify(value).replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029");
   return `${marker}
 for (let version = 1; version <= ${version}; version++) {
@@ -580,6 +579,7 @@ for (let version = 1; version <= ${version}; version++) {
 }
 
 function workflowActivity(
+  platform: Platform,
   snapshot: Reply<"workflows.subscribe">,
   routines: readonly WorkflowRoutine[],
 ): WorkflowRoutineActivity[] {
@@ -598,7 +598,7 @@ function workflowActivity(
       const request = asObject(question.request);
       const title = text(request?.["title"]);
       if (!title || asObject(request?.["data"])?.["threadId"] !== routine.proposal.spaceId ||
-          !isDeepStrictEqual(request?.["choices"], workflowChoices)) continue;
+          !platform.deepEqual(request?.["choices"], workflowChoices)) continue;
       activity.push({
         id: run.runId, routineName: routine.proposal.name,
         question: { routineId: routine.id, runId: run.runId, title, choices: [...workflowChoices] },

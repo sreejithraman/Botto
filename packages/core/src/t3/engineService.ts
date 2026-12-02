@@ -16,11 +16,14 @@
  * service connects whenever it reports `running`, a restart included.
  */
 import { readSavedPairing, type SavedPairing } from "../pairing/index.ts";
-import { fetchWithTimeout, openSocket } from "./network.ts";
-import { isDeepStrictEqual } from "node:util";
+import type { Platform } from "../platform.ts";
+import { runtime } from "../runtime.ts";
 
 import {
+  attachmentLimits,
   OneOffModelCallError,
+  type ModelRef,
+  type OneOffModelCalling,
   type Attachment,
   type Bot,
   type BotBrain,
@@ -93,7 +96,6 @@ import {
   untitledWireTitle,
   uploadedAttachmentPrefix,
 } from "../domain/index.ts";
-import { T3OneOffModelCalls } from "./oneOffModelCall.ts";
 import { hasPhoneSession, PhonePairingWatch } from "../pairing/phonePairing.ts";
 import { agentsMarkdown, failure, providerStatuses, requireName as name, Workspace } from "./workspace.ts";
 import {
@@ -116,7 +118,9 @@ import {
 } from "../t3/wire.ts";
 
 /** How the service reaches Botto's own engine. The engine's lifecycle is the host's (W2). */
-export interface EngineAccess {
+export interface LocalEngineAccess {
+  readonly kind: "local";
+  readonly credentials: CredentialStore;
   /** The engine's loopback origin, for example `http://127.0.0.1:3774`. */
   readonly origin: string;
   /** The one-time pairing URL the engine printed at startup, once, if it is still unused. */
@@ -124,6 +128,15 @@ export interface EngineAccess {
   /** Mints a one-time local pairing URL, as `t3 pair` prints it. */
   pair(): Promise<string>;
 }
+
+/** A phone receives a paired environment and route origins in review order. */
+export interface RemoteEngineAccess {
+  readonly kind: "remote";
+  readonly routes: readonly string[];
+  readonly pairing: SavedPairing;
+}
+
+export type EngineAccess = LocalEngineAccess | RemoteEngineAccess;
 
 /** Where the local pairing credential lives. The main process backs it with Electron `safeStorage`. */
 export interface CredentialStore {
@@ -163,8 +176,20 @@ export interface SpaceActivitySession {
   subscribeThread(spaceId: string): Subscription<Reply<"orchestration.subscribeThread">> | undefined;
 }
 
+interface ModelHost {
+  readonly rpc: Pick<RpcClient, "call">;
+  readonly projectId: string;
+  readonly config: JsonObject;
+}
+
+export interface ModelCalls extends OneOffModelCalling<ModelHost & { parentThreadId: string; model?: ModelRef }> {
+  sweep(host: ModelHost, first: () => Promise<Reply<"orchestration.subscribeShell">>, signal: { readonly aborted: boolean }): Promise<void>;
+}
+
 export interface EngineServiceOptions {
-  readonly oneOffModelCalls?: Pick<T3OneOffModelCalls, "run" | "sweep">;
+  readonly platform: Platform;
+  readonly http?: Http;
+  readonly oneOffModelCalls?: ModelCalls;
   readonly validateAvatar?: ValidateDefinition;
   readonly access: EngineAccess;
   /** The engine to follow and control. Without one, the engine at `access.origin` is taken as running. */
@@ -177,12 +202,9 @@ export interface EngineServiceOptions {
   };
   /** The running build's version. */
   readonly version?: string;
-  readonly credentials: CredentialStore;
   /** The bot workspace a fresh pairing creates or adopts. */
   readonly workspaceRoot?: string;
   readonly clientLabel?: string;
-  readonly http?: Http;
-  readonly openSocket?: (origin: string, ticket: string) => Promise<Socket>;
   readonly reconnectDelaysMs?: readonly number[];
   /** How long a stream may take to send its first snapshot. */
   readonly subscribeTimeoutMs?: number;
@@ -196,9 +218,6 @@ const defaultReconnectDelaysMs = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000];
 /** How long a connection stays up before a later loss starts the backoff over. */
 const steadyConnectionMs = 60_000;
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
-const imageBytes = 10 * 1024 * 1024;
-/** BottoCore's `AttachmentLimits`. */
-const attachmentLimits = { count: 10, fileBytes: 25 * 1024 * 1024, totalBytes: 50 * 1024 * 1024 } as const;
 
 /** One item of the Spaces stream, typed by T3's contracts so a pin bump that renames a field fails typecheck. */
 type ShellStreamItem = Reply<"orchestration.subscribeShell">;
@@ -209,7 +228,7 @@ function spaceIconPath(spaceId: string, automatic = false): string {
 }
 
 class Session {
-  readonly iconSweep = new AbortController();
+  readonly iconSweep = new runtime.AbortController();
   readonly drawingIcons = new Set<string>();
   readonly shells = new Map<string, JsonObject>();
   readonly archived = new Map<string, JsonObject>();
@@ -239,9 +258,9 @@ class Session {
   private storedManifest = defaultManifest;
   get manifest(): Manifest { return this.storedManifest; }
   set manifest(next: Manifest) {
-    this.look = readLook(next.raw.look);
+    this.look = readLook(next.raw["look"]);
     if (next.displayName !== this.storedManifest.displayName ||
-        !isDeepStrictEqual(next.raw.avatar, this.storedManifest.raw.avatar) || this.look) {
+        !this.platform.deepEqual(next.raw["avatar"], this.storedManifest.raw["avatar"]) || this.look) {
       this.attemptedLookMigration = false;
     }
     this.storedManifest = next;
@@ -258,9 +277,10 @@ class Session {
   manifestRefresh = false;
   readonly icons = new Map<string, SpaceIcon>();
   iconWrites: Promise<unknown> = Promise.resolve();
-  iconRefresh: ReturnType<typeof setTimeout> | undefined;
+  iconRefresh: ReturnType<typeof runtime.setTimeout> | undefined;
 
   constructor(
+    readonly platform: Platform,
     readonly rpc: RpcClient,
     readonly origin: string,
     readonly pairing: SavedPairing,
@@ -273,12 +293,12 @@ class Session {
 
 class Selection {
   /** Names this opening to the UI, which hands it back with each conversation action. */
-  readonly token = operationID();
   projection: ThreadProjection | undefined;
   synchronized = false;
   subscription: Subscription<Reply<"orchestration.subscribeThread">> | undefined;
   stopWorkflowActivity: (() => void) | undefined;
   constructor(
+    readonly token: string,
     readonly spaceId: string,
     /** When this one reopened a Space whose stream ended, by the host's clock; it gets no second reopen soon after. */
     readonly reopenedAt?: number,
@@ -293,7 +313,6 @@ export class EngineBottoService implements BottoService {
   private readonly reconnectDelaysMs: readonly number[];
   private readonly subscribeTimeoutMs: number;
   private readonly now: () => Date;
-  private readonly oneOffModelCalls: Pick<T3OneOffModelCalls, "run" | "sweep">;
   private session: Session | undefined;
   private connection: Connection = { state: "disconnected" };
   /** Bumped by every connect and disconnect; work for an older attempt stops. */
@@ -301,7 +320,7 @@ export class EngineBottoService implements BottoService {
   /** Counts disconnects and engine stops, which end what a waiting `connect()` waits for. */
   private cancellations = 0;
   private connecting: Promise<void> | undefined;
-  private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  private reconnectTimer: ReturnType<typeof runtime.setTimeout> | undefined;
   /** The backoff step that made the current connection, and when it came up. */
   private reconnectStep = -1;
   private connectedAt = 0;
@@ -320,16 +339,15 @@ export class EngineBottoService implements BottoService {
   private readonly phoneWatch: PhonePairingWatch;
   /** The session whose access stream is followed for phone links. */
   private accessWatch: { readonly session: Session; readonly stop: () => void } | undefined;
-  private accessWatchTimer: ReturnType<typeof setTimeout> | undefined;
+  private accessWatchTimer: ReturnType<typeof runtime.setTimeout> | undefined;
   private pairingsInFlight = 0;
 
   constructor(private readonly options: EngineServiceOptions) {
-    this.http = options.http ?? new Http(fetchWithTimeout);
-    this.open = options.openSocket ?? openSocket;
+    this.http = options.http ?? new Http(options.platform.fetchWithTimeout);
+    this.open = options.platform.openSocket;
     this.reconnectDelaysMs = options.reconnectDelaysMs ?? defaultReconnectDelaysMs;
     this.subscribeTimeoutMs = options.subscribeTimeoutMs ?? 30_000;
     this.now = options.now ?? (() => new Date());
-    this.oneOffModelCalls = options.oneOffModelCalls ?? new T3OneOffModelCalls();
     this.engineState = options.engine?.engine.state;
     this.phoneWatch = new PhonePairingWatch(
       (linkId) => {
@@ -468,7 +486,7 @@ export class EngineBottoService implements BottoService {
 
   /** Lets the access stream go once no pairing is being made and no minted link can still be used. */
   private scheduleAccessRelease(): void {
-    clearTimeout(this.accessWatchTimer);
+    runtime.clearTimeout(this.accessWatchTimer);
     this.accessWatchTimer = undefined;
     if (this.pairingsInFlight > 0) return;
     const lastExpiry = this.phoneWatch.lastExpiry;
@@ -477,8 +495,7 @@ export class EngineBottoService implements BottoService {
       this.accessWatch = undefined;
       return;
     }
-    this.accessWatchTimer = setTimeout(() => this.scheduleAccessRelease(), Math.max(0, lastExpiry - this.now().getTime()) + 1_000);
-    this.accessWatchTimer.unref?.();
+    this.accessWatchTimer = runtime.setTimeout(() => this.scheduleAccessRelease(), Math.max(0, lastExpiry - this.now().getTime()) + 1_000);
   }
 
   private host(): EngineHost {
@@ -495,7 +512,7 @@ export class EngineBottoService implements BottoService {
       // Routes and settings also arrive as `running`; only the engine coming up connects.
       if (was === "running") return;
       // After the supervisor's other listeners have heard it.
-      queueMicrotask(() => {
+      runtime.queueMicrotask(() => {
         if (!this.session?.ready && this.engineState === "running") void this.connect().catch(() => {});
       });
       return;
@@ -525,6 +542,7 @@ export class EngineBottoService implements BottoService {
     }
     // A caller waits for a connection already under way, then tries once more if it failed,
     // unless a disconnect or an engine stop came in between.
+    if (this.connecting && this.options.access.kind === "remote") return this.connecting;
     if (this.connecting && !options?.pairAgain) {
       const cancellations = this.cancellations;
       return this.connecting
@@ -736,7 +754,7 @@ export class EngineBottoService implements BottoService {
     if (this.session !== session) return Promise.reject(uncertain());
     return new Promise((resolve, reject) => {
       const done = () => {
-        clearTimeout(timer);
+        runtime.clearTimeout(timer);
         session.spacesHeard.delete(heard);
         session.pinWaitEnds = undefined;
       };
@@ -749,7 +767,7 @@ export class EngineBottoService implements BottoService {
         done();
         reject(uncertain());
       };
-      const timer = setTimeout(unseen, this.options.pinConfirmTimeoutMs ?? 10_000);
+      const timer = runtime.setTimeout(unseen, this.options.pinConfirmTimeoutMs ?? 10_000);
       session.spacesHeard.add(heard);
       // A connection that ends first can't show it either.
       session.pinWaitEnds = unseen;
@@ -832,7 +850,7 @@ export class EngineBottoService implements BottoService {
       throw failure("invalid", "That's more than one message can carry.");
     }
     const active = projection.activeRunID;
-    const messageId = operationID();
+    const messageId = operationID(this.options.platform);
     const seed = projection.hasUserMessages ? undefined : (titleSeed(message) ?? text(attachments[0]?.["name"]));
     await this.dispatch(session, input.spaceId, {
       type: "message.dispatch",
@@ -868,7 +886,7 @@ export class EngineBottoService implements BottoService {
     const { session, selection: open } = this.requireSelection(input.spaceId);
     const mimeType = input.mimeType.toLowerCase();
     const isImage = imageTypes.has(mimeType);
-    const limit = isImage ? imageBytes : attachmentLimits.fileBytes;
+    const limit = isImage ? attachmentLimits.imageBytes : attachmentLimits.fileBytes;
     if (input.data.byteLength === 0 || !input.name || input.name.length > 255 || !mimeType || mimeType.length > 100) {
       throw failure("invalid", `${input.name || "That file"} can't be attached.`);
     }
@@ -1001,8 +1019,8 @@ export class EngineBottoService implements BottoService {
     const displayName = name(input.name);
     const known = session.manifest;
     return this.editManifest(session, (manifest) => {
-      if (known.displayName !== manifest.displayName || !sameLookSource(known, manifest)) return manifest;
-      const edit = prepareLook(input.look, readLook(manifest.raw.look), this.options.validateAvatar);
+      if (known.displayName !== manifest.displayName || !sameLookSource(this.options.platform, known, manifest)) return manifest;
+      const edit = prepareLook(input.look, readLook(manifest.raw["look"]), this.options.validateAvatar);
       if (!edit) throw failure("invalid", "That look isn't valid.");
       return { ...manifest, displayName, raw: { ...manifest.raw, ...mergeLook(manifest.raw, edit.look, edit.mirror) } };
     }, async (manifest) => {
@@ -1022,10 +1040,10 @@ export class EngineBottoService implements BottoService {
   async setLook(look: BotLook): Promise<Bot> {
     const session = this.requireSession();
     const known = session.manifest;
-    const edit = prepareLook(look, readLook(known.raw.look), this.options.validateAvatar);
+    const edit = prepareLook(look, readLook(known.raw["look"]), this.options.validateAvatar);
     if (!edit) throw failure("invalid", "That look isn't valid.");
     return this.editManifest(session, (manifest) => {
-      if (!sameLookSource(known, manifest)) {
+      if (!sameLookSource(this.options.platform, known, manifest)) {
         this.sync();
         throw failure("conflict", "The bot's look changed on the host.");
       }
@@ -1099,7 +1117,7 @@ export class EngineBottoService implements BottoService {
   }
 
   private workspaceFor(session = this.requireSession()): Workspace {
-    return session.workspaceOperations ??= new Workspace({
+    return session.workspaceOperations ??= new Workspace(this.options.platform, {
       root: session.workspace,
       projectId: session.projectID,
       environmentId: session.pairing.environmentID,
@@ -1141,7 +1159,7 @@ export class EngineBottoService implements BottoService {
       }
       this.checkSession(session);
       this.unsettledPrompts.delete(workspace);
-      if (next.raw.look !== previous.raw.look) session.lookRevision++;
+      if (next.raw["look"] !== previous.raw["look"]) session.lookRevision++;
       session.manifest = next;
       this.sync();
       await afterSave?.(next);
@@ -1158,7 +1176,12 @@ export class EngineBottoService implements BottoService {
   // Establishing a connection
 
   private async establish(attempt: number, pairAgain: boolean): Promise<void> {
-    const { access, credentials } = this.options;
+    const { access } = this.options;
+    if (access.kind === "remote") {
+      if (pairAgain) throw new PairAgain();
+      return this.start(attempt, access.pairing, access.routes);
+    }
+    const { credentials } = access;
     const saved = await this.credential(attempt, async () => {
       if (!pairAgain) return readSavedPairing(await credentials.load());
       await credentials.clear();
@@ -1167,7 +1190,7 @@ export class EngineBottoService implements BottoService {
     this.check(attempt);
     if (saved) {
       try {
-        await this.start(attempt, saved);
+        await this.start(attempt, saved, [access.origin]);
         return;
       } catch (error) {
         // Botto's own engine re-pairs for free, so a refused or foreign pairing is replaced, keeping the bot's workspace.
@@ -1201,11 +1224,10 @@ export class EngineBottoService implements BottoService {
       accessToken,
       ...(saved?.environmentID === environment.environmentId && saved.projectID ? { projectID: saved.projectID } : {}),
       ...(workspaceRoot ? { workspaceRoot } : {}),
-    });
+    }, [access.origin]);
   }
 
-  private async start(attempt: number, pairing: SavedPairing): Promise<void> {
-    const origin = this.options.access.origin;
+  private async openRoute(attempt: number, pairing: SavedPairing, origin: string) {
     // The token goes out only once the engine has answered as the paired environment.
     const environment = await this.wire(() => this.http.environment(origin));
     if (environment.environmentId !== pairing.environmentID) throw new DifferentEnvironment();
@@ -1213,19 +1235,46 @@ export class EngineBottoService implements BottoService {
     const ticket = await this.wire(() => this.http.socketTicket(origin, pairing.accessToken));
     this.check(attempt);
     const rpc = new RpcClient(await this.wire(() => this.open(origin, ticket)));
-    const wanted = this.wantedSpaceId;
     try {
       this.check(attempt);
       const config = (await this.wire(() => rpc.call("server.getConfig", {}))) as unknown as JsonObject;
       if (text(asObject(config["environment"])?.["environmentId"]) !== pairing.environmentID) throw new DifferentEnvironment();
+      this.check(attempt);
       const projects = await this.wire(() => this.http.projects(origin, pairing.accessToken));
+      this.check(attempt);
+      return { rpc, environment, origin, config, projects };
+    } catch (error) {
+      rpc.close();
+      throw error;
+    }
+  }
+
+  private async reach(attempt: number, pairing: SavedPairing, routes: readonly string[]) {
+    let lastError: unknown = new PairAgain();
+    for (const origin of routes) {
+      this.check(attempt);
+      try {
+        return await this.openRoute(attempt, pairing, origin);
+      } catch (error) {
+        if (this.options.access.kind === "local") throw error;
+        if (WireError.is(underlying(error), "credentialRefused")) throw new PairAgain();
+        lastError = error;
+      }
+    }
+    throw lastError;
+  }
+
+  private async start(attempt: number, pairing: SavedPairing, routes: readonly string[]): Promise<void> {
+    const { rpc, environment, origin, config, projects } = await this.reach(attempt, pairing, routes);
+    const wanted = this.wantedSpaceId;
+    try {
       this.check(attempt);
       const project = await this.resolveProject(rpc, attempt, projects as unknown as JsonObject[], pairing);
       const projectID = text(project["id"]);
       const workspace = text(project["workspaceRoot"]);
       if (!projectID || !workspace) throw failure("failed", "Botto's engine returned an invalid bot project.");
       const session = new Session(
-        rpc,
+        this.options.platform, rpc,
         origin,
         { ...pairing, label: environment.label, projectID, workspaceRoot: workspace },
         projectID,
@@ -1233,7 +1282,7 @@ export class EngineBottoService implements BottoService {
         project,
         config,
       );
-      if (isDeepStrictEqual(this.lastSpaceWorkspace, [pairing.environmentID, projectID, workspace])) {
+      if (this.options.platform.deepEqual(this.lastSpaceWorkspace, [pairing.environmentID, projectID, workspace])) {
         for (const space of this.lastSpaces) if (space.icon) session.icons.set(space.id, space.icon);
       }
       this.session = session;
@@ -1263,8 +1312,11 @@ export class EngineBottoService implements BottoService {
       this.check(attempt);
       // A session that already ended doesn't save its pairing (its project may be gone).
       this.requireAlive(session);
-      const saved = JSON.stringify(session.pairing);
-      await this.credential(attempt, () => this.options.credentials.save(saved).catch(() => {}));
+      const access = this.options.access;
+      if (access.kind === "local") {
+        const saved = JSON.stringify(session.pairing);
+        await this.credential(attempt, () => access.credentials.save(saved).catch(() => {}));
+      }
       this.check(attempt);
       if (this.session !== session) throw session.failure ?? new WireError({ kind: "closed" });
       if (session.failure) throw session.failure;
@@ -1276,7 +1328,7 @@ export class EngineBottoService implements BottoService {
       if (this.phoneWatch.waiting) this.watchAccess(session);
       this.setConnection({ state: "connected" });
       if (this.session === session) void this.refreshSpaceIcons(session);
-      if (this.session === session) void this.oneOffModelCalls.sweep(this.oneOffHost(session),
+      if (this.session === session) void this.options.oneOffModelCalls?.sweep(this.oneOffHost(session),
         () => this.firstStreamValue(session, "orchestration.subscribeShell", { requestCompletionMarker: true }),
         session.iconSweep.signal).catch(() => {});
       if (this.session === session && this.options.notifications) {
@@ -1335,8 +1387,8 @@ export class EngineBottoService implements BottoService {
     if (project["id"] !== projectID || !previousRoot) throw failure("failed", "Botto's engine returned an invalid bot project.");
     const replacement = available.find((candidate) => candidate["workspaceRoot"] === previousRoot);
     if (replacement) return replacement;
-    const id = operationID();
-    const created = await create(id, operationID(), previousRoot);
+    const id = operationID(this.options.platform);
+    const created = await create(id, operationID(this.options.platform), previousRoot);
     if (created["deletedAt"] != null || created["id"] !== id) throw failure("failed", "Botto's engine returned an invalid bot project.");
     return created;
   }
@@ -1496,7 +1548,7 @@ export class EngineBottoService implements BottoService {
   // The Main Space
 
   private needsBotSetup(session: Session, manifest = session.manifest): boolean {
-    return manifest.displayName === defaultManifest.displayName && !readLook(manifest.raw.look) && !asObject(manifest.raw.avatar)
+    return manifest.displayName === defaultManifest.displayName && !readLook(manifest.raw["look"]) && !asObject(manifest.raw["avatar"])
       && !this.spaces(session).some((space) => space.hasMessages);
   }
 
@@ -1584,7 +1636,7 @@ export class EngineBottoService implements BottoService {
   private async refreshManifest(session: Session): Promise<void> {
     await this.queueManifest(session, async () => {
       const manifest = await this.readManifestFile(session);
-      if (isDeepStrictEqual(manifest, session.manifest)) return;
+      if (this.options.platform.deepEqual(manifest, session.manifest)) return;
       session.manifest = manifest;
       if (session.ready) this.sync();
     });
@@ -1596,11 +1648,11 @@ export class EngineBottoService implements BottoService {
     if (session.attemptedLookMigration || session.look || this.needsBotSetup(session)) return;
     session.attemptedLookMigration = true;
     try {
-      const look = migrateLook(source.raw.avatar, this.options.validateAvatar) ?? rollLook();
+      const look = migrateLook(source.raw["avatar"], this.options.validateAvatar) ?? rollLook();
       const mirror = mirrorV1(look, look.definition!);
       await this.editManifest(session, (fresh) => {
-        if (fresh.displayName !== source.displayName || !isDeepStrictEqual(fresh.raw.avatar, source.raw.avatar) ||
-            readLook(fresh.raw.look) || this.needsBotSetup(session, fresh)) return fresh;
+        if (fresh.displayName !== source.displayName || !this.options.platform.deepEqual(fresh.raw["avatar"], source.raw["avatar"]) ||
+            readLook(fresh.raw["look"]) || this.needsBotSetup(session, fresh)) return fresh;
         return { ...fresh, raw: { ...fresh.raw, ...mergeLook(fresh.raw, look, mirror) } };
       });
     } catch {
@@ -1628,7 +1680,7 @@ export class EngineBottoService implements BottoService {
 
   private async attach(session: Session, spaceId: string, attempt: number, reopenedAt?: number): Promise<Selection> {
     this.closeSelection(session);
-    const selection = new Selection(spaceId, reopenedAt);
+    const selection = new Selection(operationID(this.options.platform), spaceId, reopenedAt);
     session.selection = selection;
     this.wantedSpaceId = spaceId;
     try {
@@ -1765,7 +1817,7 @@ export class EngineBottoService implements BottoService {
   // Commands
 
   private async createThread(session: Session, title: string | undefined, threadID?: string): Promise<string> {
-    const commandId = operationID();
+    const commandId = operationID(this.options.platform);
     const id = threadID ?? stableID(`botto-channel:${commandId}`);
     const model = modelSelection(session);
     if (model === undefined) throw failure("unavailable", "Set up a model before starting a Space.");
@@ -1825,7 +1877,7 @@ export class EngineBottoService implements BottoService {
     session: Session,
     threadId: string,
     command: DistributiveOmit<Command, "commandId" | "threadId">,
-    commandId = operationID(),
+    commandId = operationID(this.options.platform),
   ): Promise<void> {
     const reply = asObject(await this.mutate(session, "orchestration.dispatchCommand", { ...command, commandId, threadId } as Command));
     const sequence = reply?.["sequence"];
@@ -1914,7 +1966,8 @@ export class EngineBottoService implements BottoService {
         firstMessage = text(objects(projection.messages).find((message) => message["role"] === "user")?.["text"]);
       }
       const host = this.oneOffHost(session);
-      const svg = await this.oneOffModelCalls.run({
+      if (!this.options.oneOffModelCalls) throw new OneOffModelCallError("providerUnavailable");
+      const svg = await this.options.oneOffModelCalls.run({
         ...host, parentThreadId: id, ...(model ? { model } : {}),
       }, spaceIconPrompt(title, firstMessage, description));
       const clean = readSpaceIcon({
@@ -1980,7 +2033,7 @@ export class EngineBottoService implements BottoService {
       // A background icon refresh cannot end the connection.
     } finally {
       if (this.session === session && session.ready) {
-        session.iconRefresh = setTimeout(() => void this.refreshSpaceIcons(session), 5000);
+        session.iconRefresh = runtime.setTimeout(() => void this.refreshSpaceIcons(session), 5000);
       }
     }
   }
@@ -1990,7 +2043,7 @@ export class EngineBottoService implements BottoService {
     const events: BottoEvent[] = [];
     for (const [spaceId, icon] of values) {
       if (spaceId === session.manifest.mainThreadID || !this.listed(session, spaceId)
-        || isDeepStrictEqual(session.icons.get(spaceId), icon)) continue;
+        || this.options.platform.deepEqual(session.icons.get(spaceId), icon)) continue;
       if (icon) session.icons.set(spaceId, icon);
       else session.icons.delete(spaceId);
       events.push({ type: "spaceIconChanged", spaceId, icon: icon ?? null });
@@ -2024,7 +2077,7 @@ export class EngineBottoService implements BottoService {
     if (delay === undefined || this.attempt !== attempt) return;
     this.clearReconnect();
     this.reconnectStep = step;
-    this.reconnectTimer = setTimeout(() => {
+    this.reconnectTimer = runtime.setTimeout(() => {
       this.reconnectTimer = undefined;
       if (this.attempt !== attempt) return;
       this.setConnection({ state: "connecting" });
@@ -2033,7 +2086,7 @@ export class EngineBottoService implements BottoService {
   }
 
   private clearReconnect(): void {
-    clearTimeout(this.reconnectTimer);
+    runtime.clearTimeout(this.reconnectTimer);
     this.reconnectTimer = undefined;
   }
 
@@ -2044,7 +2097,7 @@ export class EngineBottoService implements BottoService {
     if (!session) return;
     this.session = undefined;
     session.ready = false;
-    clearTimeout(session.iconRefresh);
+    runtime.clearTimeout(session.iconRefresh);
     session.pinWaitEnds?.();
     session.iconSweep.abort();
     if (session.activity) this.options.notifications?.onSpaceActivity(undefined);
@@ -2206,7 +2259,7 @@ export class EngineBottoService implements BottoService {
 
   private listed(session: Session, spaceId: string): JsonObject | undefined {
     const shell = session.shells.get(spaceId) ?? session.archived.get(spaceId);
-    if (shell && spaceShellVisibility(shell) !== "hidden") return shell;
+    return shell && spaceShellVisibility(shell) !== "hidden" ? shell : undefined;
   }
 
   private requireListed(session: Session, spaceId: string): void {
@@ -2234,14 +2287,14 @@ export class EngineBottoService implements BottoService {
 
   private within<T>(promise: Promise<T>): Promise<T> {
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new WireError({ kind: "timeout" })), this.subscribeTimeoutMs);
+      const timer = runtime.setTimeout(() => reject(new WireError({ kind: "timeout" })), this.subscribeTimeoutMs);
       promise.then(
         (value) => {
-          clearTimeout(timer);
+          runtime.clearTimeout(timer);
           resolve(value);
         },
         (error: unknown) => {
-          clearTimeout(timer);
+          runtime.clearTimeout(timer);
           reject(error);
         },
       );
@@ -2264,6 +2317,12 @@ export class EngineBottoService implements BottoService {
     }
     Object.defineProperty(mapped, "cause", { value: error });
     return mapped;
+  }
+}
+
+class PairAgain extends Error {
+  constructor() {
+    super("Pair again to connect this phone to your Mac.");
   }
 }
 
@@ -2314,7 +2373,7 @@ function spentPairingCode(error: unknown): boolean {
 /** BottoCore's rule: try again unless pairing or the engine itself has to change first. */
 function shouldRetry(error: unknown): boolean {
   const cause = underlying(error);
-  if (cause instanceof DifferentEnvironment || cause instanceof WorkspaceGone) return false;
+  if (cause instanceof PairAgain || cause instanceof DifferentEnvironment || cause instanceof WorkspaceGone) return false;
   if (!(cause instanceof WireError)) return true;
   const failed = cause.failure;
   if (failed.kind === "credentialRefused") return false;
@@ -2389,7 +2448,7 @@ export function modelOptions(config: JsonObject): ModelEntry[] {
         return [
           {
             option: {
-              id: `${new TextEncoder().encode(instance).byteLength}:${instance}${slug}`,
+              id: `${new runtime.TextEncoder().encode(instance).byteLength}:${instance}${slug}`,
               providerInstanceId: instance,
               providerName,
               modelId: slug,
@@ -2442,13 +2501,15 @@ function modelSelection(session: Session, allowingSignedOut = true): ModelSelect
 
 /** A promise to settle later. A stream that fails after `within` gave up on it is not an unhandled rejection. */
 function deferred<T>(): PromiseWithResolvers<T> {
-  const settled = Promise.withResolvers<T>();
-  settled.promise.catch(() => {});
-  return settled;
+  let resolve!: PromiseWithResolvers<T>["resolve"];
+  let reject!: PromiseWithResolvers<T>["reject"];
+  const promise = new Promise<T>((ok, fail) => { resolve = ok; reject = fail; });
+  promise.catch(() => {});
+  return { promise, resolve, reject };
 }
 
-function sameLookSource(left: Manifest, right: Manifest): boolean {
-  return isDeepStrictEqual(left.raw.look, right.raw.look) && isDeepStrictEqual(left.raw.avatar, right.raw.avatar);
+function sameLookSource(platform: Platform, left: Manifest, right: Manifest): boolean {
+  return platform.deepEqual(left.raw["look"], right.raw["look"]) && platform.deepEqual(left.raw["avatar"], right.raw["avatar"]);
 }
 
 /** The pinned engine reads its archive or restore cascade before locking each child. */

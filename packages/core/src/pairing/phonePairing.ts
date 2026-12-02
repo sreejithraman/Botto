@@ -7,7 +7,7 @@
  * links themselves can't be followed.)
  */
 import { type PairingLink, phonePairingLabel } from "../contract/index.ts";
-import { asObject, type JsonObject, objects, text } from "../t3/wire.ts";
+import { asObject, type JsonObject, objects, text } from "../json.ts";
 
 /**
  * How long past its shown expiry a link still counts. The expiry Desktop shows

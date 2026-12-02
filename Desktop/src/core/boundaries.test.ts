@@ -16,10 +16,6 @@ describe("the T3 client's boundaries", () => {
     }
   });
 
-  test("the paired-phone watch reads only the contract, so the window and the menu bar item share it", () => {
-    expect(imports("pairedPhone.ts")).toEqual(["@botto/core/contract"]);
-  });
-
   test("reaches T3 contracts through the shared wire module", () => {
     for (const name of sources) {
       for (const source of imports(name)) {

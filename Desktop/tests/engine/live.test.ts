@@ -10,8 +10,10 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import { type BottoEvent, BottoServiceError } from "@botto/core/contract";
-import { readSavedPairing } from "@botto/core/pairing";
+import { type BottoEvent, BottoServiceError, phonePairingLabel } from "@botto/core/contract";
+import { readSavedPairing, watchPairedPhone } from "@botto/core/pairing";
+import { EngineBottoService as PhoneService, Http, pairingCode, phoneClient } from "@botto/core/t3";
+import { fetchWithTimeout, nodePlatform } from "../../src/core/network.ts";
 import { EngineBottoService } from "../../src/core/engineService.ts";
 import { supervisedAccess, supervisedEngine } from "../../src/main/engine/service.ts";
 import { type DisposableEngine, enginePin, MemoryCredentials, startDisposableEngine } from "./disposableEngine.ts";
@@ -182,6 +184,50 @@ describe.runIf(live)("Botto's engine service against a disposable pinned T3", { 
       });
     });
     log(`sent with an upload into an untitled Space, which T3 titled; downloaded ${downloaded.data.byteLength} bytes back; set its model`);
+  });
+
+  test("a remote phone pairs, opens a Space and sends while Desktop sees the phone", async () => {
+    const paired: boolean[] = [];
+    const indicator = watchPairedPhone(service, (value) => paired.push(value));
+    const stopReading = indicator.connected();
+    let phone: PhoneService | undefined;
+    try {
+      await eventually(() => expect(paired.at(-1)).toBe(false));
+      const link = await engine.supervisor.mintPairingLink({ label: phonePairingLabel });
+      const code = pairingCode(link);
+      const saved = readSavedPairing(credentials.value);
+      if (!saved || !code) throw new Error("The desktop pairing is missing.");
+      const http = new Http(fetchWithTimeout);
+      const token = await http.exchange(engine.origin, code, phoneClient);
+      phone = new PhoneService({
+        platform: nodePlatform,
+        access: {
+          kind: "remote", routes: [engine.origin],
+          pairing: { ...saved, accessToken: token },
+        },
+        reconnectDelaysMs: [],
+      });
+      await phone.connect();
+      expect((await phone.snapshot()).connection.state).toBe("connected");
+      const stopPhoneRead = indicator.connected();
+      await eventually(() => expect(paired.at(-1)).toBe(true));
+      stopPhoneRead();
+      expect(await service.hasPairedPhone()).toBe(true);
+      const space = await phone.createSpace({ title: "Phone live check" });
+      const opened = await phone.selectSpace(space.id);
+      if (!opened) throw new Error("The phone did not open its Space.");
+      await phone.send({ spaceId: space.id, selection: opened.selection, text: "Sent by Botto phone", attachments: [] });
+      await service.selectSpace(space.id);
+      await eventually(async () => {
+        const conversation = (await service.snapshot()).conversation;
+        expect(conversation?.messages).toContainEqual(expect.objectContaining({ role: "user", text: "Sent by Botto phone" }));
+      });
+      log("Botto phone paired remotely, opened a Space and sent; Desktop read the message and its Phone indicator saw the pairing");
+    } finally {
+      stopReading();
+      indicator.stop();
+      await phone?.disconnect();
+    }
   });
 
   test("a chosen Space icon persists and reaches another connected client", async () => {

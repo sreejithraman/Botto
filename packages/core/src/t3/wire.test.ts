@@ -267,3 +267,19 @@ function closes(client: RpcClient): () => boolean {
   });
   return () => closed;
 }
+
+test("an asset without a streaming body returns its bytes and still enforces the limit", async () => {
+  let bytes = new Uint8Array([0, 128, 255]);
+  const http = new Http(async () => ({
+    ok: true, status: 200, type: "basic", headers: new Headers(), body: null,
+    text: async () => "", arrayBuffer: async () => bytes.buffer,
+  }));
+  expect(await http.asset("https://mac.test", "/api/assets/file")).toEqual(bytes);
+  bytes = new Uint8Array(25 * 1024 * 1024 + 1);
+  await expect(http.asset("https://mac.test", "/api/assets/file")).rejects.toMatchObject({ failure: { kind: "tooLarge" } });
+});
+
+test("timeout errors from the host need only their name", async () => {
+  const http = new Http(async () => { throw { name: "TimeoutError" }; });
+  await expect(http.environment("https://mac.test")).rejects.toMatchObject({ failure: { kind: "timeout" } });
+});

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { phonePairingLabel, type PhonePairing, type BottoService, BottoServiceError } from "@botto/core/contract";
-import type { EngineAccess, EngineHost, EngineMethod } from "../../core/engineService.ts";
+import type { EngineServiceOptions, EngineHost, EngineMethod } from "../../core/engineService.ts";
 import { EngineError } from "./errors.ts";
 import { pairingLinkCode, phonePairingLink, phonePairingRoutes } from "@botto/core/pairing";
 import type { EngineSupervisor } from "./supervisor.ts";
@@ -101,7 +101,7 @@ export function supervisedEngine(supervisor: EngineSupervisor): EngineHost {
 }
 
 /** The engine's loopback route, paired with the link `t3 serve` printed, else a fresh `t3 pair`. */
-export function supervisedAccess(supervisor: EngineSupervisor): EngineAccess {
+export function supervisedAccess(supervisor: EngineSupervisor): EngineServiceOptions["access"] {
   return {
     origin: supervisor.loopbackOrigin,
     startupPairing: () => supervisor.takeStartupPairingLink(),

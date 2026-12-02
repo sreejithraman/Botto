@@ -14,6 +14,7 @@ export interface HttpRequest {
 }
 
 export interface HttpReply {
+  readonly redirected?: boolean;
   readonly ok: boolean;
   readonly status: number;
   readonly type: string;
@@ -25,6 +26,7 @@ export interface HttpReply {
       cancel(): Promise<void>;
     };
   } | null;
+  arrayBuffer(): Promise<ArrayBuffer>;
   text(): Promise<string>;
 }
 

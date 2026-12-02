@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import type { BottoService } from "@botto/core/contract";
-import { type PairedPhoneWatch, watchPairedPhone } from "../../core/pairedPhone.ts";
+import { type PairedPhoneWatch, watchPairedPhone } from "@botto/core/pairing";
 
 /**
  * Whether a phone is paired, for Home's card and the bot's menu: undefined

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { phonePairingLabel } from "@botto/core/contract";
-import { hasPhoneSession, PhonePairingWatch } from "./phonePairing.ts";
+import { hasPhoneSession, PhonePairingWatch } from "@botto/core/pairing";
 
 const minute = 60_000;
 const start = Date.parse("2026-11-30T10:00:00Z");
