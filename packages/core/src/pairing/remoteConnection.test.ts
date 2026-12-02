@@ -1,6 +1,7 @@
 import { expect, test, vi } from "vitest";
+import type { BottoService } from "../contract/service.ts";
 import { stableID } from "../domain/identity.ts";
-import type { Platform, Socket } from "../platform.ts";
+import type { Platform, RequestSignal, Socket } from "../platform.ts";
 import { EngineBottoService, PhonePairingExchange } from "../t3/index.ts";
 import { connectionRoutes, finalizePairing, reviewPairing } from "./index.ts";
 
@@ -12,7 +13,11 @@ const workspaceRoot = "/Users/fixture/Botto";
 const envPath = "/.well-known/t3/environment";
 const ticketPath = "/api/auth/websocket-ticket/rpc";
 
-interface FileSpaceFixture { onSign(): void; changeReply?: (text: string) => void }
+interface FileSpaceFixture {
+  onSign(requestId: string): void;
+  onInterrupt?: (requestId: string) => void;
+  changeReply?: (text: string) => void;
+}
 
 function workspaceSocket(fileSpace?: FileSpaceFixture): Socket {
   const thread = { id: "canvas", projectId: projectID, title: "Canvas", status: "idle", archivedAt: null };
@@ -21,7 +26,8 @@ function workspaceSocket(fileSpace?: FileSpaceFixture): Socket {
     onClose: null,
     close() {},
     send(body) {
-      const request = JSON.parse(body) as { _tag: string; tag: string; id: string };
+      const request = JSON.parse(body) as { _tag: string; tag: string; id: string; requestId: string };
+      if (request._tag === "Interrupt") return fileSpace?.onInterrupt?.(request.requestId);
       if (request._tag !== "Request") return;
       const reply = (frame: object) =>
         queueMicrotask(() => socket.onMessage?.(JSON.stringify({ requestId: request.id, ...frame })));
@@ -46,7 +52,7 @@ function workspaceSocket(fileSpace?: FileSpaceFixture): Socket {
           return success({});
         case "assets.createUrl":
           if (!fileSpace) throw new Error("Unexpected file read");
-          fileSpace.onSign();
+          fileSpace.onSign(request.id);
           return success({ relativeUrl: "/api/assets/report" });
         case "projects.readFile":
           return success({ exists: true, contents: '{"displayName":"Studio Bot"}' });
@@ -129,36 +135,44 @@ test("re-pairing preserves a setup only through the route that reached its works
   expect(service.pairingConfirmation()).toBeUndefined();
 });
 
-test("a remote attachment read validates its originating opening and reply through signing and fetching", async () => {
-  const onSign = vi.fn();
-  const onFetch = vi.fn();
-  const fixture = { onSign } as FileSpaceFixture;
+const reportFile = { path: "report.html", name: "report.html", mimeType: "text/html" };
+
+function remoteFileService(fixture: FileSpaceFixture, fetchAsset: (signal?: RequestSignal) => Response): BottoService {
   const platform: Platform = {
     randomUUID: () => crypto.randomUUID(),
     encodeBase64: vi.fn(), decodeBase64: vi.fn(), encodeUTF8: vi.fn(), decodeUTF8: vi.fn(), deepEqual: vi.fn(),
     openSocket: async () => workspaceSocket(fixture),
-    fetchWithTimeout: async (address) => {
+    fetchWithTimeout: async (address, _request, _timeout, signal) => {
       switch (new URL(address).pathname) {
         case envPath: return Response.json({ environmentId: environmentID, orchestrationProtocolVersion: 2 });
         case ticketPath: return Response.json({ ticket: "short" });
         case "/api/projects": return Response.json({ projects: [{ id: projectID, workspaceRoot }] });
-        case "/api/assets/report":
-          onFetch();
-          return new Response("Offline report");
+        case "/api/assets/report": return fetchAsset(signal);
         default: throw new Error("Unexpected HTTP " + address);
       }
     },
   };
-  const service = new EngineBottoService({ platform, reconnectDelaysMs: [],
+  return new EngineBottoService({ platform, reconnectDelaysMs: [],
     access: { kind: "remote", routes: [tunnel], pairing: { environmentID, projectID, workspaceRoot, accessToken: "test" } },
+  });
+}
+
+test("a remote attachment read validates its originating opening and reply through signing and fetching", async () => {
+  const onSign = vi.fn();
+  const onFetch = vi.fn();
+  const fixture: FileSpaceFixture = { onSign };
+  const service = remoteFileService(fixture, () => {
+    onFetch();
+    return new Response("Offline report");
   });
   try {
     await service.connect();
     const opened = (await service.selectSpace("canvas"))!;
     const message = opened.messages[0]!;
-    const file = { path: "report.html", name: "report.html", mimeType: "text/html" };
+    const file = reportFile;
     const origin = { selection: opened.selection, messageId: message.id, text: message.text };
     const expected = await service.downloadAttachment(file);
+    expect(new TextDecoder().decode(expected.data)).toBe("Offline report");
     expect(await service.downloadAttachment(file, { origin })).toEqual(expected);
     expect(onSign).toHaveBeenCalledTimes(2);
     await expect(service.downloadAttachment(file, { origin: { ...origin, text: "Replaced" } })).rejects.toMatchObject({ code: "invalid" });
@@ -177,6 +191,53 @@ test("a remote attachment read validates its originating opening and reply throu
     await expect(service.downloadAttachment(file, { origin: { ...reopened, text: "Updated during signing" } }))
       .rejects.toMatchObject({ code: "invalid" });
     expect(onFetch).toHaveBeenCalledTimes(3);
+  } finally {
+    await service.disconnect();
+  }
+});
+
+test("cancelling an attachment read interrupts signing and leaves the service usable", async () => {
+  const controller = new AbortController();
+  const onSign = vi.fn((_requestId: string) => controller.abort());
+  const onInterrupt = vi.fn();
+  const fetchAsset = vi.fn(() => new Response("Offline report"));
+  const service = remoteFileService({ onSign, onInterrupt }, fetchAsset);
+  try {
+    await service.connect();
+    await service.selectSpace("canvas");
+    await expect(service.downloadAttachment(reportFile, { signal: controller.signal }))
+      .rejects.toMatchObject({ cause: { failure: { kind: "interrupted" } } });
+    expect(onInterrupt).toHaveBeenCalledWith(onSign.mock.calls[0]![0]);
+    expect(fetchAsset).not.toHaveBeenCalled();
+    const downloaded = await service.downloadAttachment(reportFile);
+    expect(new TextDecoder().decode(downloaded.data)).toBe("Offline report");
+  } finally {
+    await service.disconnect();
+  }
+});
+
+test("cancelling an attachment read aborts the transport after partial bytes", async () => {
+  const controller = new AbortController();
+  const onFetchAbort = vi.fn();
+  const service = remoteFileService({ onSign() {} }, (signal) => new Response(new ReadableStream({
+    start(body) { body.enqueue(Uint8Array.of(65)); },
+    pull(body) {
+      controller.abort();
+      if (signal?.aborted) {
+        onFetchAbort();
+        body.error(new Error("Fetch aborted"));
+      } else body.close();
+    },
+  }, { highWaterMark: 0 })));
+  try {
+    await service.connect();
+    const opened = (await service.selectSpace("canvas"))!;
+    const { id: messageId, text } = opened.messages[0]!;
+    await expect(service.downloadAttachment(reportFile, {
+      origin: { selection: opened.selection, messageId, text },
+      signal: controller.signal,
+    })).rejects.toMatchObject({ cause: { failure: { kind: "interrupted" } } });
+    expect(onFetchAbort).toHaveBeenCalledOnce();
   } finally {
     await service.disconnect();
   }

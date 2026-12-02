@@ -27,11 +27,14 @@ import type {
   WorkflowRoutineProposal,
   WorkflowRoutineQuestion,
 } from "./model.ts";
+import type { RequestSignal } from "../platform.ts";
 
 export interface AttachmentDownloadOptions {
   readonly spaceId?: string;
   /** Opening and canonical message captured by the file card or preview. */
   readonly origin?: { readonly selection: string; readonly messageId: string; readonly text: string };
+  /** In-process cancellation for signing and reading the file. */
+  readonly signal?: RequestSignal;
 }
 
 export function requireAttachmentOrigin(
