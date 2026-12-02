@@ -13,10 +13,14 @@ public final class BottoRichContentModule: Module {
     public func definition() -> ModuleDefinition {
         Name("BottoRichContent")
         View(BottoRichView.self) {
-            Prop("paused") { (view, paused: Bool) in view.paused = paused }
-            Prop("document") { (view, document: PreviewDocument?) in view.document = document }
-            Prop("expanded") { (view, expanded: Bool) in view.expanded = expanded }
-            OnViewDidUpdateProps { (view: BottoRichView) in view.applyDocument() }
+            Prop("document") { (view, document: PreviewDocument?) in
+                view.preview.document = document.map {
+                    NativeReplyDocument(occurrence: $0.occurrence, offset: $0.offset, format: $0.format,
+                                        source: $0.source, raw: $0.raw, initialHeight: $0.initialHeight)
+                }
+            }
+            Prop("expanded") { (view, expanded: Bool) in view.preview.expanded = expanded }
+            OnViewDidUpdateProps { (view: BottoRichView) in view.preview.applyDocument() }
         }
         View(FileViewportView.self) { Events("onExposure") }
     }

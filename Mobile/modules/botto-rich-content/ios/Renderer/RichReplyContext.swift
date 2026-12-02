@@ -69,6 +69,11 @@ enum RichReplyContext {
         return true
     }
 
+    @MainActor func lookup(_ block: ReplyContent.Block, layout: DiagramLayout) -> DiagramPresentation? {
+        guard case let .chat(scope, occurrence, _) = self, permits(block) else { return nil }
+        return scope.lookup(block, messageID: occurrence, layout: layout)
+    }
+
     @MainActor func begin(_ block: ReplyContent.Block, layout: DiagramLayout?,
                           onRevoke: @escaping @MainActor () -> Void) -> DiagramAdmission {
         guard case let .chat(scope, occurrence, _) = self, permits(block) else { return .denied }

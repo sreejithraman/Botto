@@ -45,6 +45,54 @@ struct RichContentRendererTests {
         #expect(a !== b)
     }
 
+    @Test func viewportOwnsHTMLAndRestoresDiagramHeightBeforeReentry() async throws {
+        try await wait { UIApplication.shared.connectedScenes.contains { $0.activationState == .foregroundActive } }
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let window = UIWindow(windowScene: scene)
+        let controller = UIViewController()
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { detach(window) }
+        let scroll = UIScrollView(frame: CGRect(x: 0, y: 80, width: 300, height: 400))
+        controller.view.addSubview(scroll)
+        scroll.contentSize = CGSize(width: 300, height: 1600)
+        func row(_ format: String, _ source: String) -> RichDocumentView {
+            let view = RichDocumentView(frame: CGRect(x: 0, y: 700, width: 300, height: 172))
+            view.document = NativeReplyDocument(occurrence: format, offset: 0, format: format, source: source,
+                                                raw: source, initialHeight: nil)
+            view.heightChanged = { [weak view] height in view?.frame.size.height = height }
+            scroll.addSubview(view)
+            return view
+        }
+        func web(_ view: UIView) -> WKWebView? {
+            if let view = view as? WKWebView { return view }
+            for child in view.subviews { if let found = web(child) { return found } }
+            return nil
+        }
+        let html = row("html", "<p style='height:220px'>Viewport fixture</p>")
+        #expect(!html.exposed)
+        #expect(web(html) == nil)
+        scroll.contentOffset.y = 600
+        try await wait { web(html) != nil && html.frame.height > 200 }
+        scroll.contentOffset.y = 0
+        try await wait { !html.exposed && web(html) == nil }
+        html.removeFromSuperview()
+
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='240' height='260'><rect width='240' height='260' fill='teal'/></svg>"
+        let first = row("svg", svg)
+        scroll.contentOffset.y = 600
+        try await wait { first.frame.height > 200 && web(first) == nil }
+        let measured = first.frame.height
+        scroll.contentOffset.y = 0
+        first.removeFromSuperview()
+
+        let replacement = row("svg", svg)
+        #expect(!replacement.exposed)
+        try await wait { replacement.frame.height == measured }
+        #expect(web(replacement) == nil, "An offscreen replacement must restore the snapshot height without starting a document")
+    }
+
     @Test func requestedHTMLHeightSurvivesLoadingUntilContentMeasurement() async throws {
         let renderer = makeRenderer()
         await renderer.load(block("html", "<p>Measured content</p>"), initialHeight: 360)

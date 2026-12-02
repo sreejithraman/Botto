@@ -24,7 +24,7 @@ final class RichSurfaceHost: UIHostingController<AnyView> {
         }
     }
 
-    init(block: ReplyContent.Block, scope: RichReplyPresentations, occurrence: Data, expanded: Bool, hint: CGFloat?) {
+    init(block: ReplyContent.Block, scope: RichReplyPresentations, occurrence: Data, expanded: Bool, hint: CGFloat?, retainedHeight: CGFloat?) {
         self.scope = scope
         exact = ExactReplyBlock(block)
         scope.install(exact, occurrence: occurrence)
@@ -34,7 +34,7 @@ final class RichSurfaceHost: UIHostingController<AnyView> {
         super.init(rootView: AnyView(EmptyView()))
         safeAreaRegions = []
         rootView = AnyView(RichSurface(block: block, context: .chat(scope, occurrence, exact), renderer: renderer,
-                                       state: state, expanded: expanded, hint: hint) { [weak self] height in
+                                       state: state, expanded: expanded, hint: hint, retainedHeight: retainedHeight) { [weak self] height in
             self?.heightChanged?(height)
         })
         view.backgroundColor = .clear
@@ -57,7 +57,9 @@ private struct RichSurface: View {
     let state: SurfaceState
     let expanded: Bool
     let hint: CGFloat?
+    let retainedHeight: CGFloat?
     let heightChanged: (CGFloat) -> Void
+    @State private var started = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -76,10 +78,16 @@ private struct RichSurface: View {
             let request = Request(active: state.visible && !state.retired,
                                   dark: scheme == .dark, reduceMotion: reduceMotion, width: geometry.size.width,
                                   viewport: expanded ? max(1, geometry.size.height - controls) : nil)
-            let height = (renderer.state == .idle ? hint ?? renderer.height : renderer.height) + controls
+            let layout = diagram ? DiagramLayout(dark: request.dark, reduceMotion: reduceMotion, width: request.width,
+                                                 viewportHeight: request.viewport) : nil
+            let pixels = layout.flatMap { context.lookup(block, layout: $0) }
+                ?? renderer.diagramPresentation(for: block, dark: request.dark, reduceMotion: reduceMotion,
+                                                width: request.width, viewportHeight: request.viewport)
+            let height = pixels.map { $0.height + controls } ?? (!started && renderer.state == .idle
+                ? retainedHeight ?? ((hint ?? renderer.height) + controls)
+                : renderer.height + controls)
             ZStack(alignment: .topLeading) {
-                if let pixels = renderer.diagramPresentation(for: block, dark: request.dark, reduceMotion: reduceMotion,
-                                                            width: request.width, viewportHeight: request.viewport) {
+                if let pixels {
                     DiagramImageView(presentation: pixels, block: block).id(ObjectIdentifier(pixels))
                 } else {
                     if let web = renderer.webView {
@@ -101,12 +109,13 @@ private struct RichSurface: View {
             .background(.background, in: RoundedRectangle(cornerRadius: 12))
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.secondary.opacity(0.2)))
-            .onChange(of: height, initial: true) { _, next in heightChanged(next) }
+            .onChange(of: height, initial: true) { _, next in if request.width > 0 { heightChanged(next) } }
             .task(id: request) {
                 guard request.active, !state.retired, request.width > 0 else { renderer.deactivate(); return }
+                started = true
                 await renderer.load(block, context: context, dark: request.dark, reduceMotion: reduceMotion,
                                     diagramWidth: diagram ? request.width : nil, diagramViewportHeight: request.viewport,
-                                    initialHeight: hint)
+                                    initialHeight: retainedHeight ?? hint)
             }
         }
     }

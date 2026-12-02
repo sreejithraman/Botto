@@ -101,7 +101,7 @@ function Preview({ document, tone }: { document: PreviewDocument; tone: SpaceTon
         {source}
         <Action text="Expand" label={`Expand ${title}`} onPress={() => setMode("expanded")} tone={tone} />
       </View>
-      <NativePreview document={document} expanded={false} paused={!!mode}
+      <NativePreview document={document} expanded={false}
         style={{ height: (document.initialHeight ?? 120) + (document.format === "html" ? 0 : 52) }} />
       {mode && <Modal presentationStyle="pageSheet" visible onRequestClose={() => setMode(undefined)}>
         <SafeAreaView style={[styles.sheet, { backgroundColor: color.paper[tone] }]}>

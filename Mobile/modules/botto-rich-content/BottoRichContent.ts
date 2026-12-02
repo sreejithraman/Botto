@@ -13,7 +13,7 @@ export interface PreviewDocument {
 
 // No page callbacks or imperative commands. WebKit's bounded measurement is
 // applied directly to the native view's layout.
-export default requireNativeView<ViewProps & { document: PreviewDocument; expanded: boolean; paused?: boolean }>("BottoRichContent", "BottoRichView");
+export default requireNativeView<ViewProps & { document: PreviewDocument; expanded: boolean }>("BottoRichContent", "BottoRichView");
 
 export const FileViewport = requireNativeView<ViewProps & {
   onExposure: (event: NativeSyntheticEvent<{ visible: boolean }>) => void;
