@@ -11,6 +11,9 @@ const gallery = "botto-app://app/avatar-gallery.html";
 const materialNames = ["flat", "fluffy", "glass"] as const;
 const shapeCount = shapes.length;
 
+// The test deadline bounds readiness while the browser schedules drawing and intersections.
+const expectGalleryReady = expect.configure({ timeout: 0 });
+
 /** Screenshots until two in a row match, so material stills that paint one a frame have all landed. */
 async function settled(target: Locator, tries = 40): Promise<Buffer> {
   let last = await target.screenshot({ animations: "allow" });
@@ -25,8 +28,8 @@ async function settled(target: Locator, tries = 40): Promise<Buffer> {
 
 /** A still's host is mounted before the engine draws its SVG or paints its canvas. */
 async function waitForStills(target: Locator): Promise<void> {
-  await expect(target.locator(".botto-avatar").first()).toBeAttached();
-  await expect(target.locator(".botto-avatar:not([data-still]:has(svg, canvas))")).toHaveCount(0);
+  await expectGalleryReady(target.locator(".botto-avatar").first()).toBeAttached();
+  await expectGalleryReady(target.locator(".botto-avatar:not([data-still]:has(svg, canvas))")).toHaveCount(0);
 }
 
 async function captureStill(target: Locator): Promise<Buffer> {
@@ -366,8 +369,6 @@ test.describe("bot avatar", () => {
 
   test("faces on screen win texture places from faces scrolled away (W5-F3)", async ({ page }) => {
     await page.goto(`${gallery}?mode=many&count=90&size=120&material=fluffy`);
-    const textured = page.locator('.botto-avatar:not([data-still])[data-finish="fluffy"]');
-    await expect(textured).toHaveCount(12);
     /** Animating textured faces that are out of view, and those in view. */
     const census = () =>
       page.evaluate(() => {
@@ -378,11 +379,15 @@ test.describe("bot avatar", () => {
         };
         return { offscreen: faces.filter((face) => !shown(face)).length, onScreen: faces.filter(shown).length };
       });
-    const before = await census();
-    expect(before.offscreen).toBe(0);
+    const expected = { offscreen: 0, onScreen: 12 };
+    await expectGalleryReady.poll(census, { message: "texture places before scrolling" }).toEqual(expected);
     // The last faces were flat while the first held every place; on screen now, they take the places over.
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    await expect.poll(census).toEqual({ offscreen: 0, onScreen: 12 });
+    const scrollY = await page.evaluate(() => {
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      return window.scrollY;
+    });
+    expect(scrollY).toBeGreaterThan(0);
+    await expectGalleryReady.poll(census, { message: "texture places after scrolling" }).toEqual(expected);
   });
 
   test("changes look as the activity changes, celebrates a turn once and never replays an old one", async ({ page }) => {
