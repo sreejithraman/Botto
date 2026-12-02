@@ -103,7 +103,7 @@ export function avatarPicture(
         const { x1, y1, x2, y2, stops } = layer.gradient;
         const ribbon = paint(stops[0]);
         ribbon.setShader(Skia.Shader.MakeLinearGradient(
-          Skia.Point(x1, y1), Skia.Point(x2, y2), stops.map(Skia.Color), null, TileMode.Clamp,
+          Skia.Point(x1, y1), Skia.Point(x2, y2), stops.map((stop) => Skia.Color(stop)), null, TileMode.Clamp,
         ));
         canvas.drawPath(parseSvgPath(layer.d), ribbon);
         break;
