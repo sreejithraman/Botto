@@ -6,15 +6,16 @@ public final class BottoPushModule: Module {
         Name("BottoPush")
 
         Function("loadPairings") { () throws -> String in
-            try Self.encode(PushPairingVault.loadT3())
+            try Self.withVault { try Self.encode(PushPairingVault.loadT3()) }
         }
 
         Function("savePairings") { (json: String) in
-            try PushPairingVault.saveT3(Self.decode([T3PushPairing].self, json))
+            let pairings = try Self.decode([T3PushPairing].self, json)
+            try Self.withVault { try PushPairingVault.saveT3(pairings) }
         }
 
         Function("retireLegacyPairing") {
-            try PushPairingVault.retireLegacyPairing()
+            try Self.withVault { try PushPairingVault.retireLegacyPairing() }
         }
 
         Function("parseInvitation") { (code: String) throws -> String in
@@ -32,7 +33,7 @@ public final class BottoPushModule: Module {
                 bundleID: Bundle.main.bundleIdentifier ?? "com.sree.botto",
                 environment: PushEnvironment(rawValue: environment ?? "") ?? .sandbox
             )
-            guard target.isValid else { throw PushError.tokenUnavailable }
+            guard target.isValid else { throw Self.pushException(.tokenUnavailable) }
             return try Self.encode(target)
         }
 
@@ -46,7 +47,7 @@ public final class BottoPushModule: Module {
                 throw Self.registrationException(.wrongMac)
             }
             guard registration.generation > 0, registration.target?.isValid != false else {
-                throw PushError.invalidPayload
+                throw Self.pushException(.invalidPayload)
             }
             do {
                 return try Self.encode(await T3PushRegistrationChannel.send(registration, invitation: invitation))
@@ -73,7 +74,17 @@ public final class BottoPushModule: Module {
     }
 
     private static func decode<Value: Decodable>(_ type: Value.Type, _ json: String) throws -> Value {
-        try JSONDecoder().decode(type, from: Data(json.utf8))
+        do { return try JSONDecoder().decode(type, from: Data(json.utf8)) }
+        catch { throw pushException(.invalidPayload) }
+    }
+
+    private static func withVault<Value>(_ operation: () throws -> Value) throws -> Value {
+        do { return try operation() }
+        catch let error as PushError { throw pushException(error) }
+    }
+
+    private static func pushException(_ error: PushError) -> Exception {
+        Exception(name: "BottoPushError", description: error.localizedDescription, code: error.rawValue)
     }
 
     private static func registrationException(_ error: T3PushRegistrationError) -> Exception {

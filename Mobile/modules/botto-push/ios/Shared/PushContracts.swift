@@ -26,7 +26,7 @@ public struct PushDestination: Codable, Equatable, Sendable {
     }
 }
 
-public enum PushError: LocalizedError, Equatable, Sendable {
+public enum PushError: String, LocalizedError, Sendable {
     case invalidPayload, unavailableStorage, permissionDenied, tokenUnavailable
     public var errorDescription: String? {
         switch self {

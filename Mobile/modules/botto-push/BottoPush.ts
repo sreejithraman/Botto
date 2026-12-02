@@ -1,5 +1,13 @@
 import { requireNativeModule } from "expo";
 
+export type PushErrorCode =
+  | "bridgeUnavailable"
+  | "invalidCode"
+  | "invalidPayload"
+  | "tokenUnavailable"
+  | "unavailableStorage"
+  | "wrongMac";
+
 export interface PushScope {
   environmentID: string;
   projectID: string;

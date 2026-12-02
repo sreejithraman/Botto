@@ -10,6 +10,15 @@ module.exports = function withBottoNotificationService(config, { deploymentTarge
   const keychainGroup = '"$(AppIdentifierPrefix)' + bundleID + '.push"';
   const version = config.ios?.infoPlist?.CFBundleShortVersionString ?? IOSConfig.Version.getVersion(config);
   const buildNumber = config.ios?.infoPlist?.CFBundleVersion ?? IOSConfig.Version.getBuildNumber(config);
+  const versionSettings = {
+    MARKETING_VERSION: String(version),
+    CURRENT_PROJECT_VERSION: String(buildNumber),
+  };
+  config.ios.infoPlist = {
+    ...config.ios.infoPlist,
+    CFBundleShortVersionString: "$(MARKETING_VERSION)",
+    CFBundleVersion: "$(CURRENT_PROJECT_VERSION)",
+  };
 
   return withXcodeProject(config, (mod) => {
     const { projectRoot, platformProjectRoot } = mod.modRequest;
@@ -31,7 +40,7 @@ module.exports = function withBottoNotificationService(config, { deploymentTarge
     const objects = project.hash.project.objects;
     objects.PBXContainerItemProxy ??= {};
     objects.PBXTargetDependency ??= {};
-    let extensionID = project.findTargetKey(JSON.stringify(targetName));
+    let extensionID = project.findTargetKey(targetName) ?? project.findTargetKey(JSON.stringify(targetName));
     if (!extensionID) {
       const target = project.addTarget(targetName, "app_extension", targetName, bundleID + ".notifications");
       extensionID = target.uuid;
@@ -56,17 +65,17 @@ module.exports = function withBottoNotificationService(config, { deploymentTarge
       buildSettings.BOTTO_APNS_ENVIRONMENT = debug ? "development" : "production";
       buildSettings.BOTTO_PUSH_ENVIRONMENT = debug ? "sandbox" : "production";
       buildSettings.BOTTO_PUSH_KEYCHAIN_GROUP = keychainGroup;
+      Object.assign(buildSettings, versionSettings);
     }
     for (const [, { buildSettings }] of configurations(extension)) {
       Object.assign(buildSettings, {
+        ...versionSettings,
         APPLICATION_EXTENSION_API_ONLY: "YES",
         BOTTO_PUSH_KEYCHAIN_GROUP: keychainGroup,
         CODE_SIGN_ENTITLEMENTS: targetName + "/BottoNotifications.entitlements",
-        CURRENT_PROJECT_VERSION: String(buildNumber),
         GENERATE_INFOPLIST_FILE: "NO",
         INFOPLIST_FILE: targetName + "/Info.plist",
         IPHONEOS_DEPLOYMENT_TARGET: deploymentTarget,
-        MARKETING_VERSION: String(version),
         PROVISIONING_PROFILE_SPECIFIER: '"$(BOTTO_NOTIFICATIONS_PROVISIONING_PROFILE_SPECIFIER)"',
         SUPPORTED_PLATFORMS: '"iphoneos iphonesimulator"',
         SUPPORTS_MACCATALYST: "NO",

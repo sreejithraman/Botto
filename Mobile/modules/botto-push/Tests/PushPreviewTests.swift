@@ -52,6 +52,32 @@ struct PushPreviewTests {
         #expect(composed != decomposed)
     }
 
+    @Test func expiredTapRequiresAKnownInstallationAndAnActiveGeneration() throws {
+        let scope = T3PushScope(environmentID: "environment", projectID: "bot")
+        let deviceID = String(repeating: "b", count: 32)
+        let installationID = String(repeating: "a", count: 64)
+        let invitation = T3PushInvitation(host: "192.0.2.5", port: 12345, scope: scope, deviceID: deviceID,
+                                          expiresAt: 2_000_000_000, secret: Data(0..<32))
+        let target = T3PushRegistration.Target(token: String(repeating: "c", count: 64),
+                                               bundleID: "com.sree.botto", environment: .sandbox)
+        let registration = T3PushRegistration(scope: scope, generation: 2, target: target)
+        let preview = PushPreview(title: "Botto", body: "Ready", destination: scope.destination(spaceID: "release"))
+        let envelope = try PushEnvelope(installationID: installationID, deviceID: deviceID, generation: 1,
+            eventID: String(repeating: "d", count: 64), kind: .reply, expiresAt: 1, sealed: "")
+            .encrypting(preview, key: invitation.previewKey)
+
+        var pairing = T3PushPairing(invitation: invitation, registration: registration, installationID: nil, confirmed: false)
+        #expect(pairing.preview(envelope, allowExpired: true) == nil)
+        pairing.installationID = installationID
+        #expect(pairing.preview(envelope) == nil)
+        #expect(pairing.preview(envelope, allowExpired: true) == preview)
+
+        pairing.registration = .init(scope: scope, generation: 0, target: target)
+        #expect(pairing.preview(envelope, allowExpired: true) == nil)
+        pairing.registration = .init(scope: scope, generation: 3, target: nil)
+        #expect(pairing.preview(envelope, allowExpired: true) == nil)
+    }
+
     @Test func sharedBoundaryEnvelopeRetainsItsFullPreviewAndExactLongDestination() throws {
         struct Fixture: Decodable {
             let key_base64: String
