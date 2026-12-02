@@ -1,20 +1,15 @@
 import Foundation
 
 struct PastedFileURL: Sendable {
-    let home: URL
-    let bundle: URL
+    let privateRoots: [URL]
 
     func externalFile(_ url: URL) -> URL? {
-        guard let path = canonicalPath(url),
-              let homePath = canonicalPath(home),
-              let bundlePath = canonicalPath(bundle) else { return nil }
+        guard let path = canonicalPath(url) else { return nil }
         let folded = path.lowercased()
-        // The data container and bundle move between simulator and device. App groups
-        // use the Shared/AppGroup directory and Botto has no group entitlement today.
-        for root in [homePath, bundlePath].map({ $0.lowercased() }) {
+        for directory in privateRoots {
+            guard let root = canonicalPath(directory)?.lowercased() else { return nil }
             if folded == root || folded.hasPrefix(root + "/") { return nil }
         }
-        guard !folded.contains("/containers/shared/appgroup/") else { return nil }
         return URL(fileURLWithPath: path)
     }
 

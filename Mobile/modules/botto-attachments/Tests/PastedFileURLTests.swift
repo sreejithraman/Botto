@@ -10,12 +10,13 @@ struct PastedFileURLTests {
         let home = root.appendingPathComponent("Containers/Data/Application/Botto", isDirectory: true)
         let bundle = root.appendingPathComponent("Containers/Bundle/Application/Botto/Botto.app", isDirectory: true)
         let group = root.appendingPathComponent("Containers/Shared/AppGroup/Botto", isDirectory: true)
+        let providerStorage = root.appendingPathComponent("Containers/Shared/AppGroup/Provider/File Provider Storage", isDirectory: true)
         let downloads = root.appendingPathComponent("Downloads", isDirectory: true)
         let neighbor = home.deletingLastPathComponent().appendingPathComponent("BottoNeighbor", isDirectory: true)
 
-        func file(in directory: URL) throws -> URL {
+        func file(in directory: URL, name: String = "notes.txt") throws -> URL {
             try files.createDirectory(at: directory, withIntermediateDirectories: true)
-            let file = directory.appendingPathComponent("notes.txt")
+            let file = directory.appendingPathComponent(name)
             try Data("fixture".utf8).write(to: file)
             return file
         }
@@ -23,6 +24,7 @@ struct PastedFileURLTests {
         let privateFile = try file(in: home)
         let bundleFile = try file(in: bundle)
         let groupFile = try file(in: group)
+        let providerFile = try file(in: providerStorage, name: "notes")
         let externalFile = try file(in: downloads)
         let neighborFile = try file(in: neighbor)
         let symlink = downloads.appendingPathComponent("link.txt")
@@ -33,7 +35,7 @@ struct PastedFileURLTests {
         try files.createSymbolicLink(at: parentLink, withDestinationURL: home.appendingPathComponent("child"))
         let traversalAfterLink = URL(string: downloads.absoluteString + "folder/../notes.txt")!
 
-        let policy = PastedFileURL(home: home, bundle: bundle)
+        let policy = PastedFileURL(privateRoots: [home, bundle, group])
         #expect(policy.externalFile(privateFile) == nil)
         #expect(policy.externalFile(bundleFile) == nil)
         #expect(policy.externalFile(groupFile) == nil)
@@ -42,8 +44,10 @@ struct PastedFileURLTests {
         #expect(policy.externalFile(traversalAfterLink) == nil)
         let allowedDownload = try #require(policy.externalFile(externalFile))
         let allowedNeighbor = try #require(policy.externalFile(neighborFile))
+        let allowedProviderFile = try #require(policy.externalFile(providerFile))
         #expect(try Data(contentsOf: allowedDownload) == Data("fixture".utf8))
         #expect(try Data(contentsOf: allowedNeighbor) == Data("fixture".utf8))
+        #expect(try Data(contentsOf: allowedProviderFile) == Data("fixture".utf8))
 
         let externalHandle = try FileHandle(forReadingFrom: allowedDownload)
         let privateHandle = try FileHandle(forReadingFrom: privateFile)

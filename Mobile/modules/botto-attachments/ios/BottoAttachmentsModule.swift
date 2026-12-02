@@ -123,10 +123,11 @@ private final class AttachmentPasteControl: ExpoView {
 }
 
 private struct PastedFile {
-    private static let externalURLs = PastedFileURL(
-        home: URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true),
-        bundle: Bundle.main.bundleURL
-    )
+    private static let externalURLs = PastedFileURL(privateRoots: [
+        URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true),
+        Bundle.main.bundleURL,
+        // Add the resolved container of each App Group if Botto gains an entitlement.
+    ])
     let provider: NSItemProvider
     let type: UTType
     let fileURL: Bool
