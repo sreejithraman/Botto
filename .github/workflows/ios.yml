@@ -111,6 +111,8 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       EXPO_NO_TELEMETRY: '1'
     steps:
+      - name: Reserve time to stop the simulators and upload evidence
+        run: echo "MOBILE_SMOKE_DEADLINE=$(( $(date +%s) + 47 * 60 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -264,125 +266,11 @@ jobs:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: '180000'
           RUN_IPAD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run: |
-          run_bounded() {
-            python3 - "$@" <<'PY'
-          import contextlib, os, signal, subprocess, sys
-
-          seconds = int(sys.argv[1])
-          command = sys.argv[2:]
-          with subprocess.Popen(command, start_new_session=True) as process:
-              try:
-                  status = process.wait(timeout=seconds)
-                  sys.exit(status if status >= 0 else 128 - status)
-              except subprocess.TimeoutExpired:
-                  print(f"Timed out after {seconds}s: {command[0]}", file=sys.stderr, flush=True)
-                  with contextlib.suppress(ProcessLookupError):
-                      os.killpg(process.pid, signal.SIGKILL)
-                  process.wait()
-                  sys.exit(124)
-          PY
-          }
-
+          source Mobile/scripts/ci-simulator-smoke.sh
           families=(iPhone)
           if [[ "$RUN_IPAD" == true ]]; then families+=(iPad); fi
           for family in "${families[@]}"; do (
-            udid=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          family = sys.argv[1]
-          for devices in json.load(sys.stdin)["devices"].values():
-              for device in devices:
-                  if device["state"] == "Shutdown" and device["name"].startswith(family):
-                      print(device["udid"])
-                      sys.exit(0)
-          sys.exit(f"No available {family} simulator")
-          ' "$family")
-            echo "Running demo smoke on $family ($udid)"
-            xcrun simctl boot "$udid"
-            trap 'xcrun simctl shutdown "$udid" || true' EXIT
-            xcrun simctl bootstatus "$udid" -b
-            if [[ "$family" == iPhone ]]; then
-              # Seed before the demo smoke so a stalled import fails early and leaves evidence.
-              attachment_scratch="$RUNNER_TEMP/mobile-attachments"
-              echo "Preparing the iPhone Photos smoke fixtures"
-              mkdir -p "$attachment_scratch"
-              python3 - "$attachment_scratch" <<'PY'
-          import pathlib, struct, sys, zlib
-
-          destination = pathlib.Path(sys.argv[1])
-          def chunk(kind, data):
-              return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
-
-          header = chunk(b'IHDR', struct.pack('>IIBBBBB', 64, 64, 8, 2, 0, 0, 0))
-          for name, rgb in [('blue', bytes([52, 90, 147])), ('orange', bytes([180, 98, 50]))]:
-              pixels = (b'\0' + rgb * 64) * 64
-              image = b'\x89PNG\r\n\x1a\n' + header + chunk(b'IDAT', zlib.compress(pixels)) + chunk(b'IEND', b'')
-              (destination / (name + '.png')).write_bytes(image)
-          PY
-              data_path=$(xcrun simctl list devices -j | python3 -c '
-          import json, os, sys
-          udid = sys.argv[1]
-          for devices in json.load(sys.stdin)["devices"].values():
-              for device in devices:
-                  if device["udid"] == udid:
-                      print(device.get("dataPath") or os.path.expanduser(f"~/Library/Developer/CoreSimulator/Devices/{udid}/data"))
-                      sys.exit(0)
-          sys.exit(f"No data path for {udid}")
-          ' "$udid")
-              dcim="$data_path/Media/DCIM"
-              count_seeded_pngs() { (find "$dcim" -type f -iname '*.png' 2>/dev/null || true) | wc -l | tr -d ' '; }
-              baseline=$(count_seeded_pngs)
-              added=0
-              for attempt in 1 2; do
-                echo "Seeding the iPhone photo library (attempt $attempt)"
-                run_bounded 90 xcrun simctl addmedia "$udid" "$attachment_scratch/blue.png" "$attachment_scratch/orange.png" ||
-                  echo "addmedia attempt $attempt exited with $?"
-                added=$(( $(count_seeded_pngs) - baseline ))
-                echo "DCIM gained $added PNG files over its baseline of $baseline"
-                if (( added >= 2 )); then break; fi
-              done
-              if (( added < 2 )); then
-                echo "Simulator data path: $data_path"
-                find "$dcim" -print 2>/dev/null | head -50 || true
-                find "$data_path/Media" -maxdepth 3 -path "$data_path/Media/PhotoData/*" -prune -o -print 2>/dev/null | head -50 || true
-                echo "::error::DCIM gained $added of the 2 seeded photos after two addmedia attempts"
-                exit 1
-              fi
-            fi
-            xcrun simctl install "$udid" "$APP_PATH"
-            output="$RUNNER_TEMP/mobile-smoke/$family"
-            mkdir -p "$output"
-            maestro --device "$udid" test --test-output-dir "$output" \
-              --format junit --output "$output/results.xml" Mobile/.maestro/demo-smoke.yaml
-            if [[ "$family" == iPhone ]]; then
-              attachment_start=$SECONDS
-              attachment_app="$attachment_scratch/Botto.app"
-              mkdir -p "$output/attachments"
-              run_bounded 60 ditto "$APP_PATH" "$attachment_app"
-              # The paired smoke and welcome-first attachment flow use the same native app.
-              echo "Embedding the iPhone Photos smoke bundle"
-              (cd Mobile && run_bounded 150 env EXPO_PUBLIC_BOTTO_DEMO_SMOKE=1 EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE=1 \
-                EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE=photos ../node_modules/.bin/expo export:embed \
-                --entry-file index.ts --platform ios --dev false --minify false --bytecode \
-                --bundle-output "$attachment_app/main.jsbundle" --assets-dest "$attachment_app")
-              codesign --force --sign - --preserve-metadata=entitlements "$attachment_app"
-              codesign --verify --strict "$attachment_app"
-              echo "Installing the iPhone Photos smoke bundle"
-              run_bounded 60 xcrun simctl install "$udid" "$attachment_app"
-              attachment_result=0
-              echo "Running iPhone Photos smoke with a 360s deadline"
-              run_bounded 360 maestro --device "$udid" test --test-output-dir "$output/attachments" --format junit \
-                --output "$output/attachments/results.xml" Mobile/.maestro/space/attachments-photos.yaml || attachment_result=$?
-              if [[ "$attachment_result" -ne 0 ]] && \
-                [[ -z "$(find "$output/attachments" -path '*/screen-hierarchy/*.json' -print -quit)" ]]; then
-                # Assertion failures leave debug artifacts, but startup errors and timeouts may not.
-                run_bounded 30 maestro --device "$udid" test --no-reinstall-driver --test-output-dir "$output/attachments" \
-                  Mobile/.maestro/space/attachments-failure-evidence.yaml > "$output/attachments/failure-screenshot.log" 2>&1 || true
-                run_bounded 30 maestro --device "$udid" hierarchy --no-reinstall-driver \
-                  > "$output/attachments/failure-hierarchy.txt" 2> "$output/attachments/failure-hierarchy.log" || true
-              fi
-              echo "iPhone attachment smoke added $((SECONDS - attachment_start)) seconds"
-              exit "$attachment_result"
-            fi
+            run_demo_smoke "$family"
           ); done
       - name: Save Expo smoke results
         if: always()

@@ -70,6 +70,9 @@ def run_foreground(args):
     if not argv:
         raise Refusal('provide a command after --')
     grace = parse_grace(args.grace)
+    timeout = args.timeout
+    if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
+        raise Refusal('timeout must be a positive number of seconds')
     interrupted = None
     child = None
 
@@ -86,12 +89,16 @@ def run_foreground(args):
             signal.signal(sig, request_shutdown)
         if interrupted is not None:
             return 128 + interrupted
+        deadline = None if timeout is None else time.monotonic() + timeout
         child = subprocess.Popen(argv, start_new_session=True)
         while True:
-            if interrupted is not None:
+            timed_out = deadline is not None and time.monotonic() >= deadline
+            if interrupted is not None or timed_out:
+                if timed_out and interrupted is None:
+                    print(f'foreground command exceeded its {timeout:g}s deadline', file=sys.stderr)
                 for warning in stop_child(child, grace):
                     print('foreground stop warning: ' + warning, file=sys.stderr)
-                return 128 + interrupted
+                return 124 if interrupted is None else 128 + interrupted
             status = child.poll()
             if status is not None:
                 if interrupted is not None:
@@ -112,6 +119,7 @@ def main():
     commands = parser.add_subparsers(dest='operation', required=True)
     foreground = commands.add_parser('run', help='run a foreground command and own its cancellation')
     foreground.add_argument('--grace', default='1', help='seconds before SIGKILL, from 0 to 30 (default: 1)')
+    foreground.add_argument('--timeout', type=float, help='seconds before stopping the owned process group')
     foreground.add_argument('command', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     try:
