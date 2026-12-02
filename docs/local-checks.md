@@ -45,6 +45,12 @@ throw, so unit tests inject their transport instead. Core's tests run in
 Vitest. The app's run in Jest on core's in-memory fake service, with mocks of
 the local native modules in `Mobile/modules/`. Neither needs a simulator.
 
+The `botto-push` module's Swift tests run on a Mac, outside CI for now:
+
+```sh
+swift test --package-path Mobile/modules/botto-push
+```
+
 There are no Maestro flows or simulator builds of the Expo app in CI yet. A
 macOS `mobile-ios` job is planned for them. Until the Expo app replaces the
 SwiftUI app, the SwiftUI checks below still run on pull requests that change

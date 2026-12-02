@@ -66,7 +66,7 @@ repository during the move:
 - The SwiftUI app in `App/` is the TestFlight build until the Expo app replaces
   it. Its feature work is frozen.
 - The Expo app in `Mobile/` shares its rules with Botto Desktop through
-  `@botto/core` in `packages/core/`. It has one screen so far, on sample data.
+  `@botto/core` in `packages/core/`. Its first screens run on sample data.
 
 Check the shared core and the Expo app from the repository root:
 

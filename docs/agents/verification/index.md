@@ -63,10 +63,16 @@ exist there yet:
 - `Mobile/` is an Expo SDK 58 app on React Native 0.88, using the shared
   `@botto/core` package in `packages/core/`. [Setup](../../setup.md#run-the-expo-app)
   says how to build and run it.
-- It has one screen. That screen lists the sample Spaces from core's in-memory
-  fake service and opens one. There is no welcome screen, pairing, demo choice
+- Its screens run on core's in-memory fake service. The first screen lists
+  the sample Spaces and opens one. `/bot` is the Botto page, and `/bot/look`
+  its look picker. `/haptics-playground` is the haptics playground, in Debug
+  and internal builds only. There is no welcome screen, pairing, demo choice
   or connection yet.
-- Its Jest tests in `Mobile/tests/` and core's Vitest tests run in the
+- `Mobile/src/t3/` adapts the shared T3 client to the Expo runtime, but
+  nothing connects through it yet.
+- The notification extension in `Mobile/targets/notification-service/` and
+  the `botto-push` module are built, but no screen turns notifications on yet.
+- Its Jest tests and core's Vitest tests run in the
   `mobile-js` CI job ([local checks](../../local-checks.md#expo-app-and-shared-core)).
 - There are no Maestro flows yet. [Maestro](https://maestro.dev) is the UI
   test runner the Expo app will use in a simulator, as Playwright is for Botto

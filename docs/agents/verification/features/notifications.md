@@ -26,8 +26,9 @@ See [what the Expo app has today](../index.md#what-the-expo-app-has-today)
 and its [check kinds](../index.md#expo-targets-and-launch-modes). No row has
 run yet.
 
-The Expo app will keep a native notification extension. It doesn't have one yet,
-and its remote notifications are off.
+The Expo app has a native notification extension and the `botto-push` module,
+but no screen turns notifications on yet. Swift tests in
+`Mobile/modules/botto-push/` cover envelope previews and the push vault.
 
 | Workflow | Check |
 | --- | --- |

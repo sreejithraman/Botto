@@ -113,9 +113,10 @@ for the installed development build, and `npm run prebuild` updates
 
 Building with `EXPO_PUBLIC_BOTTO_INTERNAL_TOOLS=1` sets the app's
 `internalTools` flag, which takes the place of the **Botto Internal**
-configuration. Nothing in the app reads it yet.
+configuration. It shows the haptics playground, which Debug builds always
+show.
 
-Signed device builds of the Expo app, its notification extension and its
-TestFlight delivery aren't set up yet. Use the SwiftUI app for checks that
+Signing the Expo app and its notification extension for a device, and its
+TestFlight delivery, aren't set up yet. Use the SwiftUI app for checks that
 need a signed iPhone. [Local checks](local-checks.md#expo-app-and-shared-core)
 lists the Expo app's tests.
