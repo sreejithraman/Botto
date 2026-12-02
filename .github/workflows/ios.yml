@@ -32,6 +32,7 @@ jobs:
       core: ${{ steps.classify.outputs.core }}
       native: ${{ steps.classify.outputs.native }}
       desktop: ${{ steps.classify.outputs.desktop }}
+      mobile: ${{ steps.classify.outputs.mobile }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: github.event_name == 'pull_request'
@@ -52,9 +53,9 @@ jobs:
             git diff --no-renames --name-only -z HEAD^1 HEAD -- |
               python3 scripts/classify-ci-changes.py | tee -a "$GITHUB_OUTPUT"
           else
-            desktop=true
-            if [[ "$NATIVE_DIAGNOSTIC" == true ]]; then desktop=false; fi
-            printf 'core=true\nnative=true\ndesktop=%s\n' "$desktop" | tee -a "$GITHUB_OUTPUT"
+            run_js=true
+            if [[ "$NATIVE_DIAGNOSTIC" == true ]]; then run_js=false; fi
+            printf 'core=true\nnative=true\ndesktop=%s\nmobile=%s\n' "$run_js" "$run_js" | tee -a "$GITHUB_OUTPUT"
           fi
 
   core:
@@ -92,7 +93,8 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/tests -v
 
   mobile-js:
-    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && inputs.native_test == ''
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -319,7 +321,7 @@ jobs:
           NATIVE_RESULT: ${{ needs.native.result }}
           DESKTOP_RESULT: ${{ needs.desktop.result }}
           CORE_SELECTED: ${{ needs.changes.outputs.core }}
-          MOBILE_SELECTED: ${{ inputs.native_test == '' }}
+          MOBILE_SELECTED: ${{ needs.changes.outputs.mobile }}
           NATIVE_SELECTED: ${{ needs.changes.outputs.native }}
           DESKTOP_SELECTED: ${{ needs.changes.outputs.desktop }}
         run: |
