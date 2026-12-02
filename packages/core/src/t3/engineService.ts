@@ -15,7 +15,9 @@
  * `EngineHost`: its operations and events pass straight through, and the
  * service connects whenever it reports `running`, a restart included.
  */
-import { readSavedPairing, type SavedPairing } from "../pairing/index.ts";
+import { readSavedPairing, type SavedPairing } from "../pairing/savedPairing.ts";
+import type { PairingConfirmation } from "../pairing/connectionRoutes.ts";
+import { routeProbeTimeout } from "../pairing/routes.ts";
 import type { Platform } from "../platform.ts";
 import { parseAddress, runtime } from "../runtime.ts";
 
@@ -525,6 +527,18 @@ export class EngineBottoService implements BottoService {
     // A look save that fails here never keeps a window from loading; the bot draws the placeholder.
     if (this.session?.ready) await this.ensureLook(this.session).catch(() => {});
     return this.current();
+  }
+
+  /** The verified route and workspace after a remote connection is ready. */
+  pairingConfirmation(): PairingConfirmation | undefined {
+    const session = this.session;
+    if (this.options.access.kind !== "remote" || !session?.ready || session.failure) return undefined;
+    return {
+      route: session.origin,
+      environmentID: session.pairing.environmentID,
+      projectID: session.projectID,
+      workspaceRoot: session.workspace,
+    };
   }
 
   connect(options?: { readonly pairAgain?: boolean }): Promise<void> {
@@ -1221,9 +1235,10 @@ export class EngineBottoService implements BottoService {
     }, [access.origin]);
   }
 
-  private async openRoute(attempt: number, pairing: SavedPairing, origin: string) {
+  private async openRoute(attempt: number, pairing: SavedPairing, origin: string, timeoutMs?: number) {
     // The token goes out only once the engine has answered as the paired environment.
-    const environment = await this.wire(() => this.http.environment(origin));
+    const environment = await this.wire(() =>
+      timeoutMs === undefined ? this.http.environment(origin) : this.http.environment(origin, { timeoutMs }));
     if (environment.environmentId !== pairing.environmentID) throw new DifferentEnvironment();
     this.check(attempt);
     const ticket = await this.wire(() => this.http.socketTicket(origin, pairing.accessToken));
@@ -1247,10 +1262,11 @@ export class EngineBottoService implements BottoService {
   private async reach(attempt: number, pairing: SavedPairing, routes: readonly string[]) {
     if (routes.length === 0) throw new PairAgain();
     const failures: string[] = [];
-    for (const origin of routes) {
+    for (const [index, origin] of routes.entries()) {
       this.check(attempt);
       try {
-        return await this.openRoute(attempt, pairing, origin);
+        const timeoutMs = this.options.access.kind === "remote" ? routeProbeTimeout(origin, index === routes.length - 1) : undefined;
+        return await this.openRoute(attempt, pairing, origin, timeoutMs);
       } catch (error) {
         if (this.options.access.kind === "local") throw error;
         if (WireError.is(underlying(error), "credentialRefused")) throw new PairAgain();

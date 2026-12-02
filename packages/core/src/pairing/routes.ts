@@ -129,7 +129,9 @@ function ipv6Bytes(address: string): number[] | undefined {
   const lastColon = text.lastIndexOf(":");
   if (text.slice(lastColon + 1).includes(".")) {
     const octets = text.slice(lastColon + 1).split(".");
-    if (octets.length !== 4 || !octets.every((octet) => /^\d{1,3}$/u.test(octet) && Number(octet) <= 255)) return undefined;
+    if (octets.length !== 4 || !octets.every((octet) => /^(?:0|[1-9]\d{0,2})$/u.test(octet) && Number(octet) <= 255)) {
+      return undefined;
+    }
     tail = octets.map(Number);
     text = `${text.slice(0, lastColon + 1)}0:0`;
   }
@@ -167,4 +169,47 @@ function isLocalHost(host: string): boolean {
     (a === 169 && b === 254) ||
     (a === 100 && b >= 64 && b <= 127)
   );
+}
+
+/** A route is one scheme, host and effective port. Its saved spelling is kept. */
+export function samePairingRoute(left: string, right: string): boolean {
+  return canonicalRoute(left) === canonicalRoute(right);
+}
+
+export function canonicalRoute(route: string): string {
+  const normalized = pairingOrigin(route, { allowHTTP: true });
+  if (!normalized) return route;
+  return normalized.startsWith("https:") ? normalized.replace(/:443$/u, "") : normalized.replace(/:80$/u, "");
+}
+
+export function uniqueRoutes(routes: readonly string[]): string[] {
+  const unique = new Map<string, string>();
+  for (const route of routes) {
+    const key = canonicalRoute(route);
+    if (!unique.has(key)) unique.set(key, route);
+  }
+  return [...unique.values()];
+}
+
+export function orderedRoutes(routes: readonly string[], lastReached?: string): string[] {
+  const unique = uniqueRoutes(routes);
+  const index = lastReached === undefined ? -1 : unique.findIndex((route) => samePairingRoute(route, lastReached));
+  if (index > 0) unique.unshift(...unique.splice(index, 1));
+  return [...unique.filter(isSecureRoute), ...unique.filter((route) => !isSecureRoute(route))];
+}
+
+export function isSecureRoute(route: string): boolean {
+  return /^https:\/\//iu.test(route);
+}
+
+export function routeProbeTimeout(route: string, isLast: boolean): number {
+  if (isLast) return 30_000;
+  return isSecureRoute(route) ? 15_000 : 5_000;
+}
+
+export function describeRoute(route: string): string {
+  const host = parseAddress(route)?.hostname ?? route;
+  const tailscale = host.endsWith(".ts.net") || /^100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\./u.test(host);
+  if (tailscale) return `Tailscale (${host})`;
+  return isSecureRoute(route) ? host : `Local network (${host})`;
 }

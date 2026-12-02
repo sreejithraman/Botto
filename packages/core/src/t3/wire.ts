@@ -413,14 +413,19 @@ export const phoneClient: ClientIdentity = { label: phonePairingLabel, deviceTyp
 export class Http {
   constructor(private readonly fetcher: Platform["fetchWithTimeout"]) {}
 
-  async environment(origin: string): Promise<Environment> {
-    const body = asObject(await this.json(origin, "/.well-known/t3/environment"));
+  async environment(origin: string, options: { timeoutMs?: number; requireDescriptor?: boolean } = {}): Promise<Environment> {
+    const body = asObject(await this.json(origin, "/.well-known/t3/environment", options));
+    if (options.requireDescriptor && !body) throw new WireError({ kind: "invalidResponse" });
     if (body?.["orchestrationProtocolVersion"] !== Number(orchestrationProtocol)) {
       throw new WireError({ kind: "remote", tag: "IncompatibleProtocol", message: "Botto's engine needs T3 orchestration protocol 2." });
     }
     const environmentId = text(body["environmentId"]);
-    if (!environmentId) throw new WireError({ kind: "invalidResponse" });
-    return { environmentId, label: text(body["label"]) ?? "", serverVersion: text(body["serverVersion"]) ?? "" };
+    const label = text(body["label"]);
+    const serverVersion = text(body["serverVersion"]);
+    if (!environmentId || (options.requireDescriptor && (label === undefined || serverVersion === undefined))) {
+      throw new WireError({ kind: "invalidResponse" });
+    }
+    return { environmentId, label: label ?? "", serverVersion: serverVersion ?? "" };
   }
 
   /**
@@ -521,12 +526,16 @@ export class Http {
     return data;
   }
 
-  private async json(origin: string, path: string, options: { method?: string; token?: string } = {}): Promise<unknown> {
+  private async json(
+    origin: string,
+    path: string,
+    options: { method?: string; token?: string; timeoutMs?: number } = {},
+  ): Promise<unknown> {
     const response = await this.check(
       await this.send(origin, path, {
         method: options.method ?? "GET",
         ...(options.token ? { headers: { Authorization: `Bearer ${options.token}` } } : {}),
-      }),
+      }, options.timeoutMs),
       options.token !== undefined,
     );
     const parsed = parseJSON(await body(() => response.text()));
@@ -541,11 +550,11 @@ export class Http {
     throw new WireError({ kind: "http", status: response.status });
   }
 
-  private async send(origin: string, path: string, init: HttpRequest): Promise<HttpReply> {
+  private async send(origin: string, path: string, init: HttpRequest, timeoutMs = requestTimeoutMs): Promise<HttpReply> {
     const url = endpoint(origin, path);
     let response: HttpReply;
     try {
-      response = await this.fetcher(url, { ...init, redirect: "manual" }, requestTimeoutMs);
+      response = await this.fetcher(url, { ...init, redirect: "manual" }, timeoutMs);
     } catch (error) {
       if (asObject(error)?.["name"] === "TimeoutError") throw new WireError({ kind: "timeout" });
       throw new WireError({ kind: "transport", sent: !notSent(error) });
