@@ -304,15 +304,44 @@ test("grows the rail into the sidebar panel and back, or fades the new shape in 
       );
       return { left: box.left, width: box.width, running: running.sort() };
     });
+  // The click's grow or fade is held at its first frame, so the checks read it from the start however late they look.
+  const clickHeld = async (motion: "width" | "b-sidebar-fade-open" | "b-sidebar-fade-rail") => {
+    await aside(page).evaluate((element, name) => {
+      const type = name === "width" ? "transitionrun" : "animationstart";
+      element.addEventListener(type, function hold(event) {
+        const started = event instanceof TransitionEvent ? event.propertyName : (event as AnimationEvent).animationName;
+        if (event.target !== element || started !== name) return;
+        element.removeEventListener(type, hold);
+        for (const animation of element.getAnimations()) {
+          animation.pause();
+          animation.currentTime = 0;
+        }
+      });
+    }, motion);
+    await toggle(page).click();
+    await expect.poll(() => aside(page).evaluate((element) => element.getAnimations().some((animation) => animation.playState === "paused"))).toBe(true);
+  };
+  const letGo = () => aside(page).evaluate((element) => element.getAnimations().forEach((animation) => animation.play()));
   const rail = await shape();
   // One surface: the same rounded panel widens and grows where it floats, inset from the window's edge.
-  await toggle(page).click();
+  await clickHeld("width");
   const growing = await shape();
-  expect(growing.width).toBeLessThan(200);
+  expect(growing.width).toBe(rail.width);
   expect(growing.running).toEqual(expect.arrayContaining(["height", "width"]));
+  // It takes a moment, and halfway through it's partway grown; then it goes on.
+  const { duration, halfway } = await aside(page).evaluate((element) => {
+    const timing = element.getAnimations().map((animation) => Number(animation.effect?.getComputedTiming().duration));
+    for (const animation of element.getAnimations()) animation.currentTime = Number(animation.effect?.getComputedTiming().duration) / 2;
+    const { width } = element.getBoundingClientRect();
+    for (const animation of element.getAnimations()) animation.play();
+    return { duration: Math.min(...timing), halfway: width };
+  });
+  expect(duration).toBeGreaterThanOrEqual(200);
+  expect(halfway).toBeGreaterThan(rail.width);
   await settled(page);
   const docked = await shape();
   expect(docked.width).toBeGreaterThanOrEqual(200);
+  expect(halfway).toBeLessThan(docked.width);
   expect(docked.left).toBe(rail.left);
   expect(await aside(page).evaluate((element) => getComputedStyle(element).borderTopLeftRadius)).toBe("28px");
   await toggle(page).click();
@@ -321,7 +350,7 @@ test("grows the rail into the sidebar panel and back, or fades the new shape in 
 
   // Reduce Motion: the open shape at once, fading in; then the rail at once, fading in.
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await toggle(page).click();
+  await clickHeld("b-sidebar-fade-open");
   const open = await shape();
   expect(open.width).toBeGreaterThanOrEqual(200);
   expect(open.running).toEqual(["b-sidebar-fade-open"]);
@@ -333,11 +362,14 @@ test("grows the rail into the sidebar panel and back, or fades the new shape in 
     (element) => getComputedStyle(element.querySelector(".b-side-row__icon")!, "::after").transitionDelay,
   );
   expect(ring).toBe("0s");
+  await letGo();
   await settled(page);
-  await toggle(page).click();
+  await clickHeld("b-sidebar-fade-rail");
   const closed = await shape();
   expect(closed.width).toBe(rail.width);
   expect(closed.running).toEqual(["b-sidebar-fade-rail"]);
+  await letGo();
+  await settled(page);
   await page.emulateMedia({ reducedMotion: "no-preference" });
 });
 
