@@ -1,0 +1,30 @@
+# Install the signed Expo app over the stopped, paired SwiftUI baseline.
+# The first link must be the first launch after the upgrade. Preserve app data.
+appId: com.sree.botto
+name: Review each cold pairing link after upgrading from SwiftUI
+---
+- openLink: "t3code://pair?url=https%3A%2F%2Fstudio.example&token=sample"
+- tapOn:
+    text: "^Open$"
+    optional: true
+- assertVisible:
+    id: t3-pair-destination
+    text: '^https://studio\.example$'
+- assertVisible:
+    id: t3-pair-connect
+- tapOn: Cancel
+- assertVisible:
+    id: open-spaces
+- stopApp
+- openLink: "t3code://pair?url=https%3A%2F%2Fsecond.example&token=sample"
+- tapOn:
+    text: "^Open$"
+    optional: true
+- assertVisible:
+    id: t3-pair-destination
+    text: '^https://second\.example$'
+- assertVisible:
+    id: t3-pair-connect
+- tapOn: Cancel
+- assertVisible:
+    id: open-spaces
