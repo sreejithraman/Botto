@@ -2,7 +2,7 @@ import type { Attachment } from "@botto/core/contract";
 import { safeArtifactFilename } from "@botto/core/presentation";
 import { color, space } from "@botto/core/tokens";
 import { SymbolView } from "expo-symbols";
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { useEffect, useState } from "react";
 import {
   AccessibilityInfo, Image, Pressable, ScrollView, StyleSheet, Text, View,
   type NativeScrollEvent, type NativeSyntheticEvent,
@@ -31,7 +31,7 @@ function pose(distance: number, reduced: boolean) {
       { perspective: 700 },
       { rotateY: `${reduced ? 0 : side * tucked * 16}deg` },
     ],
-    zIndex: visibleDepth - depth,
+    zIndex: Math.round((visibleDepth - depth) * 1000),
   };
 }
 
@@ -44,7 +44,6 @@ export function SentAttachmentDeck({ files, previews, tone, onOpen }: {
 }) {
   const [progress, setProgress] = useState(0);
   const [reduced, setReduced] = useState(true);
-  const pager = useRef<ComponentRef<typeof ScrollView>>(null);
   const multiple = files.length > 1;
   const front = Math.round(progress);
   useEffect(() => {
@@ -64,12 +63,6 @@ export function SentAttachmentDeck({ files, previews, tone, onOpen }: {
     setProgress(Math.min(Math.max(event.nativeEvent.contentOffset.x / cardWidth, 0), files.length - 1));
   }
 
-  function move(index: number) {
-    if (index < 0 || index >= files.length) return;
-    pager.current?.scrollTo({ x: index * cardWidth, animated: !reduced });
-    if (reduced) setProgress(index);
-  }
-
   return (
     <View testID="sent-attachment-stack" style={[styles.deck, multiple && styles.fan]}>
       <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
@@ -81,7 +74,7 @@ export function SentAttachmentDeck({ files, previews, tone, onOpen }: {
           const image = file.mimeType.startsWith("image/");
           const name = safeArtifactFilename(file.name);
           return (
-            <View key={index} style={[styles.card, { backgroundColor: color.surface[tone] }, pose(distance, reduced)]}>
+            <View key={file.path} style={[styles.card, { backgroundColor: color.surface[tone] }, pose(distance, reduced)]}>
               <View style={styles.face}>
                 {preview?.thumbnail ? (
                   <Image source={{ uri: preview.thumbnail }} resizeMode={image ? "cover" : "contain"} style={styles.image} />
@@ -98,26 +91,16 @@ export function SentAttachmentDeck({ files, previews, tone, onOpen }: {
           );
         })}
       </View>
-      <ScrollView ref={pager} testID="sent-attachment-pager" style={styles.pager}
+      <ScrollView testID="sent-attachment-pager" style={styles.pager}
         horizontal pagingEnabled directionalLockEnabled scrollEnabled={multiple}
         bounces={false} showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
         automaticallyAdjustContentInsets={false} contentInsetAdjustmentBehavior="never"
         onScroll={multiple ? update : undefined} onMomentumScrollEnd={multiple ? update : undefined} scrollEventThrottle={16}>
         {files.map((file, index) => (
-          <View key={index} accessibilityElementsHidden={index !== front}
-            importantForAccessibility={index !== front ? "no-hide-descendants" : "auto"}>
-            <Pressable style={styles.page} accessibilityRole="button" accessibilityLabel={`Open ${safeArtifactFilename(file.name)}`}
-              accessibilityValue={multiple ? { text: `${index + 1} of ${files.length}` } : undefined}
-              accessibilityActions={[
-                ...(index > 0 ? [{ name: "previous", label: "Previous file" }] : []),
-                ...(index + 1 < files.length ? [{ name: "next", label: "Next file" }] : []),
-              ]}
-              onAccessibilityAction={({ nativeEvent }) => {
-                if (nativeEvent.actionName === "previous") move(index - 1);
-                if (nativeEvent.actionName === "next") move(index + 1);
-              }}
-              disabled={!onOpen} onPress={onOpen ? () => onOpen(index) : undefined} />
-          </View>
+          <Pressable key={file.path} style={styles.page} accessibilityRole="button"
+            accessibilityLabel={`Open ${safeArtifactFilename(file.name)}`}
+            accessibilityValue={multiple ? { text: `${index + 1} of ${files.length}` } : undefined}
+            disabled={!onOpen} onPress={onOpen ? () => onOpen(index) : undefined} />
         ))}
       </ScrollView>
       {multiple && (

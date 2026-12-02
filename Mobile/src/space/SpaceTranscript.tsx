@@ -274,7 +274,8 @@ const TranscriptRow = memo(function TranscriptRow({ message, ambiguous, streamin
   const outgoing = message.role === "user";
   const files = messageFiles(message, streaming);
   const originals = message.attachments;
-  if (outgoing && message.id && message.id !== "inflight-user" &&
+  // The ordinary cards already consolidate repeated paths. The deck keeps every original index.
+  if (outgoing && message.id && message.id !== "inflight-user" && originals.length === files.length &&
       (originals.length > 1 || originals.some((file) => sentAttachmentPreviews?.has(file.path)))) {
     return (
       <View testID={`transcript-message-${message.id}`} style={styles.outgoingDeck}>

@@ -100,10 +100,15 @@ test("the third card in a sent deck opens the reader at index 2 with its origina
 
   await render(transcript(message, opened));
   expect(screen.getByTestId("sent-attachment-stack")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Open notes.txt" })).toHaveAccessibilityValue({ text: "1 of 3" });
+  expect(screen.getByRole("button", { name: "Open report.pdf" })).toHaveAccessibilityValue({ text: "2 of 3" });
+  expect(screen.getByRole("button", { name: "Open third.txt" })).toHaveAccessibilityValue({ text: "3 of 3" });
+  expect(screen.getByText("1 of 3", { includeHiddenElements: true })).toBeOnTheScreen();
   expect(download).not.toHaveBeenCalled();
   await fireEvent.scroll(screen.getByTestId("sent-attachment-pager"), {
     nativeEvent: { contentOffset: { x: 408, y: 0 } },
   });
+  expect(screen.getByText("3 of 3", { includeHiddenElements: true })).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole("button", { name: "Open third.txt" }));
 
   expect(within(await screen.findByTestId("artifact-preview")).getByText("3 of 3")).toBeVisible();
@@ -114,6 +119,14 @@ test("the third card in a sent deck opens the reader at index 2 with its origina
     origin: { selection: opened.conversation!.selection, messageId: message.id, text: "" },
   });
 });
+
+test("a repeated sent path uses one ordinary card", async () => {
+  const message: Message = { id: "repeated-path", role: "user", text: "", attachments: [notes, notes] };
+  await render(transcript(message, await source(message)));
+  expect(screen.getAllByRole("button", { name: "Open notes.txt" })).toHaveLength(1);
+  expect(screen.queryByTestId("sent-attachment-stack")).toBeNull();
+});
+
 
 test("keeps requests, Work details, inline previews and original-file cards independent in one transcript", async () => {
   const html = { path: "/demo/dashboard.html", name: "dashboard.html", mimeType: "text/html" };
