@@ -43,7 +43,8 @@ name: Send three Files attachments and open the third card
 - tapOn:
     id: t3-space-send
 - extendedWaitUntil:
-    visible: 'Open w107-deck-a\.png'
+    visible:
+      id: sent-attachment-card-1
     timeout: 20000
 - takeScreenshot: deck-first
 - swipe:
@@ -51,7 +52,8 @@ name: Send three Files attachments and open the third card
     end: 45%,68%
     duration: 300
 - extendedWaitUntil:
-    visible: 'Open w107-deck-b\.pdf'
+    visible:
+      id: sent-attachment-card-2
     timeout: 5000
 - takeScreenshot: deck-second
 - swipe:
@@ -59,13 +61,15 @@ name: Send three Files attachments and open the third card
     end: 45%,68%
     duration: 300
 - extendedWaitUntil:
-    visible: 'Open w107-deck-c\.txt'
+    visible:
+      id: sent-attachment-card-3
     timeout: 5000
 - takeScreenshot: deck-third
 - tapOn:
-    text: 'Open w107-deck-c\.txt'
+    id: sent-attachment-card-3
 - extendedWaitUntil:
-    visible: 'W107 third original'
+    visible:
+      id: artifact-preview
     timeout: 20000
 - assertVisible: 3 of 3
 - takeScreenshot: deck-reader-third

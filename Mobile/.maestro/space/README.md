@@ -51,5 +51,5 @@ until the replay cancels them.
   On My iPhone → Downloads. Name them `w107-deck-a.png`, `w107-deck-b.pdf`,
   and `w107-deck-c.txt`. The third file contains `W107 third original`.
   Build with the pairing fixture and leave the attachment delay flag unset.
-  Replay on an iPhone 17 Pro in portrait. The swipes start on the visible deck
-  and the last assertion checks the third original in the reader.
+  Replay on an iPhone 17 Pro in portrait. The flow follows the order
+  returned by Files and opens the third card in the reader.

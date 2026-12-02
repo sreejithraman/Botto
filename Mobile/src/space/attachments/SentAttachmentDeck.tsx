@@ -28,10 +28,8 @@ function pose(distance: number, reduced: boolean) {
       { translateX: side * (26 * tucked + 9 * deeper) - cardWidth * 0.55 * swing },
       { scale: 1 - 0.07 * tucked - 0.05 * deeper },
       { rotate: `${-7 * swing}deg` },
-      { perspective: 700 },
-      { rotateY: `${reduced ? 0 : side * tucked * 16}deg` },
+      { scaleX: reduced ? 1 : Math.cos(tucked * 16 * Math.PI / 180) },
     ],
-    zIndex: Math.round((visibleDepth - depth) * 1000),
   };
 }
 
@@ -46,6 +44,9 @@ export function SentAttachmentDeck({ files, previews, tone, onOpen }: {
   const [reduced, setReduced] = useState(true);
   const multiple = files.length > 1;
   const front = Math.round(progress);
+  const fan = files.map((file, index) => ({ file, distance: index - progress }))
+    .filter(({ distance }) => Math.abs(distance) < visibleDepth)
+    .sort((a, b) => Math.abs(b.distance) - Math.abs(a.distance));
   useEffect(() => {
     let watching = true;
     let observedChange = false;
@@ -67,9 +68,7 @@ export function SentAttachmentDeck({ files, previews, tone, onOpen }: {
     <View testID="sent-attachment-stack" style={[styles.deck, multiple && styles.fan]}>
       <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
         style={styles.behind}>
-        {files.map((file, index) => {
-          const distance = index - progress;
-          if (Math.abs(distance) >= visibleDepth) return null;
+        {fan.map(({ file, distance }) => {
           const preview = previews?.get(file.path);
           const image = file.mimeType.startsWith("image/");
           const name = safeArtifactFilename(file.name);
@@ -97,7 +96,7 @@ export function SentAttachmentDeck({ files, previews, tone, onOpen }: {
         automaticallyAdjustContentInsets={false} contentInsetAdjustmentBehavior="never"
         onScroll={multiple ? update : undefined} onMomentumScrollEnd={multiple ? update : undefined} scrollEventThrottle={16}>
         {files.map((file, index) => (
-          <Pressable key={file.path} style={styles.page} accessibilityRole="button"
+          <Pressable key={file.path} style={styles.page} testID={`sent-attachment-card-${index + 1}`} accessibilityRole="button"
             accessibilityLabel={`Open ${safeArtifactFilename(file.name)}`}
             accessibilityValue={multiple ? { text: `${index + 1} of ${files.length}` } : undefined}
             disabled={!onOpen} onPress={onOpen ? () => onOpen(index) : undefined} />
