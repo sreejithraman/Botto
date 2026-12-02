@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { ModelRef } from "@botto/core/contract";
 import { OneOffModelCallError, type OneOffModelCalling, type OneOffModelRequest } from "@botto/core/contract";
 import { approvalKinds } from "@botto/core/domain";
-import { asObject, type Command, type JsonObject, type ModelSelection, type Payload, type Reply, type RpcClient } from "@botto/core/t3";
+import { asObject, type Command, type JsonObject, type ModelSelection, type Payload, type Reply, type RpcClient, WireError } from "@botto/core/t3";
 
 interface HostContext {
   readonly rpc: Pick<RpcClient, "call">;
@@ -28,6 +28,22 @@ const cleanupGraceMs = 60_000;
 const maxTimeoutMs = 120_000;
 const maxConcurrentCalls = 2;
 const terminalFailures = new Set(["failed", "interrupted", "cancelled", "rolled_back"]);
+
+/** The pinned engine reads its archive cascade before locking each child. */
+export async function archiveWithOneOffCleanup(spaceId: string, archive: () => Promise<void>): Promise<void> {
+  try {
+    await archive();
+  } catch (error) {
+    const wire = error instanceof Error ? error.cause : undefined;
+    if (!(wire instanceof WireError) || wire.failure.kind !== "remote"
+        || wire.failure.tag !== "OrchestrationV2DispatchCommandError") throw error;
+    const deleted = /^Thread ([^\s]+) is deleted\.$/.exec(wire.failure.message)?.[1];
+    if (!deleted || deleted === spaceId) throw error;
+    // Only a confirmed rejection naming a different thread can be the cascade losing a
+    // child. Another Botto may own the cleanup, so let the host rebuild the cascade once.
+    await archive();
+  }
+}
 
 /** The temporary T3 adapter for one-off model calls. Owns the helper's lifecycle. */
 export class T3OneOffModelCalls implements OneOffModelCalling<CallContext> {
