@@ -3,6 +3,9 @@ name: Native tab hosts preserve selection while slots show and hide
 ---
 - launchApp
 - openLink: t3code:///tab-spike
+- tapOn:
+    text: ^Open$
+    optional: true
 - assertVisible:
     id: spike-main
 - assertVisible: Main screen
@@ -16,7 +19,8 @@ name: Native tab hosts preserve selection while slots show and hide
 - tapOn:
     id: spike-draft
 - inputText: Keep this draft
-- pressKey: Enter
+- tapOn:
+    id: Done
 - tapOn: Show four pins
 - assertVisible:
     id: spike-pin-4
