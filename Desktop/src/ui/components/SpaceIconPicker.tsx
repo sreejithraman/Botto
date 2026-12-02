@@ -2,10 +2,11 @@
  * Change icon: Redraw, Describe it…, Use first letter, a tile colour and Pick
  * a glyph, as the native picker offers them. Each choice saves at
  * once, through `redrawSpaceIcon` or `setSpaceIcon`; Done closes. One change
- * runs at a time. The icon shown follows the service, so a change made on
- * another device shows here too.
+ * runs at a time in each Space, and it outlives the sheet: reopening that
+ * Space's picker shows it still drawing, or how it ended. The icon shown
+ * follows the service, so a change made on another device shows here too.
  */
-import { type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import type { Space, SpaceIcon } from "@botto/core/contract";
 import { type BottoService, BottoServiceError } from "@botto/core/contract";
@@ -54,8 +55,14 @@ type Pending =
   /**
    * A new drawing: the tile keeps the current icon or letter until the drawing arrives.
    * `described` when it came from Describe it…, whose words are spent once it's drawn.
+   * `stagedColor` is the colour picked for the letter, which the drawing keeps.
    */
-  | { readonly kind: "redraw"; readonly description?: string | undefined; readonly described?: boolean };
+  | {
+    readonly kind: "redraw";
+    readonly description?: string | undefined;
+    readonly described?: boolean;
+    readonly stagedColor?: SpaceTileColor["hex"] | undefined;
+  };
 
 interface Problem {
   readonly message: string;
@@ -83,6 +90,85 @@ function problemOf(change: Pending, failure: unknown, botName: string): Problem 
   const lead = change.kind === "redraw" ? `${botName} couldn’t draw a new icon.` : change.kind === "letter" ? "The first letter wasn’t saved." : "The icon wasn’t changed.";
   return { message: `${lead}${detail}`, retry: change };
 }
+
+/** One Space's picker state that a change in flight keeps after the sheet closes. */
+interface IconSession {
+  /** A colour picked while the Space still shows its letter, kept for the glyph or drawing picked next. */
+  readonly stagedColor?: SpaceTileColor["hex"] | undefined;
+  readonly pending?: Pending | undefined;
+  readonly problem?: Problem | undefined;
+  readonly describing: boolean;
+  /** The person's words for the next drawing. They stay after a failure, so a retry needs no retyping. */
+  readonly words: string;
+}
+
+const freshSession: IconSession = { describing: false, words: "" };
+
+/** The Space whose choices are on screen, and what to do just before a described drawing's words are spent. */
+interface OnScreen {
+  readonly spaceId: string;
+  readonly wordsSpent: () => void;
+}
+
+/**
+ * Each Space's session, owned above the sheet so a change keeps running, and
+ * its result keeps waiting, while the picker is closed or shows another Space.
+ * A session is dropped when its Space leaves the screen with nothing in flight.
+ */
+function useIconSessions(service: BottoService, botName: string, shownId: string | undefined) {
+  const [sessions, setSessions] = useState<ReadonlyMap<string, IconSession>>(() => new Map());
+  // Spaces with a change in flight, checked before each start so a second can't slip in before a render.
+  const running = useRef(new Set<string>());
+  const onScreen = useRef<OnScreen | undefined>(undefined);
+  const edit = useCallback((spaceId: string, change: (session: IconSession) => IconSession | undefined) => {
+    setSessions((current) => {
+      const next = change(current.get(spaceId) ?? freshSession);
+      if (next === current.get(spaceId)) return current;
+      const copy = new Map(current);
+      if (next) copy.set(spaceId, next);
+      else copy.delete(spaceId);
+      return copy;
+    });
+  }, []);
+  // Closing, or moving to another Space, forgets what was settled: a draft, a staged colour, a notice already seen.
+  const lastShown = useRef(shownId);
+  useEffect(() => {
+    const left = lastShown.current;
+    lastShown.current = shownId;
+    if (left !== undefined && left !== shownId) edit(left, (session) => (session.pending ? session : undefined));
+  }, [shownId, edit]);
+
+  const run = (spaceId: string, change: Pending) => {
+    if (running.current.has(spaceId)) return;
+    running.current.add(spaceId);
+    edit(spaceId, (session) => ({ ...session, pending: change, problem: undefined }));
+    const operation =
+      change.kind === "redraw"
+        ? service.redrawSpaceIcon(spaceId, change.description, change.stagedColor)
+        : service.setSpaceIcon(spaceId, change.kind === "icon" ? change.icon : null);
+    operation.then(
+      () => {
+        running.current.delete(spaceId);
+        const shown = onScreen.current?.spaceId === spaceId ? onScreen.current : undefined;
+        const spent = change.kind === "redraw" && change.described;
+        if (shown && spent) shown.wordsSpent();
+        edit(spaceId, (session) => {
+          // Off screen, the new icon is all there is to show, and the service has it.
+          if (!shown) return undefined;
+          const settled = { ...session, pending: undefined, stagedColor: undefined };
+          return spent ? { ...settled, words: "", describing: false } : settled;
+        });
+      },
+      (failure: unknown) => {
+        running.current.delete(spaceId);
+        edit(spaceId, (session) => ({ ...session, pending: undefined, problem: problemOf(change, failure, botName) }));
+      },
+    );
+  };
+  return { sessions, edit, run, onScreen };
+}
+
+type IconSessions = ReturnType<typeof useIconSessions>;
 
 function SpaceIconChangeNotice({ problem, onRetry, onDismiss }: {
   readonly problem: Problem;
@@ -122,6 +208,7 @@ function moveWithin(event: KeyboardEvent<HTMLElement>): void {
 
 export function SpaceIconPicker(props: SpaceIconPickerProps): ReactNode {
   const { service, space, open, onClose, botName } = props;
+  const sessions = useIconSessions(service, botName, open ? space?.id : undefined);
   return (
     <Sheet
       open={open}
@@ -135,7 +222,7 @@ export function SpaceIconPicker(props: SpaceIconPickerProps): ReactNode {
       }
     >
       {space ? (
-        <SpaceIconChoices key={space.id} service={service} space={space} botName={botName} />
+        <SpaceIconChoices key={space.id} space={space} botName={botName} sessions={sessions} />
       ) : (
         <p className="b-icon-picker__gone">This Space is gone.</p>
       )}
@@ -143,18 +230,14 @@ export function SpaceIconPicker(props: SpaceIconPickerProps): ReactNode {
   );
 }
 
-function SpaceIconChoices({ service, space, botName }: {
-  readonly service: BottoService;
+function SpaceIconChoices({ space, botName, sessions }: {
   readonly space: Space;
   readonly botName: string;
+  readonly sessions: IconSessions;
 }): ReactNode {
-  // A colour picked while the Space still shows its letter, kept for the glyph picked next.
-  const [pendingColor, setPendingColor] = useState<SpaceTileColor["hex"]>();
-  const [pending, setPending] = useState<Pending>();
-  const [problem, setProblem] = useState<Problem>();
-  const [describing, setDescribing] = useState(false);
-  // The person's words for the next drawing. They stay after a failure, so a retry needs no retyping.
-  const [words, setWords] = useState("");
+  const session = sessions.sessions.get(space.id) ?? freshSession;
+  const { stagedColor, pending, problem, describing, words } = session;
+  const update = (fields: Partial<IconSession>) => sessions.edit(space.id, (current) => ({ ...current, ...fields }));
   const glyphHeading = useId();
   const describeButton = useRef<HTMLButtonElement>(null);
   const describeForm = useRef<HTMLFormElement>(null);
@@ -162,61 +245,51 @@ function SpaceIconChoices({ service, space, botName }: {
   const drawButton = useRef<HTMLButtonElement>(null);
   const letterButton = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  // A change that finishes after this picker closed, or moved to another Space, changes nothing here.
-  const alive = useRef(true);
+  const { onScreen } = sessions;
   useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
+    const shown: OnScreen = {
+      spaceId: space.id,
+      // The field closes, and focus inside it goes back to the button that opened it.
+      wordsSpent: () => {
+        if (describeForm.current?.contains(document.activeElement)) describeButton.current?.focus();
+      },
     };
-  }, []);
+    onScreen.current = shown;
+    return () => {
+      if (onScreen.current === shown) onScreen.current = undefined;
+    };
+  }, [onScreen, space.id]);
   // Each group is one Tab stop: the button last focused, or the selected one.
   const [colorFocus, setColorFocus] = useState<string>();
   const [glyphFocus, setGlyphFocus] = useState<string>();
   const shown = pending?.kind === "icon" ? pending.icon : pending?.kind === "letter" ? undefined : readSpaceIcon(space.icon);
-  const letterColor = pending?.kind === "letter" ? undefined : pendingColor;
+  const letterColor = pending?.kind === "letter" ? undefined : stagedColor;
   const color = shown?.color ?? letterColor ?? derivedTileColor(space.id).hex;
   const selectedColor = tileColorMatching(color);
   const chosenGlyph = shown?.origin === "chosen" ? catalogGlyphOf(shown.svg) : undefined;
   const disabled = pending !== undefined || undefined;
 
   const run = (change: Pending) => {
-    if (pending) return;
-    setPending(change);
-    setProblem(undefined);
-    const operation =
-      change.kind === "redraw"
-        ? service.redrawSpaceIcon(space.id, change.description)
-        : service.setSpaceIcon(space.id, change.kind === "icon" ? change.icon : null);
-    operation
-      .then(() => {
-        if (!alive.current) return;
-        setPendingColor(undefined);
-        if (change.kind === "redraw" && change.described) {
-          // The words are spent: the field closes, and focus inside it goes back to the button that opened it.
-          if (describeForm.current?.contains(document.activeElement)) describeButton.current?.focus();
-          setWords("");
-          setDescribing(false);
-        }
-      })
-      .catch((failure: unknown) => {
-        if (alive.current) setProblem(problemOf(change, failure, botName));
-      })
-      .finally(() => {
-        if (alive.current) setPending(undefined);
-      });
+    if (!pending) sessions.run(space.id, change);
   };
+  // A drawing of the letter keeps the colour staged on it.
+  const redrawn = (description?: string, described?: boolean): Pending => ({
+    kind: "redraw",
+    ...(description !== undefined ? { description } : {}),
+    ...(described ? { described } : {}),
+    ...(!shown && stagedColor ? { stagedColor } : {}),
+  });
   const pickColor = (hex: SpaceTileColor["hex"]) => {
     if (pending) return;
     // A saved icon takes the colour now; a letter keeps it here for the glyph picked next.
-    if (!shown) setPendingColor(hex);
+    if (!shown) update({ stagedColor: hex });
     else if (shown.color.toUpperCase() !== hex) run({ kind: "icon", icon: { svg: shown.svg, color: hex, origin: "chosen" }, source: "colors" });
   };
   const toggleDescribing = () => {
     if (pending) return;
-    setDescribing(!describing);
+    update({ describing: !describing });
   };
-  const redrawDescribed = () => run({ kind: "redraw", description: iconDescription(words), described: true });
+  const redrawDescribed = () => run(redrawn(iconDescription(words), true));
   // Try again leaves the notice it sits in, so focus moves to the control that started the change.
   const retry = (change: Pending) => {
     if (change.kind === "redraw" && change.described) {
@@ -260,7 +333,7 @@ function SpaceIconChoices({ service, space, botName }: {
           icon="sparkle"
           aria-disabled={disabled}
           title={`Ask ${botName} for a new drawing`}
-          onClick={() => run({ kind: "redraw" })}
+          onClick={() => run(redrawn())}
         >
           Redraw
         </Button>
@@ -294,7 +367,7 @@ function SpaceIconChoices({ service, space, botName }: {
             placeholder="A few words, like “a red bicycle”"
             value={words}
             readOnly={pending !== undefined}
-            onChange={(event) => setWords(boundDescription(event.currentTarget.value))}
+            onChange={(event) => update({ words: boundDescription(event.currentTarget.value) })}
           />
           <Button
             ref={drawButton}
@@ -306,7 +379,7 @@ function SpaceIconChoices({ service, space, botName }: {
           </Button>
         </form>
       )}
-      {problem && <SpaceIconChangeNotice problem={problem} onRetry={retry} onDismiss={() => setProblem(undefined)} />}
+      {problem && <SpaceIconChangeNotice problem={problem} onRetry={retry} onDismiss={() => update({ problem: undefined })} />}
       <div className="b-icon-picker__colors" role="group" aria-label="Tile colour" onKeyDown={moveWithin}>
         {spaceTileColors.map((tile) => (
           <button
