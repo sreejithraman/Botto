@@ -72,7 +72,7 @@ function ShellSurface({ wide = false }: { wide?: boolean }) {
               service={shell.service}
               workspaceScope={shell.workspaceScope}
               space={shell.selected}
-              focused={focused}
+              focused={focused && !shell.selectionReserved}
               onOpenBotPage={() => router.push("/bot")}
             />
             {!shell.selected.isArchived && <DraftPill />}

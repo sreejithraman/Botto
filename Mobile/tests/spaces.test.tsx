@@ -258,6 +258,7 @@ test("archives a Space and restores it through Archived N", async () => {
   expect(panel.getByRole("button", { name: "Hide archived 2", expanded: true })).toBeVisible();
   await fireEvent.press(panel.getByTestId("space-row-thread-garden"));
   expect(await screen.findByText("Garden plan")).toBeVisible();
+  expect(await screen.findByTestId("transcript-text-garden-1")).toBeVisible();
   expect(screen.queryByLabelText("Message Pip")).toBeNull();
 
   await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
@@ -383,7 +384,7 @@ test("finishes creating and sending when the Spaces panel opens over the fresh p
   ).map(({ method }) => method)).toEqual(["createSpace", "setSpaceModel", "send"]);
   expect(screen.getByTestId("spaces-panel")).toBeVisible();
   await fireEvent.press(screen.getByRole("button", { name: "Close Spaces" }));
-  expect(await within(screen.getByTestId("space-messages")).findByText("Plan three days.")).toBeVisible();
+  expect(await within(screen.getByTestId("chat-transcript")).findByText("Plan three days.")).toBeVisible();
 });
 
 test("opens Settings from Spaces and resets only the demo’s fresh draft", async () => {
@@ -436,4 +437,15 @@ test("a standalone Space uses the same workspace and opens its Botto page", asyn
   expect(router.getPathname()).toBe("/space/thread-lisbon");
   expect((await service.snapshot()).conversation?.selection).toBe(original?.selection);
   expect(selectSpace.mock.calls).toEqual([["thread-lisbon"]]);
+});
+
+test("opens an archived Space from search with a transcript and no draft", async () => {
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "Spaces" }));
+  const panel = within(await screen.findByTestId("spaces-panel"));
+  await fireEvent.press(panel.getByRole("button", { name: "Search" }));
+  await fireEvent.changeText(panel.getByLabelText("Search Spaces and files"), "Old ideas");
+  await fireEvent.press(await panel.findByTestId("space-row-thread-old"));
+  expect(await screen.findByTestId("transcript-text-old-1")).toBeVisible();
+  expect(screen.queryByLabelText("Message Pip")).toBeNull();
 });

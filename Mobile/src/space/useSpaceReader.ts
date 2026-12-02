@@ -22,7 +22,9 @@ function observe(snapshot: ServiceSnapshot, event: BottoEvent): ServiceSnapshot 
   return applyEvent(snapshot, event);
 }
 
-export function useSpaceReader(service: BottoService, workspaceScope: string, spaceId: string, focused: boolean) {
+export function useSpaceReader(
+  service: BottoService, workspaceScope: string, spaceId: string, focused: boolean, canOpenSpace?: () => boolean,
+) {
   const [saved, setSaved] = useState<SpaceHistory>();
   const [cacheReady, setCacheReady] = useState(false);
   const [bot, setBot] = useState<{ service: BottoService; value?: Bot }>();
@@ -86,7 +88,8 @@ export function useSpaceReader(service: BottoService, workspaceScope: string, sp
     }
 
     async function open() {
-      if (!watching || eventsBeforeSnapshot || snapshot.connection.state !== "connected" || pending || latest) return;
+      if (!watching || eventsBeforeSnapshot || snapshot.connection.state !== "connected" || pending || latest ||
+          canOpenSpace?.() === false) return;
       const attempt = { superseded: false };
       pending = attempt;
       failed = false;
@@ -157,7 +160,7 @@ export function useSpaceReader(service: BottoService, workspaceScope: string, sp
       unsubscribe();
       persist();
     };
-  }, [focused, service, spaceId, workspaceScope]);
+  }, [canOpenSpace, focused, service, spaceId, workspaceScope]);
 
   const current = focused && opening?.service === service ? opening : undefined;
   return {

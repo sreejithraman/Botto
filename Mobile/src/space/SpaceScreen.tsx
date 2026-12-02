@@ -6,6 +6,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, useColorScheme, View } from "react-native";
 import { SvgXml } from "react-native-svg";
 import { textStyle } from "../design/fonts";
+import { useSpaceSelectionGate } from "../shell/Shell";
 import { SpaceTranscript } from "./SpaceTranscript";
 import { useSpaceReader } from "./useSpaceReader";
 
@@ -23,7 +24,8 @@ export function SpaceScreen(props: SpaceScreenProps) {
 }
 
 function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage }: SpaceScreenProps) {
-  const reader = useSpaceReader(service, workspaceScope, space.id, focused);
+  const canOpenSpace = useSpaceSelectionGate();
+  const reader = useSpaceReader(service, workspaceScope, space.id, focused, canOpenSpace);
   const { liveConversation, history } = reader;
   const [laidOut, setLaidOut] = useState(false);
   const [atLatest, setAtLatest] = useState(true);

@@ -39,18 +39,25 @@ function useShellState(service: BottoService, workspaceScope: string) {
   const ready = loadedService === service;
   const [selection, setSelection] = useState<Selection>({ id: null });
   const [moreSpaceId, setMoreSpaceId] = useState<string>();
-  const [conversation, setConversation] = useState<Conversation>();
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState<string>();
   const [pinError, setPinError] = useState<string>();
   const [panelOpen, setPanelOpen] = useState(false);
   const [drafts, setDrafts] = useState(new Map<string | null, string>());
-  const request = useRef<{ id: string | null } | undefined>(undefined);
+  const mainRequest = useRef<symbol>(undefined);
+  const reserved = useRef<BottoService>(undefined);
+  const [reservedService, setReservedService] = useState<BottoService>();
+  const activeService = useRef<BottoService>(undefined);
+  const canOpenSpace = useCallback(() => reserved.current !== service, [service]);
   const opens = useRef(Promise.resolve());
   const navigationRevision = useRef(0);
   const navigationVersion = useCallback(() => navigationRevision.current, []);
 
   const commitSpace = useCallback((id: string | null, options?: { allowArchived?: boolean; preservePanel?: boolean }) => {
+    if (id !== null) {
+      mainRequest.current = undefined;
+      setOpening(false);
+    }
     setSelection({ id, allowArchived: options?.allowArchived });
     if (!options?.preservePanel) setPanelOpen(false);
     setOpenError(undefined);
@@ -61,77 +68,87 @@ function useShellState(service: BottoService, workspaceScope: string) {
     commitSpace(id, options);
   }, [commitSpace]);
 
-  // The demo reader uses this queue above the native tab host. The shared
-  // Space screen takes over conversation loading when it replaces the demo.
-  const openConversation = useCallback((id: string | null) => {
-    if (request.current?.id === id) return;
-    const next = { id };
-    request.current = next;
+  // Notification attachment and the first send both need an exclusive service
+  // selection. The ref also stops a reader whose focus update has not rendered.
+  const scheduleSelection = useCallback(<Result,>(
+    canStart: () => boolean, perform: () => Promise<Result>,
+  ) => {
+    const operation = opens.current.then(async () => {
+      if (!canStart()) return;
+      reserved.current = service;
+      setReservedService(service);
+      try {
+        return await perform();
+      } finally {
+        reserved.current = undefined;
+        setReservedService(undefined);
+      }
+    });
+    opens.current = operation.then(() => {}, () => {});
+    return operation;
+  }, [service]);
+
+  const openConversation = useCallback((id: null) => {
+    if (mainRequest.current) return;
+    const request = Symbol();
+    mainRequest.current = request;
     setOpenError(undefined);
     setOpening(true);
-    // The service has one selected conversation. Serialize writes to it and
-    // skip intermediate taps when a newer one is already queued.
-    opens.current = opens.current.then(async () => {
-      if (request.current !== next) return;
+    const ownsRequest = () => mainRequest.current === request && activeService.current === service;
+    void scheduleSelection(ownsRequest, async () => {
       try {
-        const opened = await service.selectSpace(id);
-        if (id !== null && opened?.spaceId !== id) throw new Error("Missing conversation");
-        if (request.current === next) setConversation(opened ?? undefined);
+        await service.selectSpace(id);
       } catch {
-        if (request.current === next) {
-          request.current = undefined;
+        if (ownsRequest()) {
+          mainRequest.current = undefined;
           setOpenError("Couldn’t open this Space. Try again.");
         }
       } finally {
-        if (request.current === next || request.current === undefined) setOpening(false);
+        if (ownsRequest() || mainRequest.current === undefined) setOpening(false);
       }
     });
-  }, [service]);
+  }, [scheduleSelection, service]);
 
-  const openNotificationSpace = useCallback((id: string, isCurrent: () => boolean) => {
-    const open = opens.current.then(async () => {
-      if (!isCurrent()) return false;
-      const previous = request.current;
-      try {
-        const opened = await service.selectSpace(id);
-        if (!isCurrent() || opened?.spaceId !== id) return false;
-        request.current = { id };
-        setConversation(opened);
-        setOpening(false);
-        commitSpace(id);
-        if (router.canDismiss()) router.dismissAll();
-        return true;
-      } finally {
-        // The service may have switched before the tap lost authority. Restore the
-        // visible conversation unless the user has already queued another open.
-        if (previous && request.current === previous) {
-          request.current = undefined;
-          openConversation(previous.id);
+  const openNotificationSpace = useCallback(async (
+    id: string, isCurrent: () => boolean, previousSpaceId: string | null,
+  ) => (await scheduleSelection(isCurrent, async () => {
+    let committed = false;
+    try {
+      const opened = await service.selectSpace(id);
+      if (!isCurrent() || opened?.spaceId !== id) return false;
+      commitSpace(id);
+      committed = true;
+      if (router.canDismiss()) router.dismissAll();
+      return true;
+    } finally {
+      if (!committed && activeService.current === service) {
+        try {
+          const selected = (await service.snapshot()).selectedSpaceId ?? null;
+          if (activeService.current === service && selected !== previousSpaceId && (selected === id || selected === null)) {
+            await service.selectSpace(previousSpaceId);
+          }
+        } catch {
+          // The focused reader can reopen its Space once the attachment settles.
         }
       }
-    });
-    opens.current = open.then(() => {}, () => {});
-    return open;
-  }, [commitSpace, openConversation, service]);
+    }
+  })) ?? false, [commitSpace, scheduleSelection, service]);
 
   const withFreshOpening = useCallback((id: string, send: (opened: Conversation) => Promise<void>) => {
-    // Any previous opening is stale once the service selects the fresh Space.
-    // Subsequent navigation queues behind the first message.
-    request.current = undefined;
-    const sent = opens.current.then(async () => {
+    mainRequest.current = undefined;
+    return scheduleSelection(() => activeService.current === service, async () => {
       const opened = await service.selectSpace(id);
       if (!opened || opened.spaceId !== id) throw new Error("Couldn’t open the new Space.");
       await send(opened);
     });
-    opens.current = sent.catch(() => {});
-    return sent;
-  }, [service]);
+  }, [scheduleSelection, service]);
 
   useEffect(() => {
     let active = true;
+    activeService.current = service;
     // A snapshot can arrive after a subscription update. Keep the newer
     // projection for each of the fields the shell displays.
-    const changed = new Set<"spaces" | "bot" | "conversation" | "connection">();
+    const changed = new Set<"spaces" | "bot" | "connection">();
     const unsubscribe = service.subscribe((event) => {
       switch (event.type) {
         case "spaces":
@@ -146,10 +163,6 @@ function useShellState(service: BottoService, workspaceScope: string) {
           changed.add("connection");
           setWorkspace((current) => ({ ...current, connection: event.connection }));
           break;
-        case "conversation":
-          changed.add("conversation");
-          if (event.conversation.spaceId === request.current?.id) setConversation(event.conversation);
-          break;
       }
     });
     void service.snapshot().then((snapshot) => {
@@ -160,13 +173,7 @@ function useShellState(service: BottoService, workspaceScope: string) {
         bot: changed.has("bot") ? current.bot : snapshot.bot,
         connection: changed.has("connection") ? current.connection : snapshot.connection,
       }));
-      if (initial) {
-        commitSpace(initial.id);
-        if (snapshot.conversation?.spaceId === initial.id && !changed.has("conversation")) {
-          request.current = { id: initial.id };
-          setConversation(snapshot.conversation);
-        }
-      }
+      if (initial) commitSpace(initial.id);
       setLoadedService(service);
     }, () => {
       if (!active) return;
@@ -175,7 +182,8 @@ function useShellState(service: BottoService, workspaceScope: string) {
     });
     return () => {
       active = false;
-      request.current = undefined;
+      mainRequest.current = undefined;
+      activeService.current = undefined;
       unsubscribe();
     };
   }, [commitSpace, service]);
@@ -225,8 +233,7 @@ function useShellState(service: BottoService, workspaceScope: string) {
 
   function resetWorkspace(id: string) {
     fresh.reset();
-    request.current = undefined;
-    setConversation(undefined);
+    mainRequest.current = undefined;
     setOpening(false);
     setPinError(undefined);
     setMoreSpaceId(undefined);
@@ -237,7 +244,7 @@ function useShellState(service: BottoService, workspaceScope: string) {
   return {
     workspace, groups, tabs, activeTab, selected, ready, opening, openError, pinError,
     connected: workspace.connection?.state === "connected", navigationVersion, openNotificationSpace,
-    conversation: conversation?.spaceId === selection.id ? conversation : undefined,
+    selectionReserved: reservedService === service, canOpenSpace,
     showMoreList: activeTab === "more" && Boolean(selection.moreList),
     openSpace, openConversation, withFreshOpening, openMoreSpace, showMore, selectTab, movePin,
     resetWorkspace,
@@ -307,4 +314,8 @@ export function useShell() {
   const shell = useContext(ShellContext);
   if (!shell) throw new Error("The Spaces shell needs a service.");
   return shell;
+}
+
+export function useSpaceSelectionGate() {
+  return useContext(ShellContext)?.canOpenSpace;
 }
