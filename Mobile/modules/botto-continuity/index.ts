@@ -1,1 +1,1 @@
-export { default } from "./BottoContinuity";
+export { default, credentialStore, importLegacyData, type LegacyData } from "./BottoContinuity";
