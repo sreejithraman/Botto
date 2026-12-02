@@ -64,7 +64,7 @@ export function SpaceComposer({
   const hasText = draft.text.trim().length > 0;
   const turnId = conversation?.activeTurnId;
   const working = conversation?.isWorking === true;
-  const stopping = working && !hasText;
+  const stopping = working && (!hasText || Boolean(unconfirmed));
   const [modelList, setModelList] = useState<{ service: BottoService; options: readonly ModelOption[] }>();
   const models = modelList?.service === service ? modelList.options : [];
   const model = currentModel(models, selectedSpace.model, bot?.defaultModel);
@@ -240,9 +240,9 @@ export function SpaceComposer({
                 ]}
                 onPrimaryAction={() => deliver(primary)}
               >
-                <Button label="Steer" systemImage="arrow.turn.up.right" modifiers={[disabled(!hasText || !turnId)]}
+                <Button label="Steer" systemImage="arrow.turn.up.right" modifiers={[disabled(!hasText || !turnId || Boolean(unconfirmed))]}
                   onPress={() => deliver("steer")} />
-                <Button label="Queue" systemImage="text.badge.plus" modifiers={[disabled(!hasText)]}
+                <Button label="Queue" systemImage="text.badge.plus" modifiers={[disabled(!hasText || Boolean(unconfirmed))]}
                   onPress={() => deliver("queue")} />
                 <Button label="Stop response" systemImage="stop.fill" role="destructive" modifiers={[disabled(!turnId)]}
                   onPress={() => deliver("stop")} />

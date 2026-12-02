@@ -127,7 +127,7 @@ test("keeps a blocked draft and sends it only after a deliberate retry", async (
 });
 
 test("a lost send receipt is reconciled against reopened history without replaying the send", async () => {
-  const service = new FakeBottoService();
+  const service = new FakeBottoService({ replyDelayMs: 5_000 });
   service.loseNextAck("send", { disconnect: true });
   const dispatch = jest.spyOn(service, "send");
   await render(page({ service, space: lisbon }));
@@ -139,10 +139,12 @@ test("a lost send receipt is reconciled against reopened history without replayi
   expect(field).toHaveDisplayValue("Keep the receipt");
   await act(() => service.connect());
   expect(dispatch).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button", { name: "Stop response" })).toBeEnabled();
   await fireEvent.press(check);
   await waitFor(() => expect(field).toHaveDisplayValue(""));
   expect(await screen.findByText("Keep the receipt")).toBeVisible();
   expect(dispatch).toHaveBeenCalledTimes(1);
+  await act(() => service.reset("default"));
 });
 
 test("steers the current turn by default and queues through the working action menu", async () => {
