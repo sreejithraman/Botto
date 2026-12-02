@@ -1,0 +1,6 @@
+{
+  "name": "botto-rich-content",
+  "version": "0.0.0",
+  "private": true,
+  "main": "index.ts"
+}

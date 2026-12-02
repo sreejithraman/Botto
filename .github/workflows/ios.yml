@@ -57,6 +57,30 @@ jobs:
           python3 --version
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/tests -v
 
+  mobile-js:
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && inputs.native_test == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install core and Mobile workspaces
+        run: npm ci -w @botto/core -w @botto/mobile
+      - name: Check test paths
+        run: npm run check:test-isolation -w @botto/mobile
+      - name: Typecheck and test core and Mobile
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/Mobile/scripts/guard-test-ports.mjs
+        run: |
+          npm run typecheck -w @botto/core -w @botto/mobile
+          npm test -w @botto/core -w @botto/mobile
+
   native:
     if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
     runs-on: xcode-27
@@ -246,7 +270,7 @@ jobs:
   verify:
     name: ${{ github.event_name == 'workflow_dispatch' && inputs.native_test != '' && 'diagnostic-result' || 'verify' }}
     if: always() && (github.event.repository.private == false || github.event_name == 'workflow_dispatch')
-    needs: [core, tooling, native, desktop] # Desktop requires both matrix jobs.
+    needs: [core, tooling, mobile-js, native, desktop] # Desktop requires both matrix jobs.
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -254,10 +278,14 @@ jobs:
         env:
           CORE_RESULT: ${{ needs.core.result }}
           TOOLING_RESULT: ${{ needs.tooling.result }}
+          MOBILE_JS_RESULT: ${{ needs.mobile-js.result }}
           NATIVE_RESULT: ${{ needs.native.result }}
           DESKTOP_RESULT: ${{ needs.desktop.result }}
           NATIVE_DIAGNOSTIC: ${{ inputs.native_test != '' }}
         run: |
-          if [[ "$NATIVE_DIAGNOSTIC" == true && "$DESKTOP_RESULT" == skipped ]]; then DESKTOP_RESULT=success; fi
-          printf 'Core: %s; tooling: %s; native: %s; desktop: %s\n' "$CORE_RESULT" "$TOOLING_RESULT" "$NATIVE_RESULT" "$DESKTOP_RESULT"
-          [[ "$CORE_RESULT" == success && "$TOOLING_RESULT" == success && "$NATIVE_RESULT" == success && "$DESKTOP_RESULT" == success ]]
+          if [[ "$NATIVE_DIAGNOSTIC" == true ]]; then
+            if [[ "$DESKTOP_RESULT" == skipped ]]; then DESKTOP_RESULT=success; fi
+            if [[ "$MOBILE_JS_RESULT" == skipped ]]; then MOBILE_JS_RESULT=success; fi
+          fi
+          printf 'Core: %s; tooling: %s; mobile-js: %s; native: %s; desktop: %s\n' "$CORE_RESULT" "$TOOLING_RESULT" "$MOBILE_JS_RESULT" "$NATIVE_RESULT" "$DESKTOP_RESULT"
+          [[ "$CORE_RESULT" == success && "$TOOLING_RESULT" == success && "$MOBILE_JS_RESULT" == success && "$NATIVE_RESULT" == success && "$DESKTOP_RESULT" == success ]]
