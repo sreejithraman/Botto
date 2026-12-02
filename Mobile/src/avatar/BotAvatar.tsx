@@ -1,5 +1,5 @@
 import type { BotLook } from "@botto/core/contract";
-import { Canvas, Picture, Skia } from "@shopify/react-native-skia";
+import { Canvas, Picture, Skia, type SkPicture } from "@shopify/react-native-skia";
 import { DONE_TURN_S, createAnimator } from "open-bot-avatar";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PixelRatio, View, useColorScheme } from "react-native";
@@ -34,22 +34,18 @@ export function BotAvatar({
   const finish = useMemo(() => avatarFinish(resolved.texture, resolved.color, size), [resolved.texture, resolved.color, size]);
   const policy = useAvatarMotionPolicy();
   const pixelRatio = PixelRatio.get();
-  const [retryUntil, setRetryUntil] = useState(0);
-  const [liveReady, setLiveReady] = useState<string>();
+  const [failedMaterial, setFailedMaterial] = useState<{ key: string; until: number }>();
   const liveKey = useMemo(() => material && JSON.stringify([resolved.definition, resolved.color, material]),
     [material, resolved.color, resolved.definition]);
-  const playing = useAvatarLiveSlot(policy === "live" && motion === "live" && size >= 64 && retryUntil === 0);
+  const materialCoolingDown = failedMaterial !== undefined && failedMaterial.key === liveKey;
+  const playing = useAvatarLiveSlot(policy === "live" && motion === "live" && size >= 64 && !materialCoolingDown);
   const nativeLive = playing && !material;
 
   useEffect(() => {
-    if (retryUntil === 0) return;
-    const timer = setTimeout(() => setRetryUntil(0), Math.max(0, retryUntil - Date.now()));
+    if (!failedMaterial) return;
+    const timer = setTimeout(() => setFailedMaterial(undefined), Math.max(0, failedMaterial.until - Date.now()));
     return () => clearTimeout(timer);
-  }, [retryUntil]);
-
-  useEffect(() => {
-    if (!playing) setLiveReady(undefined);
-  }, [playing]);
+  }, [failedMaterial]);
 
   const [poseClock, setPoseClock] = useState(0);
   useEffect(() => {
@@ -101,27 +97,23 @@ export function BotAvatar({
   const stillRequest = useMemo<MaterialRequest | undefined>(() => liveInput && {
     ...liveInput, pixels: Math.min(1024, Math.max(1, Math.round(size * pixelRatio))),
   }, [liveInput, pixelRatio, size]);
-  const showLive = playing && liveKey !== undefined && liveReady === liveKey;
-  const layers = useMaterialStill(showLive ? undefined : stillRequest, Boolean(material) && policy !== "suspended");
-
-  const image = useMemo(() => {
-    if (!layers.png) return undefined;
-    return Skia.Image.MakeImageFromEncoded(Skia.Data.fromBase64(layers.png)) ?? undefined;
-  }, [layers.png]);
   const geometry = nativeLive && tick?.base === stableGeometry && tick.frame ? tick.frame : stableGeometry;
-  const picture = useMemo(() => image
-    ? materialPicture(image, size, finish.edge, pixelRatio)
-    : avatarPicture(geometry, finish, size, pixelRatio, resolved.color),
-  [finish, geometry, image, pixelRatio, resolved.color, size]);
+  // Leave room for live ribbons, and for a still's shadow, glow or one-pixel rim.
+  const pad = nativeLive ? Math.ceil(size * 0.5) : finish.host ? Math.ceil(size * 0.15) : finish.edge ? 1 / pixelRatio : 0;
+  const picture = useMemo(() => avatarPicture(geometry, finish, size, pixelRatio, resolved.color, pad),
+    [finish, geometry, pad, pixelRatio, resolved.color, size]);
+
+  const fallback = stillRequest
+    ? <StillMaterialFace request={stillRequest} enabled={policy !== "suspended"} picture={picture}
+        size={size} pad={pad} edge={finish.edge} pixelRatio={pixelRatio} />
+    : <AvatarCanvas picture={picture} size={size} pad={pad} />;
 
   const overlay = hasOverlay(presentation.activity);
   const tool = presentation.activity === "tools";
   const anchor = useMemo(() => overlay ? cueAnchor(stableGeometry, !tool) : undefined, [overlay, stableGeometry, tool]);
-  const markReady = useCallback(() => setLiveReady(liveKey), [liveKey]);
   const markFailed = useCallback(() => {
-    setLiveReady(undefined);
-    setRetryUntil(Date.now() + materialRetryMs);
-  }, []);
+    if (liveKey !== undefined) setFailedMaterial({ key: liveKey, until: Date.now() + materialRetryMs });
+  }, [liveKey]);
   const elapsed = Math.max(0, (tick?.now ?? Date.now()) - presentation.enteredAt) / 1_000;
 
   return (
@@ -130,16 +122,49 @@ export function BotAvatar({
       accessibilityLabel={accessibilityLabel}
       accessibilityValue={accessibilityLabel && presentation.activity === "offline" ? { text: "Offline" } : undefined}>
       <View accessibilityElementsHidden style={{ width: size, height: size }}>
-        {!showLive && <Canvas style={{ width: size, height: size }}><Picture picture={picture} /></Canvas>}
-        {playing && liveInput && (
-          <LiveMaterialFace key={liveKey} input={liveInput} visible={showLive} onReady={markReady} onFailure={markFailed} />
-        )}
+        {playing && liveInput
+          ? <LiveMaterialFace key={liveKey} input={liveInput} fallback={fallback} onFailure={markFailed} />
+          : fallback}
         {anchor && (
           <ActivityCue activity={presentation.activity} anchor={anchor} size={size} appearance={appearance}
             elapsed={elapsed} live={cueMoves} minimumTop={minimumCueTop} />
         )}
-        {layers.host && <HiddenMaterialRenderer bridge={layers.host} />}
       </View>
     </View>
+  );
+}
+
+function AvatarCanvas({ picture, size, pad }: { picture: SkPicture; size: number; pad: number }) {
+  return (
+    <Canvas style={{
+      position: "absolute", left: -pad, top: -pad, width: size + 2 * pad, height: size + 2 * pad,
+    }}>
+      <Picture picture={picture} />
+    </Canvas>
+  );
+}
+
+function StillMaterialFace({
+  request, enabled, picture, size, pad, edge, pixelRatio,
+}: {
+  request: MaterialRequest;
+  enabled: boolean;
+  picture: SkPicture;
+  size: number;
+  pad: number;
+  edge: string | undefined;
+  pixelRatio: number;
+}) {
+  const { host, png } = useMaterialStill(request, enabled);
+  const rendered = useMemo(() => {
+    if (!png) return undefined;
+    const image = Skia.Image.MakeImageFromEncoded(Skia.Data.fromBase64(png));
+    return image ? materialPicture(image, size, edge, pixelRatio, pad) : undefined;
+  }, [edge, pad, pixelRatio, png, size]);
+  return (
+    <>
+      <AvatarCanvas picture={rendered ?? picture} size={size} pad={pad} />
+      {host && <HiddenMaterialRenderer bridge={host} />}
+    </>
   );
 }

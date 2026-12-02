@@ -100,7 +100,7 @@ test("completion retains its time through refresh and retires on new work, selec
   expect(update({ conversation: live() }).selectedSpace.activity).toBe("idle");
   expect(update({ conversation: live({ activity: { reaction: "failed" } }) }).selectedSpace.activity).toBe("failed");
   expect(update({ conversation: live({ selection: "second", activity: { reaction: "failed" } }) }).selectedSpace.activity).toBe("idle");
-  update({ connection: "disconnected" });
+  expect(update({ connection: "disconnected" }).selectedSpace.activity).toBe("offline");
   expect(update({ connection: "connected" }).selectedSpace.activity).toBe("idle");
   expect(update({
     profileId: "other", spaces: [], openingSpaceId: undefined, conversation: live({ isWorking: true }),
@@ -113,4 +113,10 @@ test("repeated sibling work observations keep the profile work clock", () => {
   expect(first.selectedSpace).toEqual(idle);
   expect(first.profile).toEqual({ activity: "working", enteredAt: start, workStartedAt: start });
   expect(update({ spaces: [main(), sibling("working", start + 10)] }, start + 10)).toEqual(first);
+});
+
+test("opening a working Space keeps both observed clocks when the live phase has no start time", () => {
+  const { update } = workspace({ spaces: [main("working"), sibling("idle")] });
+  const before = update().selectedSpace;
+  expect(update({ conversation: live({ isWorking: true }) }, start + 5).selectedSpace).toEqual(before);
 });

@@ -15,15 +15,25 @@ interface Job {
 export class StillBridge {
   private page?: { inject: (script: string) => void; reload: () => void };
   private ready = false;
+  private demanded = false;
+  private listeners = new Set<() => void>();
   private sequence = 0;
   private startupFailedUntil = 0;
   private job?: Job;
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  hasDemand = () => this.demanded;
 
   attach(page: { inject: (script: string) => void; reload: () => void }) {
     this.page = page;
     return () => {
       this.page = undefined;
       this.ready = false;
+      this.demanded = false;
       this.finish(null);
     };
   }
@@ -39,6 +49,10 @@ export class StillBridge {
         id: ++this.sequence, input, resolve,
         timer: setTimeout(() => this.fail(), startupTimeoutMs),
       };
+      if (!this.demanded) {
+        this.demanded = true;
+        for (const listener of this.listeners) listener();
+      }
       this.send();
     });
   }

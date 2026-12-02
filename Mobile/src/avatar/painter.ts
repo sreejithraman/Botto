@@ -10,16 +10,20 @@ function skMatrix([a, b, c, d, x, y]: Matrix) {
   return Skia.Matrix([a, c, x, b, d, y, 0, 0, 1]);
 }
 
-const paths = new Map<string, SkPath>();
-function svgPath(d: string, evenOdd = false): SkPath {
-  const key = `${evenOdd ? "e" : "w"}${d}`;
-  const cached = paths.get(key);
-  if (cached) return cached;
+function parseSvgPath(d: string, evenOdd = false): SkPath {
   const path = Skia.Path.MakeFromSVGString(d);
   if (!path) throw new Error("Open Bot Avatar produced an invalid path");
-  const result = evenOdd ? Skia.PathBuilder.Make().addPath(path).setFillType(FillType.EvenOdd).detach() : path;
-  if (paths.size >= 768) paths.delete(paths.keys().next().value!);
-  paths.set(key, result);
+  return evenOdd ? Skia.PathBuilder.Make().addPath(path).setFillType(FillType.EvenOdd).detach() : path;
+}
+
+const sectionPaths = new Map<string, SkPath>();
+function sectionPath(d: string, evenOdd: boolean): SkPath {
+  const key = `${evenOdd ? "e" : "w"}${d}`;
+  const cached = sectionPaths.get(key);
+  if (cached) return cached;
+  const result = parseSvgPath(d, evenOdd);
+  if (sectionPaths.size >= 768) sectionPaths.delete(sectionPaths.keys().next().value!);
+  sectionPaths.set(key, result);
   return result;
 }
 
@@ -40,10 +44,11 @@ function stroke(color: string, width: number) {
 }
 
 export function avatarPicture(
-  frame: AvatarGeometry, finish: ReturnType<typeof avatarFinish>, size: number, pixelRatio: number, originalColor: string,
+  frame: AvatarGeometry, finish: ReturnType<typeof avatarFinish>, size: number, pixelRatio: number, originalColor: string, pad = 0,
 ) {
   const recorder = Skia.PictureRecorder();
-  const canvas = recorder.beginRecording(Skia.XYWHRect(0, 0, size, size));
+  const canvas = recorder.beginRecording(Skia.XYWHRect(0, 0, size + 2 * pad, size + 2 * pad));
+  canvas.translate(pad, pad);
   const host = finish.host;
   const shadow = host?.shadow;
   const glow = host?.glow;
@@ -71,7 +76,7 @@ export function avatarPicture(
       if (layer.kind !== "slice") continue;
       canvas.save();
       canvas.concat(skMatrix(layer.matrix));
-      canvas.drawPath(svgPath(layer.d, layer.evenOdd), undercoat);
+      canvas.drawPath(sectionPath(layer.d, layer.evenOdd), undercoat);
       canvas.restore();
     }
   }
@@ -81,7 +86,7 @@ export function avatarPicture(
     canvas.concat(skMatrix(layer.matrix));
     switch (layer.kind) {
       case "slice":
-        canvas.drawPath(svgPath(layer.d, layer.evenOdd), body);
+        canvas.drawPath(sectionPath(layer.d, layer.evenOdd), body);
         break;
       case "pill": {
         const rect = Skia.XYWHRect(layer.x, layer.y, layer.width, layer.height);
@@ -89,10 +94,10 @@ export function avatarPicture(
         break;
       }
       case "eye":
-        canvas.drawPath(svgPath(layer.d), ink);
+        canvas.drawPath(parseSvgPath(layer.d), ink);
         break;
       case "arc":
-        canvas.drawPath(svgPath(layer.d), stroke(finish.ink, layer.strokeWidth));
+        canvas.drawPath(parseSvgPath(layer.d), stroke(finish.ink, layer.strokeWidth));
         break;
       case "ribbon": {
         const { x1, y1, x2, y2, stops } = layer.gradient;
@@ -100,7 +105,7 @@ export function avatarPicture(
         ribbon.setShader(Skia.Shader.MakeLinearGradient(
           Skia.Point(x1, y1), Skia.Point(x2, y2), stops.map(Skia.Color), null, TileMode.Clamp,
         ));
-        canvas.drawPath(svgPath(layer.d), ribbon);
+        canvas.drawPath(parseSvgPath(layer.d), ribbon);
         break;
       }
     }
@@ -110,9 +115,10 @@ export function avatarPicture(
   return recorder.finishRecordingAsPicture();
 }
 
-export function materialPicture(image: SkImage, size: number, edge: string | undefined, pixelRatio: number) {
+export function materialPicture(image: SkImage, size: number, edge: string | undefined, pixelRatio: number, pad: number) {
   const recorder = Skia.PictureRecorder();
-  const canvas = recorder.beginRecording(Skia.XYWHRect(0, 0, size, size));
+  const canvas = recorder.beginRecording(Skia.XYWHRect(0, 0, size + 2 * pad, size + 2 * pad));
+  canvas.translate(pad, pad);
   const src = Skia.XYWHRect(0, 0, image.width(), image.height());
   const plain = paint("#ffffff");
   if (edge) {
@@ -130,7 +136,7 @@ export function materialPicture(image: SkImage, size: number, edge: string | und
 /** Find the projected contour where the overlay meets the face. */
 export function cueAnchor(frame: AvatarGeometry, top: boolean) {
   const slices = frame.layers.flatMap((layer) => layer.kind === "slice"
-    ? [Skia.PathBuilder.Make().addPath(svgPath(layer.d, layer.evenOdd))
+    ? [Skia.PathBuilder.Make().addPath(sectionPath(layer.d, layer.evenOdd))
       .setFillType(layer.evenOdd ? FillType.EvenOdd : FillType.Winding)
       .transform(skMatrix(layer.matrix)).transform(skMatrix(frame.root)).detach()]
     : []);

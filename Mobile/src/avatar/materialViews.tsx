@@ -1,6 +1,6 @@
 import { CryptoDigestAlgorithm, digestStringAsync } from "expo-crypto";
 import { Directory, File, Paths } from "expo-file-system";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { WebView } from "react-native-webview";
 import { StillBridge } from "./materialBridge";
@@ -47,7 +47,7 @@ const stills = new MaterialStills({
     const temporary = new File(directory(), `${file.name}.tmp`);
     try {
       await temporary.write(png, { encoding: "base64" });
-      await temporary.move(file);
+      await temporary.move(file, { overwrite: true });
     } finally {
       if (temporary.exists && temporary.uri !== file.uri) temporary.delete();
     }
@@ -58,6 +58,7 @@ const stills = new MaterialStills({
 export function useMaterialStill(request: MaterialRequest | undefined, enabled: boolean) {
   const [bridge] = useState(() => new StillBridge());
   const host = useSyncExternalStore(subscribe, firstRenderer) === bridge;
+  const hasDemand = useSyncExternalStore(bridge.subscribe, bridge.hasDemand);
   const key = request && materialKey(request);
   const [result, setResult] = useState<{ key: string; png: string }>();
   const cached = key ? stills.peek(key) : undefined;
@@ -89,7 +90,7 @@ export function useMaterialStill(request: MaterialRequest | undefined, enabled: 
     };
   }, [cached, enabled, request, key]);
 
-  return { host: enabled && host ? bridge : undefined, png: cached ?? (result?.key === key ? result?.png : undefined) };
+  return { host: enabled && host && hasDemand ? bridge : undefined, png: cached ?? (result?.key === key ? result?.png : undefined) };
 }
 
 const stillScript = materialBootstrap(true);
@@ -161,15 +162,15 @@ export function HiddenMaterialRenderer({ bridge }: { bridge: StillBridge }) {
 type LiveInput = Omit<MaterialRequest, "pixels">;
 
 export function LiveMaterialFace({
-  input, onReady, onFailure, visible,
+  input, fallback, onFailure,
 }: {
   input: LiveInput;
-  onReady: () => void;
+  fallback: ReactNode;
   onFailure: () => void;
-  visible: boolean;
 }) {
   const web = useRef<WebView<object>>(null);
   const [loaded, setLoaded] = useState(false);
+  const [painted, setPainted] = useState(false);
 
   useEffect(() => {
     if (!loaded) return;
@@ -177,19 +178,22 @@ export function LiveMaterialFace({
   }, [input, loaded]);
 
   useEffect(() => {
-    if (visible) return;
+    if (painted) return;
     const timeout = setTimeout(onFailure, 45_000);
     return () => clearTimeout(timeout);
-  }, [visible, onFailure]);
+  }, [painted, onFailure]);
 
   return (
-    <View style={[StyleSheet.absoluteFill, !visible && styles.transparent]} pointerEvents="none" accessibilityElementsHidden>
-      <MaterialPage web={web} still={false} style={styles.livePage} onFailure={onFailure} onMessage={(message) => {
-        if (message.type === "ready") setLoaded(true);
-        if (message.type === "live") onReady();
-        if (message.type === "failed") onFailure();
-      }} />
-    </View>
+    <>
+      {!painted && fallback}
+      <View style={[StyleSheet.absoluteFill, !painted && styles.transparent]} pointerEvents="none" accessibilityElementsHidden>
+        <MaterialPage web={web} still={false} style={styles.livePage} onFailure={onFailure} onMessage={(message) => {
+          if (message.type === "ready") setLoaded(true);
+          if (message.type === "live") setPainted(true);
+          if (message.type === "failed") onFailure();
+        }} />
+      </View>
+    </>
   );
 }
 

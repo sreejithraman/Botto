@@ -123,13 +123,14 @@ export class AvatarPresentationTracker {
     const previous = sameOpening ? this.live : idleAvatar;
     this.selection = conversation.selection;
     const facts = conversation.activity;
+    const observedBeforeOpen = sameOpening ? previous : current?.presentation ?? idleAvatar;
     if (liveStatus === "working") {
       const activity = facts?.phase ?? "working";
-      const workStartedAt = phaseTime(facts?.workStartedAt) ?? previous.workStartedAt ?? current?.presentation.workStartedAt ?? now;
-      const enteredAt = phaseTime(facts?.phaseStartedAt) ?? (previous.activity === activity ? previous.enteredAt : now);
+      const workStartedAt = phaseTime(facts?.workStartedAt) ?? observedBeforeOpen.workStartedAt ?? now;
+      const enteredAt = phaseTime(facts?.phaseStartedAt) ?? (observedBeforeOpen.activity === activity ? observedBeforeOpen.enteredAt : now);
       this.live = { activity, enteredAt, workStartedAt };
     } else if (liveStatus === "waiting") {
-      this.live = transition(sameOpening ? previous : current?.presentation ?? idleAvatar, "needsYou", now);
+      this.live = transition(observedBeforeOpen, "needsYou", now);
     } else if (sameOpening && facts?.reaction) {
       this.live = transition(previous, facts.reaction, now);
     } else if (previous.activity !== "succeeded" && previous.activity !== "failed") {
