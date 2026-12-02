@@ -177,7 +177,8 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
                 <View key={file.path} style={[styles.page, { width }]} accessibilityElementsHidden={!activePage}>
                   {staged && (activePage || staged.kind !== "text" || staged.decoded) ? (
                     <ArtifactPage key={staged.uri} file={staged} tone={tone} paged={paged}
-                      zoomChanged={activePage ? setZoomed : undefined} />
+                      zoomChanged={activePage ? setZoomed : undefined}
+                      advance={activePage ? (step) => move(page + step) : undefined} />
                   ) : (activePage ? loading : Math.abs(page - index) === 1) ? (
                     <View style={styles.message}>
                       <ActivityIndicator color={action} />
@@ -202,11 +203,12 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
   );
 }
 
-function ArtifactPage({ file, tone, paged, zoomChanged }: {
+function ArtifactPage({ file, tone, paged, zoomChanged, advance }: {
   file: PreparedArtifact;
   tone: SpaceTone;
   paged: boolean;
   zoomChanged?: (zoomed: boolean) => void;
+  advance?: (step: -1 | 1) => void;
 }) {
   const [imagePreview, setImagePreview] = useState<"image" | "checking" | "quickLook" | "unsupported">("image");
   useEffect(() => {
@@ -231,6 +233,7 @@ function ArtifactPage({ file, tone, paged, zoomChanged }: {
   if (file.kind === "quickLook" || file.kind === "pdf" || imagePreview === "quickLook") {
     return <QuickLook uri={file.uri} preferPDF={file.kind === "pdf" && paged} pagingEdges={paged}
       onZoomChanged={({ nativeEvent }) => zoomChanged?.(nativeEvent.zoomed)}
+      onPageSwipe={({ nativeEvent }) => advance?.(nativeEvent.step)}
       style={styles.reader} accessibilityLabel="Artifact preview" testID="artifact-quick-look" />;
   }
   return <ArtifactUnavailable title={file.kind === "empty" ? "Empty File" : "Preview Unavailable"} tone={tone} />;

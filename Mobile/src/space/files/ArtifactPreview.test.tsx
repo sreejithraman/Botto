@@ -370,8 +370,11 @@ test("an image zoom disables paging and a failed image decode tries Quick Look w
   await fireEvent(image, "zoomChanged", { nativeEvent: { zoomed: false } });
   expect(screen.getByTestId("artifact-pager").props.scrollEnabled).toBe(true);
   await fireEvent(image, "decodeFailed");
-  expect((await screen.findByTestId("artifact-quick-look")).props).toMatchObject({ preferPDF: false, pagingEdges: true });
+  const preview = await screen.findByTestId("artifact-quick-look");
+  expect(preview.props).toMatchObject({ preferPDF: false, pagingEdges: true });
   expect(BottoFiles.canPreview).toHaveBeenCalledWith("file:///test/chart.png");
+  await fireEvent(preview, "pageSwipe", { nativeEvent: { step: 1 } });
+  expect(await screen.findByText("Original bytes\r\n")).toBeVisible();
 });
 
 test("a card shows the safe filename and opens the source attachment unchanged", async () => {

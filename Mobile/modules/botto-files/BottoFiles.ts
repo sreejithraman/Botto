@@ -15,7 +15,11 @@ type PreviewProps = ViewProps & {
   uri: string;
   onZoomChanged: (event: { nativeEvent: { zoomed: boolean } }) => void;
 };
-export const QuickLook = requireNativeView<PreviewProps & { preferPDF: boolean; pagingEdges: boolean }>(
+export const QuickLook = requireNativeView<PreviewProps & {
+  preferPDF: boolean;
+  pagingEdges: boolean;
+  onPageSwipe: (event: { nativeEvent: { step: -1 | 1 } }) => void;
+}>(
   "BottoFiles", "ArtifactQuickLookView",
 );
 export const ZoomableImage = requireNativeView<PreviewProps & { filename: string; onDecodeFailed: () => void }>(
