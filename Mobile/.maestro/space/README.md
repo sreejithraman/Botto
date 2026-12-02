@@ -1,0 +1,18 @@
+# Space reader flows
+
+Run each flow from a freshly launched demo app on an iPhone 17 Pro in portrait.
+The clipboard flow uses a 402 × 874-point screen because it drags an iOS text
+selection handle. Keep that flow on this device size until the gesture is
+adapted and checked on another size.
+
+These flows require W79's native demo fixture. The Expo program record keeps
+`reports/W79-proof/native-d737f3fd/native-fixture.patch` with the simulator
+evidence. Apply it to a disposable checkout before building the app, or supply
+the same fixtures through the Expo CI demo launch mode.
+
+- `reading-history.yaml` needs Lisbon trip with 400 stored messages and a
+  `proof-stream` action that emits 200 chunks followed by
+  “Performance stream 1 complete.”
+- `copy-across-paragraphs.yaml` needs Garden plan with the emoji reply exposed
+  as `transcript-text-native-copy-proof`. The `proof-read-clipboard` action
+  displays the system clipboard under `proof-clipboard` for comparison.

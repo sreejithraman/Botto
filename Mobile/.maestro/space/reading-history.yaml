@@ -1,0 +1,26 @@
+appId: com.sree.botto
+---
+- launchApp
+- tapOn: Lisbon trip
+- extendedWaitUntil:
+    visible:
+      id: transcript-text-performance-399
+    timeout: 10000
+- takeScreenshot: open-at-message-399
+- tapOn:
+    id: proof-stream
+- swipe:
+    start: 95%,45%
+    end: 95%,85%
+    duration: 600
+- extendedWaitUntil:
+    visible:
+      id: chat-latest-messages
+    timeout: 12000
+- takeScreenshot: reading-history
+- tapOn:
+    id: chat-latest-messages
+- extendedWaitUntil:
+    visible: ".*Performance stream 1 complete.*"
+    timeout: 40000
+- takeScreenshot: at-latest
