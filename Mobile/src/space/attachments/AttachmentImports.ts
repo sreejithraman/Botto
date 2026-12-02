@@ -32,7 +32,7 @@ export interface StagedAttachment {
   readonly file: Attachment;
   readonly bytes: number;
   readonly thumbnail?: string;
-  readonly needsReattachment?: boolean;
+  readonly opening: Owner;
 }
 
 interface Snapshot {
@@ -67,10 +67,7 @@ export class AttachmentImports {
         this.owner?.selection === owner?.selection) return;
     this.owner = owner;
     this.cancelAll();
-    this.publish({
-      ready: this.state.ready.map((item) => ({ ...item, needsReattachment: true })),
-      notice: undefined,
-    });
+    if (this.state.notice !== undefined) this.publish({ notice: undefined });
   }
 
   remove(path: string) {
@@ -165,7 +162,7 @@ export class AttachmentImports {
       batch.uploading = true;
       const file = await service.uploadAttachment({ spaceId, name, mimeType, data }, { origin: { selection }, signal });
       if (signal.aborted || !this.owns(batch)) return;
-      this.publish({ ready: [...this.state.ready, { file, bytes: data.byteLength, thumbnail }] });
+      this.publish({ ready: [...this.state.ready, { file, bytes: data.byteLength, thumbnail, opening: batch.owner }] });
     } catch (error) {
       if (!signal.aborted && this.owns(batch)) this.report(error);
     } finally {

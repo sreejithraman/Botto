@@ -6,11 +6,12 @@ import type { PendingAttachment, StagedAttachment } from "./AttachmentImports";
 
 type Tone = "light" | "dark";
 
-export function AttachmentTiles({ ready, pending, locked, tone, onRemove, onCancel, onCancelAll }: {
+export function AttachmentTiles({ ready, pending, locked, tone, needsReattachment, onRemove, onCancel, onCancelAll }: {
   ready: readonly StagedAttachment[];
   pending: readonly PendingAttachment[];
   locked: boolean;
   tone: Tone;
+  needsReattachment: (attachment: StagedAttachment) => boolean;
   onRemove: (path: string) => void;
   onCancel: (id: number) => void;
   onCancelAll: () => void;
@@ -19,9 +20,9 @@ export function AttachmentTiles({ ready, pending, locked, tone, onRemove, onCanc
   return (
     <View style={styles.row}>
       <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={styles.tiles}>
-        {ready.map(({ file, thumbnail, needsReattachment }) => (
-          <Tile key={file.path} name={file.name} mimeType={file.mimeType} thumbnail={thumbnail} tone={tone}
-            unavailable={needsReattachment} onAction={locked ? undefined : () => onRemove(file.path)} />
+        {ready.map((item) => (
+          <Tile key={item.file.path} name={item.file.name} mimeType={item.file.mimeType} thumbnail={item.thumbnail} tone={tone}
+            unavailable={needsReattachment(item)} onAction={locked ? undefined : () => onRemove(item.file.path)} />
         ))}
         {pending.map(({ id, name, thumbnail, phase, mimeType }) => (
           <Tile key={id} name={name} thumbnail={thumbnail} mimeType={mimeType} phase={phase} tone={tone}

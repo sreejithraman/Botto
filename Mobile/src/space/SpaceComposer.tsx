@@ -14,7 +14,7 @@ import nativeAttachments, { AttachmentPasteButton } from "../../modules/botto-at
 import type { createConversationHaptics } from "../haptics";
 import { useSpaceDraft } from "./drafts";
 import { QueuedMessages, type QueuedEdit } from "./QueuedMessages";
-import { AttachmentImports } from "./attachments/AttachmentImports";
+import { AttachmentImports, type StagedAttachment } from "./attachments/AttachmentImports";
 import { AttachmentTiles } from "./attachments/AttachmentTiles";
 import { pickAttachments, type AttachmentSource } from "./attachments/attachmentSources";
 
@@ -69,17 +69,21 @@ export function SpaceComposer({
   const { busy, stopping, notice, editing } = useSyncExternalStore(subscribe, () => operations.get(key) ?? idle);
   const [imports] = useState(() => new AttachmentImports());
   const attachments = useSyncExternalStore(imports.subscribe, imports.snapshot);
-  const needsReattachment = attachments.ready.some((item) => item.needsReattachment);
+  const selection = conversation?.selection;
+  function needsReattachment({ opening }: StagedAttachment) {
+    return opening.service !== service || opening.spaceId !== spaceId ||
+      (selection !== undefined && opening.selection !== selection);
+  }
+  const hasStaleFiles = attachments.ready.some(needsReattachment);
   const unconfirmed = draft.pending?.send;
   const hasContent = draft.text.trim().length > 0 || attachments.ready.length > 0;
   const turnId = conversation?.activeTurnId;
   const working = conversation?.isWorking === true;
-  const offersStop = working && (!hasContent || stopping || Boolean(unconfirmed) || attachments.busy || needsReattachment);
+  const offersStop = working && (!hasContent || stopping || Boolean(unconfirmed) || attachments.busy || hasStaleFiles);
   const [modelList, setModelList] = useState<{ service: BottoService; options: readonly ModelOption[] }>();
   const models = modelList?.service === service ? modelList.options : [];
   const model = currentModel(models, selectedSpace.model, bot?.defaultModel);
 
-  const selection = conversation?.selection;
   useLayoutEffect(() => {
     imports.bind(attachmentVisible && AppState.currentState !== "background" && selection !== undefined
       ? { service, spaceId, selection } : undefined);
@@ -195,7 +199,7 @@ export function SpaceComposer({
     }
     const staged = imports.snapshot();
     if (!hasContent || unconfirmed || operations.get(key)?.stopping || staged.busy ||
-        staged.ready.some((item) => item.needsReattachment) || (delivery === "steer" && (!turnId || staged.ready.length))) return;
+        staged.ready.some(needsReattachment) || (delivery === "steer" && (!turnId || staged.ready.length))) return;
     const text = draft.text.trim();
     const files = staged.ready.map((item) => item.file);
     void perform(async (opening) => {
@@ -219,7 +223,7 @@ export function SpaceComposer({
   const primary: Delivery = offersStop ? "stop" : turnId && !attachments.ready.length ? "steer" : "queue";
   const actionLabel = offersStop ? "Stop response" : working ? (primary === "steer" ? "Steer message" : "Queue message") : "Send message";
   const symbol = offersStop ? "stop.fill" : primary === "steer" ? "arrow.turn.up.right" : "arrow.up";
-  const canSend = !busy && !stopping && hasContent && !unconfirmed && !attachments.busy && !needsReattachment;
+  const canSend = !busy && !stopping && hasContent && !unconfirmed && !attachments.busy && !hasStaleFiles;
   const canStop = !stopping && Boolean(turnId);
   const canAct = active && (offersStop ? canStop : canSend);
   const canAttach = active && attachmentVisible && !busy && !stopping && !attachments.busy && !unconfirmed;
@@ -253,12 +257,13 @@ export function SpaceComposer({
           <Text style={[styles.notice, { color: color.action[tone] }]}>Check message</Text>
         </Pressable>
       )}
-      {needsReattachment && (
+      {hasStaleFiles && (
         <Text accessibilityRole="alert" style={[styles.notice, { color: color.inkSecondary[tone] }]}>
           Remove and attach these files again before sending.
         </Text>
       )}
       <AttachmentTiles ready={attachments.ready} pending={attachments.pending} locked={busy || Boolean(unconfirmed)} tone={tone}
+        needsReattachment={needsReattachment}
         onRemove={(path) => {
           if (!operations.get(key)?.busy && !unconfirmed) imports.remove(path);
         }} onCancel={(id) => imports.cancel(id)} onCancelAll={() => imports.cancelAll()} />

@@ -244,6 +244,73 @@ test("a renewed opening waits for a dispatched upload and ignores its late error
   expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled();
 });
 
+test("keeps staged attachments through backgrounding and retires the pending picker", async () => {
+  const listeners = new Set<(state: AppStateStatus) => void>();
+  const addEventListener = AppState.addEventListener;
+  AppState.addEventListener = (event, handler) => {
+    const onChange = handler as (state: AppStateStatus) => void;
+    if (event === "change") listeners.add(onChange);
+    return { remove: () => { listeners.delete(onChange); } };
+  };
+  function moveApp(state: AppStateStatus) {
+    AppState.currentState = state;
+    listeners.forEach((onChange) => onChange(state));
+  }
+
+  const service = new FakeBottoService();
+  const send = jest.spyOn(service, "send");
+  const picker = Promise.withResolvers<Awaited<ReturnType<typeof pickAttachments>>>();
+  const late = attachmentInput("late.txt");
+  jest.mocked(pickAttachments)
+    .mockResolvedValueOnce({ inputs: [attachmentInput("staged.txt")] })
+    .mockReturnValueOnce(picker.promise)
+    .mockResolvedValueOnce({ inputs: [attachmentInput("copied.txt")] });
+
+  try {
+    await render(page({ service, space: lisbon }));
+    expect(await screen.findByText(lisbonReply)).toBeVisible();
+    const opening = (await service.snapshot()).conversation!.selection;
+    await chooseAttachments();
+    expect(await screen.findByLabelText("staged.txt")).toHaveAccessibilityValue({ text: "Attached" });
+    await chooseAttachments();
+
+    await act(() => moveApp("background"));
+    await act(() => moveApp("active"));
+    await act(() => picker.resolve({ inputs: [late] }));
+    expect(late.discard).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText("late.txt")).toBeNull();
+    expect(screen.getByLabelText("staged.txt")).toHaveAccessibilityValue({ text: "Attached" });
+
+    await chooseAttachments("Paste");
+    expect(await screen.findByLabelText("copied.txt")).toHaveAccessibilityValue({ text: "Attached" });
+    const sendButton = screen.getByRole("button", { name: "Send message" });
+    expect(sendButton).toBeEnabled();
+    await fireEvent.press(sendButton);
+    expect(send.mock.calls.map(([message]) => [message.selection, message.attachments.map((file) => file.name)])).toEqual([
+      [opening, ["staged.txt", "copied.txt"]],
+    ]);
+  } finally {
+    await act(() => service.reset("default"));
+    AppState.addEventListener = addEventListener;
+  }
+});
+
+test("requires reattachment for a staged file from a retired opening", async () => {
+  const service = new FakeBottoService();
+  const send = jest.spyOn(service, "send");
+  jest.mocked(pickAttachments).mockResolvedValueOnce({ inputs: [attachmentInput("old.txt")] });
+  await render(page({ service, space: lisbon }));
+  expect(await screen.findByText(lisbonReply)).toBeVisible();
+  const opening = (await service.snapshot()).conversation!.selection;
+  await chooseAttachments();
+  expect(await screen.findByLabelText("old.txt")).toHaveAccessibilityValue({ text: "Attached" });
+
+  await act(async () => { expect((await service.selectSpace(lisbon.id))!.selection).not.toBe(opening); });
+  expect(screen.getByLabelText("old.txt")).toHaveAccessibilityValue({ text: "Attach again" });
+  expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+  expect(send).not.toHaveBeenCalled();
+});
+
 test("Paste keeps the latest draft and stages only the files returned by the provider", async () => {
   const service = new FakeBottoService();
   const picker = Promise.withResolvers<Awaited<ReturnType<typeof pickAttachments>>>();
