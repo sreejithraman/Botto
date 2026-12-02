@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish one tested GitHub Actions revision to an internal TestFlight group."""
+"""Verify a signed iOS build or publish a tested SwiftUI revision to TestFlight."""
 
 import argparse
 import base64
@@ -37,6 +37,20 @@ BUNDLES = {
     "Botto": "com.sree.botto",
     "BottoNotifications": "com.sree.botto.notifications",
 }
+
+
+@dataclass(frozen=True)
+class XcodeBuild:
+    project: str
+    scheme: str
+    configuration: str
+    workspace: Optional[str] = None
+
+
+SWIFTUI_BUILD = XcodeBuild("Botto.xcodeproj", "Botto Internal", "Internal")
+EXPO_BUILD = XcodeBuild(
+    "Mobile/ios/Botto.xcodeproj", "Botto", "Release", "Mobile/ios/Botto.xcworkspace"
+)
 
 
 def notes_prefix(source, version, number):
@@ -401,7 +415,7 @@ def verify_export(ipa, temp, version, number, team, profiles, fingerprint, env):
     )
 
 
-def package(temp, output, version, number, team, env):
+def package(temp, output, version, number, team, env, build=SWIFTUI_BUILD):
     profiles = {}
     paths = {}
     for target, variable in [
@@ -485,15 +499,15 @@ def package(temp, output, version, number, team, env):
             f"BOTTO_APP_PROVISIONING_PROFILE_SPECIFIER={profiles['Botto']['Name']}",
             f"BOTTO_NOTIFICATIONS_PROVISIONING_PROFILE_SPECIFIER={profiles['BottoNotifications']['Name']}",
         ]
+        container = ["--workspace", build.workspace] if build.workspace else ["--project", build.project]
         asc(
             "xcode",
             "archive",
-            "--project",
-            "Botto.xcodeproj",
+            *container,
             "--scheme",
-            "Botto Internal",
+            build.scheme,
             "--configuration",
-            "Internal",
+            build.configuration,
             "--archive-path",
             str(archive),
             *[f"--xcodebuild-flag={flag}" for flag in flags],
@@ -515,6 +529,7 @@ def package(temp, output, version, number, team, env):
             plistlib.dumps(
                 {
                     "method": "app-store-connect",
+                    "destination": "export",
                     "signingStyle": "manual",
                     "teamID": team,
                     "signingCertificate": "Apple Distribution",
@@ -631,18 +646,18 @@ def existing_notes(build_id, source, version, number, env):
     return BuildNotes(localization_id, notes)
 
 
-def project_version(env):
+def project_version(env, build=SWIFTUI_BUILD):
     versions = [
         asc(
             "xcode",
             "version",
             "view",
             "--project",
-            "Botto.xcodeproj",
+            build.project,
             "--target",
             target,
             "--configuration",
-            "Internal",
+            build.configuration,
             "--xcodebuild-settings-lookup",
             "never",
             env=env,
@@ -652,6 +667,22 @@ def project_version(env):
     if versions[0] != versions[1]:
         raise ReleaseError("app and extension marketing versions differ")
     return versions[0]
+
+
+def dry_run(args, temp, env):
+    build = EXPO_BUILD if args.expo else SWIFTUI_BUILD
+    version = project_version(env, build)
+    output = args.output_dir.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    ipa = package(temp, output, version, args.build_number, required("BOTTO_TEAM_ID"), env, build)
+    with ipa.open("rb") as binary:
+        fingerprint = hashlib.file_digest(binary, "sha256").hexdigest()
+    print(
+        f"Verified {build.scheme} / {build.configuration} {version} ({args.build_number}) "
+        f"from {args.source_sha}. App and embedded notification extension matched their "
+        f"bundle IDs, profiles, signatures, and Keychain entitlement order in archive and IPA. "
+        f"IPA SHA-256: {fingerprint}. No upload was attempted."
+    )
 
 
 def prepare_notes(args, env):
@@ -912,9 +943,14 @@ def main():
     parser.add_argument("--build-number", required=True)
     parser.add_argument("--source-sha", required=True)
     parser.add_argument("--notes-base-sha")
-    parser.add_argument("--prepare-notes", action="store_true", help="prepare the immutable notes artifact before upload")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--prepare-notes", action="store_true", help="prepare the immutable notes artifact before upload")
+    mode.add_argument("--dry-run", action="store_true", help="sign, export and verify without contacting App Store Connect")
+    parser.add_argument("--expo", action="store_true", help="sign the prebuilt Expo workspace in dry-run mode")
     parser.add_argument("--output-dir", required=True, type=Path)
     args = parser.parse_args()
+    if args.expo and not args.dry_run:
+        parser.error("--expo requires --dry-run")
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise ReleaseError("publication is available only in GitHub Actions")
     if (
@@ -940,7 +976,7 @@ def main():
         os.chmod(temp, 0o700)
         env = dict(os.environ)
         for name in list(env):
-            if name.startswith("BOTTO_") or name in {
+            if name.startswith("BOTTO_") or (args.dry_run and name.startswith("ASC_")) or name in {
                 "ASC_PRIVATE_KEY",
                 "ASC_PRIVATE_KEY_PATH",
                 "ASC_PROFILE",
@@ -949,6 +985,10 @@ def main():
                 env.pop(name)
         if args.prepare_notes:
             prepare_notes(args, env)
+            return
+        if args.dry_run:
+            env.update(ASC_BYPASS_KEYCHAIN="true", ASC_CONFIG_PATH=str(temp / "asc.json"))
+            dry_run(args, temp, env)
             return
         env.update(
             ASC_KEY_ID=required("ASC_KEY_ID"),
