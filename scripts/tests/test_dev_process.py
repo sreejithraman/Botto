@@ -63,6 +63,13 @@ class ForegroundProcessTests(unittest.TestCase):
                                 capture_output=True, text=True, timeout=5)
         self.assertEqual(result.returncode, 143, result.stderr)
 
+    def test_deadline_stops_the_owned_process_and_returns_timeout_status(self):
+        result = subprocess.run([sys.executable, str(CLI), 'run', '--timeout', '0.3', '--grace', '0.1', '--',
+                                 sys.executable, '-c', 'import time; time.sleep(60)'],
+                                capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 124, result.stderr)
+        self.assertIn('foreground command exceeded its 0.3s deadline', result.stderr)
+
     def test_run_rejects_missing_commands_and_invalid_grace(self):
         for arguments in ([], *(['--grace', grace, '--', '/bin/true'] for grace in ('-1', '31', 'nan', 'inf', 'invalid'))):
             with self.subTest(arguments=arguments):
