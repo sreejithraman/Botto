@@ -70,6 +70,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ],
   extra: {
     ...config.extra,
-    internalTools: process.env.BOTTO_INTERNAL_TOOLS === "1",
+    internalTools: process.env.EXPO_PUBLIC_BOTTO_INTERNAL_TOOLS === "1",
   },
 });

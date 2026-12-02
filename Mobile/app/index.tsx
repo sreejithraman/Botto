@@ -3,7 +3,6 @@ import type { Conversation, Space } from "@botto/core/contract";
 import { color, radius, space } from "@botto/core/tokens";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useColorScheme, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { textStyle } from "../src/design/fonts";
 
 export default function SpacesRoute() {
@@ -36,7 +35,7 @@ export default function SpacesRoute() {
   }
 
   return (
-    <SafeAreaView style={[styles.page, { backgroundColor: color.paper[tone] }]}>
+    <View style={[styles.page, { backgroundColor: color.paper[tone] }]}>
       <ScrollView contentContainerStyle={styles.content}>
         {selection && (
           <Pressable accessibilityRole="button" onPress={() => setSelection(undefined)}>
@@ -71,7 +70,7 @@ export default function SpacesRoute() {
               </Pressable>
             ))}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 

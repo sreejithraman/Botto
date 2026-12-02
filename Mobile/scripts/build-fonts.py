@@ -37,8 +37,6 @@ def save_face(family, roundness, weight):
             4: f"{family} {style}",
             6: postscript,
             13: LICENSE.read_text().strip(),
-            16: family,
-            17: style,
         }
         for record in names.names:
             if record.nameID in values:

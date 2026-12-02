@@ -70,10 +70,8 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: package-lock.json
-      - name: Install workspaces
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-        run: npm ci
+      - name: Install core and Mobile workspaces
+        run: npm ci -w @botto/core -w @botto/mobile
       - name: Check test paths
         run: npm run check:test-isolation -w @botto/mobile
       - name: Typecheck and test core and Mobile
