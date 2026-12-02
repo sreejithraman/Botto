@@ -61,8 +61,8 @@ the Simulator suite. After a merge to `main`, it runs all `BottoTests` serially.
 The required `verify` check fails unless the core, tooling, `mobile-js`,
 native and both Botto Desktop jobs succeed, including when a dependency fails,
 is cancelled, or is skipped. The Desktop engine job isn't part of `verify` yet.
-A passing PR build cannot authorize TestFlight: delivery requires the full successful iOS **push** run
-for the exact current `main` revision.
+A passing PR build cannot authorize TestFlight: delivery requires the full
+successful iOS **push** run for the exact current `main` revision.
 
 Public repositories run automatically; private repositories use manual dispatch.
 Hosted `verify` passed in
