@@ -6,12 +6,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
-import { EngineBottoService } from "../../src/core/engineService.ts";
-import { T3OneOffModelCalls } from "../../src/core/oneOffModelCall.ts";
-import { fetchWithTimeout, openSocket } from "../../src/core/network.ts";
-import { asObject, Http, pairingCode, RpcClient } from "@botto/core/t3";
-import { supervisedAccess, supervisedEngine } from "../../src/main/engine/service.ts";
-import { engineSandbox, MemoryCredentials, startDisposableEngine } from "./disposableEngine.ts";
+import { T3OneOffModelCalls } from "../../src/t3/oneOffModelCall.ts";
+import { nodePlatform } from "../../../../Desktop/src/core/network.ts";
+import { asObject, EngineBottoService, Http, pairingCode, RpcClient } from "../../src/t3/index.ts";
+import { engineSandbox, MemoryCredentials, startDisposableEngine } from "../../../../Desktop/tests/engine/disposableEngine.ts";
 
 const execute = promisify(execFile);
 const quote = (value: string) => "'" + value.replaceAll("'", "'\\" + "''") + "'";
@@ -19,7 +17,12 @@ const quote = (value: string) => "'" + value.replaceAll("'", "'\\" + "''") + "'"
 test("scripted one-off model calls, archive during cleanup, and restore during sweep on the pinned T3 engine", { timeout: 90_000 }, async () => {
   const sandbox = await engineSandbox();
   const engine = await startDisposableEngine(sandbox);
-  const drawing = new T3OneOffModelCalls();
+  const localOptions = () => ({
+    access: { kind: "local" as const, origin: engine.origin, pair: engine.pair, credentials: new MemoryCredentials() },
+    workspaceRoot: engine.workspaceRoot,
+    platform: nodePlatform,
+  });
+  const drawing = new T3OneOffModelCalls(nodePlatform);
   const cleanupReady = Promise.withResolvers<void>();
   const releaseCleanup = Promise.withResolvers<void>();
   const sweepReady = Promise.withResolvers<void>();
@@ -28,9 +31,8 @@ test("scripted one-off model calls, archive during cleanup, and restore during s
   let sweptChild: string | undefined;
   let archiveDispatches = 0;
   let restoreDispatches = 0;
-  const desktop = new EngineBottoService({
-    access: supervisedAccess(engine.supervisor), engine: supervisedEngine(engine.supervisor),
-    credentials: new MemoryCredentials(), workspaceRoot: engine.workspaceRoot,
+  const client = new EngineBottoService({
+    ...localOptions(),
     oneOffModelCalls: {
       sweep(context, first, signal) {
         return drawing.sweep({
@@ -68,25 +70,27 @@ test("scripted one-off model calls, archive during cleanup, and restore during s
     },
   });
   const archiver = new EngineBottoService({
-    access: supervisedAccess(engine.supervisor), engine: supervisedEngine(engine.supervisor),
-    credentials: new MemoryCredentials(), workspaceRoot: engine.workspaceRoot,
-    async openSocket(origin, ticket) {
-      const socket = await openSocket(origin, ticket);
-      const send = socket.send.bind(socket);
-      socket.send = (frame) => {
-        send(frame);
-        const command = asObject(JSON.parse(frame).payload);
-        if (command?.["type"] === "thread.archive") {
-          archiveDispatches += 1;
-          // Let the archive read its cascade while the drawing cleanup is ready to delete.
-          void delay(1).then(releaseCleanup.resolve);
-        }
-        if (command?.["type"] === "thread.unarchive") {
-          restoreDispatches += 1;
-          void delay(1).then(releaseSweep.resolve);
-        }
-      };
-      return socket;
+    ...localOptions(),
+    platform: {
+      ...nodePlatform,
+      async openSocket(origin, ticket) {
+        const socket = await nodePlatform.openSocket(origin, ticket);
+        const send = socket.send.bind(socket);
+        socket.send = (frame) => {
+          send(frame);
+          const command = asObject(JSON.parse(frame).payload);
+          if (command?.["type"] === "thread.archive") {
+            archiveDispatches += 1;
+            // Let the archive read its cascade while the drawing cleanup is ready to delete.
+            void delay(1).then(releaseCleanup.resolve);
+          }
+          if (command?.["type"] === "thread.unarchive") {
+            restoreDispatches += 1;
+            void delay(1).then(releaseSweep.resolve);
+          }
+        };
+        return socket;
+      },
     },
   });
   let rpc: RpcClient | undefined;
@@ -96,9 +100,9 @@ test("scripted one-off model calls, archive during cleanup, and restore during s
     const script = fileURLToPath(new URL("./fixtures/oneOffModelProvider.mjs", import.meta.url));
     await writeFile(provider, "#!/bin/sh\nexec " + [process.execPath, script, log].map(quote).join(" ") + ' "$@"\n', { mode: 0o700 });
 
-    const http = new Http(fetchWithTimeout);
+    const http = new Http(nodePlatform.fetchWithTimeout);
     const token = await http.exchange(engine.origin, pairingCode(await engine.pair()) ?? "", "Botto one-off fixture");
-    const paired = new RpcClient(await openSocket(engine.origin, await http.socketTicket(engine.origin, token)));
+    const paired = new RpcClient(await nodePlatform.openSocket(engine.origin, await http.socketTicket(engine.origin, token)));
     rpc = paired;
     const model = { providerInstanceId: "codex", model: "gpt-5.6-sol" };
     await paired.call("server.updateSettings", {
@@ -110,11 +114,11 @@ test("scripted one-off model calls, archive during cleanup, and restore during s
     // The settings write can precede the provider probe on a loaded runner.
     const { providers } = await paired.call("server.refreshProviders", {});
     expect(providers.find((row) => row.instanceId === "codex")).toMatchObject({ installed: true, status: "ready" });
-    await desktop.connect();
-    const snapshot = await desktop.snapshot();
+    await client.connect();
+    const snapshot = await client.snapshot();
     const projectId = snapshot.bot!.id;
     const parent = snapshot.spaces.find((space) => space.isMain)!;
-    const calls = new T3OneOffModelCalls();
+    const calls = new T3OneOffModelCalls(nodePlatform);
     const config = await paired.call("server.getConfig", {});
     const context = { rpc: paired, projectId, parentThreadId: parent.id, config, model };
     const family = () => paired.call("orchestration.getThreadFamily", { threadId: parent.id } as never);
@@ -146,7 +150,7 @@ test("scripted one-off model calls, archive during cleanup, and restore during s
     const timedOut = expect(slow).rejects.toMatchObject({ code: "timeout" });
     await expect.poll(async () => (await hidden()).length).toBe(1);
     const childId = (await hidden())[0]!.id;
-    expect((await desktop.snapshot()).spaces.some((space) => space.id === childId)).toBe(false);
+    expect((await client.snapshot()).spaces.some((space) => space.id === childId)).toBe(false);
     const { stdout } = await execute(engine.wrapper, ["thread", "list", "--base-dir", engine.baseDir, "--project", projectId, "--json"]);
     expect((JSON.parse(stdout) as { threadId: string }[]).some((thread) => thread.threadId === childId)).toBe(false);
     await timedOut;
@@ -169,24 +173,25 @@ test("scripted one-off model calls, archive during cleanup, and restore during s
     } as never);
     expect((await hidden()).map((row) => row.id)).toEqual(expect.arrayContaining([empty, used]));
 
-    await desktop.disconnect();
-    await desktop.connect();
+    await client.disconnect();
+    await client.connect();
     await expect.poll(async () => (await hidden()).map((row) => row.id), { timeout: 5_000 }).toEqual([used]);
     const kept = await paired.call("orchestration.getThreadProjection", { threadId: used } as never);
     expect(kept.messages).toEqual(expect.arrayContaining([expect.objectContaining({ id: humanMessage, role: "user" })]));
 
-    const newSpace = await desktop.createSpace({ title: "Garden test" });
-    await expect.poll(async () => (await desktop.snapshot()).spaces.find((space) => space.id === newSpace.id)?.icon?.origin,
-      { timeout: 15_000 }).toBe("auto");
-    await desktop.redrawSpaceIcon(newSpace.id, "A seed tray");
-    expect((await desktop.snapshot()).spaces.find((space) => space.id === newSpace.id)?.icon?.prompt).toBe("A seed tray");
-    await expect(desktop.redrawSpaceIcon(newSpace.id, "FIXTURE_BAD_SVG")).rejects.toMatchObject({ code: "invalid" });
-    expect((await desktop.snapshot()).spaces.find((space) => space.id === newSpace.id)?.icon?.prompt).toBe("A seed tray");
-    await desktop.setSpaceIcon(newSpace.id, null);
-    expect((await desktop.snapshot()).spaces.find((space) => space.id === newSpace.id)?.icon).toBeUndefined();
-
     await archiver.connect();
-    const draw = desktop.redrawSpaceIcon(newSpace.id, "FIXTURE_HOLD_ARCHIVE").catch((error: unknown) => error);
+    const newSpace = await archiver.createSpace({ title: "Garden test" });
+    await expect.poll(async () => (await archiver.snapshot()).spaces.find((space) => space.id === newSpace.id)?.icon?.origin,
+      { timeout: 15_000 }).toBe("auto");
+    await archiver.redrawSpaceIcon(newSpace.id, "A seed tray");
+    expect((await archiver.snapshot()).spaces.find((space) => space.id === newSpace.id)?.icon?.prompt).toBe("A seed tray");
+    await expect(archiver.redrawSpaceIcon(newSpace.id, "FIXTURE_BAD_SVG")).rejects.toMatchObject({ code: "invalid" });
+    expect((await archiver.snapshot()).spaces.find((space) => space.id === newSpace.id)?.icon?.prompt).toBe("A seed tray");
+    await archiver.setSpaceIcon(newSpace.id, null);
+    expect((await archiver.snapshot()).spaces.find((space) => space.id === newSpace.id)?.icon).toBeUndefined();
+
+    await expect.poll(async () => (await client.snapshot()).spaces.some((space) => space.id === newSpace.id)).toBe(true);
+    const draw = client.redrawSpaceIcon(newSpace.id, "FIXTURE_HOLD_ARCHIVE").catch((error: unknown) => error);
     const spaceSideChats = async () => (await paired.call("orchestration.getThreadFamily", { threadId: newSpace.id } as never))
       .threads.filter((thread) => thread.lineage.sideChat === true);
     await expect.poll(async () => (await spaceSideChats()).length).toBe(1);
@@ -206,7 +211,7 @@ test("scripted one-off model calls, archive during cleanup, and restore during s
       { timeout: 5_000 }).toBe(true);
     await archiver.setSpaceArchived(newSpace.id, true);
     expect(await draw).toMatchObject({ message: expect.stringMatching(/too long|timed out/i) });
-    await expect.poll(async () => (await desktop.snapshot()).spaces.find((space) => space.id === newSpace.id)?.isArchived).toBe(true);
+    await expect.poll(async () => (await client.snapshot()).spaces.find((space) => space.id === newSpace.id)?.isArchived).toBe(true);
     await expect.poll(async () => (await spaceSideChats()).map((thread) => thread.id)).not.toContain(heldChild);
 
     // Mark the oldest surviving sibling as an expired drawing chat. Both the
@@ -218,12 +223,12 @@ test("scripted one-off model calls, archive during cleanup, and restore during s
     const archived = await paired.call("orchestration.getArchivedShellSnapshot", {});
     expect(archived.threads.find((thread) => thread.id === leftover)?.archivedAt).toBeTruthy();
     sweptChild = leftover;
-    await desktop.disconnect();
-    await desktop.connect();
+    await client.disconnect();
+    await client.connect();
     await expect.poll(() => Promise.race([sweepReady.promise.then(() => true), delay(50, false)]),
       { timeout: 5_000 }).toBe(true);
     await archiver.setSpaceArchived(newSpace.id, false);
-    await expect.poll(async () => (await desktop.snapshot()).spaces.find((space) => space.id === newSpace.id)?.isArchived).toBe(false);
+    await expect.poll(async () => (await client.snapshot()).spaces.find((space) => space.id === newSpace.id)?.isArchived).toBe(false);
     await expect.poll(async () => (await spaceSideChats()).map((thread) => thread.id)).not.toContain(leftover);
     console.log("Pinned engine proof on port " + engine.port + ": decoded reply, malformed reply, denial, timeout, sweep and Space icon flow. "
       + "Archived during cleanup in " + archiveDispatches + " dispatches. Restored during sweep in " + restoreDispatches + " dispatches.");
@@ -232,7 +237,7 @@ test("scripted one-off model calls, archive during cleanup, and restore during s
     releaseSweep.resolve();
     rpc?.close();
     await archiver.disconnect();
-    await desktop.disconnect();
+    await client.disconnect();
     await engine.stop();
     sandbox.remove();
   }

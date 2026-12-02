@@ -22,8 +22,6 @@ import { parseAddress, runtime } from "../runtime.ts";
 import {
   attachmentLimits,
   OneOffModelCallError,
-  type ModelRef,
-  type OneOffModelCalling,
   type Attachment,
   type Bot,
   type BotBrain,
@@ -116,6 +114,9 @@ import {
   text,
   WireError,
 } from "../t3/wire.ts";
+import { T3OneOffModelCalls, type ModelCalls } from "./oneOffModelCall.ts";
+
+export type { ModelCalls } from "./oneOffModelCall.ts";
 
 /** How the service reaches Botto's own engine. The engine's lifecycle is the host's (W2). */
 export interface LocalEngineAccess {
@@ -174,16 +175,6 @@ export interface SpaceActivitySession {
   readonly scope: { readonly environmentID: string; readonly projectID: string };
   readonly shells: ReadonlyMap<string, Readonly<JsonObject>>;
   subscribeThread(spaceId: string): Subscription<Reply<"orchestration.subscribeThread">> | undefined;
-}
-
-interface ModelHost {
-  readonly rpc: Pick<RpcClient, "call">;
-  readonly projectId: string;
-  readonly config: JsonObject;
-}
-
-export interface ModelCalls extends OneOffModelCalling<ModelHost & { parentThreadId: string; model?: ModelRef }> {
-  sweep(host: ModelHost, first: () => Promise<Reply<"orchestration.subscribeShell">>, signal: { readonly aborted: boolean }): Promise<void>;
 }
 
 export interface EngineServiceOptions {
@@ -341,10 +332,12 @@ export class EngineBottoService implements BottoService {
   private accessWatch: { readonly session: Session; readonly stop: () => void } | undefined;
   private accessWatchTimer: ReturnType<typeof runtime.setTimeout> | undefined;
   private pairingsInFlight = 0;
+  private readonly oneOffModelCalls: ModelCalls;
 
   constructor(private readonly options: EngineServiceOptions) {
     this.http = options.http ?? new Http(options.platform.fetchWithTimeout);
     this.open = options.platform.openSocket;
+    this.oneOffModelCalls = options.oneOffModelCalls ?? new T3OneOffModelCalls(options.platform);
     this.reconnectDelaysMs = options.reconnectDelaysMs ?? defaultReconnectDelaysMs;
     this.subscribeTimeoutMs = options.subscribeTimeoutMs ?? 30_000;
     this.now = options.now ?? (() => new Date());
@@ -1336,7 +1329,7 @@ export class EngineBottoService implements BottoService {
       }
       this.setConnection({ state: "connected" });
       if (this.session === session) void this.refreshSpaceIcons(session);
-      if (this.session === session) void this.options.oneOffModelCalls?.sweep(this.oneOffHost(session),
+      if (this.session === session) void this.oneOffModelCalls.sweep(this.oneOffHost(session),
         () => this.firstStreamValue(session, "orchestration.subscribeShell", { requestCompletionMarker: true }),
         session.iconSweep.signal).catch(() => {});
       if (this.session === session && this.options.notifications) {
@@ -1974,8 +1967,7 @@ export class EngineBottoService implements BottoService {
         firstMessage = text(objects(projection.messages).find((message) => message["role"] === "user")?.["text"]);
       }
       const host = this.oneOffHost(session);
-      if (!this.options.oneOffModelCalls) throw new OneOffModelCallError("providerUnavailable");
-      const svg = await this.options.oneOffModelCalls.run({
+      const svg = await this.oneOffModelCalls.run({
         ...host, parentThreadId: id, ...(model ? { model } : {}),
       }, spaceIconPrompt(title, firstMessage, description));
       const clean = readSpaceIcon({
