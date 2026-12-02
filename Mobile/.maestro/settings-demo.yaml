@@ -15,15 +15,15 @@ name: Try and leave the Milo demo from Settings
 - tapOn:
     id: settings.tryDemo
 - assertVisible: Help me get a handle on tomorrow\.
-- assertVisible: Needs you
 - takeScreenshot: milo-main-space
 - tapOn:
     id: open-spaces
 - assertVisible: Milo
+- assertVisible: Main Space, Needs you
 - assertVisible: Project update
 - assertVisible: Research notes
 - tapOn: Settings
-- assertVisible: Demo workspace
+- assertVisible: Demo workspace\. Sample spaces only\.
 - takeScreenshot: settings-in-demo
 - scrollUntilVisible:
     element:
