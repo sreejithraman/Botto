@@ -134,12 +134,16 @@ jobs:
           cd ios
           pod install
       - name: Build the Expo app with a bundled demo for the simulator
-        env:
-          EXPO_PUBLIC_BOTTO_DEMO_SMOKE: '1'
         run: |
           xcodebuild -workspace Mobile/ios/Botto.xcworkspace -scheme Botto \
             -configuration Release -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/botto-mobile" CODE_SIGNING_ALLOWED=NO -quiet build
+            -derivedDataPath "$RUNNER_TEMP/botto-mobile" \
+            CODE_SIGNING_ALLOWED=NO ARCHS="$(uname -m)" EXPO_PUBLIC_BOTTO_DEMO_SMOKE=1 -quiet build
+          bundle="$RUNNER_TEMP/botto-mobile/Build/Products/Release-iphonesimulator/Botto.app/main.jsbundle"
+          if ! grep -aFq BottoDemoLaunch "$bundle"; then
+            echo 'The simulator bundle is missing the demo launch check.' >&2
+            exit 1
+          fi
       - name: Run demo smoke on iPhone and on main also on iPad
         env:
           MAESTRO_CLI_NO_ANALYTICS: '1'
@@ -186,6 +190,7 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        id: checkout
         with:
           persist-credentials: false
       - name: Runner resources before checks
@@ -203,6 +208,7 @@ jobs:
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/tests -p 'test_dev*py' -v
       - name: Build app and tests on PRs; run native tests on main
         id: checks
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         env:
           NATIVE_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.native_test || '' }}
         run: |
