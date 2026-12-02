@@ -1,4 +1,4 @@
-import { act, fireEvent, renderRouter, screen, testRouter, waitFor, within } from "expo-router/testing-library";
+import { fireEvent, renderRouter, screen, testRouter, waitFor, within } from "expo-router/testing-library";
 import { FakeBottoService } from "@botto/core/fake";
 import { Dimensions, Text } from "react-native";
 import { demoService } from "../src/shell/demoService";
