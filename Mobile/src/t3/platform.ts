@@ -21,8 +21,25 @@ function deepEqual(left: unknown, right: unknown): boolean {
     keys.every((key) => Object.prototype.hasOwnProperty.call(right, key) && deepEqual(left[key], right[key]));
 }
 
-const fetchWithTimeout: Platform["fetchWithTimeout"] = async (url, init, timeoutMs) => {
-  const signal = AbortSignal.timeout(timeoutMs);
+function fetchSignal(timeoutMs: number, caller: Parameters<Platform["fetchWithTimeout"]>[3]): AbortSignal {
+  const deadline = AbortSignal.timeout(timeoutMs);
+  if (!caller) return deadline;
+
+  // React Native's AbortSignal.any requires native signals. Core accepts an event source.
+  const cancellation = new AbortController();
+  const cancel = () => cancellation.abort("reason" in caller ? caller.reason : undefined);
+  const signal = AbortSignal.any([cancellation.signal, deadline]);
+  if (caller.aborted) {
+    cancel();
+  } else {
+    caller.addEventListener("abort", cancel);
+    signal.addEventListener("abort", () => caller.removeEventListener("abort", cancel), { once: true });
+  }
+  return signal;
+}
+
+const fetchWithTimeout: Platform["fetchWithTimeout"] = async (url, init, timeoutMs, caller) => {
+  const signal = fetchSignal(timeoutMs, caller);
   // Expo wraps native cancellation errors during request start and buffered body reads.
   const onError = (error: unknown): never => {
     throw signal.aborted ? signal.reason : error;
