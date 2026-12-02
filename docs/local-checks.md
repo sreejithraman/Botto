@@ -24,16 +24,44 @@ additional coverage.
 
 The two WKWebView material tests need a canvas-capable Mac to compare mounted avatar pixels and verify exported PNGs. Each test first reads a pixel from a plain 320 × 320 canvas. If that readback is unavailable, Swift Testing reports the test as skipped. On a capable Mac, both run as part of `scripts/check.sh`. [Hosted canvas failure](https://github.com/sreejithraman/Botto/actions/runs/46330951883/job/141560381625)
 
+## Expo app and shared core
+
+The Expo app in `Mobile/` and the shared TypeScript core in `packages/core/`
+have their own checks. Run them from the repository root with Node 22, as the
+`mobile-js` CI job does:
+
+```sh
+npm ci -w @botto/core -w @botto/mobile
+npm run check:test-isolation -w @botto/mobile
+NODE_OPTIONS="--import=$PWD/Mobile/scripts/guard-test-ports.mjs" \
+  npm run typecheck -w @botto/core -w @botto/mobile
+NODE_OPTIONS="--import=$PWD/Mobile/scripts/guard-test-ports.mjs" \
+  npm test -w @botto/core -w @botto/mobile
+```
+
+`check:test-isolation` fails if a core or Mobile test names a real `~/.botto`
+path. The port guard makes any test that opens a socket on ports 3774 or 3775
+throw, so unit tests inject their transport instead. Core's tests run in
+Vitest. The app's run in Jest on core's in-memory fake service, with mocks of
+the local native modules in `Mobile/modules/`. Neither needs a simulator.
+
+There are no Maestro flows or simulator builds of the Expo app in CI yet. Until
+the Expo app replaces the SwiftUI app, the SwiftUI checks below still gate every
+change. [Setup](setup.md#run-the-expo-app) says how to run the app.
+
 ## Contributor CI and native diagnosis
 
 The [iOS workflow](../.github/workflows/ios.yml) runs independent core, tooling,
-and native jobs. Core checks use the Swift toolchain and also exercise process
-ownership on macOS. The tooling job runs the complete Python suite on Linux.
+`mobile-js`, native, Botto Desktop and Desktop engine jobs. Core checks use the
+Swift toolchain and also exercise process ownership on macOS. The tooling job
+runs the complete Python suite on Linux. The `mobile-js` job runs the
+[Expo app and shared core](#expo-app-and-shared-core) checks on Linux.
 On pull requests, the native job builds the app and all tests without running
 the Simulator suite. After a merge to `main`, it runs all `BottoTests` serially.
-The required `verify` check fails unless all three jobs succeed, including when
-a dependency fails, is cancelled, or is skipped. A passing PR build cannot
-authorize TestFlight: delivery requires the full successful iOS **push** run
+The required `verify` check fails unless the core, tooling, `mobile-js`,
+native and both Botto Desktop jobs succeed, including when a dependency fails,
+is cancelled, or is skipped. The Desktop engine job isn't part of `verify` yet.
+A passing PR build cannot authorize TestFlight: delivery requires the full successful iOS **push** run
 for the exact current `main` revision.
 
 Public repositories run automatically; private repositories use manual dispatch.

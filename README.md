@@ -57,6 +57,29 @@ This runs the Swift package tests and a MainActor compatibility build. See
 [local checks](docs/local-checks.md), [BottoCore integration](docs/core-integration.md),
 and the [verification record](docs/verification.md).
 
+### The Expo app
+
+The iPhone and iPad app is moving from SwiftUI to Expo
+([ADR 0019](docs/adr/0019-expo-iphone-and-ipad.md)). Both apps are in the
+repository during the move:
+
+- The SwiftUI app in `App/` is the TestFlight build until the Expo app replaces
+  it. Its feature work is frozen.
+- The Expo app in `Mobile/` shares its rules with Botto Desktop through
+  `@botto/core` in `packages/core/`. It has one screen so far, on sample data.
+
+Check the shared core and the Expo app from the repository root:
+
+```sh
+npm ci -w @botto/core -w @botto/mobile
+npm run typecheck -w @botto/core -w @botto/mobile
+npm test -w @botto/core -w @botto/mobile
+```
+
+[Run the Expo app](docs/setup.md#run-the-expo-app) builds it for a simulator.
+[Local checks](docs/local-checks.md#expo-app-and-shared-core) adds the test
+isolation guards that CI runs.
+
 ## License and credits
 
 Botto is licensed under the [MIT License](LICENSE). Botto uses

@@ -1,7 +1,7 @@
 # Botto verification map
 
-Use these recipes to verify the T3 workspace, the iOS demo and Botto Desktop. A recipe is draft
-until its assertions run on the recorded target and revision. The
+Use these recipes to verify the T3 workspace, the iPhone and iPad app, and Botto Desktop.
+A recipe is draft until its assertions run on the recorded target and revision. The
 [verification record](../../verification.md) lists the checks actually observed.
 
 ## Capability inventory
@@ -31,15 +31,80 @@ each selected assertion with the expected result,
 observed result, and evidence. Use `passed`, `failed`, `blocked`, or
 `untested`. A workflow passes after all its required assertions pass.
 
+## Two iPhone and iPad apps
+
+The iPhone and iPad app is moving from SwiftUI to Expo
+([ADR 0019](../../adr/0019-expo-iphone-and-ipad.md)). Until the move is
+finished, both apps exist and share these recipes:
+
+- **The SwiftUI app** in `App/` (the **Botto** scheme) is the one TestFlight
+  ships. It stays the TestFlight build until the Expo app replaces it there,
+  and it stays in the repository until a separate decision deletes it. Its
+  feature work is frozen. The recipes' steps, launch options and test links
+  describe this app.
+- **The Expo app** in `Mobile/` will replace it, with the same bundle ID,
+  notification extension and App Store record. Each iPhone and iPad recipe ends
+  with an **In the Expo app** table that names how each workflow is checked
+  there.
+
+Some names in the steps change in the Expo app:
+
+- The **Spaces drawer** becomes the Spaces panel behind the native tab bar on
+  iPhone, and the floating rail and sidebar on iPad.
+- Pasting images and files into the composer uses a **Paste** action. Text
+  still pastes as usual.
+- The DEBUG launch options (`--demo`, `--diagram-cache-demo` and the others)
+  have no Expo equivalent yet. The Expo app will get development launch
+  arguments, limited to what Maestro and Jest need.
+
+### What the Expo app has today
+
+- `Mobile/` is an Expo SDK 58 app on React Native 0.88, using the shared
+  `@botto/core` package in `packages/core/`. [Setup](../../setup.md#run-the-expo-app)
+  says how to build and run it.
+- It has one screen. That screen lists the sample Spaces from core's in-memory
+  fake service and opens one. There is no welcome screen, pairing, demo choice
+  or connection yet.
+- Its Jest tests in `Mobile/tests/` and core's Vitest tests run in the
+  `mobile-js` CI job ([local checks](../../local-checks.md#expo-app-and-shared-core)).
+- There are no Maestro flows yet. Each flow arrives with the screen it checks.
+  Until then, every Expo row below is untested.
+
+### Expo targets and launch modes
+
+Run Maestro flows on an owned iPhone or iPad simulator with a development build
+of `Mobile/`. Record the revision, simulator, OS and launch mode, as for the
+SwiftUI app.
+
+| Launch mode | What it gives | Status |
+| --- | --- | --- |
+| Fake | The scaffold's sample Spaces from core's fake service | On `main` |
+| Demo | **Explore the demo**: the sample world on core's fake service | Planned |
+| Isolated | Saved credentials kept in memory, so a run never reads or writes the Keychain | Planned |
+| Disposable engine | A simulator paired to an owned T3 engine with a temporary `HOME` and a free port, never `~/.botto` or ports 3774 and 3775 | Planned, with pairing |
+| Signed iPhone | A signed build on a physical iPhone | Planned, with Expo signing |
+
+The **In the Expo app** tables use these checks:
+
+- **Maestro, demo:** a Maestro flow in a simulator on the demo or the fake.
+- **Maestro, engine:** a Maestro flow in a simulator paired to a disposable
+  engine.
+- **Signed iPhone:** a device-only check on a signed build. Physical QR
+  scanning, Keychain after lock, pairing over LAN, Tailscale or HTTPS, APNs
+  and haptic feel need one.
+- **Mac only:** the workflow runs on BottoMac or Botto Desktop. The phone has
+  no check for it.
+
 ## Shared setup and readiness
 
 - Use the checked-in project, **Botto** for iOS/iPadOS 18+ and **BottoMac** for
-  macOS 15+. Record the revision, build, signing, platform, and launch arguments.
-  Run the tests in the [local checks](../../local-checks.md) on an owned target.
+  macOS 15+. For the Expo app, use a development build of `Mobile/`. Record the
+  revision, build, signing, platform, and launch arguments. Run the tests in the
+  [local checks](../../local-checks.md) on an owned target.
 - Use a fresh simulator or app profile for first-run checks. Preserve existing
   accounts, state, Keychain entries, and unrelated simulator sessions.
-- On iOS choose **Explore the demo** for sample Spaces, or use the DEBUG
-  `--demo` launch option. Demo exercises the client with in-memory sample
+- In the SwiftUI app choose **Explore the demo** for sample Spaces, or use the
+  DEBUG `--demo` launch option. Demo exercises the client with in-memory sample
   state. A hosted test or demo run does not establish live-host persistence.
 - Verify normal BottoMac first run in a dedicated macOS test account. A normal
   launch starts its server in that account's `~/.botto/t3-server`. Use an

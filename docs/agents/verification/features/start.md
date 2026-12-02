@@ -30,3 +30,18 @@ profile. Draft until each selected path runs on its target.
   leaving the current workspace.
 
 [Setup](../../../setup.md) describes supported routes and signing.
+
+## In the Expo app
+
+See [what the Expo app has today](../index.md#what-the-expo-app-has-today)
+and its [check kinds](../index.md#expo-targets-and-launch-modes). No row has
+run yet.
+
+| Workflow | Check |
+| --- | --- |
+| `start.first-run` | Maestro, demo, on a fresh install. The locked saved setup uses the isolated launch mode. |
+| `start.demo` | Maestro, demo: enter and leave the demo. |
+| `start.pair` | Maestro, engine, for `.a1` and `.a2`. `.a3` is Mac only. |
+| `start.address` | Maestro, engine. |
+| `start.qr` | Signed iPhone: scan the Mac’s QR with the camera. |
+| `start.external` | Maestro, engine: open the `t3code://pair` link from outside the app. |

@@ -15,3 +15,15 @@ These checks are draft.
   named Spaces retain their titles and history. Exercise Main Space launch
   along with live working and approval-needed Spaces. Record which Space
   the client selects in each case.
+
+## In the Expo app
+
+See [what the Expo app has today](../index.md#what-the-expo-app-has-today)
+and its [check kinds](../index.md#expo-targets-and-launch-modes). No row has
+run yet.
+
+| Workflow | Check |
+| --- | --- |
+| `chats.choose` | Maestro, engine. |
+| `chats.isolation` | Maestro, engine. |
+| `chats.recovery` | Maestro, engine. |

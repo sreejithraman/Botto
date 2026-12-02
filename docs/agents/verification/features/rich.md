@@ -182,3 +182,22 @@ can lose detail. Preserve readable-content assertions and inspect both ends of
 tall content. Component screenshots do not establish actual pinch, system
 Reduce Motion, VoiceOver, or every live-host format. Local prelaunch stalls
 remain infrastructure outcomes, separate from product assertions.
+
+## In the Expo app
+
+See [what the Expo app has today](../index.md#what-the-expo-app-has-today)
+and its [check kinds](../index.md#expo-targets-and-launch-modes). No row has
+run yet.
+
+The Expo app keeps the same isolated renderer as a native view. `rich.cache`
+needs a launch argument that replaces Canvas with the diagram fixture, as
+`--diagram-cache-demo` does today.
+
+| Workflow | Check |
+| --- | --- |
+| `rich.read` | Maestro, demo, for Canvas. Maestro, engine, for live replies. |
+| `rich.source-expand` | Maestro, demo. |
+| `rich.zoom` | Maestro, demo. |
+| `rich.boundaries` | Maestro, engine, with owned fixtures. |
+| `rich.scroll-lifetime` | Maestro, demo. |
+| `rich.cache` | Maestro, demo, with the diagram fixture. |

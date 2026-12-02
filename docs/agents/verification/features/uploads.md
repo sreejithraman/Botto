@@ -133,3 +133,22 @@ frame already sent settles, because the frame cannot be recalled. Attachment fra
 get a deadline scaled to their size at 64 KB/s, and a queued call's deadline starts
 once the frames ahead of it settle. A host that pings over a non-loopback socket still drops a
 frame that takes longer than its keepalive (about 40 seconds by default).
+
+## In the Expo app
+
+See [what the Expo app has today](../index.md#what-the-expo-app-has-today)
+and its [check kinds](../index.md#expo-targets-and-launch-modes). No row has
+run yet.
+
+The Expo app pastes images and files with a **Paste** action. It takes its
+attachment limits from `@botto/core`, so check `uploads.budget` against those;
+they may differ from the eight files above.
+
+| Workflow | Check |
+| --- | --- |
+| `uploads.file` | Maestro, engine. |
+| `uploads.photo` | Maestro, engine, with the simulator’s photo library. |
+| `uploads.paste` | Maestro, engine. |
+| `uploads.sent` | Maestro, engine. |
+| `uploads.budget` | Maestro, engine. |
+| `uploads.retirement` | Maestro, engine, on iPhone and iPad. |

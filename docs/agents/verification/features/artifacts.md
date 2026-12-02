@@ -60,3 +60,17 @@ a file with known bytes from its owning Space. These checks are draft.
 exercises Canvas file cards and exporter lifetime. The
 [independent export readback](../../../local-checks.md) checks Files-provider
 bytes. See [rich replies](rich.md) for inline preview behavior.
+
+## In the Expo app
+
+See [what the Expo app has today](../index.md#what-the-expo-app-has-today)
+and its [check kinds](../index.md#expo-targets-and-launch-modes). No row has
+run yet.
+
+| Workflow | Check |
+| --- | --- |
+| `artifacts.preview` | Maestro, demo, on iPhone and iPad. |
+| `artifacts.save` | Maestro, demo, with an independent read of the saved bytes in Files. |
+| `artifacts.share` | Maestro, demo. |
+| `artifacts.recovery` | Maestro, engine. |
+| `artifacts.retirement` | Maestro, engine. |

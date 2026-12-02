@@ -29,3 +29,19 @@ observations. See [avatars](../../../avatars.md). These checks are draft.
 - `avatars.containment` — Check the face inside the profile editor and
   conversation header at compact width and large Dynamic Type. Change Spaces
   during work and verify its cue follows the active Space.
+
+## In the Expo app
+
+See [what the Expo app has today](../index.md#what-the-expo-app-has-today)
+and its [check kinds](../index.md#expo-targets-and-launch-modes). No row has
+run yet.
+
+| Workflow | Check |
+| --- | --- |
+| `avatars.edit` | Maestro, demo, for picks in the session. Maestro, engine, for the saved look. |
+| `avatars.setup` | Maestro, engine, in first run. |
+| `avatars.identity` | Maestro, engine, beside the paired Mac. |
+| `avatars.textures` | Maestro, demo: captures of each texture, light and dark. |
+| `avatars.greeting` | Maestro, demo. |
+| `avatars.motion` | Maestro, engine, including Reduce Motion. |
+| `avatars.containment` | Maestro, demo, at the largest text size. |

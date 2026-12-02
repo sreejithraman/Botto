@@ -114,3 +114,19 @@ cannot prove tactile strength, latency, comfort, or pattern recognition.
 Push notifications and native system feedback have separate preferences; Off
 governs Botto-generated playback. See the [verification record](../../../verification.md)
 for actual checks and remaining limits.
+
+## In the Expo app
+
+See [what the Expo app has today](../index.md#what-the-expo-app-has-today)
+and its [check kinds](../index.md#expo-targets-and-launch-modes). No row has
+run yet.
+
+Maestro can check settings and the playground's controls. Only a physical iPhone
+can judge feel.
+
+| Workflow | Check |
+| --- | --- |
+| `haptics.preferences` | Maestro, demo, for the saved choices. Signed iPhone for feel. |
+| `haptics.chat` | Signed iPhone. |
+| `haptics.sheets` | Signed iPhone. |
+| `haptics.playground` | Maestro, demo, in an internal build, for `.a1`. Signed iPhone for `.a2`. |

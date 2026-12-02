@@ -36,6 +36,9 @@ generate a fresh link and review the destination again in Settings.
 
 ## Build and signing
 
+This section builds the SwiftUI app in `App/`. [Run the Expo app](#run-the-expo-app)
+covers `Mobile/`.
+
 Use macOS with Xcode 27.1 or later and an installed iOS Simulator runtime.
 Botto supports macOS 15, iOS 18, and iPadOS 18 or later and uses Swift 6. The checked-in
 `Botto.xcodeproj` is ready to open; `project.yml` owns its generated settings.
@@ -77,3 +80,41 @@ xcodegen generate
 
 See [pairing integration](pairing-integration.md) for connection and storage
 boundaries, and [verification](verification.md) for checked routes.
+
+## Run the Expo app
+
+The iPhone and iPad app is moving from SwiftUI to Expo
+([ADR 0019](adr/0019-expo-iphone-and-ipad.md)). The Expo app lives in `Mobile/`.
+Until it replaces the SwiftUI app on TestFlight, the SwiftUI app above is the
+one testers install, and the one to pair with your Mac. The Expo app has no
+pairing yet. Today it opens on sample Spaces from the in-memory fake service in
+`@botto/core`.
+
+You need Node 22, Xcode with an iOS Simulator runtime, and CocoaPods. From the
+repository root, install the shared core and the app:
+
+```sh
+npm ci -w @botto/core -w @botto/mobile
+```
+
+Then build the development client and run it in a simulator:
+
+```sh
+cd Mobile
+npx expo run:ios
+```
+
+This generates `Mobile/ios/` with `expo prebuild`, installs its pods, builds
+the app, installs it in a simulator and starts Metro. `Mobile/ios/` is
+generated, so it isn't committed; `Mobile/app.config.ts` owns its settings. After that first build, `npm start` in `Mobile/` starts Metro
+for the installed development build, and `npm run prebuild` regenerates
+`Mobile/ios/` without building.
+
+Building with `EXPO_PUBLIC_BOTTO_INTERNAL_TOOLS=1` sets the app's
+`internalTools` flag, which takes the place of the **Botto Internal**
+configuration. Nothing in the app reads it yet.
+
+Signed device builds of the Expo app, its notification extension and its
+TestFlight delivery aren't set up yet. Use the SwiftUI app for checks that
+need a signed iPhone. [Local checks](local-checks.md#expo-app-and-shared-core)
+lists the Expo app's tests.
