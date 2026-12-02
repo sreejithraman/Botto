@@ -10,7 +10,7 @@ export interface NotificationWorkspace {
   readonly service: BottoService;
   readonly ready: boolean;
   navigationVersion(): number;
-  open(id: string, isCurrent: () => boolean): Promise<boolean>;
+  open(id: string, isCurrent: () => boolean, previousSpaceId: string | null): Promise<boolean>;
 }
 
 interface Tap {
@@ -85,7 +85,7 @@ export class NotificationNavigation {
         this.cancel();
         return;
       }
-      if (await open(id, isCurrent)) {
+      if (await open(id, isCurrent, snapshot.selectedSpaceId ?? null)) {
         if (ownsTap()) this.cancel();
       }
     } catch {

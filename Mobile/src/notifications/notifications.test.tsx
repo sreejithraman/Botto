@@ -1,4 +1,4 @@
-import { act, fireEvent, renderRouter, screen, waitFor } from "expo-router/testing-library";
+import { act, fireEvent, renderRouter, screen, waitFor, within } from "expo-router/testing-library";
 import { FakeBottoService } from "@botto/core/fake";
 import * as Notifications from "expo-notifications";
 import { AppState } from "react-native";
@@ -169,8 +169,9 @@ test.each(["cold", "warm"])("%s Expo response authenticates the trigger payload 
   expect(BottoPush.decryptNotification).toHaveBeenCalledWith(
     { botto: { spaceId: "thread-lisbon", valid: true }, aps: {} }, scope, true,
   );
+  expect(await screen.findByText("Plan three days in Lisbon.")).toBeVisible();
   const actions = service.mutationLog();
-  expect(actions).toContainEqual({ method: "selectSpace", args: ["thread-lisbon"] });
+  expect(actions.filter(({ method, args }) => method === "selectSpace" && args[0] === "thread-lisbon")).toHaveLength(1);
   expect(actions.every(({ method }) => method === "selectSpace")).toBe(true);
 });
 
@@ -195,11 +196,14 @@ test("a Space chosen through the panel wins over a tap waiting on its host direc
   expect(service.mutationLog()).not.toContainEqual({ method: "selectSpace", args: ["thread-lisbon"] });
 });
 
-test("choosing the same Space during a tap's attachment keeps the service on the visible Space", async () => {
+test.each([
+  { title: "Garden plan", row: "Garden plan, Needs you", id: "thread-garden" },
+  { title: "Pip", row: "Pip, Main Space", id: "thread-main" },
+])("choosing $title during a tap's attachment keeps the service on that Space", async ({ title, row, id }) => {
   mockAuthenticatedAlerts();
   await renderRouter();
   expect(await screen.findByText("Garden plan")).toBeVisible();
-  await waitFor(async () => expect((await service.snapshot()).selectedSpaceId).toBe("thread-garden"));
+  await waitFor(() => expect(service.mutationLog()).toContainEqual({ method: "selectSpace", args: ["thread-garden"] }));
 
   const select = service.selectSpace.bind(service);
   let releaseOpen!: () => void;
@@ -213,9 +217,11 @@ test("choosing the same Space during a tap's attachment keeps the service on the
   await waitFor(() => expect(open).toHaveBeenCalledWith("thread-lisbon"));
 
   await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
-  await fireEvent.press(screen.getByRole("button", { name: "Garden plan, Needs you" }));
+  const panel = within(await screen.findByTestId("spaces-panel"));
+  await fireEvent.press(panel.getByRole("button", { name: row }));
   await act(async () => { releaseOpen(); await attachment; });
 
-  expect(screen.getByText("Garden plan")).toBeVisible();
-  expect((await service.snapshot()).selectedSpaceId).toBe("thread-garden");
+  await waitFor(() => expect(service.mutationLog().at(-1)).toEqual({ method: "selectSpace", args: [id] }));
+  expect((await service.snapshot()).selectedSpaceId).toBe(id);
+  expect(await screen.findByTestId("space-title")).toHaveTextContent(title);
 });

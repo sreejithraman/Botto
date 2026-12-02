@@ -1,0 +1,31 @@
+appId: com.sree.botto
+---
+- launchApp
+- tapOn:
+    id: open-spaces
+- tapOn:
+    id: space-row-thread-lisbon
+- extendedWaitUntil:
+    visible:
+      id: transcript-text-performance-399
+    timeout: 10000
+- takeScreenshot: open-at-message-399
+- tapOn:
+    id: proof-stream
+- swipe:
+    start: 95%,45%
+    end: 95%,85%
+    duration: 600
+- extendedWaitUntil:
+    visible:
+      id: chat-latest-messages
+    timeout: 12000
+- takeScreenshot: reading-history
+- tapOn:
+    id: chat-latest-messages
+- extendedWaitUntil:
+    notVisible: "Lisbon trip, Replying…"
+    timeout: 40000
+- assertVisible:
+    id: transcript-text-performance-reply-1
+- takeScreenshot: at-latest

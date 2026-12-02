@@ -5,11 +5,11 @@ import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { textStyle } from "../design/fonts";
 import { useVisibleNotificationSpace } from "../notifications";
+import { SpaceScreen } from "../space/SpaceScreen";
 import { FreshSpace } from "./FreshSpace";
 import { useShell } from "./Shell";
-import { ShellButton, useTone } from "./ShellControls";
+import { DraftPill, ShellButton, useTone } from "./ShellControls";
 import { SpaceRow } from "./SpaceRow";
-import { SpaceScreen } from "./SpaceScreenPlaceholder";
 import type { SpaceTabName } from "./spaceTabs";
 
 export function TabScreen({ tab }: { tab: SpaceTabName }) {
@@ -67,13 +67,16 @@ function ShellSurface({ wide = false }: { wide?: boolean }) {
             </ScrollView>
           </>
         ) : shell.selected ? (
-          <SpaceScreen
-            service={shell.service}
-            workspaceScope={shell.workspaceScope}
-            space={shell.selected}
-            focused={focused}
-            onOpenBotPage={() => router.push("/bot")}
-          />
+          <>
+            <SpaceScreen
+              service={shell.service}
+              workspaceScope={shell.workspaceScope}
+              space={shell.selected}
+              focused={focused && !shell.selectionReserved}
+              onOpenBotPage={() => router.push("/bot")}
+            />
+            {!shell.selected.isArchived && <DraftPill />}
+          </>
         ) : <FreshSpace key={shell.workspaceScope} focused={routeFocused} onOpenBotPage={() => router.push("/bot")} />}
         {!wide && (
           <GestureDetector gesture={edgeSwipe}>

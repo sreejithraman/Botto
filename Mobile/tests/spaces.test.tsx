@@ -188,7 +188,9 @@ test("uses the shell workspace on the Bot page and returns to the same conversat
   expect(await screen.findByText("Good morning!")).toBeVisible();
   const original = await service.snapshot();
   expect(original.conversation?.selection).toEqual(expect.any(String));
-  await fireEvent.press(screen.getByRole("button", { name: "Open Workspace Pip’s page" }));
+  const header = screen.getByTestId("t3-chat-header");
+  expect(header.props.accessibilityHint).toBe("Open Workspace Pip’s page.");
+  await fireEvent.press(header);
   const name = await screen.findByLabelText("Name");
   expect(name).toHaveDisplayValue("Workspace Pip");
   expect(router.getPathname()).toBe("/bot");
@@ -198,7 +200,7 @@ test("uses the shell workspace on the Bot page and returns to the same conversat
   expect((await service.snapshot()).bot?.name).toBe("Juniper");
   await fireEvent.press(screen.getByRole("button", { name: "Done" }));
   expect(await screen.findByText("Good morning!")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Open Juniper’s page" })).toBeVisible();
+  await waitFor(() => expect(screen.getByTestId("t3-chat-header").props.accessibilityHint).toBe("Open Juniper’s page."));
   expect(router.getPathname()).toBe("/main");
   expect((await service.snapshot()).conversation?.selection).toBe(original.conversation?.selection);
 });
@@ -256,6 +258,7 @@ test("archives a Space and restores it through Archived N", async () => {
   expect(panel.getByRole("button", { name: "Hide archived 2", expanded: true })).toBeVisible();
   await fireEvent.press(panel.getByTestId("space-row-thread-garden"));
   expect(await screen.findByText("Garden plan")).toBeVisible();
+  expect(await screen.findByTestId("transcript-text-garden-1")).toBeVisible();
   expect(screen.queryByLabelText("Message Pip")).toBeNull();
 
   await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
@@ -381,7 +384,7 @@ test("finishes creating and sending when the Spaces panel opens over the fresh p
   ).map(({ method }) => method)).toEqual(["createSpace", "setSpaceModel", "send"]);
   expect(screen.getByTestId("spaces-panel")).toBeVisible();
   await fireEvent.press(screen.getByRole("button", { name: "Close Spaces" }));
-  expect(await within(screen.getByTestId("space-messages")).findByText("Plan three days.")).toBeVisible();
+  expect(await within(screen.getByTestId("chat-transcript")).findByText("Plan three days.")).toBeVisible();
 });
 
 test("opens Settings from Spaces and resets only the demo’s fresh draft", async () => {
@@ -409,4 +412,40 @@ test("opens Settings from Spaces and resets only the demo’s fresh draft", asyn
   await fireEvent.press(screen.getByRole("button", { name: "Try demo" }));
   await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
   expect(await screen.findByLabelText("Message Milo")).toHaveDisplayValue("");
+});
+
+test("a standalone Space uses the same workspace and opens its Botto page", async () => {
+  const service = new FakeBottoService();
+  await service.renameBot("Workspace Pip");
+  const selectSpace = jest.spyOn(service, "selectSpace");
+  mockDemoService.mockReturnValue(service);
+  const router = await renderRouter(undefined, { initialUrl: "/space/thread-lisbon" });
+
+  expect(await screen.findByText("Plan three days in Lisbon.")).toBeVisible();
+  const header = screen.getByTestId("t3-chat-header");
+  expect(header.props.accessibilityHint).toBe("Open Workspace Pip’s page.");
+  const original = (await service.snapshot()).conversation;
+  expect(original?.spaceId).toBe("thread-lisbon");
+  expect(original?.selection).toEqual(expect.any(String));
+  await fireEvent.press(header);
+  expect(await screen.findByRole("header", { name: "Botto’s page" })).toBeVisible();
+  expect(screen.getByLabelText("Name")).toHaveDisplayValue("Workspace Pip");
+  expect(router.getPathname()).toBe("/bot");
+
+  await fireEvent.press(screen.getByRole("button", { name: "Done" }));
+  expect(await screen.findByText("Plan three days in Lisbon.")).toBeVisible();
+  expect(router.getPathname()).toBe("/space/thread-lisbon");
+  expect((await service.snapshot()).conversation?.selection).toBe(original?.selection);
+  expect(selectSpace.mock.calls).toEqual([["thread-lisbon"]]);
+});
+
+test("opens an archived Space from search with a transcript and no draft", async () => {
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "Spaces" }));
+  const panel = within(await screen.findByTestId("spaces-panel"));
+  await fireEvent.press(panel.getByRole("button", { name: "Search" }));
+  await fireEvent.changeText(panel.getByLabelText("Search Spaces and files"), "Old ideas");
+  await fireEvent.press(await panel.findByTestId("space-row-thread-old"));
+  expect(await screen.findByTestId("transcript-text-old-1")).toBeVisible();
+  expect(screen.queryByLabelText("Message Pip")).toBeNull();
 });

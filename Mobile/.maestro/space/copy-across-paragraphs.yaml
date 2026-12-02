@@ -1,0 +1,26 @@
+appId: com.sree.botto
+---
+- launchApp:
+    clearState: true
+- openLink: t3code:///space/thread-garden
+- tapOn:
+    text: ^Open$
+    optional: true
+- assertVisible:
+    id: transcript-text-native-copy-proof
+- longPressOn:
+    point: "32,714"
+- swipe:
+    start: "46,727"
+    end: "256,807"
+    duration: 850
+- takeScreenshot: selected-paragraphs
+- tapOn:
+    text: Copy
+    index: 0
+- tapOn:
+    id: proof-read-clipboard
+- assertVisible:
+    id: proof-clipboard
+    text: '^First paragraph from the fixture[.] 😀\n\nSecond paragraph crosses a line[.]$'
+- takeScreenshot: clipboard-readback
