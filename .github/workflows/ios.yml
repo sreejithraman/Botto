@@ -131,6 +131,15 @@ jobs:
       - name: Prebuild Expo
         working-directory: Mobile
         run: npm run prebuild
+      - name: Verify notification extension prebuild and embedding
+        run: |
+          python3 Mobile/scripts/verify-notification-prebuild.py
+          node Mobile/scripts/verify-notification-embedding.cjs
+      - name: Test Mobile native Swift packages
+        run: |
+          for manifest in Mobile/modules/*/Package.swift; do
+            swift test --package-path "${manifest%/Package.swift}"
+          done
       - name: Identify native build inputs
         id: native-inputs
         env:
@@ -158,16 +167,7 @@ jobs:
           # React Native's podspec downloads the Hermes archives with curl.
           export CURL_HOME="$RUNNER_TEMP/mobile-curl"
           mkdir -p "$CURL_HOME"
-          cat > "$CURL_HOME/.curlrc" <<'EOF'
-          connect-timeout = 15
-          max-time = 120
-          speed-limit = 1024
-          speed-time = 30
-          retry = 2
-          retry-all-errors
-          retry-max-time = 120
-          show-error
-          EOF
+          cp ../scripts/ci-cocoapods.curlrc "$CURL_HOME/.curlrc"
           if [[ -f Podfile.lock ]]; then
             pod install --deployment
           else
@@ -201,6 +201,7 @@ jobs:
           # Cache the intermediates without the installable app or its embedded JavaScript.
           mv "$RUNNER_TEMP/botto-mobile/Build/Products/Debug-iphonesimulator/Botto.app" "$APP_PATH"
           codesign --verify --strict "$APP_PATH"
+          python3 Mobile/scripts/verify-notification-app.py "$APP_PATH"
       - name: Save simulator build intermediates
         if: steps.native-build.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0

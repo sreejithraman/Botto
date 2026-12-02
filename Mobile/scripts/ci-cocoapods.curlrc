@@ -1,0 +1,8 @@
+connect-timeout = 15
+max-time = 120
+speed-limit = 1024
+speed-time = 30
+retry = 2
+retry-all-errors
+retry-max-time = 400
+show-error
