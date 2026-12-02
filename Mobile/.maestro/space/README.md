@@ -49,7 +49,7 @@ until the replay cancels them.
   accessibility labels, which belong to the new fixtures.
 - `attachments-sent-deck.yaml` starts with three files in
   On My iPhone → Downloads. Name them `w107-deck-a.png`, `w107-deck-b.pdf`,
-  and `w107-deck-c.txt`. The third file contains `W107 third original`.
+  and `w107-deck-c.txt`. The text file contains `W107 third original`.
   Build with the pairing fixture and leave the attachment delay flag unset.
   Replay on an iPhone 17 Pro in portrait. The flow follows the order
   returned by Files and opens the third card in the reader.
