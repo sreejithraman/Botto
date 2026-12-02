@@ -5,6 +5,7 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { textStyle } from "../design/fonts";
+import { useVisibleNotificationSpace } from "../notifications";
 import { useShell } from "./Shell";
 import { DraftPill, ShellButton, useTone } from "./ShellControls";
 import { SpaceRow } from "./SpaceRow";
@@ -43,6 +44,7 @@ function ShellSurface({ wide = false }: { wide?: boolean }) {
     },
   });
   const showingMore = !wide && shell.showMoreList;
+  useVisibleNotificationSpace(focused && !showingMore ? shell.selected?.id : undefined);
 
   return (
     <SafeAreaView style={[styles.page, { backgroundColor: color.paper[tone] }]}>
