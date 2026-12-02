@@ -33,6 +33,14 @@ async function rejection(promise: Promise<unknown>): Promise<BottoServiceError> 
 }
 
 describe("FakeBottoService", () => {
+  it("uses a staged tile colour when redrawing a first-letter tile", async () => {
+    const service = new FakeBottoService({ now });
+    await service.setSpaceIcon("thread-garden", null);
+    await service.redrawSpaceIcon("thread-garden", undefined, "#85558F");
+    expect((await service.snapshot()).spaces.find(({ id }) => id === "thread-garden")?.icon)
+      .toMatchObject({ origin: "auto", color: "#85558F" });
+  });
+
   it("uses the service's description rules when redrawing an icon", async () => {
     const service = new FakeBottoService({ now });
     const readIcon = async () => (await service.snapshot()).spaces.find((space) => space.id === "thread-garden")?.icon;

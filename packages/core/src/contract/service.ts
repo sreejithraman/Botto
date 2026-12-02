@@ -142,7 +142,8 @@ export interface BottoService {
   createSpace(options?: { readonly title?: string }): Promise<Space>;
   renameSpace(spaceId: string, title: string): Promise<void>;
   setSpaceIcon(spaceId: string, icon: SpaceIcon | null): Promise<void>;
-  redrawSpaceIcon(spaceId: string, description?: string): Promise<void>;
+  /** Draws and saves an icon. Pass a palette colour staged on the first-letter tile. */
+  redrawSpaceIcon(spaceId: string, description?: string, stagedColor?: SpaceIcon["color"]): Promise<void>;
   /**
    * Pins or unpins a Space. A pin goes after every pinned Space, or just before
    * the pinned Space `before` (as a drop between two pins asks), in one pin.

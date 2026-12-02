@@ -47,7 +47,7 @@ import {
 } from "../contract/service.ts";
 import { validateAvatar } from "open-bot-avatar";
 import { hasSameWireRevision } from "../domain/requests.ts";
-import { derivedTileColor, normalizeSpaceIconDescription, readSpaceIcon } from "../domain/spaceIcon.ts";
+import { derivedTileColor, normalizeSpaceIconDescription, readSpaceIcon, tileColorMatching } from "../domain/spaceIcon.ts";
 import { type AvatarMirror, mergeLook, migrateLook, mirrorV1, prepareLook, readLook, rollLook } from "../domain/look.ts";
 import { pairingLinkCode, pairingOrigin, phonePairingLink, phonePairingRoutes } from "../pairing/routes.ts";
 import { pinOrderKeyBetween, planNewPin, planPinnedMove } from "../contract/pinOrder.ts";
@@ -754,7 +754,7 @@ export class FakeBottoService implements BottoService, FakeControls {
     for (const listener of this.listeners) listener({ type: "spaceIconChanged", spaceId, icon: clean ?? null });
   }
 
-  async redrawSpaceIcon(spaceId: string, description?: string): Promise<void> {
+  async redrawSpaceIcon(spaceId: string, description?: string, stagedColor?: SpaceIcon["color"]): Promise<void> {
     this.begin("redrawSpaceIcon");
     const words = normalizeSpaceIconDescription(description);
     this.listed(spaceId);
@@ -762,7 +762,8 @@ export class FakeBottoService implements BottoService, FakeControls {
     if (space.isMain) throw invalid("The Main Space uses the bot's face.");
     const icon = readSpaceIcon({
       svg: '<svg><path d="M5 20V8L12 3L19 8V20Z"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>',
-      color: space.icon?.color ?? derivedTileColor(spaceId).hex, origin: "auto", prompt: words,
+      color: tileColorMatching(stagedColor)?.hex ?? space.icon?.color ?? derivedTileColor(spaceId).hex,
+      origin: "auto", prompt: words,
     });
     if (!icon) throw invalid("The drawing could not be used as a Space icon.");
     this.updateSpace(spaceId, { icon });

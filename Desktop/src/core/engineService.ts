@@ -75,6 +75,7 @@ import {
   firstLetterIconChoice,
   spaceIconPrompt,
   readSpaceIcon,
+  tileColorMatching,
   defaultManifest,
   defaultModel,
   defaultWorkspaceRoot,
@@ -622,9 +623,9 @@ export class EngineBottoService implements BottoService {
     await this.queueIconWrite(session, write);
   }
 
-  async redrawSpaceIcon(spaceId: string, description?: string): Promise<void> {
+  async redrawSpaceIcon(spaceId: string, description?: string, stagedColor?: SpaceIcon["color"]): Promise<void> {
     const session = this.requireSession();
-    await this.drawSpaceIcon(session, spaceId, undefined, normalizeSpaceIconDescription(description));
+    await this.drawSpaceIcon(session, spaceId, undefined, normalizeSpaceIconDescription(description), tileColorMatching(stagedColor)?.hex);
   }
 
   async setSpacePinned(spaceId: string, pinned: boolean, options: { readonly before?: string } = {}): Promise<readonly PinWrite[]> {
@@ -1893,6 +1894,7 @@ export class EngineBottoService implements BottoService {
 
   private async drawSpaceIcon(
     session: Session, id: string, created?: { readonly title?: string; readonly firstMessage?: string }, description?: string,
+    stagedColor?: SpaceIcon["color"],
   ): Promise<void> {
     this.checkSession(session);
     const shell = this.listed(session, id);
@@ -1919,7 +1921,7 @@ export class EngineBottoService implements BottoService {
         ...host, parentThreadId: id, ...(model ? { model } : {}),
       }, spaceIconPrompt(title, firstMessage, description));
       const clean = readSpaceIcon({
-        svg, color: choice?.color ?? session.icons.get(id)?.color ?? derivedTileColor(id).hex,
+        svg, color: stagedColor ?? choice?.color ?? session.icons.get(id)?.color ?? derivedTileColor(id).hex,
         origin: "auto", prompt: description,
       });
       if (!clean) throw failure("invalid", "The drawing could not be used as a Space icon.");
