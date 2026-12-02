@@ -1,8 +1,8 @@
 import { expect, test, vi } from "vitest";
 import { stableID } from "../domain/identity.ts";
 import type { Platform, Socket } from "../platform.ts";
-import { EngineBottoService } from "../t3/engineService.ts";
-import { connectionRoutes, finalizePairing, PhonePairingExchange, reviewPairing } from "./index.ts";
+import { EngineBottoService, PhonePairingExchange } from "../t3/index.ts";
+import { connectionRoutes, finalizePairing, reviewPairing } from "./index.ts";
 
 const tunnel = "https://studio.example";
 const lan = "http://192.168.1.20:3774";

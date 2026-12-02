@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
-import { Http, type HttpRequest, type Platform } from "../t3/index.ts";
-import { PhonePairingExchange, reviewPairing } from "./index.ts";
+import { Http, type HttpRequest, PhonePairingExchange, type Platform } from "../t3/index.ts";
+import { reviewPairing } from "./index.ts";
 
 const lan = "http://192.168.1.20:3774";
 const tailscale = "http://100.64.1.2:3774";
