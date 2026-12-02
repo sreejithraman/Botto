@@ -124,13 +124,29 @@ def exit_status(app, directory, timeout=30, trace=None):
     return status
 
 
-def completed_watchdog_quit(trace, pid):
+def launch_events(trace, pid):
     try:
         records = [json.loads(line) for line in trace.read_text().splitlines()]
     except (FileNotFoundError, json.JSONDecodeError):
-        return False
+        return []
+    return [record for record in records if record.get("pid") == pid]
+
+
+def assert_watchdog_arming(trace, pid, action):
+    phases = [event.get("phase") for event in launch_events(trace, pid)]
+    armed = "electron.quit-watchdog-spawned"
+    assert "engine.stopped" in phases, f"Missing engine shutdown trace for {action}: {trace}"
+    if action == "Quit":
+        assert armed in phases[phases.index("engine.stopped") + 1:], (
+            f"Quit did not arm the watchdog after the engine stopped: {trace}"
+        )
+    else:
+        assert armed not in phases, f"{action} unexpectedly armed the quit watchdog: {trace}"
+
+
+def completed_watchdog_quit(trace, pid):
     # Consume each matching phase in order, for this launch only.
-    events = (record for record in records if record.get("pid") == pid)
+    events = iter(launch_events(trace, pid))
     approved = any(event.get("phase") == "quit.answers" and all(answer is True for answer in event["answers"])
                    for event in events)
     stopped = any(event.get("phase") == "engine.stopped" and event.get("engine") == "fulfilled"
@@ -163,6 +179,7 @@ def exercise(app_executable, engine, quit_helper, directory, action, override=No
             "BOTTO_DESKTOP_ENGINE_PORT": str(port),
             "BOTTO_DESKTOP_ENGINE_DATA": str(base),
             "BOTTO_DESKTOP_QUIT_TRACE": str(trace),
+            "BOTTO_DISABLE_UPDATES": "1",
         }
         with launch([app_executable], directory / "app-home", app_env, directory / "app.log") as app:
             resistant_pid = None
@@ -215,6 +232,7 @@ def exercise(app_executable, engine, quit_helper, directory, action, override=No
                     app.send_signal(signal.SIGTERM)
                     status = exit_status(app, directory, trace=trace)
                     assert status == 0, f"SIGTERM after {action} exited with status {status}"
+                    assert_watchdog_arming(trace, app.pid, "SIGTERM after leader exit")
                     return
                 status = exit_status(app, directory, trace=trace)
                 stopped = wait_for(owned_engine_stopped)
@@ -229,6 +247,7 @@ def exercise(app_executable, engine, quit_helper, directory, action, override=No
                         f"{action} exited with status {status}:\n{app_log(directory)}"
                     )
                     print("Quit used the shutdown watchdog after the engine stopped", flush=True)
+                assert_watchdog_arming(trace, app.pid, action)
             finally:
                 owned = {
                     group for pid, parent, group, _ in engine_processes(base)
