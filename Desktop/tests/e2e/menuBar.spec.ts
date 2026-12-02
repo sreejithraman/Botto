@@ -35,15 +35,18 @@ test("says how the bot is, and offers the window's fix when the engine is down",
 
 test("Open Botto opens the window again after it was closed", async ({ app, page }) => {
   await expect(home(page)).toBeVisible();
+  await expect.poll(() => menuBarLabels(app)).toContain("Open Botto");
   const [opened] = await Promise.all([
     app.waitForEvent("window"),
     app.evaluate(async ({ app: electronApp, BrowserWindow }) => {
-      // Keep this inspector call in flight across the close. A new request
-      // can stall while Electron has no windows on hosted macOS.
+      // The tray probe sent just after the last window closed timed out in CI.
+      // Keep this inspector call in flight across the close.
       const closed = new Promise<void>((resolve) => electronApp.once("window-all-closed", resolve));
       BrowserWindow.getAllWindows()[0]!.close();
       await closed;
+      await new Promise<void>((resolve) => setImmediate(resolve));
 
+      if (BrowserWindow.getAllWindows().length !== 0) throw new Error("Botto still has a window open.");
       const menuBar = (globalThis as { bottoMenuBar?: MenuBarItem }).bottoMenuBar;
       if (!menuBar || menuBar.tray.isDestroyed()) throw new Error("The menu bar item disappeared when the window closed.");
       const open = menuBar.menu().getMenuItemById("open");
