@@ -22,7 +22,7 @@ and its [check kinds](../index.md#expo-targets-and-launch-modes). No row has
 run yet.
 
 This recipe starts BottoMac, and Botto Desktop's `desktop.first-run` and
-`desktop.bot` cover the same ground. The phone's first run is `start.pair.a2`.
+`desktop.bot` cover related ground. The phone's first run is `start.pair.a2`.
 
 | Workflow | Check |
 | --- | --- |

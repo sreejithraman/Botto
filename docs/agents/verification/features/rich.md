@@ -196,7 +196,7 @@ replaces Canvas with the diagram fixture, as `--diagram-cache-demo` does today.
 | Workflow | Check |
 | --- | --- |
 | `rich.read` | Maestro, demo, for Canvas. Maestro, engine, for live replies. |
-| `rich.source-expand` | Maestro, demo, on iPhone and iPad. Signed iPhone for VoiceOver in `.a2`. |
+| `rich.source-expand` | Maestro, demo, on iPhone and iPad. Signed iPhone and iPad for VoiceOver in `.a2`. |
 | `rich.zoom` | Maestro, demo, for Zoom, Fit and panning. Signed iPhone for a real pinch and VoiceOver. |
 | `rich.boundaries` | Maestro, engine, with owned fixtures. |
 | `rich.scroll-lifetime` | Maestro, demo. |

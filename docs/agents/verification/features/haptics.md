@@ -126,7 +126,7 @@ can judge feel.
 
 | Workflow | Check |
 | --- | --- |
-| `haptics.preferences` | Maestro, demo, for the saved choices. Signed iPhone for feel. |
+| `haptics.preferences` | Maestro, demo, for the saved choices. Signed iPhone for feel and for VoiceOver focus and values in `.a2`. |
 | `haptics.chat` | Signed iPhone. |
 | `haptics.sheets` | Signed iPhone. |
 | `haptics.playground` | Maestro, demo, in an internal build, for `.a1`. Signed iPhone for `.a2`. |

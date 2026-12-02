@@ -27,8 +27,8 @@ The two WKWebView material tests need a canvas-capable Mac to compare mounted av
 ## Expo app and shared core
 
 The Expo app in `Mobile/` and the shared TypeScript core in `packages/core/`
-have their own checks. Run them from the repository root with Node 22.13 or
-later, as the `mobile-js` CI job does:
+have their own checks. Run them from the repository root with Node 22,
+version 22.13 or newer, as the `mobile-js` CI job does:
 
 ```sh
 npm ci -w @botto/core -w @botto/mobile
@@ -46,9 +46,10 @@ Vitest. The app's run in Jest on core's in-memory fake service, with mocks of
 the local native modules in `Mobile/modules/`. Neither needs a simulator.
 
 There are no Maestro flows or simulator builds of the Expo app in CI yet. A
-macOS `mobile-ios` job is planned for them. Until
-the Expo app replaces the SwiftUI app, the SwiftUI checks below still gate every
-change. [Setup](setup.md#run-the-expo-app) says how to run the app.
+macOS `mobile-ios` job is planned for them. Until the Expo app replaces the
+SwiftUI app, the SwiftUI checks below still run on pull requests that change
+their paths, and on every push to `main`, which gates TestFlight.
+[Setup](setup.md#run-the-expo-app) says how to run the app.
 
 ## Contributor CI and native diagnosis
 
@@ -60,10 +61,10 @@ runs the complete Python suite on Linux. The `mobile-js` job runs the
 On pull requests, the native job builds the app and all tests without running
 the Simulator suite. After a merge to `main`, it runs all `BottoTests` serially.
 
-On a pull request, a `changes` job selects which test jobs to run from the
-files the pull request changes, using
-[classify-ci-changes.py](../scripts/classify-ci-changes.py). The tooling job
-always runs.
+On a pull request, a `changes` job selects which test jobs to run, using
+[classify-ci-changes.py](../scripts/classify-ci-changes.py). It compares the
+pull request's merge commit with its first parent, and counts both paths of a
+rename. The `changes`, tooling and `verify` jobs always run.
 
 | Job | Runs when the pull request changes |
 | --- | --- |
@@ -75,20 +76,22 @@ always runs.
 "Anything shared" means:
 - `packages/`;
 - the shared fixtures in `Tests/BottoCoreTests/Fixtures/`;
-- the avatar and Space glyph catalogs in `Sources/BottoCore/Resources/`;
-- the app's colour sets in `App/Resources/Assets.xcassets/`;
+- `Sources/BottoCore/Resources/BottoAvatarCatalog.json` and `SpaceGlyphs.json`;
+- each colour set's `Contents.json` under `App/Resources/Assets.xcassets/`;
 - the root `package.json`, `package-lock.json` and `tsconfig.base.json`.
 
 The license files are `LICENSE`, `THIRD_PARTY_NOTICES.md` and `LICENSES/`.
 A change under `.github/workflows/`, `.github/actions/` or `scripts/` runs every
-job. A change to anything else, such as docs, runs only the tooling job. Pushes
-to `main` and manual runs run every job. A focused native diagnostic run skips
-the Botto Desktop and `mobile-js` jobs.
+job. A change to anything else, such as docs, runs no test job. Pushes to
+`main` and manual runs with a blank `native_test` run every job. A manual run
+with `native_test` set is a focused native diagnostic: it runs core, tooling
+and the selected native tests, skips the Botto Desktop and `mobile-js` jobs,
+and reports `diagnostic-result` instead of `verify`.
 
 The required `verify` check passes only when the `changes` and tooling jobs
 succeed, and each test job either succeeded because it was selected or was
 skipped because it wasn't. It fails if a selected job fails, is cancelled or
-is skipped. The Desktop engine job isn't part of `verify` yet. On `main`, a
+is skipped. A selected Botto Desktop job needs both of its shards to succeed. The Desktop engine job isn't part of `verify` yet. On `main`, a
 newer push replaces an older check that is still waiting, but never cancels a
 running one. A passing PR build cannot authorize TestFlight: delivery requires
 the full successful iOS **push** run for the exact current `main` revision.

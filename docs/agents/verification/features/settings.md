@@ -62,4 +62,4 @@ run yet.
 | `settings.developer` | Maestro, demo, in an internal build (`EXPO_PUBLIC_BOTTO_INTERNAL_TOOLS=1`) and a Release build without it. |
 | `settings.about` | Maestro, demo. |
 | `settings.forget` | Maestro, engine. Signed iPhone for the Keychain readback. |
-| `settings.storage-recovery` | Maestro, engine, with the isolated launch mode. Signed iPhone for Keychain lock and unlock. |
+| `settings.storage-recovery` | Maestro, engine, with the isolated launch mode. Signed iPhone for recovery from a real unreadable item. That part is blocked: the saved setup stays readable through an ordinary lock after the first unlock, so a run must first show the read failing. |

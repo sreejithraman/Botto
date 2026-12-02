@@ -39,7 +39,7 @@ run yet.
 
 | Workflow | Check |
 | --- | --- |
-| `start.first-run` | Maestro, demo, on a fresh install. Maestro, demo, in the isolated launch mode, for the recovery screen when the saved setup can't be read. Signed iPhone for recovery after a real lock and unlock. |
+| `start.first-run` | Maestro, demo, on a fresh install. Maestro, demo, in the isolated launch mode, for the recovery screen when the saved setup can't be read. Signed iPhone for recovery from a real unreadable item. That part is blocked: the saved setup stays readable through an ordinary lock after the first unlock, so a run must first show the read failing. |
 | `start.demo` | Maestro, demo: enter and leave the demo. |
 | `start.pair` | Maestro, engine, for `.a1` and `.a2`. `.a3` is Mac only. |
 | `start.address` | Maestro, engine. |
