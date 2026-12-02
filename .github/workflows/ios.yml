@@ -257,7 +257,7 @@ jobs:
             xcrun simctl install "$udid" "$APP_PATH"
             output="$RUNNER_TEMP/mobile-smoke/$family"
             mkdir -p "$output"
-            maestro --device "$udid" test --debug-output "$output" \
+            maestro --device "$udid" test --test-output-dir "$output" \
               --format junit --output "$output/results.xml" Mobile/.maestro/demo-smoke.yaml
           ); done
       - name: Save Expo smoke results
