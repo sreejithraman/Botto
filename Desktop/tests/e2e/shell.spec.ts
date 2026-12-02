@@ -305,14 +305,35 @@ test("grows the rail into the sidebar panel and back, or fades the new shape in 
       return { left: box.left, width: box.width, running: running.sort() };
     });
   const rail = await shape();
+  // The grow is held at its first frame, so the check reads it from the start however late the test looks.
+  await aside(page).evaluate((element) => {
+    element.addEventListener("transitionrun", function hold(event) {
+      if ((event as TransitionEvent).propertyName !== "width") return;
+      element.removeEventListener("transitionrun", hold);
+      for (const animation of element.getAnimations()) {
+        animation.pause();
+        animation.currentTime = 0;
+      }
+    });
+  });
   // One surface: the same rounded panel widens and grows where it floats, inset from the window's edge.
   await toggle(page).click();
+  await expect.poll(() => aside(page).evaluate((element) => element.getAnimations().some((animation) => animation.playState === "paused"))).toBe(true);
   const growing = await shape();
-  expect(growing.width).toBeLessThan(200);
+  expect(growing.width).toBe(rail.width);
   expect(growing.running).toEqual(expect.arrayContaining(["height", "width"]));
+  // Halfway through, it's partway grown; then it goes on.
+  const halfway = await aside(page).evaluate((element) => {
+    for (const animation of element.getAnimations()) animation.currentTime = Number(animation.effect?.getComputedTiming().duration) / 2;
+    const { width } = element.getBoundingClientRect();
+    for (const animation of element.getAnimations()) animation.play();
+    return width;
+  });
+  expect(halfway).toBeGreaterThan(rail.width);
   await settled(page);
   const docked = await shape();
   expect(docked.width).toBeGreaterThanOrEqual(200);
+  expect(halfway).toBeLessThan(docked.width);
   expect(docked.left).toBe(rail.left);
   expect(await aside(page).evaluate((element) => getComputedStyle(element).borderTopLeftRadius)).toBe("28px");
   await toggle(page).click();
