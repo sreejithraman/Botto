@@ -1363,31 +1363,37 @@ describe("the engine service", () => {
     await expect(service.setSpacePinned("lisbon", true)).rejects.toMatchObject({ code: "uncertain" });
   });
 
-  test("retries an archive once when the engine rejected a deleted child", async () => {
+  test.each([
+    ["archive", true, "thread.archive"],
+    ["restore", false, "thread.unarchive"],
+  ] as const)("retries %s once when the engine rejected a deleted child", async (_, archived, type) => {
     const { engine, service } = await connected();
     const deletedChild = { fail: { _tag: "OrchestrationV2DispatchCommandError", message: "Thread drawing-child is deleted." } };
-    const archives = () => engine.commands.filter((command) => command["type"] === "thread.archive");
+    const changes = () => engine.commands.filter((command) => command["type"] === type);
     engine.answers.push(deletedChild, { value: { sequence: 90 } });
-    await service.setSpaceArchived("lisbon", true);
-    expect(archives()).toHaveLength(2);
-    expect(archives()[0]?.["commandId"]).not.toBe(archives()[1]?.["commandId"]);
+    await service.setSpaceArchived("lisbon", archived);
+    expect(changes()).toHaveLength(2);
+    expect(changes()[0]?.["commandId"]).not.toBe(changes()[1]?.["commandId"]);
 
     engine.answers.push(deletedChild, deletedChild);
-    await expect(service.setSpaceArchived("lisbon", true)).rejects.toMatchObject({ code: "failed" });
-    expect(archives()).toHaveLength(4);
+    await expect(service.setSpaceArchived("lisbon", archived)).rejects.toMatchObject({ code: "failed" });
+    expect(changes()).toHaveLength(4);
     await service.disconnect();
   });
 
-  test("does not retry an archive when the Space itself is deleted or the outcome is uncertain", async () => {
+  test.each([
+    ["archive", true, "thread.archive"],
+    ["restore", false, "thread.unarchive"],
+  ] as const)("does not retry %s when the Space itself is deleted or the outcome is uncertain", async (_, archived, type) => {
     const { engine, service } = await connected();
-    const archives = () => engine.commands.filter((command) => command["type"] === "thread.archive");
+    const changes = () => engine.commands.filter((command) => command["type"] === type);
     engine.answers.push({ fail: { _tag: "OrchestrationV2DispatchCommandError", message: "Thread lisbon is deleted." } });
-    await expect(service.setSpaceArchived("lisbon", true)).rejects.toMatchObject({ code: "failed", message: "Thread lisbon is deleted." });
-    expect(archives()).toHaveLength(1);
+    await expect(service.setSpaceArchived("lisbon", archived)).rejects.toMatchObject({ code: "failed", message: "Thread lisbon is deleted." });
+    expect(changes()).toHaveLength(1);
 
     engine.answers.push("drop");
-    await expect(service.setSpaceArchived("lisbon", true)).rejects.toMatchObject({ code: "uncertain" });
-    expect(archives()).toHaveLength(2);
+    await expect(service.setSpaceArchived("lisbon", archived)).rejects.toMatchObject({ code: "uncertain" });
+    expect(changes()).toHaveLength(2);
     await service.disconnect();
   });
 

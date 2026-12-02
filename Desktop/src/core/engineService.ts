@@ -91,7 +91,7 @@ import {
   untitledWireTitle,
   uploadedAttachmentPrefix,
 } from "@botto/core/domain";
-import { archiveWithOneOffCleanup, T3OneOffModelCalls } from "./oneOffModelCall.ts";
+import { changeArchiveWithOneOffCleanup, T3OneOffModelCalls } from "./oneOffModelCall.ts";
 import { hasPhoneSession, PhonePairingWatch } from "./phonePairing.ts";
 import { agentsMarkdown, failure, providerStatuses, requireName as name, Workspace } from "./workspace.ts";
 import {
@@ -770,11 +770,8 @@ export class EngineBottoService implements BottoService {
     }
     // On the session whose bot.json was just checked.
     this.requireListed(session, spaceId);
-    if (archived) {
-      await archiveWithOneOffCleanup(spaceId, () => this.dispatch(session, spaceId, { type: "thread.archive" }));
-    } else {
-      await this.dispatch(session, spaceId, { type: "thread.unarchive" });
-    }
+    await changeArchiveWithOneOffCleanup(spaceId,
+      () => this.dispatch(session, spaceId, { type: archived ? "thread.archive" : "thread.unarchive" }));
     await this.refreshArchive(session).catch(() => {});
   }
 
