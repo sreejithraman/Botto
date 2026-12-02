@@ -1,0 +1,77 @@
+appId: com.sree.botto
+name: iPhone Space management
+---
+- launchApp
+- assertVisible: Garden plan
+- tapOn: "^New space$"
+- assertVisible:
+    id: t3-fresh-page
+- assertVisible: While you were away
+- tapOn: Add attachment
+- assertVisible: Photo library
+- assertVisible: Choose a file
+- tapOn: While you were away
+- takeScreenshot: fresh-space
+- tapOn: Claude Opus
+- tapOn: GPT Codex
+- assertVisible: GPT Codex
+- tapOn:
+    id: t3-space-name
+- inputText: Kyoto trip
+- tapOn:
+    id: t3-fresh-message
+- inputText: Plan three days in Kyoto.
+- tapOn:
+    id: t3-fresh-send
+- assertVisible: Plan three days in Kyoto.
+- assertVisible:
+    id: space-title
+    text: ^Kyoto trip$
+- tapOn:
+    id: open-spaces
+- longPressOn: "^Kyoto trip(?:, .*|$)"
+- tapOn: Rename
+- assertVisible: Rename Space
+- tapOn: Kyoto trip
+- eraseText: 10
+- inputText: Japan plans
+- tapOn: "^Rename$"
+- assertVisible: "^Japan plans(?:, .*|$)"
+- longPressOn: "^Japan plans(?:, .*|$)"
+- tapOn: Pin
+- longPressOn: "^Japan plans(?:, .*|$)"
+- assertVisible: Unpin
+- tapOn: Unpin
+- longPressOn: "^Japan plans(?:, .*|$)"
+- assertVisible: Pin
+- tapOn: Mark as read
+- assertVisible: "^Japan plans$"
+- longPressOn: "^Japan plans$"
+- tapOn: Archive
+- assertNotVisible: "^Japan plans(?:, .*|$)"
+- assertVisible:
+    id: t3-archived-toggle
+    text: Archived 2
+- tapOn:
+    id: t3-archived-toggle
+- assertVisible: "^Japan plans, Archived$"
+- takeScreenshot: archived-spaces
+- longPressOn: "^Japan plans, Archived$"
+- tapOn: Unarchive
+- assertVisible: "^Japan plans$"
+- assertVisible:
+    id: t3-archived-toggle
+    text: Hide archived 1
+- tapOn: "^Search$"
+- tapOn:
+    id: t3-drawer-search
+- inputText: Lisbon
+- assertVisible: Lisbon trip
+- assertVisible: File lisbon-plan.md
+- takeScreenshot: space-and-file-search
+- tapOn: File lisbon-plan.md
+- assertVisible: ".*Day 2: Alfama.*"
+- tapOn: Back to Search
+- tapOn:
+    id: space-row-thread-lisbon
+- assertVisible: Plan three days in Lisbon\.

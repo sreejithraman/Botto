@@ -1,13 +1,13 @@
 import { color, space } from "@botto/core/tokens";
 import { useIsFocused, useRouter } from "expo-router";
-import { useEffect } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { textStyle } from "../design/fonts";
 import { useVisibleNotificationSpace } from "../notifications";
+import { FreshSpace } from "./FreshSpace";
 import { useShell } from "./Shell";
-import { DraftPill, ShellButton, useTone } from "./ShellControls";
+import { ShellButton, useTone } from "./ShellControls";
 import { SpaceRow } from "./SpaceRow";
 import { SpaceScreen } from "./SpaceScreenPlaceholder";
 import type { SpaceTabName } from "./spaceTabs";
@@ -73,7 +73,7 @@ function ShellSurface({ wide = false }: { wide?: boolean }) {
             focused={focused}
             onOpenBotPage={() => router.push("/bot")}
           />
-        ) : <NewSpacePlaceholder focused={focused} />}
+        ) : <FreshSpace key={shell.workspaceScope} focused={focused} onOpenBotPage={() => router.push("/bot")} />}
         {!wide && (
           <GestureDetector gesture={edgeSwipe}>
             <View style={styles.edge} accessible={false} />
@@ -93,24 +93,6 @@ function ShellHeading({ title }: { title: string }) {
   );
 }
 
-function NewSpacePlaceholder({ focused }: { focused: boolean }) {
-  const { ready, openConversation, openError } = useShell();
-  const tone = useTone();
-  useEffect(() => {
-    if (focused && ready && !openError) openConversation(null);
-  }, [focused, openConversation, openError, ready]);
-
-  return (
-    <>
-      <ShellHeading title="New space" />
-      <View style={[styles.page, styles.content]}>
-        {openError && <Text accessibilityRole="alert" style={[styles.body, { color: color.error[tone] }]}>{openError}</Text>}
-      </View>
-      {!openError && <DraftPill />}
-    </>
-  );
-}
-
 const styles = StyleSheet.create({
   wide: { flex: 1, flexDirection: "row" },
   rail: { width: 64, alignItems: "center", paddingVertical: space[2] },
@@ -121,7 +103,6 @@ const styles = StyleSheet.create({
   },
   heading: { minHeight: 52, alignItems: "center", justifyContent: "center" },
   title: textStyle("headline"),
-  body: textStyle("body"),
   content: { padding: space[4], gap: space[4] },
   edge: { position: "absolute", left: 0, top: 80, bottom: 60, width: 16 },
 });
