@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { licenses } from "./licenses";
+import licenses from "./licenseNotices.json";
 
 test.each([
   ["Botto · MIT License", "LICENSE"],

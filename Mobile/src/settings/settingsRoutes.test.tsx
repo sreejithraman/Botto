@@ -84,7 +84,7 @@ test("About opens the offline licenses, including React Native", async () => {
 });
 
 test("a public build returns to Settings when Developer is opened directly", async () => {
-  jest.replaceProperty(globalThis, "__DEV__", false);
+  jest.replaceProperty(globalThis as typeof globalThis & { __DEV__: boolean }, "__DEV__", false);
   await renderRouter(routes, { initialUrl: "/settings/developer" });
   expect(await screen.findByRole("header", { name: "Settings" })).toBeVisible();
   expect(screen.queryByRole("link", { name: "Developer menu" })).toBeNull();

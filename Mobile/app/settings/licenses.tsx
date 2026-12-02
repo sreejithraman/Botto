@@ -2,7 +2,7 @@ import { color, space } from "@botto/core/tokens";
 import { useRouter } from "expo-router";
 import { StyleSheet, Text, View } from "react-native";
 import { textStyle } from "../../src/design/fonts";
-import { licenses } from "../../src/settings/licenses";
+import licenses from "../../src/settings/licenseNotices.json";
 import { SettingsPage, useSettingsTone } from "../../src/settings/SettingsForm";
 
 export default function LicensesRoute() {
