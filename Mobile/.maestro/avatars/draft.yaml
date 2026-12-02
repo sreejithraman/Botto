@@ -1,0 +1,38 @@
+appId: com.sree.botto
+name: Changing the look from Botto’s page preserves the Space draft
+---
+- launchApp
+- tapOn:
+    id: open-spaces
+- tapOn: "^Settings$"
+- scrollUntilVisible:
+    element:
+      id: settings.tryDemo
+    direction: DOWN
+- tapOn:
+    id: settings.tryDemo
+- tapOn: ".*Message Milo.*"
+- inputText: A draft for later
+- tapOn: "^(Open Milo’s page|Main Space, Needs you)$"
+- tapOn: Change look
+- assertVisible:
+    id: avatar-summary
+    text: ^Bot · Orange · Flat$
+- scrollUntilVisible:
+    element:
+      id: avatar-shape-flame
+    direction: DOWN
+- tapOn:
+    id: avatar-shape-flame
+- assertVisible:
+    id: avatar-shape-flame
+    selected: true
+- assertVisible:
+    id: avatar-summary
+    text: ^Flame · Orange · Flat$
+- tapOn:
+    id: avatar-back
+- tapOn: "^Done$"
+- assertVisible: ".*Message Milo.*"
+# Read the field's value in the panel snapshot and the capture.
+- takeScreenshot: avatar-preserved-draft

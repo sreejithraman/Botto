@@ -1,0 +1,55 @@
+appId: com.sree.botto
+name: Surprise me changes the shape, keeps a locked shape, and restores an earlier roll
+---
+- launchApp
+- tapOn:
+    id: open-spaces
+- tapOn: "^Settings$"
+- scrollUntilVisible:
+    element:
+      id: settings.tryDemo
+    direction: DOWN
+- tapOn:
+    id: settings.tryDemo
+- tapOn: "^(Open Milo’s page|Main Space, Needs you)$"
+- tapOn: Change look
+- assertVisible:
+    id: avatar-summary
+    text: ^Bot · Orange · Flat$
+- tapOn:
+    id: avatar-surprise
+- assertNotVisible:
+    id: avatar-summary
+    text: ^Bot · .*
+- assertVisible: "Earlier roll: Bot · Orange · Flat"
+- scrollUntilVisible:
+    element:
+      id: avatar-shape-flame
+    direction: DOWN
+- tapOn:
+    id: avatar-shape-flame
+- scrollUntilVisible:
+    element:
+      id: avatar-keep-shape
+    direction: UP
+- tapOn:
+    id: avatar-keep-shape
+- assertVisible:
+    id: avatar-keep-shape
+    selected: true
+- tapOn:
+    id: avatar-surprise
+- assertVisible:
+    id: avatar-summary
+    text: ^Flame · .*
+- takeScreenshot: avatar-surprise-kept-shape
+- tapOn: "Earlier roll: Bot · Orange · Flat"
+- assertVisible:
+    id: avatar-summary
+    text: ^Bot · Orange · Flat$
+- tapOn:
+    id: avatar-back
+- tapOn: Change look
+- assertVisible:
+    id: avatar-summary
+    text: ^Bot · Orange · Flat$

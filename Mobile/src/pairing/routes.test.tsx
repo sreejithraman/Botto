@@ -39,6 +39,19 @@ beforeEach(() => {
 
 afterEach(() => jest.restoreAllMocks());
 
+test("Welcome toggles the festival greeting and still offers pairing", async () => {
+  await renderRouter();
+  const greeting = await screen.findByTestId("botto-greeting");
+  expect(greeting).toHaveAccessibilityValue({ text: "Botto" });
+  await fireEvent.press(greeting);
+  expect(greeting).toHaveAccessibilityValue({ text: "ボット" });
+  expect(screen.getAllByTestId("festival-attire", { includeHiddenElements: true })).toHaveLength(3);
+  await fireEvent.press(greeting);
+  expect(greeting).toHaveAccessibilityValue({ text: "Botto" });
+  expect(screen.queryByTestId("festival-attire", { includeHiddenElements: true })).toBeNull();
+  expect(screen.getByRole("button", { name: "Pair with your Mac" })).toBeEnabled();
+}, 15_000);
+
 test("the Expo native intent opens review before pairing and Cancel returns to Welcome", async () => {
   const runtime = pairingFixture();
   jest.spyOn(runtime, "exchange");

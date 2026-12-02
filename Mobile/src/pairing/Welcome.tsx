@@ -1,9 +1,8 @@
 import { color } from "@botto/core/tokens";
 import { useState } from "react";
-import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 import { SymbolView } from "expo-symbols";
-import { BotAvatar } from "../avatar";
-import { welcomeFaces } from "./brand";
+import { BottoGreeting, bottoTagline } from "../avatar/BottoGreeting";
 import { SetupButton, SetupNotice, SetupPage, SetupText, useSetupTone } from "./setupUI";
 
 export function Welcome({ retryMessage, olderSetup, onPair, onDemo, onRetry, onForget }: {
@@ -17,7 +16,6 @@ export function Welcome({ retryMessage, olderSetup, onPair, onDemo, onRetry, onF
   const tone = useSetupTone();
   const [forgetting, setForgetting] = useState(false);
   const [forgetError, setForgetError] = useState(false);
-  const [japanese, setJapanese] = useState(false);
 
   function confirmForget() {
     Alert.alert("Forget this connection?",
@@ -37,20 +35,8 @@ export function Welcome({ retryMessage, olderSetup, onPair, onDemo, onRetry, onF
   return (
     <SetupPage fill>
       <View style={styles.intro}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Botto"
-          accessibilityHint={japanese ? "Show the English name" : "Show the Japanese name"}
-          accessibilityValue={{ text: japanese ? "ボット" : "Botto" }}
-          style={{ gap: 22 }} onPress={() => setJapanese((value) => !value)}>
-          <View style={styles.faces}>
-            {welcomeFaces.map((face) => (
-              <View key={face.shape} style={{ transform: [{ rotate: face.rotation }] }}>
-                <BotAvatar size={face.size} look={face.look} motion="still" />
-              </View>
-            ))}
-          </View>
-          <SetupText kind="largeTitle">{japanese ? "ボット" : "Botto"}</SetupText>
-        </Pressable>
-        <SetupText kind="title3" tone="inkSecondary">Big ideas. Little sidekicks.</SetupText>
+        <BottoGreeting variant="welcome" />
+        <SetupText kind="title3" tone="inkSecondary">{bottoTagline}</SetupText>
         <SetupText kind="callout" tone="inkSecondary" style={{ maxWidth: 300 }}>
           A companion that lives on your Mac and comes along in your pocket.
         </SetupText>
@@ -83,6 +69,5 @@ export function Welcome({ retryMessage, olderSetup, onPair, onDemo, onRetry, onF
 
 const styles = StyleSheet.create({
   intro: { flexGrow: 1, justifyContent: "center", alignItems: "center", gap: 20, paddingTop: 32, paddingBottom: 48 },
-  faces: { minHeight: 132, flexDirection: "row", alignItems: "flex-end", justifyContent: "center", gap: 17 },
   recovery: { borderRadius: 24, padding: 20, gap: 16 },
 });

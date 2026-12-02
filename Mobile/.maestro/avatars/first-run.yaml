@@ -1,0 +1,41 @@
+# Build with EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE=1.
+# Seed the owned simulator clipboard with https://studio.example/pair#token=sample.
+appId: com.sree.botto
+name: First run shows a proposed face and carries the selected look to Main
+---
+- launchApp
+- tapOn:
+    id: botto-greeting
+- waitForAnimationToEnd
+- takeScreenshot: avatar-first-run-welcome-festival
+- tapOn:
+    id: botto-greeting
+- tapOn: Pair with your Mac
+- tapOn:
+    id: t3-pair-paste
+- tapOn:
+    id: t3-pair-connect
+- assertVisible: Meet your new bot
+- assertVisible:
+    id: t3-first-bot-summary
+- takeScreenshot: avatar-first-run
+- scrollUntilVisible:
+    element:
+      id: t3-first-bot-surprise
+    direction: DOWN
+- tapOn:
+    id: t3-first-bot-surprise
+- scrollUntilVisible:
+    element:
+      id: t3-first-bot-shape-flame
+    direction: DOWN
+- tapOn:
+    id: t3-first-bot-shape-flame
+- tapOn:
+    id: t3-first-bot-save
+- tapOn:
+    id: t3-chat-header
+- tapOn: Change look
+- assertVisible:
+    id: avatar-summary
+    text: ^Flame · .*
