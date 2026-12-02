@@ -121,7 +121,7 @@ export class T3OneOffModelCalls implements ModelCalls {
     context: CallContext, request: OneOffModelRequest<T>, model: ModelRef, expires: number, signal: AbortSignal,
   ): Promise<T> {
     const { rpc, parentThreadId } = context;
-    const threadId = this.platform.randomUUID() as ThreadId;
+    const threadId = this.platform.randomUUID().toLowerCase() as ThreadId;
     // The marker's thread ID also identifies the adapter's only user message after reconnect.
     const messageId = String(threadId) as Extract<Command, { type: "message.dispatch" }>["messageId"];
     const modelSelection = { instanceId: model.providerInstanceId, model: model.model } as ModelSelection;

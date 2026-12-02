@@ -190,6 +190,7 @@ test("scripted one-off model calls, archive during cleanup, and restore during s
     await archiver.setSpaceIcon(newSpace.id, null);
     expect((await archiver.snapshot()).spaces.find((space) => space.id === newSpace.id)?.icon).toBeUndefined();
 
+    await expect.poll(async () => (await client.snapshot()).spaces.some((space) => space.id === newSpace.id)).toBe(true);
     const draw = client.redrawSpaceIcon(newSpace.id, "FIXTURE_HOLD_ARCHIVE").catch((error: unknown) => error);
     const spaceSideChats = async () => (await paired.call("orchestration.getThreadFamily", { threadId: newSpace.id } as never))
       .threads.filter((thread) => thread.lineage.sideChat === true);

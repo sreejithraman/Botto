@@ -71,7 +71,8 @@ function scriptedProvider(outcome: "reply" | "malformed" | "approval" | "missing
 describe("one-off model calls", () => {
   it("decodes a reply from a fresh, restricted side chat and deletes it", async () => {
     const provider = scriptedProvider("reply");
-    const result = await new T3OneOffModelCalls({ randomUUID }).run(provider.context, numberRequest);
+    const calls = new T3OneOffModelCalls({ randomUUID: () => randomUUID().toUpperCase() });
+    const result = await calls.run(provider.context, numberRequest);
     expect(result).toBe(42);
     const commands = provider.commands();
     const childId = commands[0]?.targetThreadId;
@@ -119,6 +120,32 @@ describe("one-off model calls", () => {
     expect(provider.children.size).toBe(0);
   });
 
+  it("times out a queued call without opening a side chat for it", async () => {
+    vi.useFakeTimers();
+    try {
+      const provider = scriptedProvider("hold");
+      const calls = new T3OneOffModelCalls({ randomUUID });
+      const active = Promise.all([
+        calls.run(provider.context, numberRequest),
+        calls.run(provider.context, numberRequest),
+      ]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(provider.children.size).toBe(2);
+
+      const queued = calls.run(provider.context, { ...numberRequest, timeoutMs: 50 });
+      const timedOut = expect(queued).rejects.toMatchObject({ code: "timeout" });
+      await vi.advanceTimersByTimeAsync(50);
+      await timedOut;
+      provider.finish();
+      await vi.advanceTimersByTimeAsync(150);
+      expect(await active).toEqual([42, 42]);
+      expect(provider.commands().filter(({ type }) => type === "thread.fork")).toHaveLength(2);
+      expect(provider.children.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("removes only expired, marked side chats in the current project on startup", async () => {
     const expired = "34123dd5-8e76-49b4-a1a9-c63395b21010";
     const original = "4d51ce48-9af0-4563-b840-f2d70a24d194";
@@ -155,5 +182,38 @@ describe("one-off model calls", () => {
     expect(call.mock.calls.filter(([method]) => method === "orchestration.dispatchCommand")).toEqual([
       ["orchestration.dispatchCommand", expect.objectContaining({ type: "thread.delete", threadId: expired, onlyIfUnused: true })],
     ]);
+  });
+
+  it("stops waiting for a side chat lease when the service disconnects", async () => {
+    vi.useFakeTimers();
+    try {
+      const leaseMs = 30_000;
+      const id = "34123dd5-8e76-49b4-a1a9-c63395b21010";
+      const title = "Botto one-off: fixture-number [" + id + "@" + (Date.now() + leaseMs) + "]";
+      const snapshot = {
+        kind: "snapshot",
+        snapshot: { threads: [{ id, projectId: "project", title, lineage: { sideChat: true } }] },
+      };
+      const call = vi.fn(async () => ({ threads: [] }));
+      const connection = new AbortController();
+      const stopped = vi.fn();
+      const sweep = new T3OneOffModelCalls({ randomUUID }).sweep({
+        rpc: { call } as unknown as Pick<RpcClient, "call">,
+        projectId: "project",
+        config,
+      }, async () => snapshot as unknown as Reply<"orchestration.subscribeShell">, connection.signal).then(stopped);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(call).toHaveBeenCalledExactlyOnceWith("orchestration.getArchivedShellSnapshot", {});
+      expect(stopped).not.toHaveBeenCalled();
+
+      connection.abort();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(stopped).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(leaseMs);
+      await sweep;
+      expect(call).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

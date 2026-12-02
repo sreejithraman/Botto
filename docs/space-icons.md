@@ -1,8 +1,8 @@
 # Space icons
 
 A Space shows Pip's drawing, a chosen glyph or its first letter. Main shows
-the bot's face. Desktop uses a [one-off model call](../GLOSSARY.md) to draw
-icons.
+the bot's face. The shared T3 service draws icons with a
+[one-off model call](../GLOSSARY.md).
 
 ## The one-off model call
 
@@ -15,8 +15,8 @@ are optional. A call resolves to the decoded value or throws
 
 The shared T3 service binds the connection, project, parent Space and model for
 [`T3OneOffModelCalls`](../packages/core/src/t3/oneOffModelCall.ts), using the
-client's platform for UUIDs. Desktop and Expo use that service through
-`@botto/core/t3`.
+client's platform for UUIDs. Desktop supplies a Node platform. The Expo client
+can use the same service through `@botto/core/t3`.
 
 ### Temporary T3 side chats
 
