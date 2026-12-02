@@ -107,7 +107,7 @@ class ScriptedEngine {
   }
 
   /** A pin command's change, on the Space list of the connection that sent it. */
-  private echoPin(socket: EngineSocket, command: JsonObject): void {
+  private echoPin(socket: EngineSocket, command: JsonObject, sequence: number): void {
     const type = command["type"];
     if (type !== "thread.pin" && type !== "thread.unpin" && type !== "thread.pin.reorder") return;
     const at = this.shells.findIndex((shell) => shell["id"] === command["threadId"]);
@@ -117,7 +117,7 @@ class ScriptedEngine {
     else Object.assign(shell, { pinnedAt: shell["pinnedAt"] ?? "2026-11-24T12:00:00Z", pinOrderKey: command["orderKey"] ?? null });
     this.shells[at] = shell;
     const frame = socket.requests.findLast((request) => request["tag"] === "orchestration.subscribeShell");
-    if (frame) socket.push({ _tag: "Chunk", requestId: frame["id"], values: [{ kind: "thread.updated", thread: shell }] });
+    if (frame) socket.push({ _tag: "Chunk", requestId: frame["id"], values: [{ kind: "thread.updated", thread: shell, sequence, location: "active" }] });
   }
 
   /** The engine ends one Space's stream on the latest connection. */
@@ -246,10 +246,10 @@ class ScriptedEngine {
         if (answer && "fail" in answer) {
           return socket.push({ _tag: "Exit", requestId: id, exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: answer.fail }] } });
         }
-        this.sequence += 1;
-        success(answer ? answer.value : { sequence: this.sequence });
+        const sequence = ++this.sequence;
+        success(answer ? answer.value : { sequence });
         // T3's Space list hears it after the reply, so the client can't rely on seeing it at once.
-        if (this.echoPins) setTimeout(() => this.echoPin(socket, payload), this.echoDelayMs);
+        if (this.echoPins) setTimeout(() => this.echoPin(socket, payload, sequence), this.echoDelayMs);
         if (this.closeAfterPinReply && payload["type"] === "thread.pin") {
           this.closeAfterPinReply = false;
           socket.drop();

@@ -183,6 +183,15 @@ describe("reserving keys as pins enter and leave the archive", () => {
   const pin = (id: string, pinOrderKey: string) => ({ id, pinOrderKey, pinnedAt: "2026-11-24T12:00:00Z" });
   const spaces = [space("a", { pinOrder: "g" }), space("b", { pinOrder: "m" }), space("c", { pinOrder: "t" })];
 
+  test("applies an archive listing just once even if its duplicate arrives after a deletion", () => {
+    const pins = new PinReservations();
+    const listing = [pin("gone", "j")];
+    expect(pins.readArchive(0, listing)).toBe(true);
+    pins.remove("gone", "archive", 1);
+    expect(pins.readArchive(0, listing)).toBe(false);
+    expect(planNewPin(spaces, "new", "b", pins.aside(spaces, [])).orderKey).toBe("j");
+  });
+
   test("a late archive read cannot free a key from a later removal, restore or move", () => {
     const pins = new PinReservations();
     const newKey = () => planNewPin(spaces, "new", "b", pins.aside(spaces, [])).orderKey;

@@ -199,7 +199,11 @@ export class PinReservations {
   // Archive changes newer than the last listing. An active removal is ambiguous until a listing
   // at or after that event distinguishes an archive (keep its key) from a deletion (release it).
   private readonly pending = new Map<string, { sequence: number; key: string | undefined }>();
-  archiveSequence: number | undefined;
+  private archiveSequence = -1;
+
+  get hasArchive(): boolean {
+    return this.archiveSequence >= 0;
+  }
 
   resetActive(rows: readonly JsonObject[]): void {
     this.active = indexPinKeys(rows);
@@ -228,11 +232,11 @@ export class PinReservations {
   }
 
   private noteArchive(id: string, key: string | undefined, sequence: number): void {
-    if (sequence > (this.archiveSequence ?? -1)) this.pending.set(id, { sequence, key });
+    if (sequence > this.archiveSequence) this.pending.set(id, { sequence, key });
   }
 
   readArchive(sequence: number, rows: readonly JsonObject[]): boolean {
-    if (sequence < (this.archiveSequence ?? -1)) return false;
+    if (sequence <= this.archiveSequence) return false;
     this.archiveSequence = sequence;
     this.archived = indexPinKeys(rows);
     for (const [id, change] of this.pending) {

@@ -663,7 +663,7 @@ export class EngineBottoService implements BottoService {
       if (session.pinEra !== era) {
         throw failure("uncertain", "An earlier pin or move may not have gone through. Check the order before trying again.");
       }
-      if (needsArchive && session.pins.archiveSequence === undefined) {
+      if (needsArchive && !session.pins.hasArchive) {
         await this.refreshArchive(session);
         this.checkSession(session);
       }
@@ -1246,7 +1246,7 @@ export class EngineBottoService implements BottoService {
       this.check(attempt);
       // The steps above swallow their errors, so a session that ended meanwhile stops here, keeping its Space wanted.
       this.requireAlive(session);
-      if (wanted && !this.listed(session, wanted) && session.pins.archiveSequence === undefined) {
+      if (wanted && !this.listed(session, wanted) && !session.pins.hasArchive) {
         // A failed archive read cannot tell us whether the Space was removed or moved to the archive.
         await this.refreshArchive(session).catch(() => {});
         this.check(attempt);
@@ -1255,7 +1255,7 @@ export class EngineBottoService implements BottoService {
       if (wanted && this.listed(session, wanted)) {
         // A Space that fails to open is retired (and forgotten) in `attach`; a lost session keeps it wanted.
         await this.attach(session, wanted, ++this.openAttempt).catch(() => {});
-      } else if (session.pins.archiveSequence !== undefined) {
+      } else if (session.pins.hasArchive) {
         this.wantedSpaceId = undefined;
       }
       this.check(attempt);
@@ -1389,7 +1389,7 @@ export class EngineBottoService implements BottoService {
           if (!project) throw new WorkspaceGone();
           index(session, session.shells, snapshot?.threads);
           session.pins.resetActive(objects(snapshot?.threads));
-          if (session.pins.archiveSequence === undefined) index(session, session.archived, snapshot?.archivedThreads);
+          if (!session.pins.hasArchive) index(session, session.archived, snapshot?.archivedThreads);
           changed = true;
         }
         if (project) {
