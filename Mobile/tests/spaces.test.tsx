@@ -1,4 +1,4 @@
-import { act } from "@testing-library/react-native";
+import { act, cleanup } from "@testing-library/react-native";
 import { fireEvent, renderRouter, screen, waitFor, within } from "expo-router/testing-library";
 import { FakeBottoService } from "@botto/core/fake";
 import { getDocumentAsync } from "expo-document-picker";
@@ -33,6 +33,7 @@ Object.assign(jest.requireMock("react-native-reanimated"), { isSharedValue: () =
 
 const mockDemoService = jest.mocked(demoService);
 const window = Dimensions.get("window");
+let coldRouteActive = false;
 
 function mockIPad(isPad: boolean) {
   if (Platform.OS !== "ios") throw new Error("Spaces tests require iOS");
@@ -40,6 +41,7 @@ function mockIPad(isPad: boolean) {
 }
 
 beforeEach(() => {
+  if (coldRouteActive) throw new Error("The first Spaces route test did not finish cleaning up.");
   jest.spyOn(Dimensions, "get").mockReturnValue({ ...window, width: 390 });
   const warn = console.warn;
   jest.spyOn(console, "warn").mockImplementation((message, ...args) => {
@@ -51,8 +53,27 @@ beforeEach(() => {
 
 afterEach(() => jest.restoreAllMocks());
 
-// The first render loads and transforms the real Expo routes on a cold Jest cache.
-test("opens the Space that needs you and reaches another Space through the panel", async () => {
+describe("cold route startup", () => {
+  let navigation: Promise<void> | undefined;
+
+  // Run before the library's outer cleanup. Jest timing out does not cancel
+  // the test promise, and renderRouter registers its unmount after it resolves.
+  afterEach(async () => {
+    if (!navigation) return;
+    await navigation.catch(() => {});
+    await cleanup();
+    navigation = undefined;
+    coldRouteActive = false;
+  }, 15_000);
+
+  test("opens the Space that needs you and reaches another Space through the panel", () => {
+    coldRouteActive = true;
+    navigation = verifyInitialSpaceNavigation();
+    return navigation;
+  }, 15_000);
+});
+
+async function verifyInitialSpaceNavigation() {
   const router = await renderRouter();
   expect(await screen.findByText("Garden plan")).toBeVisible();
   await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
@@ -75,7 +96,7 @@ test("opens the Space that needs you and reaches another Space through the panel
   expect(await screen.findByText("Lisbon trip")).toBeVisible();
   expect(screen.getByText("Plan three days in Lisbon.")).toBeVisible();
   expect(router.getPathname()).toBe("/pin-1");
-}, 15_000);
+}
 
 test("pinning, dragging and unpinning update the saved pin order", async () => {
   const service = new FakeBottoService();
