@@ -1,0 +1,10 @@
+appId: com.sree.botto
+---
+- launchApp:
+    arguments:
+      --demo: true
+- extendedWaitUntil:
+    visible: Lisbon trip
+    timeout: 15000
+- tapOn: Lisbon trip
+- assertVisible: Plan three days in Lisbon.

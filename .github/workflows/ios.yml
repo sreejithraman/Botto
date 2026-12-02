@@ -29,7 +29,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      core: ${{ steps.classify.outputs.core }}
       native: ${{ steps.classify.outputs.native }}
       desktop: ${{ steps.classify.outputs.desktop }}
       mobile: ${{ steps.classify.outputs.mobile }}
@@ -53,31 +52,10 @@ jobs:
             git diff --no-renames --name-only -z HEAD^1 HEAD -- |
               python3 scripts/classify-ci-changes.py | tee -a "$GITHUB_OUTPUT"
           else
-            run_js=true
-            if [[ "$NATIVE_DIAGNOSTIC" == true ]]; then run_js=false; fi
-            printf 'core=true\nnative=true\ndesktop=%s\nmobile=%s\n' "$run_js" "$run_js" | tee -a "$GITHUB_OUTPUT"
+            run_full=true
+            if [[ "$NATIVE_DIAGNOSTIC" == true ]]; then run_full=false; fi
+            printf 'native=true\ndesktop=%s\nmobile=%s\n' "$run_full" "$run_full" | tee -a "$GITHUB_OUTPUT"
           fi
-
-  core:
-    needs: changes
-    if: needs.changes.outputs.core == 'true'
-    runs-on: xcode-27
-    timeout-minutes: 10
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Toolchain
-        run: |
-          xcodebuild -version
-          swift --version
-          python3 --version
-      - name: Core and MainActor compatibility checks
-        run: ./scripts/check-core.sh
-      - name: macOS process ownership checks
-        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/tests -p 'test_dev*py' -v
 
   tooling:
     if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
@@ -117,11 +95,91 @@ jobs:
           npm run typecheck -w @botto/core -w @botto/mobile
           npm test -w @botto/core -w @botto/mobile
 
+  mobile-ios:
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Maestro
+        run: |
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/maestro.zip" \
+            https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.13.0/maestro.zip
+          printf 'ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff  %s\n' "$RUNNER_TEMP/maestro.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+      - name: Install core and Mobile workspaces
+        run: npm ci -w @botto/core -w @botto/mobile
+      - name: Prebuild Expo and install CocoaPods
+        run: |
+          npm run prebuild -w @botto/mobile
+          pod install --project-directory=Mobile/ios
+      - name: Build the Expo app with a bundled demo for the simulator
+        env:
+          EXPO_PUBLIC_BOTTO_DEMO_SMOKE: '1'
+        run: |
+          xcodebuild -workspace Mobile/ios/Botto.xcworkspace -scheme Botto \
+            -configuration Release -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/botto-mobile" CODE_SIGNING_ALLOWED=NO -quiet build
+      - name: Run demo smoke on iPhone and on main also on iPad
+        env:
+          MAESTRO_CLI_NO_ANALYTICS: '1'
+          RUN_IPAD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        run: |
+          families=(iPhone)
+          if [[ "$RUN_IPAD" == true ]]; then families+=(iPad); fi
+          for family in "${families[@]}"; do (
+            udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          family = sys.argv[1]
+          for devices in json.load(sys.stdin)["devices"].values():
+              for device in devices:
+                  if device["state"] == "Shutdown" and device["name"].startswith(family):
+                      print(device["udid"])
+                      sys.exit(0)
+          sys.exit(f"No available {family} simulator")
+          ' "$family")
+            echo "Running demo smoke on $family ($udid)"
+            xcrun simctl boot "$udid"
+            trap 'xcrun simctl shutdown "$udid" || true' EXIT
+            xcrun simctl bootstatus "$udid" -b
+            xcrun simctl install "$udid" "$RUNNER_TEMP/botto-mobile/Build/Products/Release-iphonesimulator/Botto.app"
+            output="$RUNNER_TEMP/mobile-smoke/$family"
+            mkdir -p "$output"
+            maestro --device "$udid" test --debug-output "$output" \
+              --format junit --output "$output/results.xml" Mobile/.maestro/demo-smoke.yaml
+          ); done
+      - name: Save Expo smoke results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mobile-ios-smoke-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mobile-smoke
+          if-no-files-found: ignore
+          retention-days: 7
+
   native:
     needs: changes
     if: needs.changes.outputs.native == 'true'
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 55
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
     steps:
@@ -133,6 +191,14 @@ jobs:
         run: |
           sysctl hw.ncpu hw.memsize vm.swapusage
           vm_stat
+      - name: Swift core and MainActor compatibility checks
+        run: |
+          xcodebuild -version
+          swift --version
+          python3 --version
+          ./scripts/check-core.sh
+      - name: macOS process ownership checks
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/tests -p 'test_dev*py' -v
       - name: Build app and tests on PRs; run native tests on main
         id: checks
         env:
@@ -309,19 +375,18 @@ jobs:
   verify:
     name: ${{ github.event_name == 'workflow_dispatch' && inputs.native_test != '' && 'diagnostic-result' || 'verify' }}
     if: always() && (github.event.repository.private == false || github.event_name == 'workflow_dispatch')
-    needs: [changes, core, tooling, mobile-js, native, desktop] # Desktop requires both matrix jobs.
+    needs: [changes, tooling, mobile-js, mobile-ios, native, desktop] # Desktop requires both matrix jobs.
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Require every selected test job to succeed
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
-          CORE_RESULT: ${{ needs.core.result }}
           TOOLING_RESULT: ${{ needs.tooling.result }}
-          MOBILE_RESULT: ${{ needs.mobile-js.result }}
+          MOBILE_JS_RESULT: ${{ needs.mobile-js.result }}
+          MOBILE_IOS_RESULT: ${{ needs.mobile-ios.result }}
           NATIVE_RESULT: ${{ needs.native.result }}
           DESKTOP_RESULT: ${{ needs.desktop.result }}
-          CORE_SELECTED: ${{ needs.changes.outputs.core }}
           MOBILE_SELECTED: ${{ needs.changes.outputs.mobile }}
           NATIVE_SELECTED: ${{ needs.changes.outputs.native }}
           DESKTOP_SELECTED: ${{ needs.changes.outputs.desktop }}
@@ -336,8 +401,8 @@ jobs:
           failed=0
           check_job changes true "$CHANGES_RESULT" || failed=1
           check_job tooling true "$TOOLING_RESULT" || failed=1
-          check_job core "$CORE_SELECTED" "$CORE_RESULT" || failed=1
-          check_job mobile-js "$MOBILE_SELECTED" "$MOBILE_RESULT" || failed=1
+          check_job mobile-js "$MOBILE_SELECTED" "$MOBILE_JS_RESULT" || failed=1
+          check_job mobile-ios "$MOBILE_SELECTED" "$MOBILE_IOS_RESULT" || failed=1
           check_job native "$NATIVE_SELECTED" "$NATIVE_RESULT" || failed=1
           check_job desktop "$DESKTOP_SELECTED" "$DESKTOP_RESULT" || failed=1
           exit "$failed"
