@@ -5,6 +5,20 @@ export const demoWorkspaceScope = "demo:pip";
 
 export function demoService() {
   const service = new FakeBottoService();
+  if (process.env.EXPO_PUBLIC_BOTTO_DEMO_SMOKE === "1") {
+    const seed = fakeSeeds.default;
+    service.reset({
+      ...seed,
+      conversations: seed.conversations.map((conversation) =>
+        conversation.spaceId === "thread-lisbon"
+          ? {
+              ...conversation,
+              messages: conversation.messages.map((message) =>
+                message.id === "lisbon-1" ? { ...message, text: "W111 reuse-lane planted failure." } : message),
+            }
+          : conversation),
+    });
+  }
   if (process.env.EXPO_PUBLIC_BOTTO_INTERNAL_TOOLS !== "1") return service;
 
   // Start one pin short of More so the device flow can change visibility
