@@ -43,7 +43,7 @@ exec /bin/sleep 60
 ''')
         maestro.chmod(0o755)
 
-    def run_smoke(self, *, hangs="no", shutdown_already_finished="no", smoke_seconds=5):
+    def run_smoke(self, *, hangs="no", shutdown_already_finished="no", smoke_seconds=5, timeout=12):
         env = {
             **os.environ,
             "PATH": f"{self.runner}{os.pathsep}{os.environ['PATH']}",
@@ -56,7 +56,7 @@ exec /bin/sleep 60
         return subprocess.run(
             ["bash", "-euo", "pipefail", "-c",
              'source Mobile/scripts/ci-simulator-smoke.sh; (run_demo_smoke iPhone)'],
-            cwd=ROOT, env=env, capture_output=True, text=True, timeout=12,
+            cwd=ROOT, env=env, capture_output=True, text=True, timeout=timeout,
         )
 
     def test_maestro_hang_releases_the_runner_and_retains_evidence(self):
@@ -79,14 +79,16 @@ exec /bin/sleep 60
         self.assertIn("CoreSimulator diagnostic", (self.evidence / "devices.log").read_text())
         self.assertIn("iPhone shutdown confirmed for owned-device", result.stdout)
 
-    def test_slow_watchdog_start_counts_against_the_phase_deadline(self):
-        real_python = shutil.which("python3")
+    def delay_watchdog_start(self, seconds, *, only_for=""):
         shim = self.runner / "python3"
         shim.write_text(f'''#!/bin/bash
-if [[ "$1" == scripts/dev-process.py ]]; then /bin/sleep 3; fi
-exec {real_python} "$@"
+if [[ "$1" == scripts/dev-process.py && "$*" == *"{only_for}"* ]]; then /bin/sleep {seconds}; fi
+exec {shutil.which("python3")} "$@"
 ''')
         shim.chmod(0o755)
+
+    def test_slow_watchdog_start_counts_against_the_phase_deadline(self):
+        self.delay_watchdog_start(3)
         started = time.monotonic()
         result = self.run_smoke(smoke_seconds=2)
         self.assertLess(time.monotonic() - started, 6, result.stdout + result.stderr)
@@ -95,3 +97,11 @@ exec {real_python} "$@"
         self.assertIn("foreground deadline passed before the command started",
                       (self.evidence / "devices.log").read_text())
         self.assertFalse((self.runner / "simulator-commands").exists())
+
+    def test_slow_watchdog_start_during_cleanup_still_shuts_down_a_passing_smoke(self):
+        # Cleanup limits run from the watchdog's own start; the job ceiling bounds a stall there.
+        self.delay_watchdog_start(21, only_for="simctl shutdown")
+        result = self.run_smoke(smoke_seconds=60, timeout=40)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("iPhone shutdown completed", (self.evidence / "phases.log").read_text())
+        self.assertIn("simctl shutdown owned-device", (self.runner / "simulator-commands").read_text())

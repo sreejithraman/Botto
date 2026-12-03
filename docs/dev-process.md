@@ -29,8 +29,9 @@ stay attached to the caller.
 Use `--deadline UNIX_TIME` instead of `--timeout` when the caller takes the
 deadline before Python starts. Time spent launching Python counts against it.
 If the deadline has already passed, the helper exits 124 without starting the
-command. The simulator smoke uses this because process launches can stall for
-minutes right after a simulator boots.
+command. The simulator smoke uses this for its main phases because process
+launches can stall for minutes right after a simulator boots. Its cleanup phases
+keep `--timeout`, so a stall cannot skip shutdown after a passing smoke.
 
 The timed child gets its own process group but stays in the caller's session.
 It is meant for commands without a controlling terminal, such as CI steps.

@@ -5,14 +5,12 @@ mark_smoke_phase() {
   printf '%s %s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$family" "$1" | tee -a "$output/phases.log"
 }
 
-run_simulator_phase() {
-  local phase=$1 limit=$2 status=0 deadline
+run_owned_phase() {
+  local phase=$1 limit=$2 status=0
   shift 2
-  # Take the deadline before Python starts; launches can stall for minutes after a boot.
-  deadline=$(( $(date +%s) + limit ))
   mark_smoke_phase "$phase started (limit ${limit}s)"
   # A detached child can keep a pipe open after the owned process group stops.
-  python3 scripts/dev-process.py run --deadline "$deadline" -- "$@" > "$output/$phase.log" 2>&1 || status=$?
+  python3 scripts/dev-process.py run "$@" > "$output/$phase.log" 2>&1 || status=$?
   if (( status == 0 )); then
     mark_smoke_phase "$phase completed"
   else
@@ -22,16 +20,27 @@ run_simulator_phase() {
   return "$status"
 }
 
-run_smoke_phase() {
-  local phase=$1 limit=$2 remaining
+# Cleanup limits count from the watchdog's start, so a launch stall cannot skip
+# shutdown after a passing smoke. The job's reserve bounds a stall here.
+run_simulator_phase() {
+  local phase=$1 limit=$2
   shift 2
-  remaining=$((MOBILE_SMOKE_DEADLINE - $(date +%s)))
-  if (( remaining <= 0 )); then
+  run_owned_phase "$phase" "$limit" --timeout "$limit" -- "$@"
+}
+
+# Smoke limits count from here, before Python starts: launches can stall for
+# minutes right after a boot. Each phase also ends by the smoke deadline.
+run_smoke_phase() {
+  local phase=$1 limit=$2 now deadline
+  shift 2
+  now=${EPOCHSECONDS:-$(date +%s)}
+  deadline=$(( now + limit ))
+  if (( deadline > MOBILE_SMOKE_DEADLINE )); then deadline=$MOBILE_SMOKE_DEADLINE; fi
+  if (( deadline <= now )); then
     mark_smoke_phase "$phase skipped because the smoke deadline expired (exit 124)"
     return 124
   fi
-  if (( remaining < limit )); then limit=$remaining; fi
-  run_simulator_phase "$phase" "$limit" "$@"
+  run_owned_phase "$phase" "$(( deadline - now ))" --deadline "$deadline" -- "$@"
 }
 
 cleanup_smoke_simulator() {
