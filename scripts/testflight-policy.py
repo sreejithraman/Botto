@@ -149,6 +149,13 @@ def is_release_input(path):
     return path.startswith(RELEASE_PATHS)
 
 
+def build_number():
+    number = int(os.environ["GITHUB_RUN_NUMBER"])
+    if number < 1:
+        raise ValueError("GITHUB_RUN_NUMBER must be positive")
+    return number + 1000
+
+
 def select(after_queue=False):
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     if (
@@ -191,6 +198,18 @@ def select(after_queue=False):
         return {
             "publish": False,
             "reason": "A newer main revision superseded this candidate.",
+        }
+
+    if (
+        kind == "workflow_dispatch"
+        and (event.get("inputs") or {}).get("expo_dry_run") in (True, "true")
+    ):
+        return {
+            "publish": False,
+            "expo_dry_run": True,
+            "source_sha": sha,
+            "build_number": build_number(),
+            "reason": "Expo was selected for local signing and verification only.",
         }
 
     if kind == "workflow_dispatch":
@@ -259,13 +278,10 @@ def select(after_queue=False):
             "reason": "A newer main revision superseded this candidate.",
         }
 
-    number = int(os.environ["GITHUB_RUN_NUMBER"])
-    if number < 1:
-        raise ValueError("GITHUB_RUN_NUMBER must be positive")
     return {
         "publish": True,
         "source_sha": sha,
-        "build_number": number + 1000,
+        "build_number": build_number(),
         "notes_base_sha": baseline or "",
         "reason": "The current main revision passed its iOS checks.",
     }
@@ -280,6 +296,7 @@ def main():
     if output := os.environ.get("GITHUB_OUTPUT"):
         with open(output, "a") as file:
             file.write(f"publish={str(result['publish']).lower()}\n")
+            file.write(f"expo_dry_run={str(result.get('expo_dry_run', False)).lower()}\n")
             for name in ("source_sha", "build_number", "notes_base_sha"):
                 if name in result:
                     file.write(f"{name}={result[name]}\n")

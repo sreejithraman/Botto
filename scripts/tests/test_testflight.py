@@ -59,7 +59,11 @@ if Path(sys.argv[0]).name == "git":
  print(s.get("sha", "a"*40) if args[0] == "rev-parse" else s.get("dirty", "")); sys.exit(0)
 assert "ASC_PRIVATE_KEY" not in os.environ
 assert not any(k.startswith("BOTTO_") for k in os.environ)
-if args[:3] != ["xcode","version","view"]: assert Path(os.environ["ASC_PRIVATE_KEY_PATH"]).stat().st_mode & 0o777 == 0o600
+if s.get("expo"):
+ assert not any(k in os.environ for k in ("ASC_KEY_ID", "ASC_ISSUER_ID", "ASC_PRIVATE_KEY_PATH"))
+ assert args[0] not in ("api", "builds", "testflight")
+else:
+ if args[:3] != ["xcode","version","view"]: assert Path(os.environ["ASC_PRIVATE_KEY_PATH"]).stat().st_mode & 0o777 == 0o600
 if s.get("fail_operation") == " ".join(args[:2]):
  p.write_text(json.dumps(s)); print(s.get("diagnostic","PRIVATE-MATERIAL"),file=sys.stderr); sys.exit(1)
 if Path(sys.argv[0]).name == "ditto":
@@ -100,15 +104,28 @@ if Path(sys.argv[0]).name == "codesign":
  p.write_text(json.dumps(s)); sys.stdout.buffer.write(plistlib.dumps(ent)); sys.exit(0)
 if args[:3] == ["signing","keychain","install"]:
  import hashlib
+ for name in ("--identity", "--identity-password-file", "--keychain-password-file"):
+  path=Path(flag(name))
+  assert path.is_file() and path.stat().st_mode & 0o777 == 0o600
  Path(flag("--keychain")).touch()
  done({"teamId":"team","certificateSha256":"wrong" if s.get("bad_certificate") else hashlib.sha256(b"fixture-certificate").hexdigest()})
 if args[:3] == ["signing","keychain","delete"]:
  Path(flag("--keychain")).unlink(); done({})
 if args[:2] == ["xcode","archive"]:
- assert flag("--scheme") == "Botto Internal"
- assert flag("--configuration") == "Internal"
- import plistlib
  archive=Path(flag("--archive-path"))
+ if s.get("expo"):
+  assert flag("--workspace") == "Mobile/ios/Botto.xcworkspace"
+  assert flag("--scheme") == "Botto"
+  assert flag("--configuration") == "Release"
+  assert "--xcodebuild-flag=BOTTO_APP_PROVISIONING_PROFILE_SPECIFIER=com.sree.botto" in args
+  assert "--xcodebuild-flag=BOTTO_NOTIFICATIONS_PROVISIONING_PROFILE_SPECIFIER=com.sree.botto.notifications" in args
+  for name in ("identity.p12", "identity-password", "keychain-password"):
+   assert not list(archive.parent.rglob(name)), name
+ else:
+  assert flag("--project") == "Botto.xcodeproj"
+  assert flag("--scheme") == "Botto Internal"
+  assert flag("--configuration") == "Internal"
+ import plistlib
  for path,bundle in [(archive/"Products/Applications/Botto.app","com.sree.botto"),
                      (archive/"Products/Applications/Botto.app/PlugIns/BottoNotifications.appex","com.sree.botto.notifications")]:
   path.mkdir(parents=True,exist_ok=True)
@@ -123,6 +140,7 @@ if args[:2] == ["xcode","export"]:
  options=plistlib.loads(Path(flag("--export-options")).read_bytes())
  assert options["manageAppVersionAndBuildNumber"] is False
  assert options["testFlightInternalTestingOnly"] is True
+ if s.get("expo"): assert options["destination"] == "export" and "--wait" not in args
  assert options["provisioningProfiles"]=={"com.sree.botto":"com.sree.botto","com.sree.botto.notifications":"com.sree.botto.notifications"}
  import zipfile
  with zipfile.ZipFile(flag("--ipa-path"),"w") as z:
@@ -146,7 +164,11 @@ if args[:3] == ["api", "GET", "/v1/builds/build"]:
  if "include=buildUpload" in args: data["relationships"]={"buildUpload":{"data":{"type":"buildUploads","id":s.get("build_upload_id","upload")}}}
  done({"data":data})
 if args[:3] == ["xcode", "version", "view"]:
- assert flag("--configuration") == "Internal"
+ if s.get("expo"):
+  assert flag("--project") == "Mobile/ios/Botto.xcodeproj"
+  assert flag("--configuration") == "Release"
+ else:
+  assert flag("--configuration") == "Internal"
  done({"version":"0.1.0"})
 if args[:3] == ["testflight", "groups", "list"]:
  s["group_reads"]=s.get("group_reads",0)+1
@@ -246,7 +268,7 @@ class ReconciliationTests(unittest.TestCase):
                   "whatToTest": notes or f"Botto 0.1.0 (1001)\nSource: {'a' * 40}\n\n- Prepared tester instructions."}
         (self.output / "prepared-notes.json").write_text(json.dumps(record))
 
-    def run_release(self, *, baseline="", prepare=False):
+    def run_release(self, *options, baseline="", prepare=False):
         if prepare:
             (self.output / "prepared-notes.json").unlink(missing_ok=True)
         return subprocess.run(
@@ -261,6 +283,7 @@ class ReconciliationTests(unittest.TestCase):
                 *(["--prepare-notes"] if prepare else []),
                 "--output-dir",
                 str(self.output),
+                *options,
             ],
             env=self.env,
             capture_output=True,
@@ -674,6 +697,28 @@ class ReconciliationTests(unittest.TestCase):
 
 
 class PackagingTests(ReconciliationTests):
+    def test_expo_dry_run_exports_and_verifies_without_apple_credentials(self):
+        self.state(expo=True)
+        for name in ("ASC_KEY_ID", "ASC_ISSUER_ID", "ASC_PRIVATE_KEY", "BOTTO_APP_ID", "BOTTO_INTERNAL_GROUP_ID"):
+            del self.env[name]
+        result = self.run_release("--expo", "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.output / "Botto.ipa").is_file())
+        self.assertFalse((self.output / "receipt.json").exists())
+        self.assertIn("No upload was attempted", result.stdout)
+        calls = json.loads(self.fixture.read_text())["calls"]
+        self.assertEqual(sum(call[1:3] == ["xcode", "archive"] for call in calls), 1)
+        self.assertEqual(sum(call[1:3] == ["xcode", "export"] for call in calls), 1)
+        self.assertEqual(sum(call[:3] == ["codesign", "--verify", "--strict"] for call in calls), 4)
+        self.assertFalse(any(call[0] == "asc" and call[1] in ("api", "builds", "testflight") for call in calls))
+
+    def test_expo_is_rejected_for_a_real_publication(self):
+        self.state()
+        result = self.run_release("--expo")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--expo requires --dry-run", result.stderr)
+        self.assertEqual(json.loads(self.fixture.read_text()).get("calls", []), [])
+
     def test_committed_upload_retry_preserves_the_original_notes_range(self):
         baseline, old, ambiguous, current = "b" * 40, "c" * 40, "d" * 40, "a" * 40
         self.state(

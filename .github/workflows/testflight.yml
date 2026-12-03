@@ -6,6 +6,11 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      expo_dry_run:
+        description: Sign and verify Expo on main without uploading to Apple
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,6 +28,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       publish: ${{ steps.policy.outputs.publish }}
+      expo_dry_run: ${{ steps.policy.outputs.expo_dry_run }}
       source_sha: ${{ steps.policy.outputs.source_sha }}
       build_number: ${{ steps.policy.outputs.build_number }}
     steps:
@@ -31,7 +37,7 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Select tested main revision
+      - name: Select main revision and build number
         id: policy
         env:
           GH_TOKEN: ${{ github.token }}
@@ -45,7 +51,7 @@ jobs:
       queue: max
       cancel-in-progress: false
     needs: candidate
-    if: needs.candidate.outputs.publish == 'true'
+    if: needs.candidate.outputs.publish == 'true' && !inputs.expo_dry_run
     environment: apple-release
     runs-on: xcode-27
     timeout-minutes: 45
@@ -65,7 +71,7 @@ jobs:
         run: python3 scripts/testflight-policy.py --after-queue
       - name: Install verified App Store Connect CLI
         if: steps.current.outputs.publish == 'true'
-        run: |
+        run: &install_asc |
           case "$(uname -m)" in
             arm64) arch=arm64; checksum=99bcbf5a7bba3aac59e8d9e36a06bcb8dc15cd7a92db8ecacb42da464dce44c3 ;;
             x86_64) arch=amd64; checksum=e6c7ff486fff6e52bede69d6a197221c8b765d03c070775d2ae1c38a9a7924f8 ;;
@@ -167,3 +173,70 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 14
+
+  expo-dry-run:
+    name: Sign and verify Expo (dry run)
+    needs: candidate
+    if: github.event_name == 'workflow_dispatch' && inputs.expo_dry_run && needs.candidate.outputs.expo_dry_run == 'true'
+    concurrency:
+      group: testflight-main
+      queue: max
+      cancel-in-progress: false
+    environment: apple-release
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_PUBLIC_BOTTO_INTERNAL_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.candidate.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Record setup-node tool directory
+        id: signing-tools
+        run: |
+          node=$(command -v node)
+          echo "node_bin=${node%/*}" >> "$GITHUB_OUTPUT"
+      - name: Install core and Mobile workspaces
+        run: npm ci -w @botto/core -w @botto/mobile
+      - name: Prebuild Expo
+        working-directory: Mobile
+        run: npm run prebuild
+      - name: Install CocoaPods with prebuilt React Native core
+        working-directory: Mobile/ios
+        env:
+          RCT_USE_RN_DEP: '1'
+          RCT_USE_PREBUILT_RNCORE: '1'
+        run: pod install
+      - name: Install verified App Store Connect CLI
+        shell: &signing_shell /usr/bin/env PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/bash --noprofile --norc -p -e -o pipefail {0}
+        run: *install_asc
+      - name: Sign and verify Expo locally
+        shell: *signing_shell
+        env:
+          NODE_BIN: ${{ steps.signing-tools.outputs.node_bin }}
+          BASH_ENV: /dev/null
+          ENV: /dev/null
+          DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+          EXPO_PUBLIC_BOTTO_INTERNAL_TOOLS: '1'
+          BOTTO_TEAM_ID: ${{ vars.BOTTO_TEAM_ID }}
+          BOTTO_SIGNING_IDENTITY_BASE64: ${{ secrets.BOTTO_SIGNING_IDENTITY_BASE64 }}
+          BOTTO_SIGNING_PASSWORD: ${{ secrets.BOTTO_SIGNING_PASSWORD }}
+          BOTTO_APP_PROFILE_BASE64: ${{ secrets.BOTTO_APP_PROFILE_BASE64 }}
+          BOTTO_NOTIFICATIONS_PROFILE_BASE64: ${{ secrets.BOTTO_NOTIFICATIONS_PROFILE_BASE64 }}
+          BUILD_NUMBER: ${{ needs.candidate.outputs.build_number }}
+          SOURCE_SHA: ${{ needs.candidate.outputs.source_sha }}
+        run: |
+          test -n "$NODE_BIN"
+          export PATH="$PATH:$RUNNER_TEMP/botto-asc:$NODE_BIN"
+          exec /usr/bin/python3 -I scripts/testflight.py --expo --dry-run \
+          --build-number "$BUILD_NUMBER" \
+          --source-sha "$SOURCE_SHA" \
+          --output-dir "$RUNNER_TEMP/botto-expo-dry-run-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
