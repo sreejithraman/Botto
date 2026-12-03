@@ -41,9 +41,9 @@ until the replay cancels them.
   selects it from the picker, and sends it without a text draft.
 - `attachments-photos.yaml` runs on the hosted iPhone smoke device after
   the job seeds two sample images in its photo library right after boot.
-  The job checks that both image files landed in the simulator's DCIM
-  folder, retries the seed once, and fails before the demo smoke if they
-  are still missing. The flow selects both,
+  The job checks that two new PNGs landed in the simulator's DCIM folder,
+  retries the seed once, and fails before the demo smoke if they are still
+  missing. The flow selects both,
   cancels one upload and keeps its sibling, cancels a second batch, and
   sends the kept photo. The flow waits for Done and taps the first two photo
   accessibility labels, which belong to the new fixtures.

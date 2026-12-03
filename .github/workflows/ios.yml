@@ -342,7 +342,8 @@ jobs:
               done
               if (( added < 2 )); then
                 echo "Simulator data path: $data_path"
-                find "$data_path/Media" -maxdepth 3 -print 2>/dev/null | head -100 || true
+                find "$dcim" -print 2>/dev/null | head -50 || true
+                find "$data_path/Media" -maxdepth 3 -path "$data_path/Media/PhotoData/*" -prune -o -print 2>/dev/null | head -50 || true
                 echo "::error::DCIM gained $added of the 2 seeded photos after two addmedia attempts"
                 exit 1
               fi
