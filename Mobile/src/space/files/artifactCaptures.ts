@@ -50,6 +50,7 @@ function keyValues(key: CaptureKey) {
 }
 
 const exactKey = "scope = ? AND space_id = ? AND message_id = ? AND path = ? AND revision = ?";
+const nextAccess = "(SELECT COALESCE(MAX(accessed), 0) + 1 FROM captures)";
 
 export function createArtifactCaptureStore(
   open: () => Promise<CaptureDatabase>, blobs: CaptureBlobs, limits = defaultLimits,
@@ -58,7 +59,6 @@ export function createArtifactCaptureStore(
   let tail: Promise<unknown> = Promise.resolve();
   const revoked = new Map<string, object>();
   let globalRevocation = {};
-
 
   function remove(id: string) {
     // An interrupted or failed unlink is retried as orphan cleanup on the next open.
@@ -79,9 +79,16 @@ export function createArtifactCaptureStore(
           mime_type TEXT NOT NULL,
           size INTEGER NOT NULL,
           digest TEXT NOT NULL,
+          accessed INTEGER NOT NULL DEFAULT 0,
           PRIMARY KEY (scope, space_id, message_id, path, revision)
         )
       `);
+      await db.withExclusiveTransactionAsync(async (tx) => {
+        const columns = await tx.getAllAsync<{ name: string }>("PRAGMA table_info(captures)");
+        if (columns.some(({ name }) => name === "accessed")) return;
+        await tx.runAsync("ALTER TABLE captures ADD COLUMN accessed INTEGER NOT NULL DEFAULT 0");
+        await tx.runAsync("UPDATE captures SET accessed = rowid");
+      });
       const known = new Set((await db.getAllAsync<{ blob_id: string }>(
         "SELECT blob_id FROM captures",
       )).map((row) => row.blob_id));
@@ -116,6 +123,8 @@ export function createArtifactCaptureStore(
           ? await blobs.read(row.blob_id, row.size)
           : undefined;
         if (bytes?.byteLength === row.size && await blobs.digest(bytes) === row.digest) {
+          // A failed recency write does not make verified bytes unreadable.
+          await db.runAsync(`UPDATE captures SET accessed = ${nextAccess} WHERE blob_id = ?`, row.blob_id).catch(() => {});
           return { name: row.name, mimeType: row.mime_type, data: bytes };
         }
         await db.runAsync("DELETE FROM captures WHERE blob_id = ?", row.blob_id);
@@ -146,12 +155,15 @@ export function createArtifactCaptureStore(
               `SELECT blob_id FROM captures WHERE ${exactKey}`, ...values,
             );
             if (!current()) throw retiredWrite;
-            await tx.runAsync("INSERT OR REPLACE INTO captures VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            await tx.runAsync(`
+              INSERT OR REPLACE INTO captures
+                (scope, space_id, message_id, path, revision, blob_id, name, mime_type, size, digest, accessed)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${nextAccess})`,
               ...values, id, file.name, file.mimeType, size, digest);
             const evicted = await tx.getAllAsync<{ blob_id: string }>(`
               SELECT blob_id FROM (
-                SELECT blob_id, SUM(size) OVER (ORDER BY rowid DESC) AS bytes,
-                       ROW_NUMBER() OVER (ORDER BY rowid DESC) AS recency
+                SELECT blob_id, SUM(size) OVER (ORDER BY accessed DESC, rowid DESC) AS bytes,
+                       ROW_NUMBER() OVER (ORDER BY accessed DESC, rowid DESC) AS recency
                 FROM captures
               ) WHERE bytes > ? OR recency > ?
             `, limits.bytes, limits.count);

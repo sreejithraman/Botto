@@ -129,7 +129,7 @@ function prefixWithinBytes(value: string, budget: number, maxPoints = Infinity):
 /** A host-supplied name becomes one local path component. Keep its suffix for the system viewer. */
 export function safeArtifactFilename(value: string): string {
   const leaf = value.split(/[/\\]/u).filter(Boolean).at(-1) ?? "";
-  const clean = leaf.replace(/[\p{Cc}\uD800-\uDFFF:\u202A-\u202E\u2066-\u2069]/gu, "").trim().replace(/[. ]+$/u, "");
+  const clean = leaf.replace(/[\p{Cc}\p{Cf}\uD800-\uDFFF:]/gu, "").trim().replace(/[. ]+$/u, "");
   const dot = clean.lastIndexOf(".");
   const extension = dot > 0 ? prefixWithinBytes(clean.slice(dot + 1), 195, 16) : "";
   const suffix = extension ? `.${extension}` : "";

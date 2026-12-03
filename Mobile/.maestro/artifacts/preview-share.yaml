@@ -2,7 +2,10 @@ appId: com.sree.botto
 ---
 - runFlow: open-notes.yaml
 - takeScreenshot: text-original
-- tapOn: Previous file
+- swipe:
+    start: 20%,48%
+    end: 85%,48%
+    duration: 300
 - extendedWaitUntil:
     visible: '[\s\S]*Canvas demo[\s\S]*'
     timeout: 15000

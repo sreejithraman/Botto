@@ -3,6 +3,7 @@ import { FakeBottoService, fakeSeeds } from "@botto/core/fake";
 import { shareAsync } from "expo-sharing";
 import { useLayoutEffect } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { Dimensions } from "react-native";
 import BottoFiles from "../../../modules/botto-files";
 import { RichReplyOriginContext } from "../RichReply";
 import { SpaceTranscript, type SpaceTranscriptProps } from "../SpaceTranscript";
@@ -36,7 +37,9 @@ jest.mock("../../../modules/botto-files", () => {
       save: jest.fn(async () => true),
       cancelSave: jest.fn(async () => {}),
     },
+    PreviewSwipeEdge: "PreviewSwipeEdge",
     QuickLook: "QuickLook",
+    ZoomableImage: "ZoomableImage",
     TextReader: ({ text }: { text: string }) => <Text testID="artifact-text">{text}</Text>,
   };
 });
@@ -144,6 +147,10 @@ test("keeps requests, Work details, inline previews and original-file cards inde
   await fireEvent.press(screen.getByRole("button", { name: "Open dashboard.html" }));
   expect(await screen.findByTestId("artifact-quick-look")).toBeVisible();
   expect(screen.queryByTestId("expanded-rich-preview")).toBeNull();
+  expect(screen.getByRole("button", { name: "Next file" })).toBeDisabled();
+  await fireEvent.press(screen.getByRole("button", { name: "Previous file" }));
+  expect(await screen.findByText("Original bytes\r\n")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Previous file" })).toBeNull();
 });
 
 test("opens the selected occurrence, decodes it and exports its unchanged private copy", async () => {
@@ -238,12 +245,22 @@ test("paging moves the export target to the PDF and retains the neighboring orig
   await fireEvent.press(screen.getByRole("button", { name: "Open notes.txt" }));
   expect(await screen.findByText("Original bytes\r\n")).toBeVisible();
   await waitFor(() => expect(BottoFiles.canPreview).toHaveBeenCalled());
-  await fireEvent.press(screen.getByRole("button", { name: "Next file" }));
-  expect(await screen.findByTestId("artifact-quick-look")).toBeVisible();
+  const pager = screen.getByTestId("artifact-pager");
+  await fireEvent(pager, "momentumScrollEnd", { nativeEvent: { contentOffset: { x: Dimensions.get("window").width } } });
+  const preview = await screen.findByTestId("artifact-quick-look");
+  expect(preview).toBeVisible();
+  expect(preview.props).toMatchObject({ preferPDF: true });
+  expect(screen.queryByTestId("artifact-previous-edge")).toBeNull();
+  expect(screen.getByTestId("artifact-title").props).toMatchObject({
+    numberOfLines: Dimensions.get("window").fontScale >= 1.6 ? 2 : 1,
+    ellipsizeMode: "middle",
+  });
+  expect(screen.queryByRole("button", { name: "Previous file" })).toBeNull();
   await fireEvent.press(screen.getByRole("button", { name: "Actions" }));
   await fireEvent.press(screen.getByRole("button", { name: "Save to Files" }));
   expect(BottoFiles.save).toHaveBeenCalledWith("file:///test/report.pdf");
-  await fireEvent.press(screen.getByRole("button", { name: "Previous file" }));
+  await fireEvent(screen.getByRole("adjustable", { name: "Attachment 2 of 2" }), "accessibilityAction",
+    { nativeEvent: { actionName: "decrement" } });
   expect(await screen.findByText("Original bytes\r\n")).toBeVisible();
   expect(download).toHaveBeenCalledTimes(2);
 });
@@ -269,6 +286,9 @@ test("a completed preview stays usable during recovery and retires when changing
   expect(await screen.findByText("Original bytes\r\n")).toBeVisible();
   await view.rerender(transcript(reply, { ...context, conversation: undefined }));
   expect(screen.getByText("Original bytes\r\n")).toBeVisible();
+  await fireEvent.press(screen.getByRole("button", { name: "Actions" }));
+  expect(screen.getByRole("button", { name: "Save to Files" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Reload from Bot" })).toBeNull();
   await view.rerender(transcript(reply, { ...context, spaceId: "some-other-space", conversation: undefined }));
   expect(screen.queryByTestId("artifact-preview")).toBeNull();
   expect(BottoFiles.release).toHaveBeenCalledWith("file:///test/notes.txt");
@@ -302,9 +322,76 @@ test("stages a large adjacent text original quietly and reads it only on selecti
   await fireEvent.press(screen.getByRole("button", { name: "Open notes.txt" }));
   expect(await screen.findByText("Original bytes\r\n")).toBeVisible();
   await waitFor(() => expect(BottoFiles.stage).toHaveBeenCalledWith("large.log", data));
-  expect(BottoFiles.stagedBytes).toHaveBeenCalledTimes(1);
-  await fireEvent.press(screen.getByRole("button", { name: "Next file" }));
+  expect(BottoFiles.stagedBytes).not.toHaveBeenCalled();
+  await fireEvent(screen.getByRole("adjustable", { name: "Attachment 1 of 2" }), "accessibilityAction",
+    { nativeEvent: { actionName: "increment" } });
   const reader = await screen.findByTestId("artifact-text");
   expect(reader.props.children).toHaveLength(data.length);
   expect(BottoFiles.stagedBytes).toHaveBeenLastCalledWith("file:///test/large.log");
+});
+
+test("a small adjacent text original is ready when paging reaches it", async () => {
+  const next = { ...notes, name: "next.txt", path: "/demo/next.txt" };
+  const deck = { ...reply, attachments: [notes, next] };
+  const context = await source(deck);
+  const download = jest.spyOn(context.service, "downloadAttachment").mockImplementation(async (file) =>
+    file.path === notes.path ? original : { ...next, data: new TextEncoder().encode("Next page") });
+  await render(transcript(deck, context));
+  await fireEvent.press(screen.getByRole("button", { name: "Open notes.txt" }));
+  expect(await screen.findByText("Original bytes\r\n")).toBeVisible();
+  await waitFor(() => expect(BottoFiles.stage).toHaveBeenCalledTimes(2));
+  await fireEvent(screen.getByRole("adjustable", { name: "Attachment 1 of 2" }), "accessibilityAction",
+    { nativeEvent: { actionName: "increment" } });
+  expect(screen.getByText("Next page")).toBeVisible();
+  expect(screen.queryByText("Opening file…")).toBeNull();
+  expect(BottoFiles.stagedBytes).not.toHaveBeenCalled();
+  expect(download).toHaveBeenCalledTimes(2);
+});
+
+test("a staged text read failure keeps original-file actions and identifies a load error", async () => {
+  const context = await source();
+  jest.spyOn(context.service, "downloadAttachment").mockResolvedValue({
+    ...original, data: new Uint8Array(128 * 1024).fill(65),
+  });
+  jest.mocked(BottoFiles.stagedBytes).mockRejectedValueOnce(new Error("Read failed"));
+  await render(transcript(reply, context));
+  await fireEvent.press(screen.getByRole("button", { name: "Open notes.txt" }));
+  expect(await screen.findByText("Could Not Load File")).toBeVisible();
+  expect(screen.queryByText("Could Not Read Text")).toBeNull();
+  await fireEvent.press(screen.getByRole("button", { name: "Actions" }));
+  expect(screen.getByRole("button", { name: "Save to Files" })).toBeVisible();
+});
+
+test("an image zoom disables paging and a failed image decode tries Quick Look with swipe edges", async () => {
+  const chart = { path: "/demo/chart.png", name: "chart.png", mimeType: "image/png" };
+  const deck = { ...reply, attachments: [chart, notes] };
+  const context = await source(deck);
+  jest.spyOn(context.service, "downloadAttachment").mockImplementation(async (file) =>
+    file.path === chart.path ? { ...chart, data: Uint8Array.of(1, 2, 3) } : original);
+  await render(transcript(deck, context));
+  await fireEvent.press(screen.getByRole("button", { name: "Open chart.png" }));
+  const image = await screen.findByTestId("artifact-image");
+  await fireEvent(image, "zoomChanged", { nativeEvent: { zoomed: true } });
+  expect(screen.getByTestId("artifact-pager").props.scrollEnabled).toBe(false);
+  await fireEvent(image, "zoomChanged", { nativeEvent: { zoomed: false } });
+  expect(screen.getByTestId("artifact-pager").props.scrollEnabled).toBe(true);
+  await fireEvent(image, "decodeFailed");
+  const preview = await screen.findByTestId("artifact-quick-look");
+  expect(preview.props).toMatchObject({ preferPDF: false });
+  expect(BottoFiles.canPreview).toHaveBeenCalledWith("file:///test/chart.png");
+  await fireEvent(preview, "quickLookAttached");
+  expect(screen.queryByTestId("artifact-previous-edge")).toBeNull();
+  await fireEvent(screen.getByTestId("artifact-next-edge"), "swipe");
+  expect(await screen.findByText("Original bytes\r\n")).toBeVisible();
+});
+
+test("a card shows the safe filename and opens the source attachment unchanged", async () => {
+  const file = { ...notes, name: "no\u200Ftes.txt" };
+  const message = { ...reply, attachments: [file] };
+  const context = await source(message);
+  const download = jest.spyOn(context.service, "downloadAttachment").mockResolvedValue(original);
+  await render(transcript(message, context));
+  await fireEvent.press(screen.getByRole("button", { name: "Open notes.txt" }));
+  expect(await screen.findByText("Original bytes\r\n")).toBeVisible();
+  expect(download).toHaveBeenCalledWith(file, expect.objectContaining({ signal: expect.any(AbortSignal) }));
 });

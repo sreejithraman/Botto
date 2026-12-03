@@ -1,1 +1,1 @@
-export { default, QuickLook, TextReader } from "./BottoFiles";
+export { default, PreviewSwipeEdge, QuickLook, TextReader, ZoomableImage } from "./BottoFiles";

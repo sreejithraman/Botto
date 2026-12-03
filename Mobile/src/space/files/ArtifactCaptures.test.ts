@@ -126,6 +126,30 @@ test("Forget invalidates a scope's admitted writer before a late download can re
   expect(await captures.load(initial)).toEqual(original);
 });
 
+test("migrates saved captures and evicts the least recently opened original after reopening", async () => {
+  const older = initial;
+  const newer = { ...initial, revision: "rev-2" };
+  const added = { ...initial, revision: "rev-3" };
+  sqlite.exec(`CREATE TABLE captures (
+    scope TEXT, space_id TEXT, message_id TEXT, path TEXT, revision TEXT,
+    blob_id TEXT UNIQUE, name TEXT, mime_type TEXT, size INTEGER, digest TEXT,
+    PRIMARY KEY (scope, space_id, message_id, path, revision)
+  )`);
+  const insert = sqlite.prepare("INSERT INTO captures VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  for (const [key, id] of [[older, "legacy-1"], [newer, "legacy-2"]] as const) {
+    blobs.set(id, original.data);
+    insert.run(...[key.scope, key.spaceId, key.messageId, key.path, key.revision].map((value) => JSON.stringify(value)),
+      id, original.name, original.mimeType, original.data.byteLength, original.data.join(","));
+  }
+  expect(await store().load(older)).toEqual(original);
+  const cold = store({ bytes: 100, count: 2 });
+  await cold.save(added, original);
+  expect(await cold.load(newer)).toBeUndefined();
+  expect(await cold.load(older)).toEqual(original);
+  expect(await cold.load(added)).toEqual(original);
+  expect(blobs.has("legacy-2")).toBe(false);
+});
+
 test("a staged blob must finish writing before the index can replace the previous bytes", async () => {
   const captures = store();
   await captures.save(initial, original);
