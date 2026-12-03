@@ -6,10 +6,11 @@ import { SymbolView } from "expo-symbols";
 import {
   createContext, type PropsWithChildren, type ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState,
 } from "react";
-import { Alert, type LayoutRectangle, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Alert, Keyboard, type LayoutRectangle, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
-  Easing, ReduceMotion, type SharedValue, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming,
+  Easing, LayoutAnimationConfig, ReduceMotion, type SharedValue, useAnimatedStyle, useDerivedValue, useSharedValue,
+  withSpring, withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
@@ -108,6 +109,8 @@ export function IpadShell() {
     const target = open ? 1 : 0;
     const id = ++morphId.current;
     if (open) setResting(false);
+    // Floating over the content, the sidebar takes over from the composer, as the phone's panel does.
+    if (open && !pushes) Keyboard.dismiss();
     if (reduceMotion) {
       setMorph(null);
       // The fade is the Reduce Motion version, so it runs even though the system asks for less motion.
@@ -411,28 +414,34 @@ function PinnedRow({ item, index, render }: { item: Space; index: number; render
   const tileStyle = useAnimatedStyle(() => ({ opacity: railFade(progress.value) }));
   const selected = shell.selected?.id === item.id;
 
-  if (!travel) return <Animated.View style={moveStyle}>{render(false)}</Animated.View>;
+  // One tree whether or not the pin travels, so the row never remounts as a morph starts or ends: a remount would
+  // rebuild its menu, and an icon's exiting shimmer would keep the old row on screen as a ghost.
   return (
     <View>
-      {selected && (
+      {travel && selected && (
         <Animated.View style={[styles.rowHighlight, { backgroundColor: color.selection[tone] }, highlightStyle]} />
       )}
       <Animated.View style={moveStyle}>
-        <Animated.View style={labelStyle}>{render(true)}</Animated.View>
-        <Animated.View pointerEvents="none" style={[styles.travellingIcon, {
-          top: (morph!.rowHeight - ipad.rowIcon) / 2,
-        }, iconStyle]}>
-          {selected && (
-            <Animated.View style={[styles.travellingTile, { backgroundColor: color.surfaceStrong[tone] }, tileStyle]} />
-          )}
-          <PinIcon item={item} look={shell.workspace.bot?.look} size={ipad.icon} />
-          {selected && !item.isMain && (
-            // The rail's filled drawing hands over to the row's outlined one as the rail fades.
-            <Animated.View style={[StyleSheet.absoluteFill, tileStyle]}>
-              <PinIcon item={item} look={shell.workspace.bot?.look} size={ipad.icon} selected />
+        <Animated.View style={labelStyle}>{render(travel !== null)}</Animated.View>
+        {travel && (
+          // The copy leaves the moment the morph ends, where the rail's or row's own icon takes over.
+          <LayoutAnimationConfig skipExiting>
+            <Animated.View pointerEvents="none" style={[styles.travellingIcon, {
+              top: (morph!.rowHeight - ipad.rowIcon) / 2,
+            }, iconStyle]}>
+              {selected && (
+                <Animated.View style={[styles.travellingTile, { backgroundColor: color.surfaceStrong[tone] }, tileStyle]} />
+              )}
+              <PinIcon item={item} look={shell.workspace.bot?.look} size={ipad.icon} />
+              {selected && !item.isMain && (
+                // The rail's filled drawing hands over to the row's outlined one as the rail fades.
+                <Animated.View style={[StyleSheet.absoluteFill, tileStyle]}>
+                  <PinIcon item={item} look={shell.workspace.bot?.look} size={ipad.icon} selected still />
+                </Animated.View>
+              )}
             </Animated.View>
-          )}
-        </Animated.View>
+          </LayoutAnimationConfig>
+        )}
       </Animated.View>
     </View>
   );
