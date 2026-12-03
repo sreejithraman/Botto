@@ -3,7 +3,7 @@ import { fireEvent, renderRouter, screen, waitFor, within } from "expo-router/te
 import { FakeBottoService } from "@botto/core/fake";
 import { getDocumentAsync } from "expo-document-picker";
 import { File } from "expo-file-system";
-import { Alert, Dimensions, Platform, StyleSheet } from "react-native";
+import { Alert, Dimensions, Keyboard, Platform, StyleSheet } from "react-native";
 import { mockSavedConnection } from "../src/pairing/testConnection";
 
 jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
@@ -182,9 +182,12 @@ test("opens a pin from the iPad rail and keeps the pushed sidebar open on pick i
   expect(await screen.findByText("Plan three days in Lisbon.")).toBeVisible();
   expect(screen.getByTestId("spaces-panel", { includeHiddenElements: true })).not.toBeVisible();
 
+  const dismiss = jest.spyOn(Keyboard, "dismiss");
   await fireEvent.press(screen.getByRole("button", { name: "Show sidebar" }));
   const panel = within(screen.getByTestId("spaces-panel"));
   expect(screen.getByTestId("spaces-panel")).toBeVisible();
+  // Pushed aside, the conversation and its composer stay usable.
+  expect(dismiss).not.toHaveBeenCalled();
   expect(screen.getByTestId("ipad-rail", { includeHiddenElements: true })).not.toBeVisible();
   expect(screen.queryByTestId("ipad-scrim")).toBeNull();
   await fireEvent.press(panel.getByRole("button", { name: "Tax documents" }));
@@ -221,8 +224,11 @@ test("floats the iPad sidebar over a scrim in portrait and closes it on pick", a
   expect(await screen.findByText("Plan three days in Lisbon.")).toBeVisible();
   expect(screen.getByTestId("spaces-panel", { includeHiddenElements: true })).not.toBeVisible();
 
+  const dismiss = jest.spyOn(Keyboard, "dismiss");
   await fireEvent.press(screen.getByRole("button", { name: "Show sidebar" }));
   expect(screen.getByTestId("spaces-panel")).toBeVisible();
+  // Floating over the conversation, the sidebar takes over from its composer.
+  expect(dismiss).toHaveBeenCalled();
   await fireEvent.press(screen.getByTestId("ipad-scrim"));
   expect(screen.getByTestId("spaces-panel", { includeHiddenElements: true })).not.toBeVisible();
 });

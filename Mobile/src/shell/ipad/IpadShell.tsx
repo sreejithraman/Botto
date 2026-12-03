@@ -4,7 +4,7 @@ import { color } from "@botto/core/tokens";
 import { useLocalSearchParams } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import {
-  createContext, type PropsWithChildren, type ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState,
+  createContext, type PropsWithChildren, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from "react";
 import { Alert, Keyboard, type LayoutRectangle, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
@@ -109,8 +109,6 @@ export function IpadShell() {
     const target = open ? 1 : 0;
     const id = ++morphId.current;
     if (open) setResting(false);
-    // Floating over the content, the sidebar takes over from the composer, as the phone's panel does.
-    if (open && !pushes) Keyboard.dismiss();
     if (reduceMotion) {
       setMorph(null);
       // The fade is the Reduce Motion version, so it runs even though the system asks for less motion.
@@ -180,6 +178,11 @@ export function IpadShell() {
   }), [closesOnPick, resting]);
 
   const covered = open && !pushes;
+  // Floating over the content, whether it opens there or a rotation puts it there, the sidebar takes over from
+  // the composer, as the phone's panel does.
+  useEffect(() => {
+    if (covered) Keyboard.dismiss();
+  }, [covered]);
   const setOpen = shell.setPanelOpen;
   /** The scrim and the escape gesture step back inside the sidebar first, as the phone's sheet does. */
   function dismiss() {
