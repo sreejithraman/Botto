@@ -80,7 +80,8 @@ test("the Expo native intent opens review before pairing and Cancel returns to W
   expect(credentialStore.save).not.toHaveBeenCalled();
 });
 
-// D14: an upgraded install can drop a cold link, so the retry while running must still reach review.
+// D14: a retried link reaches review while the app runs. This covers the route after
+// redirectSystemPath; Expo Router's own delivery of a running link is covered by the upgrade Maestro flow.
 test("a pairing link received while a paired workspace is open opens review and Cancel keeps the workspace", async () => {
   mockSavedConnection(new FakeBottoService());
   const router = await renderRouter();
