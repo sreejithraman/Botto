@@ -60,7 +60,8 @@ sys.exit(0 if any(device["udid"] == sys.argv[1] and device["state"] == "Shutdown
 }
 
 run_demo_smoke() {
-  family=iPad
+  family=$1
+  if [[ "${GITHUB_JOB:-}" == mobile-ios ]]; then family=iPad; fi
   output="$RUNNER_TEMP/mobile-smoke/$family"
   mkdir -p "$output"
   run_smoke_phase devices 90 bash -c \
@@ -80,7 +81,7 @@ sys.exit(f"No available {family} simulator")
   run_smoke_phase boot 180 xcrun simctl boot "$udid"
   run_smoke_phase bootstatus 180 xcrun simctl bootstatus "$udid" -b
   # Scratch measurement of whether first-boot activity persists after bootstatus.
-  if ! run_smoke_phase settle 90 bash -c '
+  if [[ "$family" == iPad ]] && ! run_smoke_phase settle 90 bash -c '
     set -eo pipefail
     previous=
     matching=0
