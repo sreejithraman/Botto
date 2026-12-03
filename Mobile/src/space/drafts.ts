@@ -109,6 +109,10 @@ export function useSpaceDraft(scope: string, id: string) {
   return {
     draft,
     edit: (text: string) => setSpaceDraft(scope, id, text),
+    pasteText: (text: string) => {
+      const existing = current(key).text;
+      setSpaceDraft(scope, id, existing && !/\s$/u.test(existing) ? `${existing}\n${text}` : existing + text);
+    },
     beginSend: (send: Unconfirmed) => {
       const latest = current(key);
       write(key, { text: latest.text, pending: { send, clearOnArrival: latest === draft } });

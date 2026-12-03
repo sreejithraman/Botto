@@ -40,6 +40,7 @@ class ScriptedEngine {
   /** How the next dispatched commands are answered, in order; the rest succeed. */
   readonly answers: Answer[] = [];
   readonly assetRequests: JsonObject[] = [];
+  holdUpload: { started(): void; release: Promise<void> } | undefined;
   /** Pairing codes the engine refuses, as an expired or used one. */
   readonly refusedCodes = new Set<string>();
   /** Each pairing code offered for exchange, in order. */
@@ -85,7 +86,14 @@ class ScriptedEngine {
       }
       if (path === "/api/auth/websocket-ticket/rpc") return json({ ticket: "ticket", expiresAt: "2026-12-01T00:00:00Z" });
       if (path === "/api/projects") return json({ projects: [{ id: projectId, workspaceRoot: this.projectRoot, deletedAt: null }] });
-      if (path.startsWith("/api/attachments/upload/")) return new Response(null, { status: 204 });
+      if (path.startsWith("/api/attachments/upload/")) {
+        const hold = this.holdUpload;
+        if (hold) {
+          hold.started();
+          await hold.release;
+        }
+        return new Response(null, { status: 204 });
+      }
       if (path.startsWith("/api/assets/")) return new Response(init.method === "GET" ? "file bytes" : null, { status: 200 });
       return new Response("{}", { status: 404 });
     });
@@ -2031,6 +2039,35 @@ describe("the engine service", () => {
     });
     // A sent upload is spent.
     await expect(service.send({ spaceId: "fresh", selection, text: "again", attachments: [attachment] })).rejects.toMatchObject({ code: "invalid" });
+  });
+
+  test("an upload uses the captured opening and a cancelled POST never stages its attachment", async () => {
+    const { engine, service } = await connected();
+    const spaceId = "lisbon";
+    const first = (await service.selectSpace(spaceId))!.selection;
+    await service.selectSpace("garden");
+    const { selection } = (await service.selectSpace(spaceId))!;
+    const input = { spaceId, name: "notes.txt", mimeType: "text/plain", data: new Uint8Array([1]) };
+    const socket = engine.sockets.at(-1)!;
+    const before = socket.requests.filter((request) => request["tag"] === "attachments.createUploadUrl").length;
+    await expect(service.uploadAttachment(input, { origin: { selection: first } })).rejects.toMatchObject({ code: "invalid" });
+    expect(socket.requests.filter((request) => request["tag"] === "attachments.createUploadUrl")).toHaveLength(before);
+
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const controller = new AbortController();
+    engine.holdUpload = { started: started.resolve, release: release.promise };
+    const upload = service.uploadAttachment(input, { origin: { selection }, signal: controller.signal });
+    await started.promise;
+    controller.abort();
+    release.resolve();
+    await expect(upload).rejects.toThrow("Attachment cancelled.");
+    const cancelled = { name: input.name, path: "t3-attachment:upload-1", mimeType: input.mimeType };
+    await expect(service.send({ spaceId, selection, text: "", attachments: [cancelled] })).rejects.toMatchObject({ code: "invalid" });
+
+    const attachment = await service.uploadAttachment(input, { origin: { selection } });
+    await service.send({ spaceId, selection, text: "", attachments: [attachment] });
+    expect(engine.commands.at(-1)).toMatchObject({ type: "message.dispatch", attachments: [{ name: "notes.txt" }] });
   });
 
   test("the Main Space can't be archived, and limits are checked before anything is sent", async () => {

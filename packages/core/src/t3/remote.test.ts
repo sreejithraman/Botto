@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 
-import type { Platform } from "../platform.ts";
+import type { Platform, Socket } from "../platform.ts";
 import { EngineBottoService } from "./engineService.ts";
 import { Http, phoneClient } from "./wire.ts";
 
@@ -76,4 +76,87 @@ test("phone exchange identifies the mobile iOS client", async () => {
     return Response.json({ access_token: "phone", token_type: "Bearer" });
   });
   expect(await http.exchange("https://mac.test", "code", phoneClient)).toBe("phone");
+});
+
+test("a paired phone sends only uploads admitted by its current opening", async () => {
+  const mac = "https://mac.test";
+  const projectId = "project-test";
+  const workspaceRoot = "/tmp/botto-remote-fixture";
+  const spaceId = "main";
+  const posted = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  let posts = 0;
+  const platform = phonePlatform(async (address, init) => {
+    const url = new URL(address);
+    switch (url.pathname) {
+      case "/.well-known/t3/environment": return Response.json({ environmentId: "mac", orchestrationProtocolVersion: 2 });
+      case "/api/auth/websocket-ticket/rpc": return Response.json({ ticket: "fixture" });
+      case "/api/projects": return Response.json({ projects: [{ id: projectId, workspaceRoot }] });
+      case "/api/attachments/upload/fixture":
+        expect(init.body).toEqual(Uint8Array.of(3));
+        posts++;
+        posted.resolve();
+        await finish.promise;
+        return new Response(null, { status: 204 });
+      default: throw new Error(`Unexpected request ${url.pathname}`);
+    }
+  });
+  let signs = 0;
+  let id = 0;
+  const commands: unknown[] = [];
+  const socket: Socket = {
+    onMessage: null,
+    onClose: null,
+    close() {},
+    send(body) {
+      const request = JSON.parse(body) as { _tag: string; tag: string; id: string; payload: unknown };
+      if (request._tag !== "Request") return;
+      const reply = (frame: object) => queueMicrotask(() => socket.onMessage?.(JSON.stringify({ requestId: request.id, ...frame })));
+      const success = (value: unknown) => reply({ _tag: "Exit", exit: { _tag: "Success", value } });
+      const synchronize = (snapshot: object) => reply({ _tag: "Chunk", values: [snapshot, { kind: "synchronized" }] });
+      switch (request.tag) {
+        case "server.getConfig": return success({ environment: { environmentId: "mac" }, providers: [] });
+        case "orchestration.subscribeShell": return synchronize({ kind: "snapshot", snapshot: {
+          projects: [{ id: projectId, workspaceRoot }], threads: [{ id: spaceId, projectId, title: "Botto", status: "idle", archivedAt: null }],
+        } });
+        case "orchestration.subscribeThread": return synchronize({ kind: "snapshot", snapshotSequence: 1, projection: { thread: { id: spaceId } } });
+        case "projects.readFile": return success({ exists: true, contents: '{"displayName":"Botto","mainThreadID":"main"}' });
+        case "projects.listEntries": return success({ entries: [] });
+        case "orchestration.getArchivedShellSnapshot": return success({ snapshotSequence: 1, threads: [] });
+        case "orchestration.getThreadLinkMetadata": return success({ main: { projectId } });
+        case "orchestration.dispatchCommand": commands.push(request.payload); return success({ sequence: commands.length });
+        case "attachments.createUploadUrl":
+          signs++;
+          return success({ attachmentId: `attachment-${signs}`, relativeUrl: "/api/attachments/upload/fixture" });
+        default: throw new Error(`Unexpected RPC ${request.tag}`);
+      }
+    },
+  };
+  const service = new EngineBottoService({
+    platform: { ...platform, openSocket: async () => socket, randomUUID: () => `fixture-${++id}` },
+    access: { kind: "remote", routes: [mac], pairing: { environmentID: "mac", projectID: projectId, workspaceRoot, accessToken: "fixture" } },
+    reconnectDelaysMs: [],
+  });
+  const input = { spaceId, name: "phone.txt", mimeType: "text/plain", data: Uint8Array.of(3) };
+  try {
+    await service.connect();
+    const { selection } = (await service.selectSpace(spaceId))!;
+    await expect(service.uploadAttachment(input, { origin: { selection: "retired" } })).rejects.toMatchObject({ code: "invalid" });
+    expect(signs).toBe(0);
+    const controller = new AbortController();
+    const upload = service.uploadAttachment(input, { origin: { selection }, signal: controller.signal });
+    await posted.promise;
+    controller.abort();
+    finish.resolve();
+    await expect(upload).rejects.toThrow("Attachment cancelled.");
+    const cancelled = { name: input.name, path: "t3-attachment:attachment-1", mimeType: input.mimeType };
+    await expect(service.send({ spaceId, selection, text: "", attachments: [cancelled] })).rejects.toMatchObject({ code: "invalid" });
+    const attachment = await service.uploadAttachment(input);
+    await service.send({ spaceId, selection, text: "", attachments: [attachment] });
+    expect(posts).toBe(2);
+    expect(commands.at(-1)).toMatchObject({ type: "message.dispatch", attachments: [{ id: "attachment-2", name: "phone.txt" }] });
+  } finally {
+    finish.resolve();
+    await service.disconnect();
+  }
 });

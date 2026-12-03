@@ -20,9 +20,13 @@ import type { PairingConfirmation } from "../pairing/connectionRoutes.ts";
 import { routeProbeTimeout } from "../pairing/routes.ts";
 import type { Platform, RequestSignal } from "../platform.ts";
 import { parseAddress, runtime } from "../runtime.ts";
+import { checkAttachmentUploadCancellation } from "../contract/attachmentUpload.ts";
 
 import {
   attachmentLimits,
+  attachmentUploadIssue,
+  attachmentUploadType,
+  type AttachmentUploadOptions,
   OneOffModelCallError,
   type Attachment,
   type Bot,
@@ -212,7 +216,6 @@ export interface EngineServiceOptions {
 const defaultReconnectDelaysMs = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000];
 /** How long a connection stays up before a later loss starts the backoff over. */
 const steadyConnectionMs = 60_000;
-const imageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 
 /** One item of the Spaces stream, typed by T3's contracts so a pin bump that renames a field fails typecheck. */
 type ShellStreamItem = Reply<"orchestration.subscribeShell">;
@@ -924,23 +927,24 @@ export class EngineBottoService implements BottoService {
     readonly name: string;
     readonly mimeType: string;
     readonly data: Uint8Array;
-  }): Promise<Attachment> {
-    const { session, selection: open } = this.requireSelection(input.spaceId);
+  }, options?: AttachmentUploadOptions): Promise<Attachment> {
+    const { session, selection: open } = options?.origin === undefined
+      ? this.requireSelection(input.spaceId) : this.requireOpening(input.spaceId, options.origin.selection);
+    const checkCancelled = () => checkAttachmentUploadCancellation(options?.signal);
+    checkCancelled();
     const mimeType = input.mimeType.toLowerCase();
-    const isImage = imageTypes.has(mimeType);
-    const limit = isImage ? attachmentLimits.imageBytes : attachmentLimits.fileBytes;
-    if (input.data.byteLength === 0 || !input.name || input.name.length > 255 || !mimeType || mimeType.length > 100) {
-      throw failure("invalid", `${input.name || "That file"} can't be attached.`);
-    }
-    if (input.data.byteLength > limit) throw failure("invalid", `${input.name} is too large to attach.`);
-    const request: Payload<"attachments.createUploadUrl"> = isImage
+    const issue = attachmentUploadIssue(input.name, mimeType, input.data.byteLength);
+    if (issue) throw failure("invalid", issue);
+    const request: Payload<"attachments.createUploadUrl"> = attachmentUploadType(mimeType) === "image"
       ? { type: "image", name: input.name, mimeType: mimeType as "image/png", sizeBytes: input.data.byteLength }
       : { type: "file", name: input.name, mimeType, sizeBytes: input.data.byteLength };
     const issued = await this.call(session, "attachments.createUploadUrl", request);
+    checkCancelled();
     this.requireSelection(input.spaceId, open);
     const id = text(issued.attachmentId);
     if (!id) throw failure("failed", "Botto's engine didn't accept the file.");
     await this.wire(() => this.http.upload(session.origin, issued.relativeUrl, input.data, input.mimeType));
+    checkCancelled();
     this.requireSelection(input.spaceId, open);
     const attachment: Attachment = {
       name: input.name,

@@ -1,0 +1,47 @@
+appId: com.sree.botto
+name: Paste a copied file, then choose and send a file from Files
+---
+- launchApp:
+    clearState: true
+- tapOn: Explore the demo
+- tapOn:
+    id: open-spaces
+- tapOn:
+    id: space-row-demo-milo-research
+- tapOn:
+    id: composer-paste-attachment
+- extendedWaitUntil:
+    visible: 'Remove w107-notes\.txt'
+    timeout: 20000
+- takeScreenshot: pasted-file
+- tapOn:
+    text: 'Remove w107-notes\.txt'
+- tapOn:
+    id: composer-add-attachment
+- tapOn: Choose a file
+- tapOn:
+    text: '^Browse$'
+    optional: true
+- tapOn:
+    text: '^On My iPhone$'
+    optional: true
+- tapOn:
+    text: '^Downloads$'
+    optional: true
+- tapOn:
+    text: '^w107-notes(,.*)?$'
+- tapOn:
+    text: '^Open$'
+- assertVisible:
+    id: composer-pending-attachment
+- takeScreenshot: choosing-file-progress
+- extendedWaitUntil:
+    visible: 'Remove w107-notes\.txt'
+    timeout: 20000
+- takeScreenshot: chosen-file
+- tapOn:
+    id: t3-space-send
+- assertNotVisible:
+    id: composer-attachment
+- assertVisible: 'w107-notes\.txt'
+- takeScreenshot: sent-file

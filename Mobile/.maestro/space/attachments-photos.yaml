@@ -1,0 +1,72 @@
+appId: com.sree.botto
+name: Pick two photos, cancel one, cancel another batch, and send the kept photo
+---
+- launchApp:
+    clearState: true
+    arguments:
+      --demo: true
+- tapOn:
+    text: Load embedded bundle
+    optional: true
+- extendedWaitUntil:
+    visible: Explore the demo
+    timeout: 20000
+- tapOn: Explore the demo
+- tapOn:
+    id: open-spaces
+- tapOn:
+    id: space-row-demo-milo-research
+- runFlow:
+    file: attachments-pick-photos.yaml
+    env:
+      BATCH: first
+- assertVisible: Cancel All
+- takeScreenshot: two-photos-attaching
+- tapOn:
+    text: '^Cancel (?!All).+$'
+    index: 0
+    waitToSettleTimeoutMs: 1000
+- takeScreenshot: one-photo-cancelled
+- extendedWaitUntil:
+    visible:
+      id: composer-attachment
+    timeout: 25000
+- assertNotVisible:
+    id: composer-pending-attachment
+- assertNotVisible:
+    id: composer-attachment
+    index: 1
+- takeScreenshot: kept-photo
+- runFlow:
+    file: attachments-pick-photos.yaml
+    env:
+      BATCH: second
+- extendedWaitUntil:
+    visible:
+      id: composer-cancel-attachment
+      enabled: true
+    timeout: 5000
+- tapOn:
+    id: composer-cancel-attachment
+    enabled: true
+    waitToSettleTimeoutMs: 1000
+- takeScreenshot: cancelling-batch
+- extendedWaitUntil:
+    notVisible:
+      id: composer-pending-attachment
+    timeout: 15000
+- assertNotVisible:
+    id: composer-cancel-attachment
+- assertVisible:
+    id: composer-attachment
+- assertNotVisible:
+    id: composer-attachment
+    index: 1
+- takeScreenshot: after-cancelling-batch
+- tapOn:
+    id: t3-space-send
+    waitToSettleTimeoutMs: 1000
+- assertNotVisible:
+    id: composer-attachment
+- assertVisible: Thanks, I have your file.
+- takeScreenshot: sent-photo

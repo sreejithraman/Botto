@@ -7,12 +7,16 @@ import {
   disabled, frame, menuIndicator, menuStyle,
 } from "@expo/ui/swift-ui/modifiers";
 import { SymbolView } from "expo-symbols";
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { AccessibilityInfo, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { AccessibilityInfo, AppState, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { textStyle } from "../design/fonts";
+import nativeAttachments, { AttachmentPasteButton } from "../../modules/botto-attachments/BottoAttachments";
 import type { createConversationHaptics } from "../haptics";
 import { useSpaceDraft } from "./drafts";
 import { QueuedMessages, type QueuedEdit } from "./QueuedMessages";
+import { AttachmentImports, type StagedAttachment } from "./attachments/AttachmentImports";
+import { AttachmentTiles } from "./attachments/AttachmentTiles";
+import { pickAttachments, type AttachmentSource } from "./attachments/attachmentSources";
 
 interface Props {
   readonly workspaceScope: string;
@@ -24,6 +28,7 @@ interface Props {
   readonly conversation?: Conversation;
   readonly connection?: ConnectionState;
   readonly active: boolean;
+  readonly attachmentVisible?: boolean;
   readonly canOpenSpace?: () => boolean;
   readonly feedback: ReturnType<typeof createConversationHaptics>;
 }
@@ -54,21 +59,42 @@ function publish(key: string, patch: Partial<Operation>) {
 type Delivery = "queue" | "steer" | "stop";
 
 export function SpaceComposer({
-  workspaceScope, selectedSpace, bot, botName, tone, service, conversation, connection, active, canOpenSpace, feedback,
+  workspaceScope, selectedSpace, bot, botName, tone, service, conversation, connection, active,
+  attachmentVisible = active, canOpenSpace, feedback,
 }: Props) {
   const spaceId = selectedSpace.id;
-  const { draft, edit, beginSend, finishSend } = useSpaceDraft(workspaceScope, spaceId);
+  const { draft, edit, pasteText, beginSend, finishSend } = useSpaceDraft(workspaceScope, spaceId);
   const label = `Message ${botName}`;
   const key = JSON.stringify([workspaceScope, spaceId]);
   const { busy, stopping, notice, editing } = useSyncExternalStore(subscribe, () => operations.get(key) ?? idle);
+  const [imports] = useState(() => new AttachmentImports());
+  const attachments = useSyncExternalStore(imports.subscribe, imports.snapshot);
+  const selection = conversation?.selection;
+  function needsReattachment({ opening }: StagedAttachment) {
+    return opening.service !== service || opening.spaceId !== spaceId ||
+      (selection !== undefined && opening.selection !== selection);
+  }
+  const hasStaleFiles = attachments.ready.some(needsReattachment);
   const unconfirmed = draft.pending?.send;
-  const hasText = draft.text.trim().length > 0;
+  const hasContent = draft.text.trim().length > 0 || attachments.ready.length > 0;
   const turnId = conversation?.activeTurnId;
   const working = conversation?.isWorking === true;
-  const offersStop = working && (!hasText || stopping || Boolean(unconfirmed));
+  const offersStop = working && (!hasContent || stopping || Boolean(unconfirmed) || attachments.busy || hasStaleFiles);
   const [modelList, setModelList] = useState<{ service: BottoService; options: readonly ModelOption[] }>();
   const models = modelList?.service === service ? modelList.options : [];
   const model = currentModel(models, selectedSpace.model, bot?.defaultModel);
+
+  useLayoutEffect(() => {
+    imports.bind(attachmentVisible && AppState.currentState !== "background" && selection !== undefined
+      ? { service, spaceId, selection } : undefined);
+  }, [active, attachmentVisible, imports, selection, service, spaceId]);
+
+  useLayoutEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "background") imports.bind(undefined);
+    });
+    return () => { subscription.remove(); imports.bind(undefined); };
+  }, [imports]);
 
   useEffect(() => {
     if (conversation && typeof operations.get(key)?.notice === "object") publish(key, { notice: undefined });
@@ -132,11 +158,23 @@ export function SpaceComposer({
       const arrived = hasArrived(unconfirmed, fresh);
       finishSend(unconfirmed, arrived);
       if (arrived) {
+        imports.consume(unconfirmed.attachments);
         AccessibilityInfo.announceForAccessibility("Your message arrived.");
       } else {
         publish(key, { notice: "The message didn’t arrive." });
       }
     }, "Couldn’t check your message.", { reconnect: "check the message", keepDraft: true, quiet: true });
+  }
+
+  async function pick(source: AttachmentSource) {
+    const operation = operations.get(key);
+    if (!active || !attachmentVisible || operation?.busy || operation?.stopping || unconfirmed || imports.snapshot().busy) return;
+    if (!conversation || canOpenSpace?.() === false) {
+      publish(key, { notice: { reconnect: "attach files", keepDraft: false } });
+      return;
+    }
+    publish(key, { notice: undefined });
+    await imports.start((room) => pickAttachments(source, room), pasteText);
   }
 
   function saveQueued() {
@@ -159,38 +197,43 @@ export function SpaceComposer({
         { reconnect: "stop the response", stopTurn: turnId });
       return;
     }
-    if (!hasText || unconfirmed || operations.get(key)?.stopping || (delivery === "steer" && !turnId)) return;
+    const staged = imports.snapshot();
+    if (!hasContent || unconfirmed || operations.get(key)?.stopping || staged.busy ||
+        staged.ready.some(needsReattachment) || (delivery === "steer" && (!turnId || staged.ready.length))) return;
     const text = draft.text.trim();
+    const files = staged.ready.map((item) => item.file);
     void perform(async (opening) => {
       const { selection } = opening;
-      const send = unconfirmedSend(text, [], opening);
+      const send = unconfirmedSend(text, files, opening);
       beginSend(send);
       try {
         if (delivery === "steer" && turnId) await service.steer({ spaceId, selection, turnId, text });
-        else await service.send({ spaceId, selection, text, attachments: [] });
+        else await service.send({ spaceId, selection, text, attachments: files });
       } catch (error) {
         if (!(error instanceof BottoServiceError && error.code === "uncertain")) finishSend(send, false);
         throw error;
       }
+      imports.consume(files);
       finishSend(send, true);
     }, "That didn’t send. Your message is still here.", {
       reconnect: "send", keepDraft: true,
     });
   }
 
-  const primary: Delivery = offersStop ? "stop" : turnId ? "steer" : "queue";
-  const actionLabel = offersStop ? "Stop response" : working ? (turnId ? "Steer message" : "Queue message") : "Send message";
+  const primary: Delivery = offersStop ? "stop" : turnId && !attachments.ready.length ? "steer" : "queue";
+  const actionLabel = offersStop ? "Stop response" : working ? (primary === "steer" ? "Steer message" : "Queue message") : "Send message";
   const symbol = offersStop ? "stop.fill" : primary === "steer" ? "arrow.turn.up.right" : "arrow.up";
-  const canSend = !busy && !stopping && hasText && !unconfirmed;
+  const canSend = !busy && !stopping && hasContent && !unconfirmed && !attachments.busy && !hasStaleFiles;
   const canStop = !stopping && Boolean(turnId);
   const canAct = active && (offersStop ? canStop : canSend);
+  const canAttach = active && attachmentVisible && !busy && !stopping && !attachments.busy && !unconfirmed;
   const fill = !canAct ? color.surface[tone] : offersStop ? color.ink[tone] : color.action[tone];
   const tint = !canAct ? color.inkTertiary[tone] : offersStop ? color.paper[tone] : color.onAction[tone];
   const noticeText = typeof notice === "object"
     ? (connection === "disconnected" ? `Reconnect to ${notice.reconnect}.` :
       connection === "connected" ? "Opening this Space…" : "Connecting…") +
       (notice.keepDraft ? " Your message is kept." : "")
-    : notice ?? (unconfirmed && !busy ? "Botto couldn’t confirm your message." : undefined);
+    : notice ?? (unconfirmed && !busy ? "Botto couldn’t confirm your message." : attachments.notice);
   return (
     <View>
       <QueuedMessages messages={conversation?.queuedMessages ?? []} editing={editing} connected={Boolean(conversation)} busy={busy} tone={tone}
@@ -214,6 +257,16 @@ export function SpaceComposer({
           <Text style={[styles.notice, { color: color.action[tone] }]}>Check message</Text>
         </Pressable>
       )}
+      {hasStaleFiles && (
+        <Text accessibilityRole="alert" style={[styles.notice, { color: color.inkSecondary[tone] }]}>
+          Remove and attach these files again before sending.
+        </Text>
+      )}
+      <AttachmentTiles ready={attachments.ready} pending={attachments.pending} locked={busy || Boolean(unconfirmed)} tone={tone}
+        needsReattachment={needsReattachment}
+        onRemove={(path) => {
+          if (!operations.get(key)?.busy && !unconfirmed) imports.remove(path);
+        }} onCancel={(id) => imports.cancel(id)} onCancelAll={() => imports.cancelAll()} />
       <View style={[styles.composer, { backgroundColor: color.raised[tone], borderColor: color.line[tone] }]}>
         <TextInput
           testID="t3-space-message"
@@ -226,6 +279,19 @@ export function SpaceComposer({
           multiline
         />
         <View style={styles.controls}>
+          <Host matchContents>
+            <Menu label={<Image systemName="plus" color={color.inkSecondary[tone]} size={19} modifiers={[frame({ width: 44, height: 44 })]} />}
+              modifiers={[menuStyle("button"), buttonStyle("plain"), menuIndicator("hidden"),
+                accessibilityLabel("Add attachment"), accessibilityIdentifier("composer-add-attachment"),
+                disabled(!canAttach)]}>
+              <Button label="Photo library" systemImage="photo" onPress={() => void pick("photos")} />
+              <Button label="Choose a file" systemImage="doc" onPress={() => void pick("files")} />
+            </Menu>
+          </Host>
+          <AttachmentPasteButton style={styles.paste} testID="composer-paste-attachment" enabled={canAttach}
+            onPaste={({ nativeEvent: { offer } }) => {
+              void pick({ paste: offer }).finally(() => nativeAttachments.discardPaste(offer));
+            }} />
           <View style={styles.model}>
             {models.length > 0 && (
               <Host matchContents>
@@ -251,7 +317,7 @@ export function SpaceComposer({
                 ]}
                 onPrimaryAction={() => deliver(primary)}
               >
-                <Button label="Steer" systemImage="arrow.turn.up.right" modifiers={[disabled(!canSend || !turnId)]}
+                <Button label="Steer" systemImage="arrow.turn.up.right" modifiers={[disabled(!canSend || !turnId || attachments.ready.length > 0)]}
                   onPress={() => deliver("steer")} />
                 <Button label="Queue" systemImage="text.badge.plus" modifiers={[disabled(!canSend)]}
                   onPress={() => deliver("queue")} />
@@ -282,5 +348,6 @@ const styles = StyleSheet.create({
   check: { alignSelf: "flex-start", minHeight: 44, justifyContent: "center" },
   controls: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space[2] },
   model: { flex: 1, alignItems: "flex-start" },
+  paste: { width: 44, height: 44 },
   send: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
 });
