@@ -1,6 +1,6 @@
 // Expo Router's test harness can't load Reanimated's own mock (it throws under JSReanimated) and falls back
 // to an empty module. The iPad shell needs a working one: values change at once and styles follow on render.
-import { useReducer, useRef } from "react";
+import { type ReactNode, useReducer, useRef } from "react";
 import { ScrollView, View } from "react-native";
 
 const identity = <T,>(value: T) => value;
@@ -44,5 +44,6 @@ export = {
   // SpaceIcon's drawing shimmer stays still.
   withRepeat: identity,
   cancelAnimation() {},
+  LayoutAnimationConfig: ({ children }: { children?: ReactNode }) => children,
   FadeOut: { duration: () => ({ reduceMotion: () => undefined }) },
 };
