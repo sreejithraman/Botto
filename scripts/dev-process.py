@@ -114,16 +114,15 @@ def run_foreground(args):
     if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
         raise Refusal('timeout must be a positive number of seconds')
     if args.deadline is not None:
-        if timeout is not None:
-            raise Refusal('use either --timeout or --deadline')
         if not math.isfinite(args.deadline):
             raise Refusal('deadline must be a finite Unix time')
         # The caller took this deadline before Python started, so a slow start
         # is spent from the same allowance instead of extending it.
-        timeout = args.deadline - time.time()
-        if timeout <= 0:
+        remaining = args.deadline - time.time()
+        if remaining <= 0:
             print('foreground deadline passed before the command started', file=sys.stderr)
             return 124
+        timeout = remaining if timeout is None else min(timeout, remaining)
     interrupted = None
     child = None
 
@@ -179,7 +178,8 @@ def main():
     foreground.add_argument('--grace', default='1', help='seconds before SIGKILL, from 0 to 30 (default: 1)')
     foreground.add_argument('--timeout', type=float, help='seconds before stopping the owned process group')
     foreground.add_argument('--deadline', type=float,
-                            help='Unix time at which to stop the owned process group; exits 124 if already past')
+                            help='Unix time at which to stop the owned process group; exits 124 if already '
+                                 'past; with --timeout, whichever ends first applies')
     foreground.add_argument('command', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     try:
