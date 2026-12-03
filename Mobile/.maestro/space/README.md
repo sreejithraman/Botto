@@ -40,7 +40,9 @@ until the replay cancels them.
   from Files before launching the replay. The flow pastes it, removes it,
   selects it from the picker, and sends it without a text draft.
 - `attachments-photos.yaml` runs on the hosted iPhone smoke device after
-  the job seeds two sample images in its photo library. It selects both,
+  the job seeds two sample images in its photo library right after boot.
+  The job checks that both reached the library, retries the seed once, and
+  fails before the demo smoke if they are still missing. The flow selects both,
   cancels one upload and keeps its sibling, cancels a second batch, and
   sends the kept photo. The flow waits for Done and taps the first two photo
   accessibility labels, which belong to the new fixtures.

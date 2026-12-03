@@ -300,17 +300,11 @@ jobs:
             xcrun simctl boot "$udid"
             trap 'xcrun simctl shutdown "$udid" || true' EXIT
             xcrun simctl bootstatus "$udid" -b
-            xcrun simctl install "$udid" "$APP_PATH"
-            output="$RUNNER_TEMP/mobile-smoke/$family"
-            mkdir -p "$output"
-            maestro --device "$udid" test --test-output-dir "$output" \
-              --format junit --output "$output/results.xml" Mobile/.maestro/demo-smoke.yaml
             if [[ "$family" == iPhone ]]; then
-              attachment_start=$SECONDS
+              # Seed right after boot so the photo library settles during the demo smoke.
               attachment_scratch="$RUNNER_TEMP/mobile-attachments"
-              attachment_app="$attachment_scratch/Botto.app"
               echo "Preparing the iPhone Photos smoke fixtures"
-              mkdir -p "$attachment_scratch" "$output/attachments"
+              mkdir -p "$attachment_scratch"
               python3 - "$attachment_scratch" <<'PY'
           import pathlib, struct, sys, zlib
 
@@ -324,8 +318,30 @@ jobs:
               image = b'\x89PNG\r\n\x1a\n' + header + chunk(b'IDAT', zlib.compress(pixels)) + chunk(b'IEND', b'')
               (destination / (name + '.png')).write_bytes(image)
           PY
-              echo "Seeding the iPhone photo library"
-              run_bounded 90 xcrun simctl addmedia "$udid" "$attachment_scratch/blue.png" "$attachment_scratch/orange.png"
+              media="$HOME/Library/Developer/CoreSimulator/Devices/$udid/data/Media"
+              photo_count=0
+              for attempt in 1 2; do
+                echo "Seeding the iPhone photo library (attempt $attempt)"
+                run_bounded 90 xcrun simctl addmedia "$udid" "$attachment_scratch/blue.png" "$attachment_scratch/orange.png" ||
+                  echo "addmedia attempt $attempt exited with $?"
+                photo_count=$( (find "$media" -path "$media/PhotoData" -prune -o -type f -iname '*.png' -print 2>/dev/null || true) | wc -l | tr -d ' ')
+                echo "The iPhone photo library holds $photo_count PNG files"
+                if (( photo_count >= 2 )); then break; fi
+              done
+              if (( photo_count < 2 )); then
+                echo "::error::The iPhone photo library holds $photo_count of the 2 seeded photos after two attempts"
+                exit 1
+              fi
+            fi
+            xcrun simctl install "$udid" "$APP_PATH"
+            output="$RUNNER_TEMP/mobile-smoke/$family"
+            mkdir -p "$output"
+            maestro --device "$udid" test --test-output-dir "$output" \
+              --format junit --output "$output/results.xml" Mobile/.maestro/demo-smoke.yaml
+            if [[ "$family" == iPhone ]]; then
+              attachment_start=$SECONDS
+              attachment_app="$attachment_scratch/Botto.app"
+              mkdir -p "$output/attachments"
               run_bounded 60 ditto "$APP_PATH" "$attachment_app"
               # The paired smoke and welcome-first attachment flow use the same native app.
               echo "Embedding the iPhone Photos smoke bundle"
