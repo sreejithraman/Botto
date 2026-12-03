@@ -3,8 +3,7 @@ import { fireEvent, renderRouter, screen, waitFor, within } from "expo-router/te
 import { FakeBottoService } from "@botto/core/fake";
 import { getDocumentAsync } from "expo-document-picker";
 import { File } from "expo-file-system";
-import { Alert, Dimensions, Platform, View } from "react-native";
-import { useRef } from "react";
+import { Alert, Dimensions, Platform, StyleSheet } from "react-native";
 import { mockSavedConnection } from "../src/pairing/testConnection";
 
 jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
@@ -37,20 +36,11 @@ jest.mock("@expo/ui/swift-ui", () => {
   };
 });
 
-// Router's mock can fall back to an empty object. Keep the shimmer static in Jest.
-const reanimated = jest.requireMock("react-native-reanimated");
-Object.assign(reanimated, {
-  __esModule: true,
-  isSharedValue: () => false,
-  default: { ...reanimated.default, View, createAnimatedComponent: (component: unknown) => component },
-  useSharedValue: (value: number) => useRef({ value }).current,
-  useAnimatedStyle: (style: () => unknown) => style(),
-  withTiming: (value: number) => value,
-  withRepeat: (value: number) => value,
-  cancelAnimation: () => {},
-  Easing: { linear: (value: number) => value },
-  FadeOut: { duration: () => ({ reduceMotion: () => undefined }) },
-  ReduceMotion: { System: "system" },
+// Expo Router's test harness mocks Reanimated with an empty module (see reanimatedStub); fill it in.
+Object.assign(jest.requireMock("react-native-reanimated"), require("./reanimatedStub"));
+// Worklets' mock defers JS callbacks to a microtask Jest never runs here; call them at once instead.
+Object.assign(jest.requireMock("react-native-worklets"), {
+  scheduleOnRN: (perform: (...args: unknown[]) => void, ...args: unknown[]) => perform(...args),
 });
 
 const window = Dimensions.get("window");
@@ -171,13 +161,91 @@ test("pinning, dragging and unpinning update the saved pin order", async () => {
   expect(screen.getByDisplayValue("A note for Garden plan")).toBeVisible();
 });
 
-test("uses the iPad rail placeholder at 600 points", async () => {
+test("uses the iPad rail at 600 points", async () => {
   mockIPad(true);
   jest.mocked(Dimensions.get).mockReturnValue({ ...window, width: 600 });
   const router = await renderRouter();
   expect(await screen.findByTestId("ipad-shell")).toBeVisible();
   expect(await screen.findByText("Garden plan")).toBeVisible();
+  expect(within(screen.getByTestId("ipad-rail")).getByRole("button", { name: "Pip, Main Space" })).toBeVisible();
   expect(router.getPathname()).toBe("/");
+});
+
+test("opens a pin from the iPad rail and keeps the pushed sidebar open on pick in landscape", async () => {
+  mockIPad(true);
+  jest.mocked(Dimensions.get).mockReturnValue({ ...window, width: 1180, height: 820 });
+  await renderRouter();
+  const rail = within(await screen.findByTestId("ipad-rail"));
+  expect(rail.getByRole("button", { name: "Pip, Main Space" })).toBeVisible();
+  expect(rail.queryByRole("button", { name: "Garden plan" })).toBeNull();
+  await fireEvent.press(rail.getByRole("button", { name: "Lisbon trip" }));
+  expect(await screen.findByText("Plan three days in Lisbon.")).toBeVisible();
+  expect(screen.getByTestId("spaces-panel", { includeHiddenElements: true })).not.toBeVisible();
+
+  await fireEvent.press(screen.getByRole("button", { name: "Show sidebar" }));
+  const panel = within(screen.getByTestId("spaces-panel"));
+  expect(screen.getByTestId("spaces-panel")).toBeVisible();
+  expect(screen.getByTestId("ipad-rail", { includeHiddenElements: true })).not.toBeVisible();
+  expect(screen.queryByTestId("ipad-scrim")).toBeNull();
+  await fireEvent.press(panel.getByRole("button", { name: "Tax documents" }));
+  expect(await screen.findByTestId("space-title")).toHaveTextContent("Tax documents");
+  expect(screen.getByTestId("spaces-panel")).toBeVisible();
+
+  await fireEvent.press(screen.getByRole("button", { name: "Hide sidebar" }));
+  expect(screen.getByTestId("spaces-panel", { includeHiddenElements: true })).not.toBeVisible();
+  expect(screen.getByTestId("ipad-rail")).toBeVisible();
+});
+
+test("starts the iPad sidebar over once it has closed", async () => {
+  mockIPad(true);
+  jest.mocked(Dimensions.get).mockReturnValue({ ...window, width: 1180, height: 820 });
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "Show sidebar" }));
+  const panel = within(screen.getByTestId("spaces-panel"));
+  await fireEvent.press(panel.getByRole("button", { name: "Search" }));
+  await fireEvent.changeText(panel.getByLabelText("Search Spaces and files"), "Lisbon");
+  expect(panel.queryByRole("button", { name: "Tax documents" })).toBeNull();
+
+  await fireEvent.press(screen.getByRole("button", { name: "Hide sidebar" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Show sidebar" }));
+  expect(panel.queryByLabelText("Search Spaces and files")).toBeNull();
+  expect(panel.getByRole("button", { name: "Tax documents" })).toBeVisible();
+});
+
+test("floats the iPad sidebar over a scrim in portrait and closes it on pick", async () => {
+  mockIPad(true);
+  jest.mocked(Dimensions.get).mockReturnValue({ ...window, width: 820, height: 1180 });
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "Show sidebar" }));
+  await fireEvent.press(within(screen.getByTestId("spaces-panel")).getByRole("button", { name: "Lisbon trip" }));
+  expect(await screen.findByText("Plan three days in Lisbon.")).toBeVisible();
+  expect(screen.getByTestId("spaces-panel", { includeHiddenElements: true })).not.toBeVisible();
+
+  await fireEvent.press(screen.getByRole("button", { name: "Show sidebar" }));
+  expect(screen.getByTestId("spaces-panel")).toBeVisible();
+  await fireEvent.press(screen.getByTestId("ipad-scrim"));
+  expect(screen.getByTestId("spaces-panel", { includeHiddenElements: true })).not.toBeVisible();
+});
+
+test("closes the icon picker before the iPad sidebar when its scrim is tapped", async () => {
+  mockIPad(true);
+  jest.mocked(Dimensions.get).mockReturnValue({ ...window, width: 820, height: 1180 });
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "Show sidebar" }));
+  const panel = within(screen.getByTestId("spaces-panel"));
+  await fireEvent(panel.getByTestId("space-row-thread-lisbon"), "accessibilityAction", { nativeEvent: { actionName: "changeIcon" } });
+  const picker = await panel.findByTestId("space-icon-picker");
+  expect(picker).toBeVisible();
+  // The picker's sheet flexes to fill the sidebar, so whatever wraps it has to fill the sidebar too.
+  expect(StyleSheet.flatten(picker.parent?.props.style)).toMatchObject({ flex: 1 });
+
+  await fireEvent.press(screen.getByTestId("ipad-scrim"));
+  expect(panel.queryByTestId("space-icon-picker")).toBeNull();
+  expect(screen.getByTestId("spaces-panel")).toBeVisible();
+  expect(panel.getByRole("button", { name: "Tax documents" })).toBeVisible();
+
+  await fireEvent.press(screen.getByTestId("ipad-scrim"));
+  expect(screen.getByTestId("spaces-panel", { includeHiddenElements: true })).not.toBeVisible();
 });
 
 test("uses the iPad tabs at 599 points", async () => {

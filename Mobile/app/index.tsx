@@ -8,7 +8,7 @@ import { useConnection } from "../src/pairing/ConnectionProvider";
 import { Welcome } from "../src/pairing/Welcome";
 import { useShell, useWideShell } from "../src/shell/Shell";
 import { useTone } from "../src/shell/ShellControls";
-import { WideShell } from "../src/shell/SpaceScreen";
+import { IpadShell } from "../src/shell/ipad";
 
 export default function StartRoute() {
   const connection = useConnection();
@@ -33,7 +33,7 @@ function SpacesRoute() {
   const shell = useShell();
   const wide = useWideShell();
   if (!shell.ready) return <Loading label="Loading Spaces" />;
-  return wide ? <WideShell /> : <Redirect href={`/${shell.activeTab}`} />;
+  return wide ? <IpadShell /> : <Redirect href={`/${shell.activeTab}`} />;
 }
 
 function Loading({ label }: { label: string }) {

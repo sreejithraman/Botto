@@ -3,8 +3,8 @@ import { displayTitle, needsYou } from "@botto/core/domain";
 import { color } from "@botto/core/tokens";
 import { Button, ContextMenu, Host, RNHostView } from "@expo/ui/swift-ui";
 import { SymbolView } from "expo-symbols";
-import type { ReactNode } from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import type { ReactElement, ReactNode } from "react";
+import { Image, Pressable, type StyleProp, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { textStyle } from "../design/fonts";
 import { useTone } from "./ShellControls";
 import { SpaceIcon } from "./SpaceIcon";
@@ -16,9 +16,11 @@ export interface RowAction {
   perform: () => void;
 }
 
-export function SpaceRow({ item, selected, onPress, actions = [], menuActions = [], trailing, face }: {
+export function SpaceRow({ item, selected, bare, onPress, actions = [], menuActions = [], trailing, face }: {
   item: Space;
   selected?: boolean;
+  /** Drawn without its icon or selection: the iPad's rail carries those while it morphs into the sidebar. */
+  bare?: boolean;
   onPress: () => void;
   actions?: readonly RowAction[];
   menuActions?: readonly SpaceMenuAction[];
@@ -42,10 +44,12 @@ export function SpaceRow({ item, selected, onPress, actions = [], menuActions = 
       onPress={onPress}
       testID={`space-row-${item.id}`}
     >
-      {item.isMain ? (
-        face ? <Image accessible={false} source={face} style={styles.tile} /> :
-          <SymbolView accessible={false} name="face.smiling.fill" size={26} tintColor={color.action[tone]} />
-      ) : <SpaceIcon space={item} size={28} />}
+      <View style={bare && styles.hidden}>
+        {item.isMain ? (
+          face ? <Image accessible={false} source={face} style={styles.tile} /> :
+            <SymbolView accessible={false} name="face.smiling.fill" size={26} tintColor={color.action[tone]} />
+        ) : <SpaceIcon space={item} size={28} />}
+      </View>
       <Text numberOfLines={1} style={[item.isMain ? styles.headline : styles.callout, styles.title, { color: color.ink[tone] }]}>
         {title}
       </Text>
@@ -54,21 +58,31 @@ export function SpaceRow({ item, selected, onPress, actions = [], menuActions = 
     </Pressable>
   );
   return (
-    <View style={[styles.row, selected && { backgroundColor: color.selection[tone] }]}>
-      {menuActions.length ? (
-        <Host style={styles.menu} ignoreSafeArea="all">
-          <ContextMenu>
-            <ContextMenu.Trigger><RNHostView>{row}</RNHostView></ContextMenu.Trigger>
-            <ContextMenu.Items>
-              {menuActions.map(({ name, label, icon, perform }) => (
-                <Button key={name} label={label} systemImage={icon} onPress={perform} />
-              ))}
-            </ContextMenu.Items>
-          </ContextMenu>
-        </Host>
-      ) : row}
+    <View style={[styles.row, selected && !bare && { backgroundColor: color.selection[tone] }]}>
+      <SpaceMenu actions={menuActions} style={styles.menu}>{row}</SpaceMenu>
       {trailing}
     </View>
+  );
+}
+
+/** A Space's long-press menu: W96's actions, wherever the Space shows. */
+export function SpaceMenu({ actions, style, children }: {
+  actions: readonly SpaceMenuAction[];
+  style?: StyleProp<ViewStyle>;
+  children: ReactElement;
+}) {
+  if (!actions.length) return children;
+  return (
+    <Host style={style} ignoreSafeArea="all">
+      <ContextMenu>
+        <ContextMenu.Trigger><RNHostView>{children}</RNHostView></ContextMenu.Trigger>
+        <ContextMenu.Items>
+          {actions.map(({ name, label, icon, perform }) => (
+            <Button key={name} label={label} systemImage={icon} onPress={perform} />
+          ))}
+        </ContextMenu.Items>
+      </ContextMenu>
+    </Host>
   );
 }
 
@@ -78,6 +92,7 @@ const styles = StyleSheet.create({
   item: { flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 10 },
   title: { flex: 1 },
   tile: { width: 28, height: 28 },
+  hidden: { opacity: 0 },
   dot: { width: 7, height: 7, borderRadius: 4 },
   headline: textStyle("headline"),
   callout: textStyle("callout"),
