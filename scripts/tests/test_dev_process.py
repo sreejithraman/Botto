@@ -70,6 +70,45 @@ class ForegroundProcessTests(unittest.TestCase):
         self.assertEqual(result.returncode, 124, result.stderr)
         self.assertIn('foreground command exceeded its 0.3s deadline', result.stderr)
 
+    def test_deadline_stops_a_child_blocked_before_exec(self):
+        source = """
+import os
+import runpy
+import signal
+import subprocess
+import sys
+import time
+
+script = sys.argv[1]
+original_popen = subprocess.Popen
+
+def blocking_popen(*args, **kwargs):
+    def blocking_launch():
+        print('child reached exec', flush=True)
+        time.sleep(2.5)
+    kwargs['preexec_fn'] = blocking_launch
+    return original_popen(*args, **kwargs)
+
+def blocking_exec(*args):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    print('child reached exec', flush=True)
+    while True:
+        time.sleep(60)
+
+subprocess.Popen = blocking_popen
+os.execvp = blocking_exec
+sys.argv = [script, 'run', '--timeout', '0.5', '--grace', '0.1', '--', sys.executable, '-c', 'pass']
+raise SystemExit(runpy.run_path(script)['main']())
+"""
+        started = time.monotonic()
+        result = subprocess.run([sys.executable, '-c', source, str(CLI)],
+                                capture_output=True, text=True, timeout=5)
+        self.assertLess(time.monotonic() - started, 2.5, result.stdout + result.stderr)
+        self.assertEqual(result.returncode, 124, result.stdout + result.stderr)
+        self.assertIn('child reached exec', result.stdout)
+        self.assertIn('foreground deadline armed (0.5s)', result.stderr)
+        self.assertIn('foreground command exceeded its 0.5s deadline', result.stderr)
+
     def test_run_rejects_missing_commands_and_invalid_grace(self):
         for arguments in ([], *(['--grace', grace, '--', '/bin/true'] for grace in ('-1', '31', 'nan', 'inf', 'invalid'))):
             with self.subTest(arguments=arguments):
