@@ -1,17 +1,20 @@
 import type { Attachment, Message } from "@botto/core/contract";
-import { decodeArtifactTextAsync } from "@botto/core/presentation";
+import { decodeArtifactTextAsync, safeArtifactFilename } from "@botto/core/presentation";
 import { color, space } from "@botto/core/tokens";
 import { Button, Host, Menu } from "@expo/ui/swift-ui";
-import { accessibilityIdentifier, disabled, frame, labelStyle } from "@expo/ui/swift-ui/modifiers";
+import {
+  accessibilityIdentifier, buttonBorderShape, buttonStyle, disabled, font, foregroundStyle, frame,
+  glassEffect, labelStyle, menuIndicator, menuStyle,
+} from "@expo/ui/swift-ui/modifiers";
 import { shareAsync } from "expo-sharing";
 import { SymbolView } from "expo-symbols";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from "react";
 import {
-  ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View,
+  ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View,
   type NativeScrollEvent, type NativeSyntheticEvent,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import BottoFiles, { QuickLook, TextReader } from "../../../modules/botto-files";
+import BottoFiles, { PreviewSwipeEdge, QuickLook, TextReader, ZoomableImage } from "../../../modules/botto-files";
 import { textStyle } from "../../design/fonts";
 import type { SpaceTone } from "../ReplyText";
 import { currentFileOrigin, type ArtifactSource } from "./artifactSource";
@@ -46,6 +49,7 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string>();
   const [zoomed, setZoomed] = useState(false);
+  const [quickLookPages, setQuickLookPages] = useState<ReadonlyMap<number, string>>(new Map());
   const holding = useCallback((uri: string) => output.current?.uri === uri, []);
   const { prepared, active, loading, error } = useArtifactReader(source, producer, transient, files, request, holding);
   const reloadAvailable = Boolean(currentFileOrigin(source, producer));
@@ -78,6 +82,10 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
     pageChanged(Math.round(event.nativeEvent.contentOffset.x / width));
   }
 
+  function quickLookAttached(page: number, uri: string) {
+    setQuickLookPages((pages) => pages.get(page) === uri ? pages : new Map(pages).set(page, uri));
+  }
+
   function endDrag(event: NativeSyntheticEvent<NativeScrollEvent>) {
     const { contentOffset, targetContentOffset } = event.nativeEvent;
     if (!targetContentOffset || Math.abs(contentOffset.x - targetContentOffset.x) <= 1) settle(event);
@@ -105,29 +113,54 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
   const words = color.ink[tone];
   const currentFile = files[index]!;
   const disabledActions = !active || loading || exporting;
+  const paged = files.length > 1;
+  const showsQuickLookPaging = paged && active !== undefined &&
+    (active.kind === "quickLook" || quickLookPages.get(index) === active.uri);
+  const swipeEdges = showsQuickLookPaging && !exporting;
+  const hasGlass = Number.parseInt(String(Platform.Version), 10) >= 26;
+  const control = [
+    buttonStyle(hasGlass ? "plain" : "bordered"), buttonBorderShape("circle"), labelStyle("iconOnly"),
+    font({ size: 16, weight: "semibold" }), foregroundStyle(words), frame({ width: 44, height: 44 }),
+    ...(hasGlass ? [glassEffect({ glass: { variant: "regular" }, shape: "circle" })] : []),
+  ];
   return (
-    <Modal visible presentationStyle="pageSheet" animationType="slide" onRequestClose={() => { if (!output.current) onClose(); }}>
+    <Modal visible presentationStyle="pageSheet" animationType="slide"
+      supportedOrientations={["portrait", "portrait-upside-down", "landscape"]}
+      onRequestClose={() => { if (!output.current) onClose(); }}>
       <SafeAreaView edges={["top", "bottom", "left", "right"]} style={[styles.reader, { backgroundColor: color.paper[tone] }]}>
         <View style={styles.header} testID="artifact-preview">
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" testID="artifact-done"
-            disabled={exporting} style={styles.control} onPress={onClose}>
-            <SymbolView name="xmark" size={18} tintColor={action} accessible={false} />
-          </Pressable>
+          <Host matchContents>
+            <Button label="Close" systemImage="xmark" onPress={onClose}
+              modifiers={[...control, disabled(exporting), accessibilityIdentifier("artifact-done")]} />
+          </Host>
           <View style={styles.title}>
-            <Text accessibilityRole="header" numberOfLines={2} style={[styles.titleWords, { color: words }]}>{active?.name ?? currentFile.name}</Text>
-            {files.length > 1 && (
-              <Text style={[styles.count, { color: color.inkSecondary[tone] }]}>{index + 1} of {files.length}</Text>
+            <Text accessibilityRole="header" testID="artifact-title" numberOfLines={window.fontScale >= 1.6 ? 2 : 1}
+              ellipsizeMode="middle" maxFontSizeMultiplier={1.65}
+              style={[styles.titleWords, { color: words }]}>{active?.name ?? safeArtifactFilename(currentFile.name)}</Text>
+            {paged && (
+              <Text accessibilityRole={showsQuickLookPaging ? undefined : "adjustable"}
+                accessibilityLabel={`Attachment ${index + 1} of ${files.length}`}
+                accessibilityActions={showsQuickLookPaging ? undefined : [
+                  ...(index > 0 ? [{ name: "decrement" }] : []),
+                  ...(index + 1 < files.length ? [{ name: "increment" }] : []),
+                ]}
+                onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+                  if (actionName === "increment") move(index + 1);
+                  if (actionName === "decrement") move(index - 1);
+                }}
+                testID="artifact-page" maxFontSizeMultiplier={1.65}
+                style={[styles.count, { color: color.inkSecondary[tone] }]}>{index + 1} of {files.length}</Text>
             )}
           </View>
           <Host matchContents>
-            <Menu label="Actions" systemImage="ellipsis.circle"
-              modifiers={[labelStyle("iconOnly"), frame({ minWidth: 44, minHeight: 44 }),
+            <Menu label="Actions" systemImage="ellipsis"
+              modifiers={[menuStyle("button"), menuIndicator("hidden"), ...control,
                 disabled(disabledActions), accessibilityIdentifier("artifact-actions")]}>
-              <Button label="Save to Files" systemImage="folder" modifiers={[accessibilityIdentifier("artifact-save")]}
+              <Button label="Save to Files" systemImage="square.and.arrow.down" modifiers={[accessibilityIdentifier("artifact-save")]}
                 onPress={() => void exportFile("save")} />
               <Button label="Share" systemImage="square.and.arrow.up" modifiers={[accessibilityIdentifier("artifact-share")]}
                 onPress={() => void exportFile("share")} />
-              <Button label="Reload from Bot" systemImage="arrow.clockwise" modifiers={[disabled(!reloadAvailable)]} onPress={retry} />
+              {reloadAvailable && <Button label="Reload from Bot" systemImage="arrow.clockwise" onPress={retry} />}
             </Menu>
           </Host>
         </View>
@@ -139,7 +172,7 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
         <View style={styles.reader} onLayout={({ nativeEvent }) => setLayoutWidth(nativeEvent.layout.width)}>
           <ScrollView ref={scroll} horizontal pagingEnabled directionalLockEnabled showsHorizontalScrollIndicator={false}
             automaticallyAdjustContentInsets={false} contentInsetAdjustmentBehavior="never"
-            contentOffset={initialOffset.current} scrollEnabled={files.length > 1 && !zoomed && !exporting}
+            contentOffset={initialOffset.current} scrollEnabled={paged && !zoomed && !exporting}
             onContentSizeChange={() => {
               if (paging.current.width === width) return;
               paging.current.width = width;
@@ -152,8 +185,10 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
               const staged = prepared.get(page);
               return (
                 <View key={file.path} style={[styles.page, { width }]} accessibilityElementsHidden={!activePage}>
-                  {staged && (activePage || staged.kind !== "text") ? (
-                    <ArtifactPage key={staged.uri} file={staged} tone={tone} zoomChanged={activePage ? setZoomed : undefined} />
+                  {staged && (activePage || staged.kind !== "text" || staged.decoded) ? (
+                    <ArtifactPage key={staged.uri} file={staged} tone={tone} paged={paged}
+                      zoomChanged={activePage ? setZoomed : undefined}
+                      onQuickLookAttached={() => quickLookAttached(page, staged.uri)} />
                   ) : (activePage ? loading : Math.abs(page - index) === 1) ? (
                     <View style={styles.message}>
                       <ActivityIndicator color={action} />
@@ -171,60 +206,83 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
               );
             })}
           </ScrollView>
+          {swipeEdges && index > 0 && (
+            <PreviewSwipeEdge step={-1} onSwipe={() => move(index - 1)}
+              style={[styles.edge, styles.leftEdge]} testID="artifact-previous-edge" />
+          )}
+          {swipeEdges && index + 1 < files.length && (
+            <PreviewSwipeEdge step={1} onSwipe={() => move(index + 1)}
+              style={[styles.edge, styles.rightEdge]} testID="artifact-next-edge" />
+          )}
         </View>
-
-        {files.length > 1 && (
+        {showsQuickLookPaging && (
           <View style={[styles.paging, { borderColor: color.lineSubtle[tone] }]}>
             <Pressable accessibilityRole="button" accessibilityLabel="Previous file" style={styles.control}
               disabled={index === 0 || exporting} onPress={() => move(index - 1)}>
               <SymbolView name="chevron.left" size={18} tintColor={index === 0 ? color.inkTertiary[tone] : action} accessible={false} />
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel="Next file" style={styles.control}
-              disabled={index === files.length - 1 || exporting} onPress={() => move(index + 1)}>
-              <SymbolView name="chevron.right" size={18} tintColor={index === files.length - 1 ? color.inkTertiary[tone] : action} accessible={false} />
+              disabled={index + 1 === files.length || exporting} onPress={() => move(index + 1)}>
+              <SymbolView name="chevron.right" size={18} tintColor={index + 1 === files.length ? color.inkTertiary[tone] : action} accessible={false} />
             </Pressable>
           </View>
         )}
+
       </SafeAreaView>
     </Modal>
   );
 }
 
-function ArtifactPage({ file, tone, zoomChanged }: {
+function ArtifactPage({ file, tone, paged, zoomChanged, onQuickLookAttached }: {
   file: PreparedArtifact;
   tone: SpaceTone;
+  paged: boolean;
   zoomChanged?: (zoomed: boolean) => void;
+  onQuickLookAttached: () => void;
 }) {
-  const [imageFailed, setImageFailed] = useState(false);
-  const [imageHeight, setImageHeight] = useState<number>();
-  if (file.kind === "text") return <ArtifactTextPage uri={file.uri} mimeType={file.mimeType} tone={tone} />;
-  if (file.kind === "image" && !imageFailed) {
+  const [imagePreview, setImagePreview] = useState<"image" | "checking" | "quickLook" | "unsupported">("image");
+  useEffect(() => {
+    if (imagePreview !== "checking") return;
+    let live = true;
+    void BottoFiles.canPreview(file.uri).then(
+      (available) => { if (live) setImagePreview(available ? "quickLook" : "unsupported"); },
+      () => { if (live) setImagePreview("unsupported"); },
+    );
+    return () => { live = false; };
+  }, [file.uri, imagePreview]);
+
+  if (file.kind === "text") return <ArtifactTextPage file={file} tone={tone} />;
+  if (file.kind === "image" && imagePreview === "image") {
     return (
-      <ScrollView style={styles.reader} centerContent minimumZoomScale={1} maximumZoomScale={5} pinchGestureEnabled
-        onLayout={({ nativeEvent }) => setImageHeight(nativeEvent.layout.height)}
-        scrollEventThrottle={32} onScroll={({ nativeEvent }) => zoomChanged?.((nativeEvent.zoomScale ?? 1) > 1.01)}>
-        <Image source={{ uri: file.uri }} accessibilityLabel={file.name} accessibilityRole="image" testID="artifact-image"
-          style={{ width: "100%", height: imageHeight ?? 0 }} resizeMode="contain" onError={() => setImageFailed(true)} />
-      </ScrollView>
+      <ZoomableImage uri={file.uri} filename={file.name} style={styles.reader} testID="artifact-image"
+        onZoomChanged={({ nativeEvent }) => zoomChanged?.(nativeEvent.zoomed)}
+        onDecodeFailed={() => setImagePreview("checking")} />
     );
   }
-  if (file.kind === "quickLook") {
-    return <QuickLook uri={file.uri} style={styles.reader} accessibilityLabel="Artifact preview" testID="artifact-quick-look" />;
+  if (file.kind === "image" && imagePreview === "checking") return null;
+  if (file.kind === "quickLook" || file.kind === "pdf" || imagePreview === "quickLook") {
+    return <QuickLook uri={file.uri} preferPDF={file.kind === "pdf" && paged}
+      onZoomChanged={({ nativeEvent }) => zoomChanged?.(nativeEvent.zoomed)}
+      onQuickLookAttached={onQuickLookAttached}
+      style={styles.reader} accessibilityLabel="Artifact preview" testID="artifact-quick-look" />;
   }
   return <ArtifactUnavailable title={file.kind === "empty" ? "Empty File" : "Preview Unavailable"} tone={tone} />;
 }
 
-function ArtifactTextPage({ uri, mimeType, tone }: { uri: string; mimeType: string; tone: SpaceTone }) {
-  const [decoded, setDecoded] = useState<Awaited<ReturnType<typeof decodeArtifactTextAsync>>>();
+function ArtifactTextPage({ file, tone }: { file: Extract<PreparedArtifact, { kind: "text" }>; tone: SpaceTone }) {
+  const { uri, mimeType, decoded: prepared } = file;
+  const [result, setResult] = useState<Awaited<ReturnType<typeof decodeArtifactTextAsync>> | { error: "stagingRead" }>();
   useEffect(() => {
+    if (prepared) return;
     const attempt = new AbortController();
     void BottoFiles.stagedBytes(uri)
       .then((bytes) => decodeArtifactTextAsync(new Uint8Array(bytes), mimeType, attempt.signal))
-      .then((result) => { if (!attempt.signal.aborted) setDecoded(result); })
-      .catch(() => { if (!attempt.signal.aborted) setDecoded({ error: "invalidText" }); });
+      .then((decoded) => { if (!attempt.signal.aborted) setResult(decoded); })
+      .catch(() => { if (!attempt.signal.aborted) setResult({ error: "stagingRead" }); });
     return () => attempt.abort();
-  }, [mimeType, uri]);
+  }, [mimeType, prepared, uri]);
 
+  const decoded = prepared ?? result;
   if (!decoded) {
     return (
       <View style={styles.message}>
@@ -236,7 +294,11 @@ function ArtifactTextPage({ uri, mimeType, tone }: { uri: string; mimeType: stri
   if ("text" in decoded) {
     return <TextReader style={styles.reader} text={decoded.text} appearance={tone} />;
   }
-  const title = decoded.error === "unsupportedEncoding" ? "Text Encoding Not Supported" : "Could Not Read Text";
+  const title = {
+    unsupportedEncoding: "Text Encoding Not Supported",
+    invalidText: "Could Not Read Text",
+    stagingRead: "Could Not Load File",
+  }[decoded.error];
   return <ArtifactUnavailable title={title} tone={tone} />;
 }
 
@@ -257,10 +319,13 @@ const styles = StyleSheet.create({
   header: { minHeight: 52, alignItems: "center", flexDirection: "row", paddingHorizontal: space[2], gap: space[2] },
   title: { flex: 1, alignItems: "center" },
   titleWords: { ...textStyle("headline"), textAlign: "center" },
-  count: textStyle("caption"),
+  count: { ...textStyle("caption"), fontVariant: ["tabular-nums"] },
   body: textStyle("body"),
   status: { ...textStyle("caption"), textAlign: "center", padding: space[2] },
   message: { flex: 1, alignItems: "center", justifyContent: "center", padding: space[5], gap: space[3] },
   control: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   paging: { flexDirection: "row", justifyContent: "center", gap: space[4], borderTopWidth: StyleSheet.hairlineWidth },
+  edge: { position: "absolute", top: 0, bottom: 0, width: 28 },
+  leftEdge: { left: 0 },
+  rightEdge: { right: 0 },
 });

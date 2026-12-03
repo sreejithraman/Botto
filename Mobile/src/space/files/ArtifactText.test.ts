@@ -40,6 +40,8 @@ test.each([
   ["..\\..\\notes.txt", "notes.txt"], ["/", "File"], ["..", "File"], ["\0", "File"],
   ["a:b.txt", "ab.txt"], [" /tmp/folder/CON.txt ", "File.txt"], ["a?.pdf", "a?.pdf"],
   ["chapter. ", "chapter"], ["file%2Fname.txt", "file%2Fname.txt"],
+  ["re\u200Fpo\u200Drt.\u2060pdf", "report.pdf"], ["C\u00ADON.txt", "File.txt"],
+  ["\u200B\uFEFF", "File"], ["photo-😀.png", "photo-😀.png"],
 ])("bounds %j to one safe filename", (name, expected) => {
   expect(safeArtifactFilename(name)).toBe(expected);
 });
