@@ -1,12 +1,30 @@
-# Install the signed Expo app over the stopped, paired SwiftUI baseline.
-# The first link must be the first launch after the upgrade. Preserve app data.
+# Install the signed Expo app over the stopped, paired SwiftUI baseline and keep app data.
+# Each link below is opened while the app is stopped.
+# Accepted behaviour (D14): iOS can restore the archived SwiftUI window, so a cold link
+# may land on Main. Opening the same link again while the app runs shows address review.
 appId: com.sree.botto
-name: Review each cold pairing link after upgrading from SwiftUI
+name: Retry each cold pairing link after upgrading from SwiftUI
 ---
 - openLink: "t3code://pair?url=https%3A%2F%2Fstudio.example&token=sample"
 - tapOn:
     text: "^Open$"
     optional: true
+- extendedWaitUntil:
+    visible:
+      id: "open-spaces|t3-pair-destination"
+    timeout: 20000
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      notVisible:
+        id: t3-pair-destination
+    commands:
+      - assertVisible:
+          id: open-spaces
+      - openLink: "t3code://pair?url=https%3A%2F%2Fstudio.example&token=sample"
+      - tapOn:
+          text: "^Open$"
+          optional: true
 - assertVisible:
     id: t3-pair-destination
     text: '^https://studio\.example$'
@@ -20,6 +38,22 @@ name: Review each cold pairing link after upgrading from SwiftUI
 - tapOn:
     text: "^Open$"
     optional: true
+- extendedWaitUntil:
+    visible:
+      id: "open-spaces|t3-pair-destination"
+    timeout: 20000
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      notVisible:
+        id: t3-pair-destination
+    commands:
+      - assertVisible:
+          id: open-spaces
+      - openLink: "t3code://pair?url=https%3A%2F%2Fsecond.example&token=sample"
+      - tapOn:
+          text: "^Open$"
+          optional: true
 - assertVisible:
     id: t3-pair-destination
     text: '^https://second\.example$'

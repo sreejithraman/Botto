@@ -1,5 +1,6 @@
 import { decodeConnectionConfiguration, encodeConnectionConfiguration } from "@botto/core/pairing";
 import { FakeBottoService } from "@botto/core/fake";
+import { router as navigation } from "expo-router";
 import { act, fireEvent, renderRouter, screen } from "expo-router/testing-library";
 import { Storage } from "expo-sqlite/kv-store";
 import { Alert, Dimensions } from "react-native";
@@ -76,6 +77,25 @@ test("the Expo native intent opens review before pairing and Cancel returns to W
   expect(runtime.exchange).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
   expect(await screen.findByRole("button", { name: "Explore the demo" })).toBeVisible();
+  expect(credentialStore.save).not.toHaveBeenCalled();
+});
+
+// D14: an upgraded install can drop a cold link, so the retry while running must still reach review.
+test("a pairing link received while a paired workspace is open opens review and Cancel keeps the workspace", async () => {
+  mockSavedConnection(new FakeBottoService());
+  const router = await renderRouter();
+  expect(await screen.findByText("Garden plan")).toBeVisible();
+  const path = redirectSystemPath({
+    path: "t3code://pair?url=https%3A%2F%2Fsecond.example&token=sample",
+    initial: false,
+  });
+  await act(async () => navigation.push(path));
+  expect(await screen.findByText("Is this your Mac?")).toBeVisible();
+  expect(router.getPathname()).toBe("/pair");
+  expect(screen.getByTestId("t3-pair-destination")).toHaveTextContent("https://second.example");
+  await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+  expect(await screen.findByText("Garden plan")).toBeVisible();
+  expect(router.getPathname()).toBe("/main");
   expect(credentialStore.save).not.toHaveBeenCalled();
 });
 
