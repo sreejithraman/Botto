@@ -17,25 +17,16 @@ export function TabScreen({ tab }: { tab: SpaceTabName }) {
   return shell.activeTab === tab ? <ShellSurface /> : null;
 }
 
-export function WideShell() {
-  const shell = useShell();
-  const tone = useTone();
-  return (
-    <View style={[styles.wide, { backgroundColor: color.paper[tone] }]} testID="ipad-shell">
-      <SafeAreaView edges={["top", "left", "bottom"]} style={[styles.rail, { backgroundColor: color.surface[tone] }]}>
-        <ShellButton label="Spaces" name="sidebar.left" onPress={() => shell.setPanelOpen(true)} testID="open-spaces" />
-      </SafeAreaView>
-      <ShellSurface wide />
-    </View>
-  );
-}
-
-function ShellSurface({ wide = false }: { wide?: boolean }) {
+/**
+ * The selected Space, the fresh page or More. `wide` is the iPad's: its rail and sidebar live beside it, and
+ * `covered` says whether the open sidebar hides it (it doesn't when it pushes the content aside).
+ */
+export function ShellSurface({ wide = false, covered }: { wide?: boolean; covered?: boolean }) {
   const shell = useShell();
   const tone = useTone();
   const router = useRouter();
   const routeFocused = useIsFocused();
-  const focused = routeFocused && !shell.panelOpen;
+  const focused = routeFocused && !(covered ?? shell.panelOpen);
   const edgeSwipe = usePanGesture({
     runOnJS: true,
     activeOffsetX: 16,
@@ -95,8 +86,6 @@ function ShellHeading({ title }: { title: string }) {
 }
 
 const styles = StyleSheet.create({
-  wide: { flex: 1, flexDirection: "row" },
-  rail: { width: 64, alignItems: "center", paddingVertical: space[2] },
   page: { flex: 1 },
   controls: {
     position: "absolute", top: 4, left: space[3], right: space[3], zIndex: 1,

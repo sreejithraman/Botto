@@ -1,0 +1,26 @@
+appId: com.sree.botto
+name: iPad portrait — open the sidebar, pick a Space, open it again by edge swipe
+---
+- launchApp
+- assertVisible: Garden plan
+- assertVisible:
+    id: ipad-rail
+- takeScreenshot: ipad-portrait-rail
+- tapOn:
+    id: sidebar-toggle
+- assertVisible:
+    id: spaces-panel
+- takeScreenshot: ipad-portrait-sidebar
+# In portrait, picking a Space closes the sidebar.
+- tapOn:
+    id: space-row-thread-lisbon
+- assertVisible: Plan three days in Lisbon\.
+- assertNotVisible:
+    id: spaces-panel
+# A swipe in from the left edge opens it again.
+- swipe:
+    start: 1%, 40%
+    end: 40%, 40%
+    duration: 400
+- assertVisible:
+    id: spaces-panel
