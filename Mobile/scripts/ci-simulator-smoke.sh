@@ -6,11 +6,13 @@ mark_smoke_phase() {
 }
 
 run_simulator_phase() {
-  local phase=$1 limit=$2 status=0
+  local phase=$1 limit=$2 status=0 deadline
   shift 2
+  # Take the deadline before Python starts; launches can stall for minutes after a boot.
+  deadline=$(( $(date +%s) + limit ))
   mark_smoke_phase "$phase started (limit ${limit}s)"
   # A detached child can keep a pipe open after the owned process group stops.
-  python3 scripts/dev-process.py run --timeout "$limit" -- "$@" > "$output/$phase.log" 2>&1 || status=$?
+  python3 scripts/dev-process.py run --deadline "$deadline" -- "$@" > "$output/$phase.log" 2>&1 || status=$?
   if (( status == 0 )); then
     mark_smoke_phase "$phase completed"
   else
@@ -78,8 +80,8 @@ sys.exit(f"No available {family} simulator")
   mark_smoke_phase "using simulator $udid"
   trap 'cleanup_smoke_simulator "$?"' EXIT
   run_smoke_phase boot 180 xcrun simctl boot "$udid"
-  run_smoke_phase bootstatus 180 xcrun simctl bootstatus "$udid" -b
-  run_smoke_phase install 180 xcrun simctl install "$udid" "$APP_PATH"
+  run_smoke_phase bootstatus 300 xcrun simctl bootstatus "$udid" -b
+  run_smoke_phase install 420 xcrun simctl install "$udid" "$APP_PATH"
   run_smoke_phase maestro 720 maestro --device "$udid" test --test-output-dir "$output" \
     --debug-output "$output/diagnostics" --flatten-debug-output \
     --format junit --output "$output/results.xml" Mobile/.maestro/demo-smoke.yaml

@@ -26,6 +26,15 @@ expires, the helper logs it to stderr, stops the group, and exits 124. Normal
 completion preserves the command's exit status, including 124. Stdout and stderr
 stay attached to the caller.
 
+Use `--deadline UNIX_TIME` instead of `--timeout` when the caller takes the
+deadline before Python starts. Time spent launching Python counts against it.
+If the deadline has already passed, the helper exits 124 without starting the
+command. The simulator smoke uses this because process launches can stall for
+minutes right after a simulator boots.
+
+The timed child gets its own process group but stays in the caller's session.
+It is meant for commands without a controlling terminal, such as CI steps.
+
 Darwin can report EPERM when only zombies remain in the group. The untimed path
 checks that anchored group for running members before reaping the leader. The
 timed path logs EPERM as unconfirmed delivery without starting another process.

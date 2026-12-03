@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 import time
@@ -42,13 +43,13 @@ exec /bin/sleep 60
 ''')
         maestro.chmod(0o755)
 
-    def run_smoke(self, *, hangs="no", shutdown_already_finished="no"):
+    def run_smoke(self, *, hangs="no", shutdown_already_finished="no", smoke_seconds=5):
         env = {
             **os.environ,
             "PATH": f"{self.runner}{os.pathsep}{os.environ['PATH']}",
             "RUNNER_TEMP": str(self.runner),
             "APP_PATH": str(self.runner / "Botto.app"),
-            "MOBILE_SMOKE_DEADLINE": str(int(time.time()) + 5),
+            "MOBILE_SMOKE_DEADLINE": str(int(time.time()) + smoke_seconds),
             "SMOKE_MAESTRO_HANGS": hangs,
             "SMOKE_SHUTDOWN_ALREADY_FINISHED": shutdown_already_finished,
         }
@@ -77,3 +78,20 @@ exec /bin/sleep 60
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("CoreSimulator diagnostic", (self.evidence / "devices.log").read_text())
         self.assertIn("iPhone shutdown confirmed for owned-device", result.stdout)
+
+    def test_slow_watchdog_start_counts_against_the_phase_deadline(self):
+        real_python = shutil.which("python3")
+        shim = self.runner / "python3"
+        shim.write_text(f'''#!/bin/bash
+if [[ "$1" == scripts/dev-process.py ]]; then /bin/sleep 3; fi
+exec {real_python} "$@"
+''')
+        shim.chmod(0o755)
+        started = time.monotonic()
+        result = self.run_smoke(smoke_seconds=2)
+        self.assertLess(time.monotonic() - started, 6, result.stdout + result.stderr)
+        self.assertEqual(result.returncode, 124, result.stdout + result.stderr)
+        self.assertIn("iPhone devices failed (exit 124)", (self.evidence / "phases.log").read_text())
+        self.assertIn("foreground deadline passed before the command started",
+                      (self.evidence / "devices.log").read_text())
+        self.assertFalse((self.runner / "simulator-commands").exists())

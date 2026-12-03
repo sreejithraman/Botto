@@ -100,7 +100,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.mobile == 'true'
     runs-on: xcode-27
-    timeout-minutes: 50
+    timeout-minutes: 60
     permissions:
       actions: read
       contents: read
@@ -112,7 +112,7 @@ jobs:
       EXPO_NO_TELEMETRY: '1'
     steps:
       - name: Reserve time to stop the simulators and upload evidence
-        run: echo "MOBILE_SMOKE_DEADLINE=$(( $(date +%s) + 47 * 60 ))" >> "$GITHUB_ENV"
+        run: echo "MOBILE_SMOKE_DEADLINE=$(( $(date +%s) + 54 * 60 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
