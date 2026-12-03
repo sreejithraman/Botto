@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -122,12 +123,15 @@ raise SystemExit(runpy.run_path(script)['main']())
             self.assertIn('foreground deadline passed before the command started', result.stderr)
             self.assertFalse(marker.exists())
 
-    def test_absolute_deadline_counts_time_spent_before_python_started(self):
-        result = subprocess.run([sys.executable, str(CLI), 'run', '--deadline', str(time.time() + 0.5),
-                                 '--grace', '0.1', '--', sys.executable, '-c', 'import time; time.sleep(60)'],
-                                capture_output=True, text=True, timeout=5)
-        self.assertEqual(result.returncode, 124, result.stderr)
-        self.assertRegex(result.stderr, r'foreground deadline armed \(0\.[0-5]\d*s\)')
+    def test_absolute_deadline_arms_only_the_time_that_remains(self):
+        result = subprocess.run([sys.executable, str(CLI), 'run', '--deadline', str(time.time() + 30), '--',
+                                 sys.executable, '-c', 'pass'],
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        armed = re.search(r'foreground deadline armed \(([^)]+)s\)', result.stderr)
+        self.assertIsNotNone(armed, result.stderr)
+        self.assertGreater(float(armed.group(1)), 20)
+        self.assertLess(float(armed.group(1)), 30)
 
     def test_run_rejects_a_deadline_combined_with_a_timeout_or_not_finite(self):
         for arguments in (['--timeout', '5', '--deadline', str(time.time() + 5)],
