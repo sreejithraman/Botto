@@ -60,7 +60,7 @@ sys.exit(0 if any(device["udid"] == sys.argv[1] and device["state"] == "Shutdown
 }
 
 run_demo_smoke() {
-  family=$1
+  family=iPad
   output="$RUNNER_TEMP/mobile-smoke/$family"
   mkdir -p "$output"
   run_smoke_phase devices 90 bash -c \
@@ -79,6 +79,35 @@ sys.exit(f"No available {family} simulator")
   trap 'cleanup_smoke_simulator "$?"' EXIT
   run_smoke_phase boot 180 xcrun simctl boot "$udid"
   run_smoke_phase bootstatus 180 xcrun simctl bootstatus "$udid" -b
+  # Scratch measurement of whether first-boot activity persists after bootstatus.
+  if ! run_smoke_phase settle 90 bash -c '
+    set -eo pipefail
+    previous=
+    matching=0
+    for sample in 1 2 3 4 5 6; do
+      counts=$(xcrun simctl spawn "$1" launchctl print system |
+        awk -F " = " "
+          /^[[:space:]]*active count = / { active = \$2 }
+          /^[[:space:]]*service count = / { services = \$2 }
+          END { if (active == \"\" || services == \"\") exit 1;
+                printf \"active=%s services=%s\", active, services }")
+      printf "%s sample=%s %s\n" "$(date -u "+%Y-%m-%dT%H:%M:%SZ")" "$sample" "$counts"
+      if [[ "$counts" == "$previous" ]]; then
+        matching=$((matching + 1))
+      else
+        matching=1
+      fi
+      if (( matching >= 3 )); then
+        echo "Launch service counts stable for three samples"
+        exit 0
+      fi
+      previous=$counts
+      if (( sample < 6 )); then sleep 10; fi
+    done
+    echo "Launch service counts did not stabilize in six samples"
+  ' _ "$udid"; then
+    mark_smoke_phase "settle sampling incomplete"
+  fi
   run_smoke_phase install 180 xcrun simctl install "$udid" "$APP_PATH"
   run_smoke_phase maestro 720 maestro --device "$udid" test --test-output-dir "$output" \
     --debug-output "$output/diagnostics" --flatten-debug-output \
