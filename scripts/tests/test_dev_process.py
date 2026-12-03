@@ -133,9 +133,27 @@ raise SystemExit(runpy.run_path(script)['main']())
         self.assertGreater(float(armed.group(1)), 20)
         self.assertLess(float(armed.group(1)), 30)
 
-    def test_run_rejects_a_deadline_combined_with_a_timeout_or_not_finite(self):
-        for arguments in (['--timeout', '5', '--deadline', str(time.time() + 5)],
-                          ['--deadline', 'nan'], ['--deadline', 'inf']):
+    def test_timeout_and_deadline_together_stop_at_whichever_ends_first(self):
+        for arguments, armed in ((['--timeout', '30', '--deadline', str(time.time() + 0.5)], None),
+                                 (['--timeout', '0.3', '--deadline', str(time.time() + 30)], '0.3')):
+            with self.subTest(arguments=arguments):
+                started = time.monotonic()
+                result = subprocess.run([sys.executable, str(CLI), 'run', *arguments, '--grace', '0.1', '--',
+                                         sys.executable, '-c', 'import time; time.sleep(60)'],
+                                        capture_output=True, text=True, timeout=10)
+                self.assertLess(time.monotonic() - started, 5, result.stderr)
+                self.assertEqual(result.returncode, 124, result.stderr)
+                if armed:
+                    self.assertIn(f'foreground deadline armed ({armed}s)', result.stderr)
+
+    def test_deadline_already_past_wins_over_a_timeout(self):
+        result = subprocess.run([sys.executable, str(CLI), 'run', '--timeout', '30', '--deadline', str(time.time() - 1),
+                                 '--', '/usr/bin/true'], capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 124, result.stderr)
+        self.assertIn('foreground deadline passed before the command started', result.stderr)
+
+    def test_run_rejects_a_deadline_that_is_not_finite(self):
+        for arguments in (['--deadline', 'nan'], ['--deadline', 'inf']):
             with self.subTest(arguments=arguments):
                 result = subprocess.run([sys.executable, str(CLI), 'run', *arguments, '--', '/usr/bin/true'],
                                         capture_output=True, text=True, timeout=5)
