@@ -20,13 +20,15 @@ TERM, a one-second grace, then KILL and a bounded wait for the child. The helper
 does not return to artifact upload while its foreground child is still running.
 `--grace` can select zero to thirty seconds. Cancellation exits with 128 plus
 the signal number. Use `--timeout SECONDS` to apply the same cleanup at a
-deadline. On timeout, the helper logs the deadline to stderr and exits 124.
-Normal completion preserves the command's exit status, including 124.
-Stdout and stderr stay attached to the caller.
+deadline. The timed path arms the deadline before forking and watches the child
+process group without waiting for the child's exec to finish. When the deadline
+expires, the helper logs it to stderr, stops the group, and exits 124. Normal
+completion preserves the command's exit status, including 124. Stdout and stderr
+stay attached to the caller.
 
-Darwin can report EPERM when only zombies remain in the group. Before reaping
-the leader, the helper checks that anchored group for running members. Live or
-unreadable membership keeps the delivery warning.
+Darwin can report EPERM when only zombies remain in the group. The untimed path
+checks that anchored group for running members before reaping the leader. The
+timed path logs EPERM as unconfirmed delivery without starting another process.
 
 The command must retain its leader until its work finishes. Descendants that
 leave the process group or change credentials are outside this ownership
