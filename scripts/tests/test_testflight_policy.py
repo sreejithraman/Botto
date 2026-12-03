@@ -171,6 +171,42 @@ class TestFlightPolicyTests(unittest.TestCase):
         self.assertEqual(result["source_sha"], self.sha)
         self.assertEqual(result["build_number"], 1007)
 
+    def test_manual_main_expo_dry_run_uses_the_same_build_number_sequence(self):
+        calls = self.root / "github-calls"
+        output = self.root / "github-output"
+        event = {"repository": {"full_name": REPOSITORY}, "inputs": {"expo_dry_run": "true"}}
+        result = self.run_policy(
+            event, event_name="workflow_dispatch", GITHUB_RUN_NUMBER="8",
+            TEST_GH_CALLS=str(calls), GITHUB_OUTPUT=str(output),
+        )
+        self.assertFalse(result["publish"])
+        self.assertTrue(result["expo_dry_run"])
+        self.assertEqual(result["source_sha"], self.sha)
+        self.assertEqual(result["build_number"], 1008)
+        self.assertIn("expo_dry_run=true", output.read_text().splitlines())
+        self.assertFalse(calls.exists())
+        next_release = self.run_policy(event_name="workflow_dispatch", GITHUB_RUN_NUMBER="9")
+        self.assertTrue(next_release["publish"])
+        self.assertEqual(next_release["build_number"], 1009)
+
+    def test_expo_dry_run_input_cannot_change_automatic_or_default_manual_delivery(self):
+        event = self.event()
+        event["inputs"] = {"expo_dry_run": "true"}
+        automatic = self.run_policy(event)
+        self.assertTrue(automatic["publish"])
+        self.assertFalse(automatic.get("expo_dry_run", False))
+        event["inputs"]["expo_dry_run"] = "false"
+        manual = self.run_policy(event, event_name="workflow_dispatch")
+        self.assertTrue(manual["publish"])
+        self.assertFalse(manual.get("expo_dry_run", False))
+        event["inputs"] = None
+        self.assertTrue(self.run_policy(event, event_name="workflow_dispatch")["publish"])
+        event["inputs"] = {}
+        event["inputs"]["expo_dry_run"] = "true"
+        branch = self.run_policy(event, event_name="workflow_dispatch", GITHUB_REF="refs/heads/w84")
+        self.assertFalse(branch["publish"])
+        self.assertFalse(branch.get("expo_dry_run", False))
+
     def test_source_workflow_display_name_does_not_change_release_eligibility(self):
         for name in ("iOS checks", "Renamed iOS checks"):
             with self.subTest(name=name):

@@ -66,6 +66,7 @@ module.exports = function withBottoNotificationService(config, { deploymentTarge
       buildSettings.BOTTO_APNS_ENVIRONMENT = debug ? "development" : "production";
       buildSettings.BOTTO_PUSH_ENVIRONMENT = debug ? "sandbox" : "production";
       buildSettings.BOTTO_PUSH_KEYCHAIN_GROUP = keychainGroup;
+      buildSettings.PROVISIONING_PROFILE_SPECIFIER = '"$(BOTTO_APP_PROVISIONING_PROFILE_SPECIFIER)"';
       Object.assign(buildSettings, versionSettings);
     }
     for (const [, { buildSettings }] of configurations(extension)) {
