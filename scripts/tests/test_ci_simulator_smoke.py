@@ -43,7 +43,13 @@ esac
         maestro = self.runner / "maestro"
         maestro.write_text('''#!/bin/bash
 printf 'maestro %s\\n' "${*: -1}" >> "$RUNNER_TEMP/simulator-commands"
-if [[ "$*" == *attachments-photos.yaml* && "${SMOKE_ATTACHMENTS_FAIL:-}" == yes ]]; then exit 1; fi
+if [[ "$*" == *attachments-photos.yaml* && "${SMOKE_ATTACHMENTS_FAIL:-}" == yes ]]; then
+  if [[ "${SMOKE_ATTACHMENTS_HIERARCHY:-}" == yes ]]; then
+    mkdir -p "$RUNNER_TEMP/mobile-smoke/iPhone/attachments/run/screen-hierarchy"
+    echo '{}' > "$RUNNER_TEMP/mobile-smoke/iPhone/attachments/run/screen-hierarchy/failed.json"
+  fi
+  exit 1
+fi
 if [[ "$*" == *hierarchy* ]]; then echo '{"planted":"hierarchy"}'; exit 0; fi
 if [[ "$SMOKE_MAESTRO_HANGS" != yes ]]; then exit 0; fi
 echo 'Waiting for the planted selector'
@@ -51,7 +57,9 @@ exec /bin/sleep 60
 ''')
         maestro.chmod(0o755)
         (self.runner / "Botto.app").mkdir()
+        # Stand-ins for macOS tools, so the tooling job can run this on Linux too.
         for name, script in (("codesign", 'printf "codesign %s\\n" "$*" >> "$RUNNER_TEMP/simulator-commands"\n'),
+                             ("ditto", 'cp -R "$1" "$2"\n'),
                              ("expo", 'printf "expo %s\\n" "$1" >> "$RUNNER_TEMP/simulator-commands"\n'
                                       'touch "${@: -1}/main.jsbundle"\n')):
             tool = self.runner / name
@@ -160,3 +168,36 @@ exec {shutil.which("python3")} "$@"
         self.assertIn("DCIM gained 0 of the 2 seeded photos after two addmedia attempts", result.stdout)
         self.assertEqual(sum(c.startswith("simctl addmedia") for c in self.commands()), 2)
         self.assertNotIn("maestro Mobile/.maestro/demo-smoke.yaml", self.commands())
+
+    def test_attachment_failure_with_a_hierarchy_skips_the_extra_evidence(self):
+        result = self.run_smoke(smoke_seconds=60, timeout=40, RUN_ATTACHMENT_SMOKE="true",
+                                SMOKE_ATTACHMENTS_FAIL="yes", SMOKE_ATTACHMENTS_HIERARCHY="yes")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        markers = (self.evidence / "phases.log").read_text()
+        self.assertIn("iPhone attachment-maestro failed (exit 1)", markers)
+        self.assertNotIn("attachment-failure", markers)
+
+    def test_only_cleanup_phases_share_the_cleanup_deadline(self):
+        calls = self.runner / "watchdog-calls"
+        shim = self.runner / "python3"
+        shim.write_text(f'''#!/bin/bash
+if [[ "$1" == scripts/dev-process.py ]]; then printf '%s\\n' "$*" >> "{calls}"; fi
+exec {shutil.which("python3")} "$@"
+''')
+        shim.chmod(0o755)
+        result = self.run_smoke(smoke_seconds=60, timeout=40, RUN_ATTACHMENT_SMOKE="true",
+                                SMOKE_ATTACHMENTS_FAIL="yes")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        lines = calls.read_text().splitlines()
+        def watchdog_args(subcommand):
+            line = next(line for line in lines if subcommand in line)
+            return line.split(" -- ", 1)[0].split()
+        for evidence in ("attachments-failure-evidence.yaml", "hierarchy --no-reinstall-driver"):
+            self.assertNotIn("--deadline", watchdog_args(evidence), evidence)
+        deadlines = set()
+        for cleanup in ("simctl io owned-device screenshot", "simctl terminate", "simctl shutdown"):
+            args = watchdog_args(cleanup)
+            self.assertIn("--timeout", args, cleanup)
+            deadlines.add(args[args.index("--deadline") + 1])
+        self.assertEqual(len(deadlines), 1, lines)
+        self.assertLessEqual(int(deadlines.pop()) - time.time(), 180)
