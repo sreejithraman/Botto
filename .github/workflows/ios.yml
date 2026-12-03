@@ -301,7 +301,7 @@ jobs:
             trap 'xcrun simctl shutdown "$udid" || true' EXIT
             xcrun simctl bootstatus "$udid" -b
             if [[ "$family" == iPhone ]]; then
-              # Seed right after boot so the photo library settles during the demo smoke.
+              # Seed before the demo smoke so a stalled import fails early and leaves evidence.
               attachment_scratch="$RUNNER_TEMP/mobile-attachments"
               echo "Preparing the iPhone Photos smoke fixtures"
               mkdir -p "$attachment_scratch"
@@ -318,18 +318,32 @@ jobs:
               image = b'\x89PNG\r\n\x1a\n' + header + chunk(b'IDAT', zlib.compress(pixels)) + chunk(b'IEND', b'')
               (destination / (name + '.png')).write_bytes(image)
           PY
-              media="$HOME/Library/Developer/CoreSimulator/Devices/$udid/data/Media"
-              photo_count=0
+              data_path=$(xcrun simctl list devices -j | python3 -c '
+          import json, os, sys
+          udid = sys.argv[1]
+          for devices in json.load(sys.stdin)["devices"].values():
+              for device in devices:
+                  if device["udid"] == udid:
+                      print(device.get("dataPath") or os.path.expanduser(f"~/Library/Developer/CoreSimulator/Devices/{udid}/data"))
+                      sys.exit(0)
+          sys.exit(f"No data path for {udid}")
+          ' "$udid")
+              dcim="$data_path/Media/DCIM"
+              count_seeded_pngs() { (find "$dcim" -type f -iname '*.png' 2>/dev/null || true) | wc -l | tr -d ' '; }
+              baseline=$(count_seeded_pngs)
+              added=0
               for attempt in 1 2; do
                 echo "Seeding the iPhone photo library (attempt $attempt)"
                 run_bounded 90 xcrun simctl addmedia "$udid" "$attachment_scratch/blue.png" "$attachment_scratch/orange.png" ||
                   echo "addmedia attempt $attempt exited with $?"
-                photo_count=$( (find "$media" -path "$media/PhotoData" -prune -o -type f -iname '*.png' -print 2>/dev/null || true) | wc -l | tr -d ' ')
-                echo "The iPhone photo library holds $photo_count PNG files"
-                if (( photo_count >= 2 )); then break; fi
+                added=$(( $(count_seeded_pngs) - baseline ))
+                echo "DCIM gained $added PNG files over its baseline of $baseline"
+                if (( added >= 2 )); then break; fi
               done
-              if (( photo_count < 2 )); then
-                echo "::error::The iPhone photo library holds $photo_count of the 2 seeded photos after two attempts"
+              if (( added < 2 )); then
+                echo "Simulator data path: $data_path"
+                find "$data_path/Media" -maxdepth 3 -print 2>/dev/null | head -100 || true
+                echo "::error::DCIM gained $added of the 2 seeded photos after two addmedia attempts"
                 exit 1
               fi
             fi
