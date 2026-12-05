@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -62,6 +63,102 @@ class ForegroundProcessTests(unittest.TestCase):
                                  '-c', 'import os, signal; os.kill(os.getpid(), signal.SIGTERM)'],
                                 capture_output=True, text=True, timeout=5)
         self.assertEqual(result.returncode, 143, result.stderr)
+
+    def test_deadline_stops_the_owned_process_and_returns_timeout_status(self):
+        result = subprocess.run([sys.executable, str(CLI), 'run', '--timeout', '0.3', '--grace', '0.1', '--',
+                                 sys.executable, '-c', 'import time; time.sleep(60)'],
+                                capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 124, result.stderr)
+        self.assertIn('foreground command exceeded its 0.3s deadline', result.stderr)
+
+    def test_deadline_stops_a_child_blocked_before_exec(self):
+        source = """
+import os
+import runpy
+import signal
+import subprocess
+import sys
+import time
+
+script = sys.argv[1]
+original_popen = subprocess.Popen
+
+def blocking_popen(*args, **kwargs):
+    def blocking_launch():
+        print('child reached exec', flush=True)
+        time.sleep(2.5)
+    kwargs['preexec_fn'] = blocking_launch
+    return original_popen(*args, **kwargs)
+
+def blocking_exec(*args):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    print('child reached exec', flush=True)
+    while True:
+        time.sleep(60)
+
+subprocess.Popen = blocking_popen
+os.execvp = blocking_exec
+sys.argv = [script, 'run', '--timeout', '0.5', '--grace', '0.1', '--', sys.executable, '-c', 'pass']
+raise SystemExit(runpy.run_path(script)['main']())
+"""
+        started = time.monotonic()
+        result = subprocess.run([sys.executable, '-c', source, str(CLI)],
+                                capture_output=True, text=True, timeout=5)
+        self.assertLess(time.monotonic() - started, 2.5, result.stdout + result.stderr)
+        self.assertEqual(result.returncode, 124, result.stdout + result.stderr)
+        self.assertIn('child reached exec', result.stdout)
+        self.assertIn('foreground deadline armed (0.5s)', result.stderr)
+        self.assertIn('foreground command exceeded its 0.5s deadline', result.stderr)
+
+    def test_deadline_passed_before_python_started_fails_without_running_the_command(self):
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / 'ran'
+            started = time.monotonic()
+            result = subprocess.run([sys.executable, str(CLI), 'run', '--deadline', str(time.time() - 1), '--',
+                                     sys.executable, '-c', 'import pathlib, sys, time; '
+                                     'pathlib.Path(sys.argv[1]).touch(); time.sleep(60)', str(marker)],
+                                    capture_output=True, text=True, timeout=5)
+            self.assertLess(time.monotonic() - started, 2, result.stderr)
+            self.assertEqual(result.returncode, 124, result.stderr)
+            self.assertIn('foreground deadline passed before the command started', result.stderr)
+            self.assertFalse(marker.exists())
+
+    def test_absolute_deadline_arms_only_the_time_that_remains(self):
+        result = subprocess.run([sys.executable, str(CLI), 'run', '--deadline', str(time.time() + 30), '--',
+                                 sys.executable, '-c', 'pass'],
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        armed = re.search(r'foreground deadline armed \(([^)]+)s\)', result.stderr)
+        self.assertIsNotNone(armed, result.stderr)
+        self.assertGreater(float(armed.group(1)), 20)
+        self.assertLess(float(armed.group(1)), 30)
+
+    def test_timeout_and_deadline_together_stop_at_whichever_ends_first(self):
+        for arguments, armed in ((['--timeout', '30', '--deadline', str(time.time() + 0.5)], None),
+                                 (['--timeout', '0.3', '--deadline', str(time.time() + 30)], '0.3')):
+            with self.subTest(arguments=arguments):
+                started = time.monotonic()
+                result = subprocess.run([sys.executable, str(CLI), 'run', *arguments, '--grace', '0.1', '--',
+                                         sys.executable, '-c', 'import time; time.sleep(60)'],
+                                        capture_output=True, text=True, timeout=10)
+                self.assertLess(time.monotonic() - started, 5, result.stderr)
+                self.assertEqual(result.returncode, 124, result.stderr)
+                if armed:
+                    self.assertIn(f'foreground deadline armed ({armed}s)', result.stderr)
+
+    def test_deadline_already_past_wins_over_a_timeout(self):
+        result = subprocess.run([sys.executable, str(CLI), 'run', '--timeout', '30', '--deadline', str(time.time() - 1),
+                                 '--', '/usr/bin/true'], capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 124, result.stderr)
+        self.assertIn('foreground deadline passed before the command started', result.stderr)
+
+    def test_run_rejects_a_deadline_that_is_not_finite(self):
+        for arguments in (['--deadline', 'nan'], ['--deadline', 'inf']):
+            with self.subTest(arguments=arguments):
+                result = subprocess.run([sys.executable, str(CLI), 'run', *arguments, '--', '/usr/bin/true'],
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn('refused:', result.stderr)
 
     def test_run_rejects_missing_commands_and_invalid_grace(self):
         for arguments in ([], *(['--grace', grace, '--', '/bin/true'] for grace in ('-1', '31', 'nan', 'inf', 'invalid'))):

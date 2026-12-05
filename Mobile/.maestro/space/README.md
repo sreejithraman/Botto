@@ -40,7 +40,7 @@ until the replay cancels them.
   from Files before launching the replay. The flow pastes it, removes it,
   selects it from the picker, and sends it without a text draft.
 - `attachments-photos.yaml` runs on the hosted iPhone smoke device after
-  the job seeds two sample images in its photo library right after boot.
+  the job installs the app and seeds two sample images in its photo library.
   The job checks that two new PNGs landed in the simulator's DCIM folder,
   retries the seed once, and fails before the demo smoke if they are still
   missing. The flow selects both,
