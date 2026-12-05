@@ -47,7 +47,8 @@ class FullChecksTests(unittest.TestCase):
             executable.write_text(stub)
             executable.chmod(0o755)
         (scripts / "verify-artifact-export.py").write_text(stub)
-        self.env = {key: value for key, value in os.environ.items() if key != "BOTTO_TEST_DIAGNOSTICS"}
+        self.env = {key: value for key, value in os.environ.items()
+                    if key not in ("BOTTO_TEST_DIAGNOSTICS", "BOTTO_SIMULATOR_DEVICE_SET")}
         self.env.update(PATH=str(binary_directory) + os.pathsep + os.environ["PATH"],
                         BOTTO_FULL_CHECK_CALLS=str(self.calls),
                         BOTTO_TEST_DESTINATION="platform=iOS Simulator,id=D631DAA3-17A3-44CD-B6E9-B66986AA7312")
@@ -75,6 +76,24 @@ class FullChecksTests(unittest.TestCase):
             values = [call["args"][call["args"].index(flag) + 1] for call in verifications]
             self.assertEqual(values[0], values[1])
         self.assertEqual(verifications[0]["args"][verifications[0]["args"].index("--filename") + 1], "notes.txt")
+
+    def test_custom_device_set_reaches_xcodebuild_and_both_readbacks(self):
+        device_set = self.directory / "device set"
+        (device_set / "D631DAA3-17A3-44CD-B6E9-B66986AA7312").mkdir(parents=True)
+        self.env["BOTTO_SIMULATOR_DEVICE_SET"] = str(device_set)
+        calls = self.run_checks(0)
+        test = next(call for call in calls if call["name"] == "xcodebuild")
+        self.assertIn(f"-DVTSimulatorSetLocation={device_set}", test["args"])
+        verifications = [call for call in calls if call["name"] == "verify-artifact-export.py"]
+        self.assertEqual(len(verifications), 2)
+        for call in verifications:
+            self.assertEqual(call["args"][call["args"].index("--device-set") + 1], str(device_set))
+
+    def test_custom_device_set_without_destination_stops_before_checks(self):
+        device_set = self.directory / "other set"
+        (device_set / "0D2B5C3E-8F41-4A6B-9C7D-1E2F3A4B5C6D").mkdir(parents=True)
+        self.env["BOTTO_SIMULATOR_DEVICE_SET"] = str(device_set)
+        self.assertEqual(self.run_checks(2), [])
 
     def test_explicit_diagnostics_and_export_failure_status(self):
         self.env["BOTTO_TEST_DIAGNOSTICS"] = "on-failure"

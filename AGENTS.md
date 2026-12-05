@@ -9,3 +9,5 @@
   [verification record](docs/verification.md) distinguish coverage from proven results.
 - For native view changes, also read [UI behavior](App/Views/AGENTS.md).
 - For public-release preparation, read [release checklist](docs/releasing.md).
+- Use T3 as released, with no fork or patch. Keep T3 wire details in as few
+  files as possible, and prefer deleting T3-specific code to adding it.
