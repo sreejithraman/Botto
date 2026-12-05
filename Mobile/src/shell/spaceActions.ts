@@ -10,7 +10,14 @@ export interface SpaceMenuAction extends RowAction {
   readonly icon: NonNullable<ButtonProps["systemImage"]>;
 }
 
-export function useSpaceActions(enabled: boolean, onChangeIcon?: (id: string) => void) {
+/**
+ * `onChangeIcon` adds Change icon to the menu. `onFailure` hears every failed change, including a repeat of the
+ * same message.
+ */
+export function useSpaceActions(enabled: boolean, { onChangeIcon, onFailure }: {
+  onChangeIcon?: (id: string) => void;
+  onFailure?: (message: string) => void;
+} = {}) {
   const { service, workspaceScope } = useShell();
   const active = useRef<object | undefined>(undefined);
   const changing = useRef(new Set<string>());
@@ -31,7 +38,9 @@ export function useSpaceActions(enabled: boolean, onChangeIcon?: (id: string) =>
       await run();
     } catch (failure) {
       if (active.current === scope) {
-        setError(failure instanceof BottoServiceError ? failure.message : failureLabel);
+        const message = failure instanceof BottoServiceError ? failure.message : failureLabel;
+        setError(message);
+        onFailure?.(message);
       }
     } finally {
       changing.current.delete(id);

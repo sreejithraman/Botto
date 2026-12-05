@@ -1,0 +1,59 @@
+appId: com.sree.botto
+name: iPad rail and pushed sidebar (landscape; rotate the simulator first with `simlock rotate landscape-left`)
+---
+- launchApp
+- assertVisible: Garden plan
+- assertVisible:
+    id: ipad-rail
+- assertVisible:
+    id: rail-pin-thread-lisbon
+- takeScreenshot: ipad-landscape-rail
+- tapOn:
+    id: rail-pin-thread-lisbon
+- assertVisible: Plan three days in Lisbon\.
+# Long-press a pin for W96's Space menu, then pin Garden plan so the rail shows needs-you.
+- longPressOn:
+    id: rail-pin-thread-lisbon
+- assertVisible: Unpin
+- takeScreenshot: ipad-landscape-rail-menu
+- tapOn: Rename
+- tapOn: Cancel
+- tapOn:
+    id: sidebar-toggle
+- assertVisible:
+    id: spaces-panel
+- assertVisible: Pinned
+- takeScreenshot: ipad-landscape-sidebar
+- longPressOn:
+    id: space-row-thread-garden
+- tapOn: Pin
+# Pushed: picking a Space keeps the sidebar open.
+- tapOn:
+    id: space-row-thread-taxes
+- assertVisible:
+    id: spaces-panel
+- assertVisible:
+    id: space-title
+    text: ^Tax documents$
+- takeScreenshot: ipad-landscape-sidebar-pick
+- tapOn:
+    id: sidebar-toggle
+- assertNotVisible:
+    id: spaces-panel
+- assertVisible:
+    id: rail-pin-thread-garden
+- takeScreenshot: ipad-landscape-rail-needs-you
+# A swipe in from the left edge opens it again.
+- swipe:
+    start: 1%, 30%
+    end: 35%, 30%
+    duration: 400
+- assertVisible:
+    id: spaces-panel
+- tapOn:
+    id: sidebar-toggle
+- longPressOn:
+    id: rail-pin-thread-garden
+- tapOn: Unpin
+- assertNotVisible:
+    id: rail-pin-thread-garden

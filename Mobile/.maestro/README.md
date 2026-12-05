@@ -27,3 +27,16 @@ fresh iPhone simulator. Use the Device panel's bound driver to write
 replay. The app starts with an empty credential store. The flow taps the native
 Paste button, inspects the reviewed destination, and connects to the fresh-bot fake.
 Both presets use memory for credentials and network-free fake workspaces.
+
+## iPad rail and sidebar
+
+Use the same build (`EXPO_PUBLIC_BOTTO_INTERNAL_TOOLS=1`, `EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE=paired`).
+Run `ipad-shell-landscape.yaml` on iPad Air 11 and iPad Pro 13 in landscape, and in portrait
+run `ipad-shell-portrait.yaml` on iPad Air 11 (820 pt, so the sidebar floats over a scrim) and
+`ipad-shell-portrait-pushed.yaml` on iPad Pro 13 (1032 pt, so it pushes). Run each in light and dark.
+Landscape checks the rail, a pin's long-press menu, the pushed sidebar staying open on pick,
+needs-you on the rail and the edge swipe. Both portrait flows check closing on pick and the edge
+swipe; the Air closes on the scrim and the Pro with the sidebar button, beside a still-visible
+conversation. Agent Device's replay has no orientation command: rotate the simulator first with
+`simlock rotate`. Internal-tools builds also accept `t3code:///?morph=0.5` to hold the morph at a
+point for frame-by-frame review against W6 A·5 iPad.

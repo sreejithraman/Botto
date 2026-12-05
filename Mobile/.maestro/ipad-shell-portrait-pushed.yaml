@@ -1,0 +1,12 @@
+appId: com.sree.botto
+name: iPad portrait, pushed sidebar (iPad Pro 13, 1032 pt)
+---
+- runFlow: ipad-portrait-open.yaml
+# Pushed: the conversation stays reachable beside the sidebar, and the sidebar button closes it.
+- assertVisible: Plan three days in Lisbon\.
+- tapOn:
+    id: sidebar-toggle
+- assertNotVisible:
+    id: spaces-panel
+- assertVisible:
+    id: rail-pin-thread-lisbon

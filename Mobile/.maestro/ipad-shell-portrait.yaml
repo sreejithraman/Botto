@@ -1,0 +1,12 @@
+appId: com.sree.botto
+name: iPad portrait, floating sidebar (iPad Air 11, 820 pt)
+---
+- runFlow: ipad-portrait-open.yaml
+# Floating: the scrim covers the conversation and closes the sidebar.
+- assertNotVisible: Plan three days in Lisbon\.
+- tapOn:
+    point: 85%, 50%
+- assertNotVisible:
+    id: spaces-panel
+- assertVisible:
+    id: rail-pin-thread-lisbon

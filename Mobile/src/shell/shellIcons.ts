@@ -37,7 +37,7 @@ function drawSvg(canvas: SkCanvas, svg: string, size: number) {
   return true;
 }
 
-export function useStillFace(look?: BotLook) {
+export function useStillFace(look?: BotLook, size = 28) {
   const { scale } = useWindowDimensions();
   return useMemo(() => {
     const { definition, color, mood } = resolveLook(look, {
@@ -47,11 +47,11 @@ export function useStillFace(look?: BotLook) {
       },
     });
     // Skia's SVG parser resolves reused body paths through xlink:href.
-    const svg = renderAvatarSvg(definition, { color, mood, size: 28, reducedMotion: true })
+    const svg = renderAvatarSvg(definition, { color, mood, size, reducedMotion: true })
       .replace("<svg ", '<svg xmlns:xlink="http://www.w3.org/1999/xlink" ')
       .replaceAll("<use href=", "<use xlink:href=");
-    return rasterize(28, scale, (canvas) => drawSvg(canvas, svg, 28));
-  }, [look, scale]);
+    return rasterize(size, scale, (canvas) => drawSvg(canvas, svg, size));
+  }, [look, scale, size]);
 }
 
 const pinImages = new Map<string, { default: ImageURISource; selected: ImageURISource }>();
