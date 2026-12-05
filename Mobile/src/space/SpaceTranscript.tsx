@@ -9,6 +9,8 @@ import { textStyle } from "../design/fonts";
 import { RequestCards, RequestConfirmation } from "./RequestCard";
 import type { SpaceRequests } from "./useSpaceRequests";
 import { WorkDetailsRow, WorkDetailsSheet } from "./WorkDetails";
+import { SentAttachmentDeck } from "./attachments/SentAttachmentDeck";
+import type { SentAttachmentPreview } from "./attachments/sentAttachmentPreviews";
 import { ArtifactCard } from "./files/ArtifactCard";
 import { ArtifactReader, type ArtifactSelection } from "./files/ArtifactReader";
 import { messageFiles, type ArtifactSource } from "./files/artifactSource";
@@ -18,6 +20,7 @@ import { attentionChanged, sameMessage, type TranscriptContent, TranscriptScroll
 export interface SpaceTranscriptProps {
   readonly messages: readonly Message[];
   readonly artifactSource?: ArtifactSource;
+  readonly sentAttachmentPreviews?: ReadonlyMap<string, SentAttachmentPreview>;
   /** Undefined while the host's current requests are unavailable. */
   readonly requests?: readonly PendingRequest[];
   readonly requestCards?: SpaceRequests;
@@ -46,7 +49,7 @@ const anchorLatest = { minIndexForVisible: 0 };
 const anchorHistory = { minIndexForVisible: 1 };
 
 export function SpaceTranscript({
-  messages, artifactSource, requests, requestCards, canOpenDetails = true, onDetailsChange,
+  messages, artifactSource, sentAttachmentPreviews, requests, requestCards, canOpenDetails = true, onDetailsChange,
   hasEarlierMessages, isWorking, isTyping, botName, tone, onAtLatestChange, onLayout,
 }: SpaceTranscriptProps) {
   const list = useRef<FlatList<Row>>(null);
@@ -135,8 +138,9 @@ export function SpaceTranscript({
         working={item.key === activeWork}
         onOpen={() => { if (canOpenDetails) setDetails(item); }} />
     ) : <TranscriptRow message={item.message} ambiguous={item.ambiguous} streaming={streamedMessage === item.key}
-      tone={tone} openFile={artifactSource?.focused ? openFile : undefined} />
-  ), [artifactSource?.focused, openFile, streamedMessage, tone, activeWork, canOpenDetails]);
+      tone={tone} openFile={artifactSource?.focused ? openFile : undefined}
+      sentAttachmentPreviews={item.message.role === "user" ? sentAttachmentPreviews : undefined} />
+  ), [artifactSource?.focused, openFile, sentAttachmentPreviews, streamedMessage, tone, activeWork, canOpenDetails]);
 
   return (
     <View style={styles.transcript}>
@@ -262,12 +266,30 @@ interface TranscriptRowProps {
   readonly streaming: boolean;
   readonly tone: SpaceTone;
   readonly openFile?: (selection: ArtifactSelection) => void;
+  readonly sentAttachmentPreviews?: ReadonlyMap<string, SentAttachmentPreview>;
 }
 
-const TranscriptRow = memo(function TranscriptRow({ message, ambiguous, streaming, tone, openFile }: TranscriptRowProps) {
+const TranscriptRow = memo(function TranscriptRow({ message, ambiguous, streaming, tone, openFile, sentAttachmentPreviews }: TranscriptRowProps) {
   if (!message.text && !message.attachments.length && message.role !== "failure") return null;
   const outgoing = message.role === "user";
   const files = messageFiles(message, streaming);
+  const originals = message.attachments;
+  // The ordinary cards already consolidate repeated paths. The deck keeps every original index.
+  if (outgoing && message.id && message.id !== "inflight-user" && originals.length === files.length &&
+      (originals.length > 1 || originals.some((file) => sentAttachmentPreviews?.has(file.path)))) {
+    return (
+      <View testID={`transcript-message-${message.id}`} style={styles.outgoingDeck}>
+        <SentAttachmentDeck key={JSON.stringify(originals.map(({ path }) => path))}
+          files={originals} previews={sentAttachmentPreviews} tone={tone}
+          onOpen={!ambiguous && openFile ? (index) => openFile({ producer: message, files: originals, index, transient: false }) : undefined} />
+        {message.text && (
+          <View style={[styles.outgoing, { backgroundColor: color.outgoing[tone] }]}>
+            <ReplyText message={message} streaming={streaming} tone={tone} ambiguous={ambiguous} originalFiles={files} />
+          </View>
+        )}
+      </View>
+    );
+  }
   return (
     <View testID={`transcript-message-${message.id}`}
       style={outgoing && [styles.outgoing, { backgroundColor: color.outgoing[tone] }]}>
@@ -287,12 +309,14 @@ const TranscriptRow = memo(function TranscriptRow({ message, ambiguous, streamin
       )}
     </View>
   );
-}, (a, b) => a.ambiguous === b.ambiguous && a.streaming === b.streaming && a.tone === b.tone && a.openFile === b.openFile && sameMessage(a.message, b.message));
+}, (a, b) => a.ambiguous === b.ambiguous && a.streaming === b.streaming && a.tone === b.tone && a.openFile === b.openFile &&
+  a.sentAttachmentPreviews === b.sentAttachmentPreviews && sameMessage(a.message, b.message));
 
 const styles = StyleSheet.create({
   transcript: { flex: 1 },
   content: { paddingHorizontal: space[4], paddingVertical: space[3], gap: space[4], width: "100%", maxWidth: 720, alignSelf: "center" },
   outgoing: { alignSelf: "flex-end", maxWidth: "86%", paddingHorizontal: space[4], paddingVertical: space[3], borderRadius: radius.card },
+  outgoingDeck: { alignItems: "flex-end", gap: space[2] },
   caption: textStyle("caption"),
   files: { gap: space[2], marginTop: space[2] },
   outgoingFiles: { width: 220, maxWidth: "100%" },

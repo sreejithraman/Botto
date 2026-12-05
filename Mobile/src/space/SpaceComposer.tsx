@@ -29,6 +29,7 @@ interface Props {
   readonly connection?: ConnectionState;
   readonly active: boolean;
   readonly attachmentVisible?: boolean;
+  readonly recordSentAttachmentPreviews: (files: readonly StagedAttachment[]) => void;
   readonly canOpenSpace?: () => boolean;
   readonly feedback: ReturnType<typeof createConversationHaptics>;
 }
@@ -60,7 +61,7 @@ type Delivery = "queue" | "steer" | "stop";
 
 export function SpaceComposer({
   workspaceScope, selectedSpace, bot, botName, tone, service, conversation, connection, active,
-  attachmentVisible = active, canOpenSpace, feedback,
+  attachmentVisible = active, canOpenSpace, feedback, recordSentAttachmentPreviews,
 }: Props) {
   const spaceId = selectedSpace.id;
   const { draft, edit, pasteText, beginSend, finishSend } = useSpaceDraft(workspaceScope, spaceId);
@@ -206,6 +207,7 @@ export function SpaceComposer({
       const { selection } = opening;
       const send = unconfirmedSend(text, files, opening);
       beginSend(send);
+      recordSentAttachmentPreviews(staged.ready);
       try {
         if (delivery === "steer" && turnId) await service.steer({ spaceId, selection, turnId, text });
         else await service.send({ spaceId, selection, text, attachments: files });

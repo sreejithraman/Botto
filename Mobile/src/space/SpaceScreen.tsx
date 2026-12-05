@@ -2,7 +2,7 @@ import type { BotLook, BottoService, ConnectionState, Conversation, Space } from
 import { displayTitle, resolveLook } from "@botto/core/domain";
 import { color, radius, space as spacing } from "@botto/core/tokens";
 import { renderAvatarSvg, validateAvatar, type AvatarState } from "open-bot-avatar";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, AppState, KeyboardAvoidingView, Pressable, StyleSheet, Text, useColorScheme, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SvgXml } from "react-native-svg";
@@ -14,6 +14,7 @@ import { SpaceIconSheet } from "../shell/SpaceIconPicker";
 import { RichReplyOriginContext } from "./RichReply";
 import { SpaceComposer } from "./SpaceComposer";
 import { SpaceTranscript } from "./SpaceTranscript";
+import { sentAttachmentPreviews } from "./attachments/sentAttachmentPreviews";
 import { useSpaceReader } from "./useSpaceReader";
 import { useSpaceRequests } from "./useSpaceRequests";
 
@@ -40,6 +41,8 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
   const [appActive, setAppActive] = useState(() => AppState.currentState === "active");
   const [pickingIcon, setPickingIcon] = useState(false);
   const [showingDetails, setShowingDetails] = useState(false);
+  const previews = sentAttachmentPreviews(service, workspaceScope);
+  const sentPreviews = useSyncExternalStore(previews.subscribe, previews.snapshot);
   const requestCards = useSpaceRequests({
     service, scope: workspaceScope, spaceId: space.id, active: focused && appActive,
     covered: pickingIcon || showingDetails, archived: space.isArchived, canOpenSpace,
@@ -152,6 +155,7 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
           <SpaceTranscript
             artifactSource={{ service, scope: workspaceScope, spaceId: space.id, focused, conversation: liveConversation }}
             messages={history.messages}
+            sentAttachmentPreviews={sentPreviews}
             requests={liveConversation?.pendingRequests}
             requestCards={requestCards}
             canOpenDetails={focused && appActive && !pickingIcon && !requestCards.confirmation}
@@ -179,7 +183,8 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
         <View style={styles.footer}>
           <SpaceComposer workspaceScope={workspaceScope} selectedSpace={space} bot={reader.bot} botName={botName} tone={tone}
             service={service} conversation={liveConversation} connection={reader.connection}
-            active={focused && appActive} attachmentVisible={focused} canOpenSpace={canOpenSpace} feedback={feedback} />
+            active={focused && appActive} attachmentVisible={focused} canOpenSpace={canOpenSpace} feedback={feedback}
+            recordSentAttachmentPreviews={previews.remember} />
         </View>
       )}
     </KeyboardAvoidingView>

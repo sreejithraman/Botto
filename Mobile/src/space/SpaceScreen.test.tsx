@@ -328,13 +328,13 @@ test("Paste keeps the latest draft and stages only the files returned by the pro
   expect(await screen.findByRole("button", { name: "Remove untitled" })).toBeVisible();
 });
 
-test("a file can be sent without text, and an ordinary send failure keeps the tile for retry", async () => {
+test("a file-only send can retry and keeps its sent preview after leaving the Space", async () => {
   const service = new FakeBottoService();
   service.failNext("send", { code: "failed", message: "One failed send" });
   const send = jest.spyOn(service, "send");
   const name = "brief.txt";
-  jest.mocked(pickAttachments).mockResolvedValueOnce({ inputs: [attachmentInput(name)] });
-  await render(page({ service, space: lisbon }));
+  jest.mocked(pickAttachments).mockResolvedValueOnce({ inputs: [attachmentInput(name, async () => ({ data: Uint8Array.of(1), excerpt: "Local briefing text" }))] });
+  const { rerender } = await render(page({ service, space: lisbon }));
   expect(await screen.findByText(lisbonReply)).toBeVisible();
   await chooseAttachments();
   await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
@@ -344,7 +344,15 @@ test("a file can be sent without text, and an ordinary send failure keeps the ti
     ["", [name]], ["", [name]],
   ]);
   expect(screen.queryByRole("button", { name: `Remove ${name}` })).toBeNull();
-  expect(await screen.findByText(name)).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Open brief.txt" })).toBeVisible();
+  expect(screen.getByTestId("sent-attachment-stack")).toBeVisible();
+  expect(screen.getByText("Local briefing text", { includeHiddenElements: true })).toBeOnTheScreen();
+  await rerender(page({ service, space: garden }));
+  expect(await screen.findByText(gardenReply)).toBeVisible();
+  await rerender(page({ service, space: lisbon }));
+  expect(await screen.findByRole("button", { name: "Open brief.txt" })).toBeVisible();
+  expect(screen.getByTestId("sent-attachment-stack")).toBeVisible();
+  expect(screen.getByText("Local briefing text", { includeHiddenElements: true })).toBeOnTheScreen();
   await act(() => service.reset("default"));
 });
 

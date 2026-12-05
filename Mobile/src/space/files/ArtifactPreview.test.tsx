@@ -2,7 +2,7 @@ import { attachmentLimits, type DownloadedFile, type Message } from "@botto/core
 import { FakeBottoService, fakeSeeds } from "@botto/core/fake";
 import { shareAsync } from "expo-sharing";
 import { useLayoutEffect } from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { Dimensions } from "react-native";
 import BottoFiles from "../../../modules/botto-files";
 import { RichReplyOriginContext } from "../RichReply";
@@ -89,6 +89,44 @@ async function source(message = reply): Promise<ArtifactSource> {
   return { service, scope: `artifact-tests-${run}`, spaceId: garden.id, focused: true,
     conversation: { ...conversation!, messages: [message] } };
 }
+
+test("the third card in a sent deck opens the reader at index 2 with its original attachment", async () => {
+  const third = { path: "/demo/third.txt", name: "third.txt", mimeType: "text/plain" };
+  const message: Message = { id: "sent-deck", role: "user", text: "", attachments: [notes, pdf, third] };
+  const opened = await source(message);
+  expect(opened.conversation?.messages[0]).toBe(message);
+  const download = jest.spyOn(opened.service, "downloadAttachment")
+    .mockImplementation(async (file) => ({ ...file, data: original.data }));
+
+  await render(transcript(message, opened));
+  expect(screen.getByTestId("sent-attachment-stack")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Open notes.txt" })).toHaveAccessibilityValue({ text: "1 of 3" });
+  expect(screen.getByRole("button", { name: "Open report.pdf" })).toHaveAccessibilityValue({ text: "2 of 3" });
+  expect(screen.getByRole("button", { name: "Open third.txt" })).toHaveAccessibilityValue({ text: "3 of 3" });
+  expect(screen.getByText("1 of 3", { includeHiddenElements: true })).toBeOnTheScreen();
+  expect(download).not.toHaveBeenCalled();
+  await fireEvent.scroll(screen.getByTestId("sent-attachment-pager"), {
+    nativeEvent: { contentOffset: { x: 408, y: 0 } },
+  });
+  expect(screen.getByText("3 of 3", { includeHiddenElements: true })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole("button", { name: "Open third.txt" }));
+
+  expect(within(await screen.findByTestId("artifact-preview")).getByText("3 of 3")).toBeVisible();
+  expect(await screen.findByTestId("artifact-text")).toHaveTextContent("Original bytes");
+  expect(download.mock.calls[0]?.[0]).toBe(third);
+  expect(download.mock.calls[0]?.[1]).toMatchObject({
+    spaceId: garden.id,
+    origin: { selection: opened.conversation!.selection, messageId: message.id, text: "" },
+  });
+});
+
+test("a repeated sent path uses one ordinary card", async () => {
+  const message: Message = { id: "repeated-path", role: "user", text: "", attachments: [notes, notes] };
+  await render(transcript(message, await source(message)));
+  expect(screen.getAllByRole("button", { name: "Open notes.txt" })).toHaveLength(1);
+  expect(screen.queryByTestId("sent-attachment-stack")).toBeNull();
+});
+
 
 test("keeps requests, Work details, inline previews and original-file cards independent in one transcript", async () => {
   const html = { path: "/demo/dashboard.html", name: "dashboard.html", mimeType: "text/html" };
