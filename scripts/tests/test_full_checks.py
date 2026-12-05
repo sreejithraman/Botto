@@ -76,6 +76,22 @@ class FullChecksTests(unittest.TestCase):
             self.assertEqual(values[0], values[1])
         self.assertEqual(verifications[0]["args"][verifications[0]["args"].index("--filename") + 1], "notes.txt")
 
+    def test_custom_device_set_reaches_xcodebuild_and_both_readbacks(self):
+        device_set = self.directory / "device set"
+        (device_set / "D631DAA3-17A3-44CD-B6E9-B66986AA7312").mkdir(parents=True)
+        self.env["BOTTO_SIMULATOR_DEVICE_SET"] = str(device_set)
+        calls = self.run_checks(0)
+        test = next(call for call in calls if call["name"] == "xcodebuild")
+        self.assertEqual(test["args"][test["args"].index("-DVTSimulatorSetLocation") + 1], str(device_set))
+        verifications = [call for call in calls if call["name"] == "verify-artifact-export.py"]
+        self.assertEqual(len(verifications), 2)
+        for call in verifications:
+            self.assertEqual(call["args"][call["args"].index("--device-set") + 1], str(device_set))
+
+    def test_custom_device_set_without_destination_stops_before_checks(self):
+        self.env["BOTTO_SIMULATOR_DEVICE_SET"] = str(self.directory / "empty set")
+        self.assertEqual(self.run_checks(2), [])
+
     def test_explicit_diagnostics_and_export_failure_status(self):
         self.env["BOTTO_TEST_DIAGNOSTICS"] = "on-failure"
         self.env["BOTTO_FULL_CHECK_EXPORT_STATUS"] = "7"
