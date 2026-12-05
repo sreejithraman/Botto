@@ -25,7 +25,7 @@ except (ValueError, KeyError):
 PYTHON
 ) || exit 2
 # A Simulator outside Xcode's default device set needs that set passed to both
-# xcodebuild and the independent Files readback.
+# xcodebuild (Xcode 27 or later, as one -Key=value argument) and the independent Files readback.
 simulator_set_xcodebuild=()
 simulator_set_readback=()
 if [ -n "${BOTTO_SIMULATOR_DEVICE_SET:-}" ]; then
@@ -33,7 +33,7 @@ if [ -n "${BOTTO_SIMULATOR_DEVICE_SET:-}" ]; then
     echo "BOTTO_SIMULATOR_DEVICE_SET has no Simulator $destination_id." >&2
     exit 2
   fi
-  simulator_set_xcodebuild=(-DVTSimulatorSetLocation "$BOTTO_SIMULATOR_DEVICE_SET")
+  simulator_set_xcodebuild=("-DVTSimulatorSetLocation=$BOTTO_SIMULATOR_DEVICE_SET")
   simulator_set_readback=(--device-set "$BOTTO_SIMULATOR_DEVICE_SET")
 fi
 ./scripts/check-core.sh
