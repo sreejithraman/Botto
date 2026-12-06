@@ -277,12 +277,12 @@ import WebKit
         web.frame = CGRect(x: 0, y: 100, width: 390, height: 300)
         host.view.addSubview(web)
         // A loaded hosted runner has frozen the whole test process for 20 seconds. The first
-        // recognition here blocks the main actor for longer than the whole observation budget; the
+        // recognition here blocks the main actor for longer than the whole 2-second observation budget; the
         // test is about that budget, so later recognitions answer at once.
         var stalled = false
         let observed = try await MountedReplyFileDocument.waitForText("Starved runner", in: host.view,
             observationBudget: .seconds(2), recognize: { pixels in
-            if !stalled { stalled = true; usleep(3_000_000); return [] }
+            if !stalled { stalled = true; usleep(2_100_000); return [] }
             return ["Starved runner"]
         })
         #expect(stalled)
@@ -759,7 +759,7 @@ import WebKit
                 guard let observation, observation.isCurrent, ContinuousClock.now < limit() else { continue }
                 if let words = observation.words, words.localizedStandardContains(expected) {
                     if start.duration(to: .now) > slowReadiness {
-                        recordReadiness("late: phase=\(phase) elapsed=\(start.duration(to: .now)) polls=\(polls) maximumPollGap=\(maximumPollGap) mainActorStalls=\(stalls.total)")
+                        recordReadiness("late: phase=\(phase) elapsed=\(start.duration(to: .now)) polls=\(polls) maximumPollGap=\(maximumPollGap) mainActorStalls=\(stalls.total) credited=\(credit())")
                     }
                     return web
                 }
@@ -769,7 +769,7 @@ import WebKit
         let details = """
         phase=\(phase) stage=\(stage.rawValue) elapsed=\(start.duration(to: .now))
         renderers=\(rendererStates.joined(separator: " | ")) views=\(webViews(in: root).count) root=\(root.bounds) attached=\(root.window != nil)
-        polls=\(polls) maximumPollGap=\(maximumPollGap) mainActorStalls=\(stalls.total)
+        polls=\(polls) maximumPollGap=\(maximumPollGap) mainActorStalls=\(stalls.total) credited=\(credit())
         observedRenderers=\(seenRenderers.map { "\($0.key): \($0.value.state) watchdog=\($0.value.lastWatchdogFailure ?? "<none>")" }.sorted().joined(separator: " | "))
         words=\(observation?.words ?? "<none>") current=\(observation?.isCurrent ?? false)
         \(diagnostics())
