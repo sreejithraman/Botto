@@ -152,6 +152,8 @@ export const radius = {
   card: 22,
   /** Big floating frames: the composer, sheets. */
   sheet: 26,
+  /** The iPad's rail and its sidebar: one continuous radius that holds through the morph (W6-D8). */
+  floatingTouch: 32,
   /** Buttons, chips, tags, badges. */
   pill: 999,
 } as const;
