@@ -172,13 +172,27 @@ import Vision
 }
 
 @MainActor enum WorkspaceNavigation {
+    /// A presentation that hosts its own demo workspace, such as the Avatar playground, leaves the
+    /// covered workspace in the accessibility tree, so one identifier can match in both. The
+    /// touchable match is the topmost workspace, which is the one the user is looking at.
+    static func touchable(_ identifier: String, in query: XCUIElementQuery, timeout: TimeInterval = 0) -> XCUIElement? {
+        let matches = query.matching(identifier: identifier)
+        let deadline = Date.now.addingTimeInterval(timeout)
+        repeat {
+            if let match = matches.allElementsBoundByIndex.first(where: \.isHittable) { return match }
+            if timeout > 0 { Thread.sleep(forTimeInterval: 0.1) }
+        } while Date.now < deadline
+        return nil
+    }
+
     static func openDrawer(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        let search = app.textFields["t3-drawer-search"]
-        if search.exists && search.isHittable { return }
-        let open = app.buttons["t3-open-drawer"]
-        XCTAssertTrue(open.waitForExistence(timeout: readinessTimeout), file: file, line: line)
+        if touchable("t3-drawer-search", in: app.textFields) != nil { return }
+        guard let open = touchable("t3-open-drawer", in: app.buttons, timeout: readinessTimeout) else {
+            XCTFail("No touchable Spaces button.", file: file, line: line); return
+        }
         open.tap()
-        XCTAssertTrue(search.waitForExistence(timeout: readinessTimeout), file: file, line: line)
+        XCTAssertNotNil(touchable("t3-drawer-search", in: app.textFields, timeout: readinessTimeout),
+                        "The Spaces drawer must open.", file: file, line: line)
     }
 
     static func space(_ id: String, in app: XCUIApplication) -> XCUIElement {
@@ -202,8 +216,9 @@ import Vision
 
     static func openSettings(in app: XCUIApplication) {
         openDrawer(in: app)
-        let settings = app.buttons["t3-drawer-settings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        guard let settings = touchable("t3-drawer-settings", in: app.buttons, timeout: 5) else {
+            XCTFail("No touchable Settings button."); return
+        }
         settings.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
     }
