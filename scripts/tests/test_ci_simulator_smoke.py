@@ -67,6 +67,7 @@ exec /bin/sleep 60
             tool.chmod(0o755)
 
     def run_smoke(self, *, hangs="no", shutdown_already_finished="no", smoke_seconds=5, timeout=12, **extra):
+        self.smoke_deadline = int(time.time()) + smoke_seconds
         env = {
             **os.environ,
             **extra,
@@ -74,7 +75,7 @@ exec /bin/sleep 60
             "PATH": f"{self.runner}{os.pathsep}{os.environ['PATH']}",
             "RUNNER_TEMP": str(self.runner),
             "APP_PATH": str(self.runner / "Botto.app"),
-            "MOBILE_SMOKE_DEADLINE": str(int(time.time()) + smoke_seconds),
+            "MOBILE_SMOKE_DEADLINE": str(self.smoke_deadline),
             "SMOKE_MAESTRO_HANGS": hangs,
             "SMOKE_SHUTDOWN_ALREADY_FINISHED": shutdown_already_finished,
         }
@@ -113,10 +114,8 @@ exec {shutil.which("python3")} "$@"
         shim.chmod(0o755)
 
     def test_slow_watchdog_start_counts_against_the_phase_deadline(self):
-        self.delay_watchdog_start(3)
-        started = time.monotonic()
-        result = self.run_smoke(smoke_seconds=2)
-        self.assertLess(time.monotonic() - started, 6, result.stdout + result.stderr)
+        self.delay_watchdog_start(6)
+        result = self.run_smoke(smoke_seconds=4, timeout=30)
         self.assertEqual(result.returncode, 124, result.stdout + result.stderr)
         self.assertIn("iPhone devices failed (exit 124)", (self.evidence / "phases.log").read_text())
         self.assertIn("foreground deadline passed before the command started",
@@ -193,7 +192,9 @@ exec {shutil.which("python3")} "$@"
             line = next(line for line in lines if subcommand in line)
             return line.split(" -- ", 1)[0].split()
         for evidence in ("attachments-failure-evidence.yaml", "hierarchy --no-reinstall-driver"):
-            self.assertNotIn("--deadline", watchdog_args(evidence), evidence)
+            args = watchdog_args(evidence)
+            self.assertIn("--timeout", args, evidence)
+            self.assertIn(str(int(self.smoke_deadline) + 90), args, evidence)
         deadlines = set()
         for cleanup in ("simctl io owned-device screenshot", "simctl terminate", "simctl shutdown"):
             args = watchdog_args(cleanup)

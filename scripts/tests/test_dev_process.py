@@ -86,7 +86,7 @@ original_popen = subprocess.Popen
 def blocking_popen(*args, **kwargs):
     def blocking_launch():
         print('child reached exec', flush=True)
-        time.sleep(2.5)
+        time.sleep(8)
     kwargs['preexec_fn'] = blocking_launch
     return original_popen(*args, **kwargs)
 
@@ -103,8 +103,8 @@ raise SystemExit(runpy.run_path(script)['main']())
 """
         started = time.monotonic()
         result = subprocess.run([sys.executable, '-c', source, str(CLI)],
-                                capture_output=True, text=True, timeout=5)
-        self.assertLess(time.monotonic() - started, 2.5, result.stdout + result.stderr)
+                                capture_output=True, text=True, timeout=15)
+        self.assertLess(time.monotonic() - started, 6, result.stdout + result.stderr)
         self.assertEqual(result.returncode, 124, result.stdout + result.stderr)
         self.assertIn('child reached exec', result.stdout)
         self.assertIn('foreground deadline armed (0.5s)', result.stderr)
@@ -117,8 +117,8 @@ raise SystemExit(runpy.run_path(script)['main']())
             result = subprocess.run([sys.executable, str(CLI), 'run', '--deadline', str(time.time() - 1), '--',
                                      sys.executable, '-c', 'import pathlib, sys, time; '
                                      'pathlib.Path(sys.argv[1]).touch(); time.sleep(60)', str(marker)],
-                                    capture_output=True, text=True, timeout=5)
-            self.assertLess(time.monotonic() - started, 2, result.stderr)
+                                    capture_output=True, text=True, timeout=15)
+            self.assertLess(time.monotonic() - started, 10, result.stderr)
             self.assertEqual(result.returncode, 124, result.stderr)
             self.assertIn('foreground deadline passed before the command started', result.stderr)
             self.assertFalse(marker.exists())

@@ -29,6 +29,14 @@ run_simulator_phase() {
   run_owned_phase "$phase" "$limit" --timeout "$limit" ${cleanup_deadline:+--deadline "$cleanup_deadline"} -- "$@"
 }
 
+# Failure evidence may run after the smoke cutoff, so it ends by a short grace
+# past the cutoff, inside the job's reserve and before cleanup's own deadline.
+run_evidence_phase() {
+  local phase=$1 limit=$2
+  shift 2
+  run_owned_phase "$phase" "$limit" --timeout "$limit" --deadline "$(( MOBILE_SMOKE_DEADLINE + 90 ))" -- "$@"
+}
+
 # Smoke limits count from here, before Python starts: launches can stall for
 # minutes right after a boot. Each phase also ends by the smoke deadline.
 run_smoke_phase() {
@@ -170,9 +178,9 @@ run_attachment_smoke() {
   if (( result != 0 )) &&
      [[ -z "$(find "$output/attachments" -path '*/screen-hierarchy/*.json' -print -quit)" ]]; then
     # Assertion failures leave debug artifacts, but startup errors and timeouts may not.
-    run_simulator_phase attachment-failure-screenshot 30 maestro --device "$udid" test --no-reinstall-driver \
+    run_evidence_phase attachment-failure-screenshot 30 maestro --device "$udid" test --no-reinstall-driver \
       --test-output-dir "$output/attachments" Mobile/.maestro/space/attachments-failure-evidence.yaml || true
-    run_simulator_phase attachment-failure-hierarchy 30 bash -c \
+    run_evidence_phase attachment-failure-hierarchy 30 bash -c \
       'exec maestro --device "$1" hierarchy --no-reinstall-driver > "$2"' _ "$udid" "$output/attachments/failure-hierarchy.txt" || true
   fi
   mark_smoke_phase "attachment smoke added $(( ${EPOCHSECONDS:-$(date +%s)} - started )) seconds"
