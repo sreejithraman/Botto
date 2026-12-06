@@ -46,7 +46,10 @@ until the replay cancels them.
   missing. The flow selects both,
   cancels one upload and keeps its sibling, cancels a second batch, and
   sends the kept photo. The flow waits for Done and taps the first two photo
-  accessibility labels, which belong to the new fixtures.
+  accessibility labels, which belong to the new fixtures. The picker is a
+  remote view, and fetching its hierarchy while it opens or closes has
+  wedged the hosted XCTest driver, so the taps that open and close it skip
+  Maestro's after-tap hierarchy check and settle before the next wait.
 - `attachments-sent-deck.yaml` starts with three files in
   On My iPhone → Downloads. Name them `w107-deck-a.png`, `w107-deck-b.pdf`,
   and `w107-deck-c.txt`. The text file contains `W107 third original`.

@@ -21,7 +21,9 @@ name: Pick two photos, cancel one, cancel another batch, and send the kept photo
     file: attachments-pick-photos.yaml
     env:
       BATCH: first
-- assertVisible: Cancel All
+- extendedWaitUntil:
+    visible: Cancel All
+    timeout: 15000
 - takeScreenshot: two-photos-attaching
 - tapOn:
     text: '^Cancel (?!All).+$'

@@ -11,12 +11,18 @@ appId: com.sree.botto
 - extendedWaitUntil:
     visible: '^Photo library$'
     timeout: 10000
+# The picker is a remote view. Fetching the hierarchy while it presents or
+# dismisses can wedge the hosted XCTest driver, so taps that open or close it
+# skip Maestro's after-tap hierarchy check and let the screen settle first.
 - tapOn:
     text: '^Photo library$'
     waitToSettleTimeoutMs: 1000
+    retryTapIfNoChange: false
+- waitForAnimationToEnd:
+    timeout: 3000
 - extendedWaitUntil:
     visible: '^Done$'
-    timeout: 12000
+    timeout: 20000
 - extendedWaitUntil:
     visible:
       text: '^Photo, [^,]+, [^,]+(, [^,]+)?$'
@@ -47,9 +53,12 @@ appId: com.sree.botto
     text: '^Done$'
     enabled: true
     waitToSettleTimeoutMs: 1000
+    retryTapIfNoChange: false
+- waitForAnimationToEnd:
+    timeout: 5000
 # XCTest may still be unwinding the remote picker. Wait for the two new app tiles.
 - extendedWaitUntil:
     visible:
       id: composer-pending-attachment
       index: 1
-    timeout: 120000
+    timeout: 90000
