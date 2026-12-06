@@ -996,10 +996,11 @@ describe("an interrupted import shows the SwiftUI notice", () => {
     });
     await screen.rerender(page({ service: replacement, space: lisbon }));
     expect(screen.queryByText(stopped)).toBeNull();
-    await act(() => uploading.resolve());
-    expect(screen.queryByText(stopped)).toBeNull();
+    // The new service opens while the old upload is still draining.
     await act(() => opening.resolve());
     expect(await screen.findByText(lisbonReply)).toBeVisible();
+    expect(screen.queryByText(stopped)).toBeNull();
+    await act(() => uploading.resolve());
     expect(screen.queryByText(stopped)).toBeNull();
   });
 

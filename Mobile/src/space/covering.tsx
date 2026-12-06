@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 
 interface Covering {
   readonly covered: boolean;
@@ -22,7 +22,7 @@ export function CoveringProvider({ children }: { children: ReactNode }) {
 /** Marks the Space covered while `open`. */
 export function useCovering(open: boolean) {
   const cover = useContext(CoveringContext)?.cover;
-  useEffect(() => (open && cover ? cover() : undefined), [open, cover]);
+  useLayoutEffect(() => (open && cover ? cover() : undefined), [open, cover]);
 }
 
 export function useCovered() {

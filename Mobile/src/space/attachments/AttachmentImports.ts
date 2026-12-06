@@ -120,8 +120,9 @@ export class AttachmentImports {
   private stop(notify: boolean) {
     const batch = this.batch;
     if (!batch) return;
-    // A picker still open has not started an import.
-    const interrupted = notify && batch.jobs.length > 0 && this.state.pending.length > 0;
+    // Like SwiftUI, only an import started for this Space and service counts. A picker still open has not started one.
+    const interrupted = notify && batch.owner.service === this.space?.service && batch.owner.spaceId === this.space.spaceId &&
+      batch.jobs.length > 0 && this.state.pending.length > 0;
     const draining = batch.uploading ? batch.current : undefined;
     for (const job of batch.jobs) {
       if (this.state.pending.some(({ id }) => id === job.id) && !job.controller.signal.aborted) this.stopJob(batch, job);
