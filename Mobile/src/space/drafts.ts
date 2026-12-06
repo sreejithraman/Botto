@@ -116,15 +116,19 @@ export function useSpaceDraft(scope: string, id: string) {
   return {
     draft,
     edit: (text: string) => setSpaceDraft(scope, id, text),
-    /** Inserts at a caret read from this exact text, else on a new line at the end. Returns the caret after it. */
-    pasteText: (text: string, caret?: DraftCaret): DraftCaret => {
+    /**
+     * Inserts at a caret read from this exact text and returns the caret after it.
+     * Without one it appends on a new line and returns nothing.
+     */
+    pasteText: (text: string, caret?: DraftCaret): DraftCaret | undefined => {
       const existing = current(key).text;
-      const atCaret = caret?.text === existing;
-      const next = atCaret
-        ? existing.slice(0, caret.start) + text + existing.slice(caret.end)
-        : existing && !/\s$/u.test(existing) ? `${existing}\n${text}` : existing + text;
+      if (caret?.text !== existing) {
+        setSpaceDraft(scope, id, existing && !/\s$/u.test(existing) ? `${existing}\n${text}` : existing + text);
+        return undefined;
+      }
+      const next = existing.slice(0, caret.start) + text + existing.slice(caret.end);
       setSpaceDraft(scope, id, next);
-      const end = atCaret ? caret.start + text.length : next.length;
+      const end = caret.start + text.length;
       return { text: next, start: end, end };
     },
     beginSend: (send: Unconfirmed) => {

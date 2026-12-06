@@ -71,7 +71,7 @@ export function SpaceComposer({
   const [imports] = useState(() => new AttachmentImports());
   // The field's last caret while focused. UIKit keeps it after the Paste control takes the tap.
   const field = useRef<{ text: string; focused: boolean; caret?: DraftCaret }>({ text: draft.text, focused: false });
-  const [placedCaret, placeCaret] = useState<{ spaceId: string; start: number; end: number }>();
+  const [placedCaret, placeCaret] = useState<{ start: number; end: number }>();
   const attachments = useSyncExternalStore(imports.subscribe, imports.snapshot);
   const selection = conversation?.selection;
   function needsReattachment({ opening }: StagedAttachment) {
@@ -88,7 +88,6 @@ export function SpaceComposer({
   const models = modelList?.service === service ? modelList.options : [];
   const model = currentModel(models, selectedSpace.model, bot?.defaultModel);
 
-  useLayoutEffect(() => { field.current = { text: "", focused: false }; }, [spaceId]);
   useLayoutEffect(() => { field.current.text = draft.text; }, [draft.text]);
 
   useLayoutEffect(() => {
@@ -185,7 +184,7 @@ export function SpaceComposer({
     await imports.start((room) => pickAttachments(source, room), (text) => {
       const caret = pasteText(text, field.current.caret);
       field.current.caret = caret;
-      placeCaret({ spaceId, start: caret.start, end: caret.end });
+      if (caret) placeCaret({ start: caret.start, end: caret.end });
     });
   }
 
@@ -288,7 +287,7 @@ export function SpaceComposer({
           placeholderTextColor={color.inkTertiary[tone]}
           style={[styles.message, { color: color.ink[tone] }]}
           value={draft.text}
-          selection={placedCaret?.spaceId === spaceId ? placedCaret : undefined}
+          selection={placedCaret}
           onChangeText={(text) => {
             edit(text);
             // UIKit may report the new selection before or after the text.

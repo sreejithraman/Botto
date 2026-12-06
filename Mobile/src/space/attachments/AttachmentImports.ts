@@ -75,6 +75,8 @@ export class AttachmentImports {
         this.owner?.selection === owner?.selection) return;
     const otherSpace = owner !== undefined && this.lastOwner !== undefined &&
       (owner.service !== this.lastOwner.service || owner.spaceId !== this.lastOwner.spaceId);
+    // Returning from background to the same opening is not an owner change in SwiftUI.
+    const renewed = owner !== undefined && owner.selection !== this.lastOwner?.selection;
     this.owner = owner;
     if (owner) this.lastOwner = owner;
     if (otherSpace) {
@@ -82,7 +84,7 @@ export class AttachmentImports {
       if (this.state.notice !== undefined) this.publish({ notice: undefined });
       return;
     }
-    if (owner && this.state.notice !== importStoppedNotice && this.state.notice !== undefined) this.publish({ notice: undefined });
+    if (renewed && this.state.notice !== importStoppedNotice && this.state.notice !== undefined) this.publish({ notice: undefined });
     this.stop(true);
   }
 
