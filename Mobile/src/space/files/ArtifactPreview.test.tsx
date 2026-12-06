@@ -3,7 +3,7 @@ import { FakeBottoService, fakeSeeds } from "@botto/core/fake";
 import { shareAsync } from "expo-sharing";
 import { useLayoutEffect } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
-import { Dimensions } from "react-native";
+import { Dimensions, StyleSheet } from "react-native";
 import BottoFiles from "../../../modules/botto-files";
 import { RichReplyOriginContext } from "../RichReply";
 import { SpaceTranscript, type SpaceTranscriptProps } from "../SpaceTranscript";
@@ -75,6 +75,8 @@ const pdf = { path: "/demo/report.pdf", name: "report.pdf", mimeType: "applicati
 const reply: Message = { id: "files-reply", role: "assistant", text: "Here are the originals.", attachments: [notes] };
 const garden = fakeSeeds.default.spaces.find((item) => item.id === "thread-garden")!;
 const original: DownloadedFile = { name: notes.name, mimeType: notes.mimeType, data: new TextEncoder().encode("Original bytes\r\n") };
+const edgeInset = (preview: { props: { style?: unknown } }) =>
+  StyleSheet.flatten(preview.props.style as never)?.marginHorizontal;
 let run = 0;
 beforeEach(() => { run++; jest.clearAllMocks(); });
 
@@ -288,6 +290,7 @@ test("paging moves the export target to the PDF and retains the neighboring orig
   const preview = await screen.findByTestId("artifact-quick-look");
   expect(preview).toBeVisible();
   expect(preview.props).toMatchObject({ preferPDF: true });
+  expect(edgeInset(preview)).toBeUndefined();
   expect(screen.queryByTestId("artifact-previous-edge")).toBeNull();
   expect(screen.getByTestId("artifact-title").props).toMatchObject({
     numberOfLines: Dimensions.get("window").fontScale >= 1.6 ? 2 : 1,
@@ -301,6 +304,36 @@ test("paging moves the export target to the PDF and retains the neighboring orig
     { nativeEvent: { actionName: "decrement" } });
   expect(await screen.findByText("Original bytes\r\n")).toBeVisible();
   expect(download).toHaveBeenCalledTimes(2);
+});
+
+test("a single file in Quick Look keeps the full width and has no swipe edges", async () => {
+  const html = { path: "/demo/report.html", name: "report.html", mimeType: "text/html" };
+  const message = { ...reply, attachments: [html] };
+  const context = await source(message);
+  jest.spyOn(context.service, "downloadAttachment")
+    .mockResolvedValue({ ...html, data: new TextEncoder().encode("<p>Report</p>") });
+  await render(transcript(message, context));
+  await fireEvent.press(screen.getByRole("button", { name: "Open report.html" }));
+  const preview = await screen.findByTestId("artifact-quick-look");
+  await fireEvent(preview, "quickLookAttached");
+  expect(edgeInset(screen.getByTestId("artifact-quick-look"))).toBeUndefined();
+  expect(screen.queryByTestId("artifact-previous-edge")).toBeNull();
+  expect(screen.queryByTestId("artifact-next-edge")).toBeNull();
+});
+
+test("a paged PDF that falls back to Quick Look moves aside for its swipe edges", async () => {
+  const deck = { ...reply, attachments: [notes, pdf] };
+  const context = await source(deck);
+  jest.spyOn(context.service, "downloadAttachment")
+    .mockImplementation(async (file) => file.path === notes.path ? original : { ...pdf, data: Uint8Array.of(4) });
+  await render(transcript(deck, context));
+  await fireEvent.press(screen.getByRole("button", { name: "Open report.pdf" }));
+  const preview = await screen.findByTestId("artifact-quick-look");
+  expect(edgeInset(preview)).toBeUndefined();
+  await fireEvent(preview, "quickLookAttached");
+  expect(edgeInset(screen.getByTestId("artifact-quick-look"))).toBe(28);
+  await fireEvent(screen.getByTestId("artifact-previous-edge"), "swipe");
+  expect(await screen.findByText("Original bytes\r\n")).toBeVisible();
 });
 
 test("offline access does not replay a tap and retry binds to the new opening", async () => {
@@ -417,10 +450,42 @@ test("an image zoom disables paging and a failed image decode tries Quick Look w
   const preview = await screen.findByTestId("artifact-quick-look");
   expect(preview.props).toMatchObject({ preferPDF: false });
   expect(BottoFiles.canPreview).toHaveBeenCalledWith("file:///test/chart.png");
+  expect(edgeInset(preview)).toBe(28);
   await fireEvent(preview, "quickLookAttached");
   expect(screen.queryByTestId("artifact-previous-edge")).toBeNull();
   await fireEvent(screen.getByTestId("artifact-next-edge"), "swipe");
   expect(await screen.findByText("Original bytes\r\n")).toBeVisible();
+});
+
+test("routes both Quick Look edge swipes to their adjacent files and keeps the paging buttons", async () => {
+  const html = { path: "/demo/report.html", name: "report.html", mimeType: "text/html" };
+  const next = { ...notes, path: "/demo/next.txt", name: "next.txt" };
+  const deck = { ...reply, attachments: [notes, html, next] };
+  const context = await source(deck);
+  jest.spyOn(context.service, "downloadAttachment").mockImplementation(async (file) => {
+    if (file.path === notes.path) return original;
+    const body = file.path === html.path ? "<p>Report</p>" : "Next original";
+    return { name: file.name, mimeType: file.mimeType, data: new TextEncoder().encode(body) };
+  });
+  await render(transcript(deck, context));
+
+  await fireEvent.press(screen.getByRole("button", { name: "Open report.html" }));
+  const preview = await screen.findByTestId("artifact-quick-look");
+  expect(preview).toBeVisible();
+  expect(edgeInset(preview)).toBe(28);
+  expect(screen.getByTestId("artifact-previous-edge")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Previous file" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Next file" })).toBeEnabled();
+  await fireEvent(screen.getByTestId("artifact-previous-edge"), "swipe");
+  expect(await screen.findByText("Original bytes\r\n")).toBeVisible();
+  expect(screen.getByTestId("artifact-title")).toHaveTextContent("notes.txt");
+
+  await fireEvent.press(screen.getByRole("button", { name: "Close" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Open report.html" }));
+  expect(await screen.findByTestId("artifact-quick-look")).toBeVisible();
+  await fireEvent(screen.getByTestId("artifact-next-edge"), "swipe");
+  expect(await screen.findByText("Next original")).toBeVisible();
+  expect(screen.getByTestId("artifact-title")).toHaveTextContent("next.txt");
 });
 
 test("a card shows the safe filename and opens the source attachment unchanged", async () => {

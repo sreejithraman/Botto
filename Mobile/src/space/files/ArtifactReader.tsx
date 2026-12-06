@@ -187,6 +187,7 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
                 <View key={file.path} style={[styles.page, { width }]} accessibilityElementsHidden={!activePage}>
                   {staged && (activePage || staged.kind !== "text" || staged.decoded) ? (
                     <ArtifactPage key={staged.uri} file={staged} tone={tone} paged={paged}
+                      quickLookShown={quickLookPages.get(page) === staged.uri}
                       zoomChanged={activePage ? setZoomed : undefined}
                       onQuickLookAttached={() => quickLookAttached(page, staged.uri)} />
                   ) : (activePage ? loading : Math.abs(page - index) === 1) ? (
@@ -233,10 +234,11 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
   );
 }
 
-function ArtifactPage({ file, tone, paged, zoomChanged, onQuickLookAttached }: {
+function ArtifactPage({ file, tone, paged, quickLookShown, zoomChanged, onQuickLookAttached }: {
   file: PreparedArtifact;
   tone: SpaceTone;
   paged: boolean;
+  quickLookShown: boolean;
   zoomChanged?: (zoomed: boolean) => void;
   onQuickLookAttached: () => void;
 }) {
@@ -261,10 +263,14 @@ function ArtifactPage({ file, tone, paged, zoomChanged, onQuickLookAttached }: {
   }
   if (file.kind === "image" && imagePreview === "checking") return null;
   if (file.kind === "quickLook" || file.kind === "pdf" || imagePreview === "quickLook") {
+    // After its first presentation, Quick Look takes every touch inside its frame, even under views above it,
+    // so the swipe edges sit beside it rather than over it.
+    const reservesEdges = paged && (file.kind !== "pdf" || quickLookShown);
     return <QuickLook uri={file.uri} preferPDF={file.kind === "pdf" && paged}
       onZoomChanged={({ nativeEvent }) => zoomChanged?.(nativeEvent.zoomed)}
       onQuickLookAttached={onQuickLookAttached}
-      style={styles.reader} accessibilityLabel="Artifact preview" testID="artifact-quick-look" />;
+      style={[styles.reader, reservesEdges && styles.quickLookInset]}
+      accessibilityLabel="Artifact preview" testID="artifact-quick-look" />;
   }
   return <ArtifactUnavailable title={file.kind === "empty" ? "Empty File" : "Preview Unavailable"} tone={tone} />;
 }
@@ -313,6 +319,8 @@ function ArtifactUnavailable({ title, tone }: { title: string; tone: SpaceTone }
   );
 }
 
+const swipeEdgeWidth = 28;
+
 const styles = StyleSheet.create({
   reader: { flex: 1 },
   page: { flexGrow: 0, flexShrink: 0 },
@@ -325,7 +333,8 @@ const styles = StyleSheet.create({
   message: { flex: 1, alignItems: "center", justifyContent: "center", padding: space[5], gap: space[3] },
   control: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   paging: { flexDirection: "row", justifyContent: "center", gap: space[4], borderTopWidth: StyleSheet.hairlineWidth },
-  edge: { position: "absolute", top: 0, bottom: 0, width: 28 },
+  edge: { position: "absolute", top: 0, bottom: 0, width: swipeEdgeWidth },
+  quickLookInset: { marginHorizontal: swipeEdgeWidth },
   leftEdge: { left: 0 },
   rightEdge: { right: 0 },
 });
