@@ -113,7 +113,7 @@ sys.exit(f"No available {family} simulator")
 
 run_attachment_smoke() {
   local app="$1/Botto.app" result=0 started=${EPOCHSECONDS:-$(date +%s)}
-  mkdir -p "$output/attachments"
+  mkdir -p "$1" "$output/attachments"
   run_smoke_phase attachment-copy 60 ditto "$APP_PATH" "$app"
   # The paired smoke and welcome-first attachment flow use the same native app.
   run_smoke_phase attachment-embed 150 bash -c 'cd Mobile && exec env EXPO_PUBLIC_BOTTO_DEMO_SMOKE=1 \
