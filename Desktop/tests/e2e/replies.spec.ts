@@ -101,11 +101,12 @@ test("HTML runs in the isolated preview, from a file and from a fence", { tag: "
   const oak = frame.getByRole("button", { name: "Oak island" });
   // The preview script sets aria-pressed when it attaches the click handler.
   await expect(oak).toHaveAttribute("aria-pressed", "false");
-  // Confirm pointer input has reached the sandboxed frame before sending the click.
-  await oak.hover();
-  await expect(oak.and(frame.locator(":hover"))).toBeVisible();
+  const pick = frame.locator("#pick");
+  // Verify pointer input reaches the frame without starting the button's hover transition.
+  await pick.hover();
+  await expect(pick.and(frame.locator(":hover"))).toBeVisible();
   await oak.click();
-  await expect(frame.locator("#pick")).toHaveText("You picked: Oak island.");
+  await expect(pick).toHaveText("You picked: Oak island.");
   await inBothSchemes(board, async (scheme) => {
     await board.screenshot({ path: testInfo.outputPath(`preview-html-${scheme}.png`) });
   });
