@@ -101,64 +101,14 @@ sys.exit(f"No available {family} simulator")
   run_smoke_phase boot 180 xcrun simctl boot "$udid"
   run_smoke_phase bootstatus 300 xcrun simctl bootstatus "$udid" -b
   # The first phase after boot absorbs the launch stall, so install keeps the
-  # long limit and the photo import below keeps its own short attempts.
+  # long limit.
   run_smoke_phase install 420 xcrun simctl install "$udid" "$APP_PATH"
-  if [[ "$family" == iPhone && "${RUN_ATTACHMENT_SMOKE:-}" == true ]]; then
-    # Seed before the demo smoke so a stalled import fails early and leaves evidence.
-    seed_photo_library "$RUNNER_TEMP/mobile-attachments"
-  fi
   run_smoke_phase maestro 720 maestro --device "$udid" test --test-output-dir "$output" \
     --debug-output "$output/diagnostics" --flatten-debug-output \
     --format junit --output "$output/results.xml" Mobile/.maestro/demo-smoke.yaml
   if [[ "$family" == iPhone && "${RUN_ATTACHMENT_SMOKE:-}" == true ]]; then
     run_attachment_smoke "$RUNNER_TEMP/mobile-attachments"
   fi
-}
-
-count_seeded_pngs() {
-  (find "$1" -type f -iname '*.png' 2>/dev/null || true) | wc -l | tr -d ' '
-}
-
-seed_photo_library() {
-  local scratch=$1 data_path dcim baseline added=0 attempt
-  mark_smoke_phase "preparing the Photos smoke fixtures"
-  mkdir -p "$scratch"
-  python3 - "$scratch" <<'PY'
-import pathlib, struct, sys, zlib
-
-destination = pathlib.Path(sys.argv[1])
-def chunk(kind, data):
-    return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
-
-header = chunk(b'IHDR', struct.pack('>IIBBBBB', 64, 64, 8, 2, 0, 0, 0))
-for name, rgb in [('blue', bytes([52, 90, 147])), ('orange', bytes([180, 98, 50]))]:
-    pixels = (b'\0' + rgb * 64) * 64
-    image = b'\x89PNG\r\n\x1a\n' + header + chunk(b'IDAT', zlib.compress(pixels)) + chunk(b'IEND', b'')
-    (destination / (name + '.png')).write_bytes(image)
-PY
-  data_path=$(python3 -c '
-import json, os, sys
-udid = sys.argv[1]
-for devices in json.load(sys.stdin)["devices"].values():
-    for device in devices:
-        if device["udid"] == udid:
-            print(device.get("dataPath") or os.path.expanduser(f"~/Library/Developer/CoreSimulator/Devices/{udid}/data"))
-            sys.exit(0)
-sys.exit(f"No data path for {udid}")
-' "$udid" < "$output/devices.json")
-  dcim="$data_path/Media/DCIM"
-  baseline=$(count_seeded_pngs "$dcim")
-  for attempt in 1 2; do
-    run_smoke_phase "addmedia-$attempt" 90 xcrun simctl addmedia "$udid" "$scratch/blue.png" "$scratch/orange.png" || true
-    added=$(( $(count_seeded_pngs "$dcim") - baseline ))
-    mark_smoke_phase "DCIM gained $added PNG files over its baseline of $baseline"
-    if (( added >= 2 )); then return 0; fi
-  done
-  echo "Simulator data path: $data_path"
-  find "$dcim" -print 2>/dev/null | head -50 || true
-  find "$data_path/Media" -maxdepth 3 -path "$data_path/Media/PhotoData/*" -prune -o -print 2>/dev/null | head -50 || true
-  echo "::error::DCIM gained $added of the 2 seeded photos after two addmedia attempts"
-  return 1
 }
 
 run_attachment_smoke() {
