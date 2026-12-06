@@ -1,16 +1,17 @@
 import { attachmentByteLimit, attachmentUploadIssue } from "@botto/core/contract";
-import { mimeTypeOf } from "@botto/core/presentation";
+import { mimeTypeOf, safeArtifactFilename } from "@botto/core/presentation";
 import { getDocumentAsync } from "expo-document-picker";
 import { File } from "expo-file-system";
 import { launchImageLibraryAsync, UIImagePickerPreferredAssetRepresentationMode } from "expo-image-picker";
 import nativeAttachments from "../../../modules/botto-attachments/BottoAttachments";
+import { attachmentExcerpt, type SentAttachmentPreview } from "./sentAttachmentPreviews";
 
 export type AttachmentSource = "photos" | "files" | { readonly paste: string };
 
 export interface AttachmentInput {
   readonly name: string;
   readonly mimeType: string;
-  read(remainingBytes: number): Promise<{ data: Uint8Array; thumbnail?: string; name?: string; mimeType?: string }>;
+  read(remainingBytes: number): Promise<SentAttachmentPreview & { data: Uint8Array; name?: string; mimeType?: string }>;
   discard(): void;
 }
 
@@ -25,16 +26,16 @@ export async function pickAttachments(source: AttachmentSource, room: number): P
   if (typeof source !== "string") {
     const { files, text } = await nativeAttachments.capturePaste(source.paste, room + 1);
     return { text, inputs: files.map((file) => ({
-      name: file.name, mimeType: file.mimeType,
+      name: safeArtifactFilename(file.name), mimeType: file.mimeType,
       read: async (remainingBytes) => {
         const limit = Math.min(remainingBytes, attachmentByteLimit(file.mimeType));
         const copy = await nativeAttachments.copyPastedFile(file.id, limit);
         if (!copy) {
           if (limit === remainingBytes) throw new Error(attachmentBudgetNotice);
-          throw new Error(`${file.name} is too large to attach.`);
+          throw new Error(`${safeArtifactFilename(file.name)} is too large to attach.`);
         }
         const scratch = new File(copy.uri);
-        try { return await readFile(scratch, copy.name, copy.mimeType, remainingBytes); }
+        try { return await readFile(scratch, safeArtifactFilename(copy.name), copy.mimeType, remainingBytes); }
         finally { deleteCopy(scratch); }
       },
       discard: () => nativeAttachments.discardPastedFile(file.id),
@@ -74,7 +75,7 @@ async function readFile(file: File, name: string, mimeType: string, remainingByt
   if (bytes > remainingBytes) throw new Error(attachmentBudgetNotice);
   const data = await file.bytes();
   const thumbnail = await nativeAttachments.thumbnail(file.uri, mimeType).catch(() => null);
-  return { data, name, mimeType, thumbnail: thumbnail ?? undefined };
+  return { data, name, mimeType, thumbnail: thumbnail ?? undefined, excerpt: thumbnail ? undefined : attachmentExcerpt(data, name, mimeType) };
 }
 
 function deleteCopy(file: File) {

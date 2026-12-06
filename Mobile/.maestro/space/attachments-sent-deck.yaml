@@ -1,0 +1,75 @@
+appId: com.sree.botto
+name: Send three Files attachments and open the third card
+---
+- launchApp:
+    clearState: true
+    arguments:
+      --demo: true
+- tapOn:
+    text: Load embedded bundle
+    optional: true
+- extendedWaitUntil:
+    visible: Explore the demo
+    timeout: 20000
+- tapOn: Explore the demo
+- tapOn:
+    id: open-spaces
+- tapOn:
+    id: space-row-demo-milo-research
+- tapOn:
+    id: composer-add-attachment
+- tapOn: Choose a file
+- tapOn:
+    text: '^Browse$'
+    optional: true
+- tapOn:
+    text: '^On My iPhone$'
+    optional: true
+- tapOn:
+    text: '^Downloads$'
+    optional: true
+- tapOn:
+    text: '^w107-deck-a(,.*)?$'
+- tapOn:
+    text: '^w107-deck-b(,.*)?$'
+- tapOn:
+    text: '^w107-deck-c(,.*)?$'
+- tapOn:
+    text: '^Open$'
+- extendedWaitUntil:
+    visible: 'Remove w107-deck-c\.txt'
+    timeout: 20000
+- takeScreenshot: deck-before-send
+- tapOn:
+    id: t3-space-send
+- extendedWaitUntil:
+    visible:
+      id: sent-attachment-card-1
+    timeout: 20000
+- takeScreenshot: deck-first
+- swipe:
+    start: 80%,68%
+    end: 45%,68%
+    duration: 300
+- extendedWaitUntil:
+    visible:
+      id: sent-attachment-card-2
+    timeout: 5000
+- takeScreenshot: deck-second
+- swipe:
+    start: 80%,68%
+    end: 45%,68%
+    duration: 300
+- extendedWaitUntil:
+    visible:
+      id: sent-attachment-card-3
+    timeout: 5000
+- takeScreenshot: deck-third
+- tapOn:
+    id: sent-attachment-card-3
+- extendedWaitUntil:
+    visible:
+      id: artifact-preview
+    timeout: 20000
+- assertVisible: 3 of 3
+- takeScreenshot: deck-reader-third

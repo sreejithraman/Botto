@@ -32,6 +32,7 @@ export interface StagedAttachment {
   readonly file: Attachment;
   readonly bytes: number;
   readonly thumbnail?: string;
+  readonly excerpt?: string;
   readonly opening: Owner;
 }
 
@@ -154,7 +155,7 @@ export class AttachmentImports {
       reading = true;
       const payload = await readUntilCancelled(input, remaining, signal);
       if (!payload || signal.aborted || !this.owns(batch)) return;
-      const { data, thumbnail, name = input.name, mimeType = input.mimeType } = payload;
+      const { data, thumbnail, excerpt, name = input.name, mimeType = input.mimeType } = payload;
       const issue = attachmentUploadIssue(name, mimeType, data.byteLength);
       if (issue) throw new Error(issue);
       if (data.byteLength > remaining) throw new Error(attachmentBudgetNotice);
@@ -162,7 +163,7 @@ export class AttachmentImports {
       batch.uploading = true;
       const file = await service.uploadAttachment({ spaceId, name, mimeType, data }, { origin: { selection }, signal });
       if (signal.aborted || !this.owns(batch)) return;
-      this.publish({ ready: [...this.state.ready, { file, bytes: data.byteLength, thumbnail, opening: batch.owner }] });
+      this.publish({ ready: [...this.state.ready, { file, bytes: data.byteLength, thumbnail, excerpt, opening: batch.owner }] });
     } catch (error) {
       if (!signal.aborted && this.owns(batch)) this.report(error);
     } finally {
