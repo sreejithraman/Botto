@@ -6,6 +6,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-nati
 import { SafeAreaView } from "react-native-safe-area-context";
 import NativePreview, { FileViewport, type PreviewDocument } from "../../modules/botto-rich-content/BottoRichContent";
 import { textStyle } from "../design/fonts";
+import { useCovering } from "./covering";
 import type { SpaceTone } from "./ReplyText";
 
 export interface RichReplyOrigin {
@@ -92,6 +93,7 @@ function Action({ text, label, onPress, tone }: { text: string; label: string; o
 
 function Preview({ document, tone }: { document: PreviewDocument; tone: SpaceTone }) {
   const [mode, setMode] = useState<"source" | "expanded">();
+  useCovering(mode !== undefined);
   const format = document.format === "mermaid" ? "Mermaid" : document.format.toUpperCase();
   const title = document.format === "mermaid" ? "Mermaid diagram" : `${format} preview`;
   const source = <Action text="Source" label={`Show ${format} source`} onPress={() => setMode("source")} tone={tone} />;

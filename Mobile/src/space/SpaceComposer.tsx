@@ -3,16 +3,17 @@ import { currentModel, hasArrived, unconfirmedSend } from "@botto/core/presentat
 import { color, space } from "@botto/core/tokens";
 import { Button, Host, Image, Menu } from "@expo/ui/swift-ui";
 import {
-  accessibilityHint, accessibilityIdentifier, accessibilityLabel, background, buttonStyle, clipShape,
+  accessibilityHidden, accessibilityHint, accessibilityIdentifier, accessibilityLabel, background, buttonStyle, clipShape,
   disabled, frame, menuIndicator, menuStyle,
 } from "@expo/ui/swift-ui/modifiers";
 import { SymbolView } from "expo-symbols";
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AccessibilityInfo, AppState, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { textStyle } from "../design/fonts";
 import nativeAttachments, { AttachmentPasteButton } from "../../modules/botto-attachments/BottoAttachments";
 import type { createConversationHaptics } from "../haptics";
-import { useSpaceDraft } from "./drafts";
+import { useCovered } from "./covering";
+import { useSpaceDraft, type DraftCaret } from "./drafts";
 import { QueuedMessages, type QueuedEdit } from "./QueuedMessages";
 import { AttachmentImports, type StagedAttachment } from "./attachments/AttachmentImports";
 import { AttachmentTiles } from "./attachments/AttachmentTiles";
@@ -61,14 +62,19 @@ type Delivery = "queue" | "steer" | "stop";
 
 export function SpaceComposer({
   workspaceScope, selectedSpace, bot, botName, tone, service, conversation, connection, active,
-  attachmentVisible = active, canOpenSpace, feedback, recordSentAttachmentPreviews,
+  attachmentVisible: visible = active, canOpenSpace, feedback, recordSentAttachmentPreviews,
 }: Props) {
+  const covered = useCovered();
+  const attachmentVisible = visible && !covered;
   const spaceId = selectedSpace.id;
-  const { draft, edit, pasteText, beginSend, finishSend } = useSpaceDraft(workspaceScope, spaceId);
+  const { draft, edit, pasteText, caretAt, beginSend, finishSend } = useSpaceDraft(workspaceScope, spaceId);
   const label = `Message ${botName}`;
   const key = JSON.stringify([workspaceScope, spaceId]);
   const { busy, stopping, notice, editing } = useSyncExternalStore(subscribe, () => operations.get(key) ?? idle);
   const [imports] = useState(() => new AttachmentImports());
+  // The field's last caret while focused. UIKit keeps it after the Paste control takes the tap.
+  const field = useRef<{ focused: boolean; caret?: DraftCaret }>({ focused: false });
+  const [placedCaret, placeCaret] = useState<{ start: number; end: number }>();
   const attachments = useSyncExternalStore(imports.subscribe, imports.snapshot);
   const selection = conversation?.selection;
   function needsReattachment({ opening }: StagedAttachment) {
@@ -85,16 +91,18 @@ export function SpaceComposer({
   const models = modelList?.service === service ? modelList.options : [];
   const model = currentModel(models, selectedSpace.model, bot?.defaultModel);
 
+  // The field applies a placed caret as it commits. Holding it would move the caret on a later text change.
+  useEffect(() => { if (placedCaret) placeCaret(undefined); }, [placedCaret]);
+
   useLayoutEffect(() => {
-    imports.bind(attachmentVisible && AppState.currentState !== "background" && selection !== undefined
-      ? { service, spaceId, selection } : undefined);
+    imports.bind({ service, spaceId }, attachmentVisible && AppState.currentState !== "background" ? selection : undefined);
   }, [active, attachmentVisible, imports, selection, service, spaceId]);
 
   useLayoutEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "background") imports.bind(undefined);
+      if (state === "background") imports.hide();
     });
-    return () => { subscription.remove(); imports.bind(undefined); };
+    return () => { subscription.remove(); imports.hide(); };
   }, [imports]);
 
   useEffect(() => {
@@ -175,7 +183,12 @@ export function SpaceComposer({
       return;
     }
     publish(key, { notice: undefined });
-    await imports.start((room) => pickAttachments(source, room), pasteText);
+    // A batch only pastes while this Space still owns it.
+    await imports.start((room) => pickAttachments(source, room), (text) => {
+      const caret = pasteText(text, field.current.caret);
+      field.current.caret = caret;
+      if (caret) placeCaret({ start: caret.start, end: caret.end });
+    });
   }
 
   function saveQueued() {
@@ -277,12 +290,23 @@ export function SpaceComposer({
           placeholderTextColor={color.inkTertiary[tone]}
           style={[styles.message, { color: color.ink[tone] }]}
           value={draft.text}
-          onChangeText={edit}
+          selection={placedCaret}
+          onChangeText={(text) => {
+            edit(text);
+            // Fabric reports the new selection after the text. Without one, the old caret no longer applies.
+            field.current.caret = undefined;
+          }}
+          onFocus={() => { field.current.focused = true; }}
+          onBlur={() => { field.current.focused = false; }}
+          onSelectionChange={({ nativeEvent: { selection: range } }) => {
+            if (field.current.focused) field.current.caret = caretAt(range);
+          }}
           multiline
         />
         <View style={styles.controls}>
           <Host matchContents>
-            <Menu label={<Image systemName="plus" color={color.inkSecondary[tone]} size={19} modifiers={[frame({ width: 44, height: 44 })]} />}
+            <Menu label={<Image systemName="plus" color={color.inkSecondary[tone]} size={19}
+              modifiers={[frame({ width: 44, height: 44 }), accessibilityHidden()]} />}
               modifiers={[menuStyle("button"), buttonStyle("plain"), menuIndicator("hidden"),
                 accessibilityLabel("Add attachment"), accessibilityIdentifier("composer-add-attachment"),
                 disabled(!canAttach)]}>
@@ -291,6 +315,7 @@ export function SpaceComposer({
             </Menu>
           </Host>
           <AttachmentPasteButton style={styles.paste} testID="composer-paste-attachment" enabled={canAttach}
+            tint={color.inkSecondary[tone]} fill={color.raised[tone]}
             onPaste={({ nativeEvent: { offer } }) => {
               void pick({ paste: offer }).finally(() => nativeAttachments.discardPaste(offer));
             }} />

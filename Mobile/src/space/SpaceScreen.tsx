@@ -14,6 +14,7 @@ import { SpaceIconSheet } from "../shell/SpaceIconPicker";
 import { RichReplyOriginContext } from "./RichReply";
 import { SpaceComposer } from "./SpaceComposer";
 import { SpaceTranscript } from "./SpaceTranscript";
+import { CoveringProvider } from "./covering";
 import { sentAttachmentPreviews } from "./attachments/sentAttachmentPreviews";
 import { useSpaceReader } from "./useSpaceReader";
 import { useSpaceRequests } from "./useSpaceRequests";
@@ -120,6 +121,7 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
   }, [service, liveConversation, transcriptVisible, atLatest, working, space.isUnread]);
 
   return (
+    <CoveringProvider>
     <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={top} style={[styles.page, { backgroundColor: color.paper[tone] }]}>
       <View style={styles.header}>
         <View style={[styles.pill, { backgroundColor: color.raised[tone], borderColor: color.lineSubtle[tone] }]}>
@@ -183,11 +185,12 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
         <View style={styles.footer}>
           <SpaceComposer workspaceScope={workspaceScope} selectedSpace={space} bot={reader.bot} botName={botName} tone={tone}
             service={service} conversation={liveConversation} connection={reader.connection}
-            active={focused && appActive} attachmentVisible={focused} canOpenSpace={canOpenSpace} feedback={feedback}
+            active={focused && appActive} attachmentVisible={focused && !pickingIcon && !showingDetails && !requestCards.confirmation} canOpenSpace={canOpenSpace} feedback={feedback}
             recordSentAttachmentPreviews={previews.remember} />
         </View>
       )}
     </KeyboardAvoidingView>
+    </CoveringProvider>
   );
 }
 

@@ -5,6 +5,7 @@ import { Storage } from "expo-sqlite/kv-store";
 import { AppState, type AppStateStatus } from "react-native";
 import { haptics } from "../haptics";
 import { pickAttachments, type AttachmentInput } from "./attachments/attachmentSources";
+import { setSpaceDraft } from "./drafts";
 import { spaceCache } from "./spaceCache";
 import type { SpaceHistory } from "./spaceHistory";
 import { SpaceScreen } from "./SpaceScreen";
@@ -24,6 +25,8 @@ jest.mock("./spaceCache", () => {
 });
 jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
 jest.mock("expo-sqlite/kv-store");
+// The icon sheet's own behavior is covered with the Spaces shell. Here it only covers the Space.
+jest.mock("../shell/SpaceIconPicker", () => ({ SpaceIconSheet: () => null }));
 jest.mock("./attachments/attachmentSources", () => ({ ...jest.requireActual("./attachments/attachmentSources"), pickAttachments: jest.fn() }));
 jest.mock("@expo/ui/swift-ui", () => {
   const React = require("react");
@@ -809,4 +812,244 @@ test("retains the last bot identity when refocusing with a failed snapshot", asy
   await view.rerender(page({ service, focused: true }));
   expect(await screen.findByRole("button", { name: "Retry opening this space" })).toBeVisible();
   expect(screen.getByTestId("t3-chat-header").props.accessibilityHint).toBe("Open Pip’s page.");
+});
+
+function stubAppState() {
+  const listeners = new Set<(state: AppStateStatus) => void>();
+  const addEventListener = AppState.addEventListener;
+  AppState.addEventListener = (event, handler) => {
+    const onChange = handler as (state: AppStateStatus) => void;
+    if (event === "change") listeners.add(onChange);
+    return { remove: () => { listeners.delete(onChange); } };
+  };
+  return {
+    moveApp(state: AppStateStatus) {
+      AppState.currentState = state;
+      listeners.forEach((onChange) => onChange(state));
+    },
+    restore() { AppState.addEventListener = addEventListener; },
+  };
+}
+
+describe("Paste puts clipboard text at the caret, like the SwiftUI editor", () => {
+  async function pasteInto(draft: string, caret: { start: number; end: number } | undefined, text: string) {
+    const service = new FakeBottoService();
+    jest.mocked(pickAttachments).mockResolvedValueOnce({ text, inputs: [attachmentInput("clip.txt")] });
+    await render(page({ service, space: lisbon }));
+    expect(await screen.findByText(lisbonReply)).toBeVisible();
+    const field = screen.getByLabelText("Message Pip");
+    await fireEvent.changeText(field, draft);
+    if (caret) {
+      await fireEvent(field, "focus");
+      await fireEvent(field, "selectionChange", { nativeEvent: { selection: caret } });
+      await fireEvent(field, "blur");
+    }
+    await chooseAttachments("Paste");
+    expect(await screen.findByRole("button", { name: "Remove clip.txt" })).toBeVisible();
+    return field;
+  }
+
+  test("inserts at a collapsed caret", async () => {
+    const field = await pasteInto("Hello world", { start: 5, end: 5 }, ", big");
+    expect(field).toHaveDisplayValue("Hello, big world");
+  });
+
+  test("replaces the selected text", async () => {
+    const field = await pasteInto("Hello world", { start: 6, end: 11 }, "there");
+    expect(field).toHaveDisplayValue("Hello there");
+  });
+
+  test("places the next paste after the inserted text", async () => {
+    const field = await pasteInto("ac", { start: 1, end: 1 }, "b");
+    expect(field).toHaveDisplayValue("abc");
+    jest.mocked(pickAttachments).mockResolvedValueOnce({ text: "B", inputs: [] });
+    await chooseAttachments("Paste");
+    await waitFor(() => expect(field).toHaveDisplayValue("abBc"));
+  });
+
+  test("keeps a new line between pastes into a field that was never focused", async () => {
+    const service = new FakeBottoService();
+    jest.mocked(pickAttachments)
+      .mockResolvedValueOnce({ text: "world", inputs: [] })
+      .mockResolvedValueOnce({ text: "again", inputs: [] });
+    await render(page({ service, space: lisbon }));
+    expect(await screen.findByText(lisbonReply)).toBeVisible();
+    const field = screen.getByLabelText("Message Pip");
+    await fireEvent.changeText(field, "Hello");
+    await chooseAttachments("Paste");
+    await waitFor(() => expect(field).toHaveDisplayValue("Hello\nworld"));
+    await chooseAttachments("Paste");
+    await waitFor(() => expect(field).toHaveDisplayValue("Hello\nworld\nagain"));
+  });
+
+  test("drops a caret when the text changes without a new selection", async () => {
+    const service = new FakeBottoService();
+    jest.mocked(pickAttachments).mockResolvedValueOnce({ text: "Clip", inputs: [] });
+    await render(page({ service, space: lisbon }));
+    expect(await screen.findByText(lisbonReply)).toBeVisible();
+    const field = screen.getByLabelText("Message Pip");
+    await fireEvent.changeText(field, "Hello world");
+    await fireEvent(field, "focus");
+    await fireEvent(field, "selectionChange", { nativeEvent: { selection: { start: 6, end: 11 } } });
+    await fireEvent(field, "blur");
+    await fireEvent.changeText(field, "Hi");
+    await chooseAttachments("Paste");
+    await waitFor(() => expect(field).toHaveDisplayValue("Hi\nClip"));
+  });
+
+  test("hands the caret to the field once, then releases it", async () => {
+    const field = await pasteInto("ac", { start: 1, end: 1 }, "b");
+    expect(field).toHaveDisplayValue("abc");
+    await waitFor(() => expect(field.props.selection).toBeUndefined());
+  });
+
+  test("ignores a selection the field reported before it was focused", async () => {
+    const service = new FakeBottoService();
+    jest.mocked(pickAttachments).mockResolvedValueOnce({ text: "Later", inputs: [] });
+    await render(page({ service, space: lisbon }));
+    expect(await screen.findByText(lisbonReply)).toBeVisible();
+    const field = screen.getByLabelText("Message Pip");
+    await fireEvent.changeText(field, "First");
+    await fireEvent(field, "selectionChange", { nativeEvent: { selection: { start: 0, end: 0 } } });
+    await chooseAttachments("Paste");
+    await waitFor(() => expect(field).toHaveDisplayValue("First\nLater"));
+  });
+
+  test("falls back to a new line at the end when the draft changed after the caret was read", async () => {
+    const service = new FakeBottoService();
+    const picker = Promise.withResolvers<Awaited<ReturnType<typeof pickAttachments>>>();
+    jest.mocked(pickAttachments).mockReturnValueOnce(picker.promise);
+    await render(page({ service, space: lisbon }));
+    expect(await screen.findByText(lisbonReply)).toBeVisible();
+    const field = screen.getByLabelText("Message Pip");
+    await fireEvent.changeText(field, "Draft");
+    await fireEvent(field, "focus");
+    await fireEvent(field, "selectionChange", { nativeEvent: { selection: { start: 2, end: 2 } } });
+    await chooseAttachments("Paste");
+    await act(() => setSpaceDraft(`tests-${testRun}`, lisbon.id, "Draft edited elsewhere"));
+    await act(() => picker.resolve({ text: "Clip", inputs: [] }));
+    expect(field).toHaveDisplayValue("Draft edited elsewhere\nClip");
+  });
+});
+
+describe("an interrupted import shows the SwiftUI notice", () => {
+  const stopped = "Attachment import stopped. Check the attached files before sending.";
+
+  async function importTwo(service = new FakeBottoService()) {
+    const uploading = Promise.withResolvers<void>();
+    const upload = service.uploadAttachment.bind(service);
+    jest.spyOn(service, "uploadAttachment").mockImplementationOnce(async (...args) => {
+      await uploading.promise;
+      return upload(...args);
+    });
+    jest.mocked(pickAttachments).mockResolvedValueOnce({ inputs: [attachmentInput("held.txt"), attachmentInput("next.txt")] });
+    await render(page({ service, space: lisbon }));
+    expect(await screen.findByText(lisbonReply)).toBeVisible();
+    await chooseAttachments();
+    expect(await screen.findByLabelText("held.txt")).toHaveAccessibilityValue({ text: "Uploading" });
+    return { service, uploading };
+  }
+
+  test("after Cancel All, until the next import starts", async () => {
+    const { uploading } = await importTwo();
+    await fireEvent.press(screen.getByRole("button", { name: "Cancel All" }));
+    expect(screen.getByText(stopped)).toBeVisible();
+    await act(() => uploading.resolve());
+    expect(screen.getByText(stopped)).toBeVisible();
+    jest.mocked(pickAttachments).mockResolvedValueOnce({ inputs: [attachmentInput("again.txt")] });
+    await chooseAttachments();
+    expect(await screen.findByLabelText("again.txt")).toHaveAccessibilityValue({ text: "Attached" });
+    expect(screen.queryByText(stopped)).toBeNull();
+  });
+
+  test("not after cancelling a single file", async () => {
+    const { uploading } = await importTwo();
+    await fireEvent.press(screen.getByRole("button", { name: "Cancel next.txt" }));
+    await act(() => uploading.resolve());
+    expect(screen.queryByText(stopped)).toBeNull();
+  });
+
+  test("when the opening is renewed during the import", async () => {
+    const { service, uploading } = await importTwo();
+    await act(() => service.selectSpace(lisbon.id));
+    expect(screen.getByText(stopped)).toBeVisible();
+    await act(() => uploading.resolve());
+    expect(screen.getByText(stopped)).toBeVisible();
+  });
+
+  test("when a sheet covers the Space during the import", async () => {
+    const { uploading } = await importTwo();
+    await fireEvent.press(screen.getByRole("button", { name: /^Change icon for / }));
+    expect(screen.getByText(stopped)).toBeVisible();
+    await act(() => uploading.resolve());
+    expect(screen.queryByLabelText("next.txt")).toBeNull();
+  });
+
+  test("not after the import's service is replaced, even while the new one opens", async () => {
+    const { uploading } = await importTwo();
+    const replacement = new FakeBottoService();
+    const opening = Promise.withResolvers<void>();
+    const snapshot = replacement.snapshot.bind(replacement);
+    jest.spyOn(replacement, "snapshot").mockImplementationOnce(async () => {
+      await opening.promise;
+      return snapshot();
+    });
+    await screen.rerender(page({ service: replacement, space: lisbon }));
+    expect(screen.queryByText(stopped)).toBeNull();
+    // The new service opens while the old upload is still draining.
+    await act(() => opening.resolve());
+    expect(await screen.findByText(lisbonReply)).toBeVisible();
+    expect(screen.queryByText(stopped)).toBeNull();
+    await act(() => uploading.resolve());
+    expect(screen.queryByText(stopped)).toBeNull();
+  });
+
+  test("after backgrounding during the import, and still on return", async () => {
+    const { moveApp, restore } = stubAppState();
+    try {
+      const { uploading } = await importTwo();
+      await act(() => moveApp("background"));
+      await act(() => moveApp("active"));
+      await act(() => uploading.resolve());
+      expect(screen.getByText(stopped)).toBeVisible();
+      expect(screen.queryByLabelText("next.txt")).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+
+  test("a failure notice also survives backgrounding, as in SwiftUI", async () => {
+    const { moveApp, restore } = stubAppState();
+    try {
+      jest.mocked(pickAttachments).mockResolvedValueOnce({
+        inputs: [attachmentInput("bad.txt", async () => { throw new Error("Couldn’t read bad.txt."); })],
+      });
+      await render(page({ service: new FakeBottoService(), space: lisbon }));
+      expect(await screen.findByText(lisbonReply)).toBeVisible();
+      await chooseAttachments();
+      expect(await screen.findByText("Couldn’t read bad.txt.")).toBeVisible();
+      await act(() => moveApp("background"));
+      await act(() => moveApp("active"));
+      expect(screen.getByText("Couldn’t read bad.txt.")).toBeVisible();
+    } finally {
+      restore();
+    }
+  });
+
+  test("not when backgrounding with only the picker open", async () => {
+    const { moveApp, restore } = stubAppState();
+    try {
+      const picker = Promise.withResolvers<Awaited<ReturnType<typeof pickAttachments>>>();
+      jest.mocked(pickAttachments).mockReturnValueOnce(picker.promise);
+      await render(page({ service: new FakeBottoService(), space: lisbon }));
+      expect(await screen.findByText(lisbonReply)).toBeVisible();
+      await chooseAttachments();
+      await act(() => moveApp("background"));
+      await act(() => moveApp("active"));
+      await act(() => picker.resolve({ inputs: [] }));
+      expect(screen.queryByText(stopped)).toBeNull();
+    } finally {
+      restore();
+    }
+  });
 });

@@ -16,6 +16,12 @@ public final class BottoAttachmentsModule: Module {
             Prop("enabled") { (view: AttachmentPasteControl, enabled: Bool) in
                 view.pasteEnabled = enabled
             }
+            Prop("tint") { (view: AttachmentPasteControl, tint: UIColor?) in
+                view.tint = tint ?? .secondaryLabel
+            }
+            Prop("fill") { (view: AttachmentPasteControl, fill: UIColor?) in
+                view.fill = fill ?? .systemBackground
+            }
         }
 
         AsyncFunction("capturePaste") { (offer: String, limit: Int, promise: Promise) in
@@ -80,23 +86,38 @@ public final class BottoAttachmentsModule: Module {
 private final class AttachmentPasteControl: ExpoView {
     static var offers: [String: [NSItemProvider]] = [:]
     let onPaste = EventDispatcher()
-    private let control: UIPasteControl
+    private var control: UIPasteControl?
     private var lastOffer: String?
     var pasteEnabled = true {
-        didSet { control.isEnabled = pasteEnabled }
+        didSet { control?.isEnabled = pasteEnabled }
+    }
+    /// The Add glyph's ink on the composer's own opaque fill, so it reads as a bare glyph beside Add.
+    /// The system checks a paste control's legibility against these two colors.
+    var tint: UIColor = .secondaryLabel {
+        didSet { if tint != oldValue { install() } }
+    }
+    var fill: UIColor = .systemBackground {
+        didSet { if fill != oldValue { install() } }
     }
 
     required init(appContext: AppContext? = nil) {
-        let configuration = UIPasteControl.Configuration()
-        configuration.displayMode = .iconOnly
-        configuration.baseForegroundColor = .secondaryLabel
-        configuration.baseBackgroundColor = .tertiarySystemFill
-        control = UIPasteControl(configuration: configuration)
         super.init(appContext: appContext)
         pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: [
             UTType.data.identifier, UTType.fileURL.identifier, UTType.url.identifier, UTType.plainText.identifier,
         ])
+        install()
+    }
+
+    /// A paste control's configuration is fixed when it is created.
+    private func install() {
+        control?.removeFromSuperview()
+        let configuration = UIPasteControl.Configuration()
+        configuration.displayMode = .iconOnly
+        configuration.baseForegroundColor = tint
+        configuration.baseBackgroundColor = fill
+        let control = UIPasteControl(configuration: configuration)
         control.target = self
+        control.isEnabled = pasteEnabled
         control.accessibilityIdentifier = "composer-paste-attachment"
         control.translatesAutoresizingMaskIntoConstraints = false
         addSubview(control)
@@ -104,6 +125,7 @@ private final class AttachmentPasteControl: ExpoView {
             control.topAnchor.constraint(equalTo: topAnchor), control.bottomAnchor.constraint(equalTo: bottomAnchor),
             control.leadingAnchor.constraint(equalTo: leadingAnchor), control.trailingAnchor.constraint(equalTo: trailingAnchor),
         ])
+        self.control = control
     }
 
     override func paste(itemProviders: [NSItemProvider]) {

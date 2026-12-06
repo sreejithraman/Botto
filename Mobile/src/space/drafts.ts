@@ -8,6 +8,13 @@ interface Draft {
   readonly pending?: { readonly send: Unconfirmed; readonly clearOnArrival: boolean };
 }
 
+/** A selection in the composer field, valid only while the draft is still `text`. */
+export interface DraftCaret {
+  readonly text: string;
+  readonly start: number;
+  readonly end: number;
+}
+
 const records = new Map<string, Draft>();
 const listeners = new Set<() => void>();
 const draftKey = (scope: string, id: string) => JSON.stringify(["space-draft", scope, id]);
@@ -109,9 +116,22 @@ export function useSpaceDraft(scope: string, id: string) {
   return {
     draft,
     edit: (text: string) => setSpaceDraft(scope, id, text),
-    pasteText: (text: string) => {
+    /** Binds a selection to the draft as stored now, which typing has already updated. */
+    caretAt: (range: { start: number; end: number }): DraftCaret => ({ text: current(key).text, start: range.start, end: range.end }),
+    /**
+     * Inserts at a caret read from this exact text and returns the caret after it.
+     * Without one it appends on a new line and returns nothing.
+     */
+    pasteText: (text: string, caret?: DraftCaret): DraftCaret | undefined => {
       const existing = current(key).text;
-      setSpaceDraft(scope, id, existing && !/\s$/u.test(existing) ? `${existing}\n${text}` : existing + text);
+      if (caret?.text !== existing || !(caret.start >= 0 && caret.start <= caret.end && caret.end <= existing.length)) {
+        setSpaceDraft(scope, id, existing && !/\s$/u.test(existing) ? `${existing}\n${text}` : existing + text);
+        return undefined;
+      }
+      const next = existing.slice(0, caret.start) + text + existing.slice(caret.end);
+      setSpaceDraft(scope, id, next);
+      const end = caret.start + text.length;
+      return { text: next, start: end, end };
     },
     beginSend: (send: Unconfirmed) => {
       const latest = current(key);
