@@ -19,12 +19,28 @@ native runner in a new process group. INT, TERM, and HUP stop that owned group:
 TERM, a one-second grace, then KILL and a bounded wait for the child. The helper
 does not return to artifact upload while its foreground child is still running.
 `--grace` can select zero to thirty seconds. Cancellation exits with 128 plus
-the signal number; normal completion preserves the command's exit status.
-stdout and stderr stay attached to the caller.
+the signal number. Use `--timeout SECONDS` to apply the same cleanup at a
+deadline. The timed path arms the deadline before forking and watches the child
+process group without waiting for the child's exec to finish. When the deadline
+expires, the helper logs it to stderr, stops the group, and exits 124. Normal
+completion preserves the command's exit status, including 124. Stdout and stderr
+stay attached to the caller.
 
-Darwin can report EPERM when only zombies remain in the group. Before reaping
-the leader, the helper checks that anchored group for running members. Live or
-unreadable membership keeps the delivery warning.
+Use `--deadline UNIX_TIME` when the caller takes the deadline before Python
+starts. Time spent launching Python counts against it. If the deadline has
+already passed, the helper exits 124 without starting the command. With both
+options, whichever ends first applies. The simulator smoke uses `--deadline` for
+its main phases because process launches can stall for minutes right after a
+simulator boots. Its cleanup phases use `--timeout`, so a stall cannot skip
+shutdown after a passing smoke, plus one shared cleanup `--deadline` that keeps
+them inside the job's reserve.
+
+The timed child gets its own process group but stays in the caller's session.
+It is meant for commands without a controlling terminal, such as CI steps.
+
+Darwin can report EPERM when only zombies remain in the group. The untimed path
+checks that anchored group for running members before reaping the leader. The
+timed path logs EPERM as unconfirmed delivery without starting another process.
 
 The command must retain its leader until its work finishes. Descendants that
 leave the process group or change credentials are outside this ownership

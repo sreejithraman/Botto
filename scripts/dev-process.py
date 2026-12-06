@@ -14,6 +14,46 @@ class Refusal(Exception):
     pass
 
 
+class DeadlineChild:
+    """Own a child PID without waiting for the child's exec to return."""
+
+    def __init__(self, argv):
+        self.returncode = None
+        self.pid = os.fork()
+        if self.pid == 0:
+            try:
+                os.setpgid(0, 0)
+                for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGPIPE):
+                    signal.signal(sig, signal.SIG_DFL)
+                os.execvp(argv[0], argv)
+            except OSError as error:
+                os.write(2, f'refused: {safe_error(error)}\n'.encode())
+            finally:
+                os._exit(1)
+
+        # Establish the same group from the parent so a deadline that expires
+        # before the child first runs can still stop the child.
+        try:
+            os.setpgid(self.pid, self.pid)
+        except (PermissionError, ProcessLookupError):
+            # The child may already have exec'd with its group or exited.
+            pass
+
+    def poll(self):
+        if self.returncode is None:
+            pid, status = os.waitpid(self.pid, os.WNOHANG)
+            if pid:
+                self.returncode = os.waitstatus_to_exitcode(status)
+        return self.returncode
+
+    def wait(self, timeout):
+        deadline = time.monotonic() + timeout
+        while self.poll() is None:
+            if time.monotonic() >= deadline:
+                raise subprocess.TimeoutExpired('foreground child', timeout)
+            time.sleep(0.05)
+
+
 def group_contains_only_zombies(group_id: int) -> bool:
     try:
         result = subprocess.run(['ps', '-axo', 'pgid=,stat='], capture_output=True, text=True, timeout=1)
@@ -29,7 +69,7 @@ def group_contains_only_zombies(group_id: int) -> bool:
         return False
 
 
-def stop_child(child: subprocess.Popen, grace: float) -> list[str]:
+def stop_child(child, grace: float, *, inspect_zombies: bool = True) -> list[str]:
     # No poll/wait/reaper may release this child's PID before the last killpg.
     # Its unreaped PID anchors the session's group even if TERM exits the leader.
     warnings = []
@@ -40,7 +80,7 @@ def stop_child(child: subprocess.Popen, grace: float) -> list[str]:
             pass
         except PermissionError:
             # Darwin killpg returns EPERM for a group containing only zombies.
-            if not group_contains_only_zombies(child.pid):
+            if not inspect_zombies or not group_contains_only_zombies(child.pid):
                 warnings.append(sig.name + ': EPERM (group delivery unconfirmed)')
         if delay:
             time.sleep(delay)
@@ -70,6 +110,19 @@ def run_foreground(args):
     if not argv:
         raise Refusal('provide a command after --')
     grace = parse_grace(args.grace)
+    timeout = args.timeout
+    if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
+        raise Refusal('timeout must be a positive number of seconds')
+    if args.deadline is not None:
+        if not math.isfinite(args.deadline):
+            raise Refusal('deadline must be a finite Unix time')
+        # The caller took this deadline before Python started, so a slow start
+        # is spent from the same allowance instead of extending it.
+        remaining = args.deadline - time.time()
+        if remaining <= 0:
+            print('foreground deadline passed before the command started', file=sys.stderr)
+            return 124
+        timeout = remaining if timeout is None else min(timeout, remaining)
     interrupted = None
     child = None
 
@@ -86,22 +139,33 @@ def run_foreground(args):
             signal.signal(sig, request_shutdown)
         if interrupted is not None:
             return 128 + interrupted
-        child = subprocess.Popen(argv, start_new_session=True)
+        deadline = None
+        if timeout is None:
+            child = subprocess.Popen(argv, start_new_session=True)
+        else:
+            deadline = time.monotonic() + timeout
+            print(f'foreground deadline armed ({timeout:g}s)', file=sys.stderr)
+            child = DeadlineChild(argv)
+            print(f'foreground process group {child.pid} started', file=sys.stderr)
         while True:
-            if interrupted is not None:
-                for warning in stop_child(child, grace):
+            if interrupted is None:
+                status = child.poll()
+                if status is not None:
+                    if interrupted is not None:
+                        return 128 + interrupted
+                    return status if status >= 0 else 128 - status
+            timed_out = deadline is not None and time.monotonic() >= deadline
+            if interrupted is not None or timed_out:
+                if timed_out and interrupted is None:
+                    print(f'foreground command exceeded its {timeout:g}s deadline', file=sys.stderr)
+                for warning in stop_child(child, grace, inspect_zombies=timeout is None):
                     print('foreground stop warning: ' + warning, file=sys.stderr)
-                return 128 + interrupted
-            status = child.poll()
-            if status is not None:
-                if interrupted is not None:
-                    return 128 + interrupted
-                return status if status >= 0 else 128 - status
+                return 124 if interrupted is None else 128 + interrupted
             time.sleep(0.05)
     finally:
         try:
             if child is not None and child.returncode is None:
-                stop_child(child, grace)
+                stop_child(child, grace, inspect_zombies=timeout is None)
         finally:
             for sig, handler in handlers.items():
                 signal.signal(sig, handler)
@@ -112,6 +176,10 @@ def main():
     commands = parser.add_subparsers(dest='operation', required=True)
     foreground = commands.add_parser('run', help='run a foreground command and own its cancellation')
     foreground.add_argument('--grace', default='1', help='seconds before SIGKILL, from 0 to 30 (default: 1)')
+    foreground.add_argument('--timeout', type=float, help='seconds before stopping the owned process group')
+    foreground.add_argument('--deadline', type=float,
+                            help='Unix time at which to stop the owned process group; exits 124 if already '
+                                 'past; with --timeout, whichever ends first applies')
     foreground.add_argument('command', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     try:
