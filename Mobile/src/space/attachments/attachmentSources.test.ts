@@ -40,14 +40,15 @@ test("Photos uses only the scoped multi-picker and returns one input per selecti
 });
 
 describe("the hosted smoke's photo fixture", () => {
-  const original = process.env.EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE;
-  afterEach(() => {
-    if (original === undefined) delete process.env.EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE;
-    else process.env.EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE = original;
-  });
+  const names = ["EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE", "EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE"] as const;
+  const original = names.map((name) => process.env[name]);
+  afterEach(() => names.forEach((name, i) => {
+    if (original[i] === undefined) delete process.env[name]; else process.env[name] = original[i];
+  }));
 
   test("a build with the photos fixture returns two PNGs and never opens the picker", async () => {
     process.env.EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE = "photos";
+    process.env.EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE = "1";
     const { inputs } = await pickAttachments("photos", 3);
     expect(launchImageLibraryAsync).not.toHaveBeenCalled();
     expect(inputs.map(({ name, mimeType }) => [name, mimeType])).toEqual([
@@ -60,10 +61,20 @@ describe("the hosted smoke's photo fixture", () => {
 
   test("the fixture respects the room left in the message", async () => {
     process.env.EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE = "photos";
+    process.env.EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE = "1";
     expect((await pickAttachments("photos", 1)).inputs).toHaveLength(1);
   });
 
+  test("the photos fixture without the pairing fixture still opens the system picker", async () => {
+    process.env.EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE = "photos";
+    delete process.env.EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE;
+    jest.mocked(launchImageLibraryAsync).mockResolvedValueOnce({ canceled: true, assets: null });
+    await pickAttachments("photos", 2);
+    expect(launchImageLibraryAsync).toHaveBeenCalledTimes(1);
+  });
+
   test.each([undefined, "1", "files", ""])("fixture value %p still opens the system picker", async (value) => {
+    process.env.EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE = "1";
     if (value === undefined) delete process.env.EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE;
     else process.env.EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE = value;
     jest.mocked(launchImageLibraryAsync).mockResolvedValueOnce({ canceled: true, assets: null });

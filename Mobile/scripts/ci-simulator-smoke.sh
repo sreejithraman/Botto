@@ -29,8 +29,8 @@ run_simulator_phase() {
   run_owned_phase "$phase" "$limit" --timeout "$limit" ${cleanup_deadline:+--deadline "$cleanup_deadline"} -- "$@"
 }
 
-# Failure evidence may run after the smoke cutoff, so it ends by a short grace
-# past the cutoff, so cleanup and the upload still fit the job's reserve.
+# Failure evidence may run after the smoke cutoff. It ends within 90s of the
+# cutoff, which leaves cleanup and the upload room in the job's reserve.
 run_evidence_phase() {
   local phase=$1 limit=$2
   shift 2

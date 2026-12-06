@@ -133,6 +133,7 @@ exec {shutil.which("python3")} "$@"
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         markers = (self.evidence / "phases.log").read_text()
         self.assertNotIn("addmedia", markers)
+        self.assertFalse([c for c in self.commands() if "addmedia" in c])
         self.assertIn("iPhone attachment-maestro completed", markers)
         self.assertIn("attachment smoke added", markers)
         commands = self.commands()

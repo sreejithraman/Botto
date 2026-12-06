@@ -41,7 +41,7 @@ until the replay cancels them.
   selects it from the picker, and sends it without a text draft.
 - `attachments-photos.yaml` runs on the hosted iPhone smoke device after
   the job installs the app. The job builds it with
-  `EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE=photos`, so choosing Photo library
+  `EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE=photos` (with the pairing fixture), so choosing Photo library
   returns two fixture PNGs and never opens the system photo picker. The flow
   picks both, cancels one upload and keeps its sibling, cancels a second batch,
   and sends the kept photo. Only builds with that variable set bypass the
