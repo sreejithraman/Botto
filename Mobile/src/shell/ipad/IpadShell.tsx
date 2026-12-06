@@ -279,7 +279,7 @@ export function IpadShell() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={open ? "Hide sidebar" : "Show sidebar"}
-            testID="sidebar-toggle"
+            testID={open ? "close-spaces" : "open-spaces"}
             onPress={() => setOpen(!open)}
             style={({ pressed }) => [styles.toggleButton, pressed && { backgroundColor: color.surfaceStrong[tone] }]}
           >

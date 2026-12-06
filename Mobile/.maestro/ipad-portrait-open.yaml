@@ -7,7 +7,7 @@ name: iPad portrait — open the sidebar, pick a Space, open it again by edge sw
     id: ipad-rail
 - takeScreenshot: ipad-portrait-rail
 - tapOn:
-    id: sidebar-toggle
+    id: open-spaces
 - assertVisible:
     id: spaces-panel
 - takeScreenshot: ipad-portrait-sidebar

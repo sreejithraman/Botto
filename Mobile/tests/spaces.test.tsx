@@ -183,8 +183,12 @@ test("opens a pin from the iPad rail and keeps the pushed sidebar open on pick i
   expect(screen.getByTestId("spaces-panel", { includeHiddenElements: true })).not.toBeVisible();
 
   const dismiss = jest.spyOn(Keyboard, "dismiss");
-  await fireEvent.press(screen.getByRole("button", { name: "Show sidebar" }));
+  // The iPhone's and the iPad's Spaces buttons share one ID, so shared flows open Spaces on either.
+  expect(screen.getByTestId("open-spaces")).toHaveAccessibleName("Show sidebar");
+  await fireEvent.press(screen.getByTestId("open-spaces"));
   const panel = within(screen.getByTestId("spaces-panel"));
+  expect(screen.queryByTestId("open-spaces")).toBeNull();
+  expect(screen.getByTestId("close-spaces")).toHaveAccessibleName("Hide sidebar");
   expect(screen.getByTestId("spaces-panel")).toBeVisible();
   // Pushed aside, the conversation and its composer stay usable.
   expect(dismiss).not.toHaveBeenCalled();
