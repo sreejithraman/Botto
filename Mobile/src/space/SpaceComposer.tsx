@@ -12,6 +12,7 @@ import { AccessibilityInfo, AppState, Pressable, StyleSheet, Text, TextInput, Vi
 import { textStyle } from "../design/fonts";
 import nativeAttachments, { AttachmentPasteButton } from "../../modules/botto-attachments/BottoAttachments";
 import type { createConversationHaptics } from "../haptics";
+import { useCovered } from "./covering";
 import { useSpaceDraft, type DraftCaret } from "./drafts";
 import { QueuedMessages, type QueuedEdit } from "./QueuedMessages";
 import { AttachmentImports, type StagedAttachment } from "./attachments/AttachmentImports";
@@ -61,8 +62,10 @@ type Delivery = "queue" | "steer" | "stop";
 
 export function SpaceComposer({
   workspaceScope, selectedSpace, bot, botName, tone, service, conversation, connection, active,
-  attachmentVisible = active, canOpenSpace, feedback, recordSentAttachmentPreviews,
+  attachmentVisible: visible = active, canOpenSpace, feedback, recordSentAttachmentPreviews,
 }: Props) {
+  const covered = useCovered();
+  const attachmentVisible = visible && !covered;
   const spaceId = selectedSpace.id;
   const { draft, edit, pasteText, caretAt, beginSend, finishSend } = useSpaceDraft(workspaceScope, spaceId);
   const label = `Message ${botName}`;
@@ -92,15 +95,14 @@ export function SpaceComposer({
   useEffect(() => { if (placedCaret) placeCaret(undefined); }, [placedCaret]);
 
   useLayoutEffect(() => {
-    imports.bind(attachmentVisible && AppState.currentState !== "background" && selection !== undefined
-      ? { service, spaceId, selection } : undefined);
+    imports.bind({ service, spaceId }, attachmentVisible && AppState.currentState !== "background" ? selection : undefined);
   }, [active, attachmentVisible, imports, selection, service, spaceId]);
 
   useLayoutEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "background") imports.bind(undefined);
+      if (state === "background") imports.hide();
     });
-    return () => { subscription.remove(); imports.bind(undefined); };
+    return () => { subscription.remove(); imports.hide(); };
   }, [imports]);
 
   useEffect(() => {

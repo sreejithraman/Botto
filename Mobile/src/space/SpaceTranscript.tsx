@@ -6,6 +6,7 @@ import {
   type ListRenderItemInfo, type NativeScrollEvent, type NativeSyntheticEvent,
 } from "react-native";
 import { textStyle } from "../design/fonts";
+import { useCovering } from "./covering";
 import { RequestCards, RequestConfirmation } from "./RequestCard";
 import type { SpaceRequests } from "./useSpaceRequests";
 import { WorkDetailsRow, WorkDetailsSheet } from "./WorkDetails";
@@ -62,6 +63,7 @@ export function SpaceTranscript({
   }, []);
   const readerCurrent = artifactSource?.focused && fileReader?.source.service === artifactSource.service &&
     fileReader.source.scope === artifactSource.scope && fileReader.source.spaceId === artifactSource.spaceId;
+  useCovering(Boolean(readerCurrent && fileReader));
   useLayoutEffect(() => {
     if (!readerCurrent && fileReader) setFileReader(undefined);
   }, [readerCurrent, fileReader]);

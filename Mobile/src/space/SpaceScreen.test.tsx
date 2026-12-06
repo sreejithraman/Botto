@@ -985,11 +985,20 @@ describe("an interrupted import shows the SwiftUI notice", () => {
     expect(screen.queryByLabelText("next.txt")).toBeNull();
   });
 
-  test("not after the import's service is replaced", async () => {
+  test("not after the import's service is replaced, even while the new one opens", async () => {
     const { uploading } = await importTwo();
     const replacement = new FakeBottoService();
+    const opening = Promise.withResolvers<void>();
+    const snapshot = replacement.snapshot.bind(replacement);
+    jest.spyOn(replacement, "snapshot").mockImplementationOnce(async () => {
+      await opening.promise;
+      return snapshot();
+    });
     await screen.rerender(page({ service: replacement, space: lisbon }));
+    expect(screen.queryByText(stopped)).toBeNull();
     await act(() => uploading.resolve());
+    expect(screen.queryByText(stopped)).toBeNull();
+    await act(() => opening.resolve());
     expect(await screen.findByText(lisbonReply)).toBeVisible();
     expect(screen.queryByText(stopped)).toBeNull();
   });
