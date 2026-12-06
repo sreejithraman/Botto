@@ -23,10 +23,14 @@ printf '%s\\n' "$*" >> "$RUNNER_TEMP/simulator-commands"
 case "$2" in
   list)
     echo 'CoreSimulator diagnostic' >&2
-    printf '{"devices":{"iOS":[{"name":"iPhone test","state":"Shutdown","udid":"owned-device","dataPath":"%s/sim-data"}]}}\\n' "$RUNNER_TEMP"
+    state=Shutdown
+    if [[ "$SMOKE_SHUTDOWN_UNCONFIRMED" == yes && -f "$RUNNER_TEMP/booted" ]]; then state=Booted; fi
+    printf '{"devices":{"iOS":[{"name":"iPhone test","state":"%s","udid":"owned-device","dataPath":"%s/sim-data"}]}}\\n' "$state" "$RUNNER_TEMP"
     ;;
+  boot) touch "$RUNNER_TEMP/booted" ;;
   io) touch "$5" ;;
   shutdown)
+    if [[ "$SMOKE_SHUTDOWN_UNCONFIRMED" == yes ]]; then exit 124; fi
     if [[ "$SMOKE_SHUTDOWN_ALREADY_FINISHED" == yes ]]; then
       echo 'Unable to shutdown device in current state: Shutdown' >&2
       exit 1
@@ -37,7 +41,7 @@ esac
         xcrun.chmod(0o755)
         maestro = self.runner / "maestro"
         maestro.write_text('''#!/bin/bash
-printf 'maestro %s\\n' "${*: -1}" >> "$RUNNER_TEMP/simulator-commands"
+printf 'maestro %s\\n' "$*" >> "$RUNNER_TEMP/simulator-commands"
 if [[ "$*" == *attachments-photos.yaml* && "${SMOKE_ATTACHMENTS_FAIL:-}" == yes ]]; then
   if [[ "${SMOKE_ATTACHMENTS_HIERARCHY:-}" == yes ]]; then
     mkdir -p "$RUNNER_TEMP/mobile-smoke/iPhone/attachments/run/screen-hierarchy"
@@ -46,6 +50,7 @@ if [[ "$*" == *attachments-photos.yaml* && "${SMOKE_ATTACHMENTS_FAIL:-}" == yes 
   exit 1
 fi
 if [[ "$*" == *hierarchy* ]]; then echo '{"planted":"hierarchy"}'; exit 0; fi
+if [[ "$SMOKE_MAESTRO_FAIL" == yes ]]; then exit 23; fi
 if [[ "$SMOKE_MAESTRO_HANGS" != yes ]]; then exit 0; fi
 echo 'Waiting for the planted selector'
 exec /bin/sleep 60
@@ -65,18 +70,26 @@ exec /bin/sleep 60
         self.smoke_deadline = int(time.time()) + smoke_seconds
         env = {
             **os.environ,
-            **extra,
             "EXPO_CLI": str(self.runner / "expo"),
             "PATH": f"{self.runner}{os.pathsep}{os.environ['PATH']}",
             "RUNNER_TEMP": str(self.runner),
             "APP_PATH": str(self.runner / "Botto.app"),
             "MOBILE_SMOKE_DEADLINE": str(self.smoke_deadline),
             "SMOKE_MAESTRO_HANGS": hangs,
+            "SMOKE_MAESTRO_FAIL": "no",
             "SMOKE_SHUTDOWN_ALREADY_FINISHED": shutdown_already_finished,
+            "SMOKE_SHUTDOWN_UNCONFIRMED": "no",
+            **extra,
         }
         return subprocess.run(
             ["bash", "-euo", "pipefail", "-c",
-             'source Mobile/scripts/ci-simulator-smoke.sh; (run_demo_smoke iPhone)'],
+             '''source Mobile/scripts/ci-simulator-smoke.sh
+(start_smoke_simulator iPhone)
+echo 'build finished' >> "$RUNNER_TEMP/simulator-commands"
+(
+    trap 'cleanup_smoke_simulator "$?" iPhone' EXIT
+    run_smoke_flows iPhone
+)'''],
             cwd=ROOT, env=env, capture_output=True, text=True, timeout=timeout,
         )
 
@@ -99,6 +112,25 @@ exec /bin/sleep 60
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("CoreSimulator diagnostic", (self.evidence / "devices.log").read_text())
         self.assertIn("iPhone shutdown confirmed for owned-device", result.stdout)
+        self.assertEqual(self.commands()[:4], [
+            "simctl list devices available -j",
+            "simctl boot owned-device",
+            "build finished",
+            "simctl bootstatus owned-device -b",
+        ])
+
+    def test_unconfirmed_shutdown_warns_after_a_passing_smoke(self):
+        result = self.run_smoke(SMOKE_SHUTDOWN_UNCONFIRMED="yes")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("::warning::simulator shutdown could not be confirmed for owned-device", result.stdout)
+        markers = (self.evidence / "phases.log").read_text()
+        self.assertIn("iPhone shutdown started (limit 60s)", markers)
+        self.assertIn("iPhone shutdown-retry started (limit 30s)", markers)
+
+    def test_unconfirmed_shutdown_preserves_a_failing_smoke_status(self):
+        result = self.run_smoke(SMOKE_MAESTRO_FAIL="yes", SMOKE_SHUTDOWN_UNCONFIRMED="yes")
+        self.assertEqual(result.returncode, 23, result.stdout + result.stderr)
+        self.assertIn("iPhone simulator shutdown could not be confirmed for owned-device", result.stdout)
 
     def delay_watchdog_start(self, seconds, *, only_for=""):
         shim = self.runner / "python3"
@@ -137,12 +169,13 @@ exec {shutil.which("python3")} "$@"
         self.assertIn("iPhone attachment-maestro completed", markers)
         self.assertIn("attachment smoke added", markers)
         commands = self.commands()
-        order = [next(i for i, c in enumerate(commands) if c.startswith(prefix))
-                 for prefix in ("simctl install owned-device " + str(self.runner / "Botto.app"),
-                                "maestro Mobile/.maestro/demo-smoke.yaml", "expo export:embed photos", "codesign --force",
+        order = [next(i for i, c in enumerate(commands) if needle in c)
+                 for needle in ("simctl install owned-device " + str(self.runner / "Botto.app"),
+                                "Mobile/.maestro/demo-smoke.yaml", "expo export:embed photos", "codesign --force",
                                 "simctl install owned-device " + str(self.runner / "mobile-attachments/Botto.app"),
-                                "maestro Mobile/.maestro/space/attachments-photos.yaml", "simctl shutdown")]
+                                "Mobile/.maestro/space/attachments-photos.yaml", "simctl shutdown")]
         self.assertEqual(order, sorted(order), commands)
+        self.assertIn("--no-reinstall-driver", commands[order[-2]])
         self.assertTrue((self.runner / "mobile-attachments/Botto.app/main.jsbundle").is_file())
 
     def test_attachment_failure_keeps_photos_evidence_and_fails_the_smoke(self):

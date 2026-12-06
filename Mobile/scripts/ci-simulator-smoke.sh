@@ -53,16 +53,18 @@ run_smoke_phase() {
 }
 
 cleanup_smoke_simulator() {
-  local status=$1
+  local status=$1 family=$2 output="$RUNNER_TEMP/mobile-smoke/$2" udid cleanup_deadline
   trap - EXIT
+  if [[ ! -s "$output/simulator.udid" ]]; then exit "$status"; fi
+  udid=$(<"$output/simulator.udid")
   cleanup_deadline=$(( ${EPOCHSECONDS:-$(date +%s)} + 180 ))
   if (( status != 0 )); then
     run_simulator_phase failure-screenshot 15 xcrun simctl io "$udid" screenshot "$output/failure-screen.png" || true
     run_simulator_phase terminate-xctest 10 xcrun simctl terminate "$udid" \
       dev.mobile.maestro-driver-iosUITests.xctrunner || true
   fi
-  if ! run_simulator_phase shutdown 20 xcrun simctl shutdown "$udid" &&
-     ! run_simulator_phase shutdown-retry 15 xcrun simctl shutdown "$udid"; then
+  if ! run_simulator_phase shutdown 60 xcrun simctl shutdown "$udid" &&
+     ! run_simulator_phase shutdown-retry 30 xcrun simctl shutdown "$udid"; then
     if run_simulator_phase shutdown-state 10 bash -c \
          'exec xcrun simctl list devices available -j > "$1"' _ "$output/shutdown-state.json" &&
        python3 -c '
@@ -74,15 +76,17 @@ sys.exit(0 if any(device["udid"] == sys.argv[1] and device["state"] == "Shutdown
       mark_smoke_phase "shutdown confirmed for $udid"
     else
       mark_smoke_phase "simulator shutdown could not be confirmed for $udid"
-      if (( status == 0 )); then status=1; fi
+      if (( status == 0 )); then
+        echo "::warning::simulator shutdown could not be confirmed for $udid"
+      fi
     fi
   fi
+  rm -f "$output/simulator.udid"
   exit "$status"
 }
 
-run_demo_smoke() {
-  family=$1
-  output="$RUNNER_TEMP/mobile-smoke/$family"
+start_smoke_simulator() {
+  local family=$1 output="$RUNNER_TEMP/mobile-smoke/$1" udid
   mkdir -p "$output"
   run_smoke_phase devices 90 bash -c \
     'exec xcrun simctl list devices available -j > "$1"' _ "$output/devices.json"
@@ -96,9 +100,15 @@ for devices in json.load(sys.stdin)["devices"].values():
             sys.exit(0)
 sys.exit(f"No available {family} simulator")
 ' "$family" < "$output/devices.json")
+  # Record ownership before boot so a later workflow step can clean up.
+  printf '%s\n' "$udid" > "$output/simulator.udid"
   mark_smoke_phase "using simulator $udid"
-  trap 'cleanup_smoke_simulator "$?"' EXIT
   run_smoke_phase boot 180 xcrun simctl boot "$udid"
+}
+
+run_smoke_flows() {
+  local family=$1 output="$RUNNER_TEMP/mobile-smoke/$1" udid
+  udid=$(<"$output/simulator.udid")
   run_smoke_phase bootstatus 300 xcrun simctl bootstatus "$udid" -b
   # The first phase after boot absorbs the launch stall, so install keeps the
   # long limit.
@@ -127,7 +137,8 @@ run_attachment_smoke() {
   run_smoke_phase attachment-sign 180 bash -c 'codesign --force --sign - --preserve-metadata=entitlements "$1" &&
     codesign --verify --strict "$1"' _ "$app"
   run_smoke_phase attachment-install 180 xcrun simctl install "$udid" "$app"
-  run_smoke_phase attachment-maestro 600 maestro --device "$udid" test --test-output-dir "$output/attachments" \
+  run_smoke_phase attachment-maestro 600 maestro --device "$udid" test --no-reinstall-driver \
+    --test-output-dir "$output/attachments" \
     --format junit --output "$output/attachments/results.xml" Mobile/.maestro/space/attachments-photos.yaml || result=$?
   if (( result != 0 )) &&
      [[ -z "$(find "$output/attachments" -path '*/screen-hierarchy/*.json' -print -quit)" ]]; then
