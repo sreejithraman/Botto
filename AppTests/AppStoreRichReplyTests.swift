@@ -258,6 +258,37 @@ import WebKit
         #expect(current.window === window && original.superview == nil)
     }
 
+    @Test func mountedDocumentWaitDoesNotChargeAStarvedMainActorToTheDocument() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let host = UIViewController(), window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        window.rootViewController = host; window.makeKeyAndVisible()
+        let renderer = RichContentRenderer()
+        defer { renderer.stop(); window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        let block = try #require(ReplyContent(assistantText: """
+        ```html
+        <p style='margin-top:50px;font-size:28px'>Starved runner</p>
+        ```
+        """).blocks.first)
+        await renderer.load(block)
+        let web = try #require(renderer.webView)
+        web.frame = CGRect(x: 0, y: 100, width: 390, height: 300)
+        host.view.addSubview(web)
+        // A loaded hosted runner has frozen the whole test process for 20 seconds. The first
+        // recognition here blocks the main actor for longer than the whole 2-second observation budget; the
+        // test is about that budget, so later recognitions answer at once.
+        var stalled = false
+        let observed = try await MountedReplyFileDocument.waitForText("Starved runner", in: host.view,
+            observationBudget: .seconds(2), recognize: { pixels in
+            if !stalled { stalled = true; usleep(2_100_000); return [] }
+            return ["Starved runner"]
+        })
+        #expect(stalled)
+        #expect(observed === web, "Time the main actor was unscheduled belongs to the runner, not to the document")
+    }
+
     @Test func failedSettledWorkRefreshKeepsTheCapturedFileUsableWithoutRevivingInlineAuthority() async throws {
         let service = RichReplyTestService()
         service.chat.messages[0].text = "::preview{file='report.html'}"
@@ -638,6 +669,36 @@ import WebKit
     func release() { released = true; continuation?.resume(); continuation = nil }
 }
 
+/// Measures time the main actor was not scheduled, such as a hosted runner freezing the whole
+/// test process. A document cannot render then, so waits do not charge that time against it.
+@MainActor final class MainActorStalls {
+    private static let interval = Duration.milliseconds(50), threshold = Duration.milliseconds(500)
+    private var lastBeat = ContinuousClock.now
+    private var settled = Duration.zero
+    private var beat: Task<Void, Never>?
+
+    init() {
+        beat = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let expected = self?.lastBeat.advanced(by: Self.interval) else { return }
+                try? await Task.sleep(until: expected)
+                guard let self else { return }
+                let now = ContinuousClock.now
+                if expected.duration(to: now) > Self.threshold { settled += expected.duration(to: now) }
+                lastBeat = now
+            }
+        }
+    }
+
+    /// Stalls already measured, plus one still in progress that the beat has not yet observed.
+    var total: Duration {
+        let silent = lastBeat.duration(to: .now) - Self.interval
+        return settled + (silent > Self.threshold ? silent : .zero)
+    }
+
+    func stop() { beat?.cancel(); beat = nil }
+}
+
 /// Observes the document actually mounted by the native preview, independently
 /// of the direct-loader grants and the service's captured-byte count.
 @MainActor enum MountedReplyFileDocument {
@@ -666,14 +727,22 @@ import WebKit
                                 try await NativeTextRecognition.recognize($0, languages: ["en-US"])
                             }) async throws -> WKWebView {
         let start = ContinuousClock.now
+        let stalls = MainActorStalls()
+        defer { stalls.stop() }
         var stage = Stage.mounting
         var deadline = start + stage.budget(observation: observationBudget)
+        var stageStalls = stalls.total
+        // A stage's budget runs from its start, minus the time the main actor was not scheduled.
+        // At most one more budget, so a real hang still ends the wait.
+        func credit() -> Duration { min(stalls.total - stageStalls, stage.budget(observation: observationBudget)) }
+        func limit() -> ContinuousClock.Instant { deadline + credit() }
+        func begin(_ next: Stage) { stage = next; deadline = .now + next.budget(observation: observationBudget); stageStalls = stalls.total }
         var observation: Observation?
         var rendererStates: [String] = []
         var seenRenderers: [ObjectIdentifier: RichContentRenderer] = [:]
         var lastPoll = start, maximumPollGap = Duration.zero
         var polls = 0
-        while ContinuousClock.now < deadline {
+        while ContinuousClock.now < limit() {
             let now = ContinuousClock.now
             maximumPollGap = max(maximumPollGap, lastPoll.duration(to: now))
             lastPoll = now; polls += 1
@@ -681,22 +750,16 @@ import WebKit
             for web in webViews(in: root) where web !== previous && web.window != nil && web.bounds.width > 0 && web.bounds.height > 0 {
                 guard let renderer = web.navigationDelegate as? RichContentRenderer else { continue }
                 seenRenderers[ObjectIdentifier(renderer)] = renderer
-                if stage == .mounting {
-                    stage = .rendering
-                    // WebKit's own commit and document budgets begin after attachment.
-                    deadline = .now + stage.budget(observation: observationBudget)
-                }
+                // WebKit's own commit and document budgets begin after attachment.
+                if stage == .mounting { begin(.rendering) }
                 rendererStates.append("\(ObjectIdentifier(web)): \(renderer.state)")
                 guard renderer.state == .ready else { continue }
-                if stage == .rendering {
-                    stage = .recognizing
-                    deadline = .now + stage.budget(observation: observationBudget)
-                }
-                observation = await observe(web, in: root, deadline: deadline, recognize: recognize)
-                guard let observation, observation.isCurrent, ContinuousClock.now < deadline else { continue }
+                if stage == .rendering { begin(.recognizing) }
+                observation = await observe(web, in: root, deadline: limit(), recognize: recognize)
+                guard let observation, observation.isCurrent, ContinuousClock.now < limit() else { continue }
                 if let words = observation.words, words.localizedStandardContains(expected) {
                     if start.duration(to: .now) > slowReadiness {
-                        recordReadiness("late: phase=\(phase) elapsed=\(start.duration(to: .now)) polls=\(polls) maximumPollGap=\(maximumPollGap)")
+                        recordReadiness("late: phase=\(phase) elapsed=\(start.duration(to: .now)) polls=\(polls) maximumPollGap=\(maximumPollGap) mainActorStalls=\(stalls.total) credited=\(credit())")
                     }
                     return web
                 }
@@ -706,7 +769,7 @@ import WebKit
         let details = """
         phase=\(phase) stage=\(stage.rawValue) elapsed=\(start.duration(to: .now))
         renderers=\(rendererStates.joined(separator: " | ")) views=\(webViews(in: root).count) root=\(root.bounds) attached=\(root.window != nil)
-        polls=\(polls) maximumPollGap=\(maximumPollGap)
+        polls=\(polls) maximumPollGap=\(maximumPollGap) mainActorStalls=\(stalls.total) credited=\(credit())
         observedRenderers=\(seenRenderers.map { "\($0.key): \($0.value.state) watchdog=\($0.value.lastWatchdogFailure ?? "<none>")" }.sorted().joined(separator: " | "))
         words=\(observation?.words ?? "<none>") current=\(observation?.isCurrent ?? false)
         \(diagnostics())

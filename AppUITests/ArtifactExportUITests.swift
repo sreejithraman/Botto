@@ -214,8 +214,13 @@ final class ArtifactExportUITests: XCTestCase {
         let close = app.buttons["artifact-done"]
         XCTAssertTrue(close.waitForExistence(timeout: 5) && close.isEnabled)
         close.tap()
+        // The transcript's own `isHittable` is false even before the reader opens: its collection view
+        // never hit-tests as itself. A file card the user can touch proves the transcript is back, uncovered.
+        let cards = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Open "))
         let closed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            MainActor.assumeIsolated { !preview.exists && transcript.exists && transcript.isHittable }
+            MainActor.assumeIsolated {
+                !preview.exists && transcript.exists && cards.allElementsBoundByIndex.contains(where: \.isHittable)
+            }
         }, object: nil)
         let dismissedReader = XCTWaiter.wait(for: [closed], timeout: 5)
         capture("Closed preview after Files Save", app: app)
