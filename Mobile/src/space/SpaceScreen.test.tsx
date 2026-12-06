@@ -814,6 +814,23 @@ test("retains the last bot identity when refocusing with a failed snapshot", asy
   expect(screen.getByTestId("t3-chat-header").props.accessibilityHint).toBe("Open Pip’s page.");
 });
 
+function stubAppState() {
+  const listeners = new Set<(state: AppStateStatus) => void>();
+  const addEventListener = AppState.addEventListener;
+  AppState.addEventListener = (event, handler) => {
+    const onChange = handler as (state: AppStateStatus) => void;
+    if (event === "change") listeners.add(onChange);
+    return { remove: () => { listeners.delete(onChange); } };
+  };
+  return {
+    moveApp(state: AppStateStatus) {
+      AppState.currentState = state;
+      listeners.forEach((onChange) => onChange(state));
+    },
+    restore() { AppState.addEventListener = addEventListener; },
+  };
+}
+
 describe("Paste puts clipboard text at the caret, like the SwiftUI editor", () => {
   async function pasteInto(draft: string, caret: { start: number; end: number } | undefined, text: string) {
     const service = new FakeBottoService();
@@ -863,6 +880,27 @@ describe("Paste puts clipboard text at the caret, like the SwiftUI editor", () =
     await waitFor(() => expect(field).toHaveDisplayValue("Hello\nworld"));
     await chooseAttachments("Paste");
     await waitFor(() => expect(field).toHaveDisplayValue("Hello\nworld\nagain"));
+  });
+
+  test("drops a caret when the text changes without a new selection", async () => {
+    const service = new FakeBottoService();
+    jest.mocked(pickAttachments).mockResolvedValueOnce({ text: "Clip", inputs: [] });
+    await render(page({ service, space: lisbon }));
+    expect(await screen.findByText(lisbonReply)).toBeVisible();
+    const field = screen.getByLabelText("Message Pip");
+    await fireEvent.changeText(field, "Hello world");
+    await fireEvent(field, "focus");
+    await fireEvent(field, "selectionChange", { nativeEvent: { selection: { start: 6, end: 11 } } });
+    await fireEvent(field, "blur");
+    await fireEvent.changeText(field, "Hi");
+    await chooseAttachments("Paste");
+    await waitFor(() => expect(field).toHaveDisplayValue("Hi\nClip"));
+  });
+
+  test("hands the caret to the field once, then releases it", async () => {
+    const field = await pasteInto("ac", { start: 1, end: 1 }, "b");
+    expect(field).toHaveDisplayValue("abc");
+    await waitFor(() => expect(field.props.selection).toBeUndefined());
   });
 
   test("ignores a selection the field reported before it was focused", async () => {
@@ -957,17 +995,7 @@ describe("an interrupted import shows the SwiftUI notice", () => {
   });
 
   test("after backgrounding during the import, and still on return", async () => {
-    const listeners = new Set<(state: AppStateStatus) => void>();
-    const addEventListener = AppState.addEventListener;
-    AppState.addEventListener = (event, handler) => {
-      const onChange = handler as (state: AppStateStatus) => void;
-      if (event === "change") listeners.add(onChange);
-      return { remove: () => { listeners.delete(onChange); } };
-    };
-    const moveApp = (state: AppStateStatus) => {
-      AppState.currentState = state;
-      listeners.forEach((onChange) => onChange(state));
-    };
+    const { moveApp, restore } = stubAppState();
     try {
       const { uploading } = await importTwo();
       await act(() => moveApp("background"));
@@ -976,22 +1004,12 @@ describe("an interrupted import shows the SwiftUI notice", () => {
       expect(screen.getByText(stopped)).toBeVisible();
       expect(screen.queryByLabelText("next.txt")).toBeNull();
     } finally {
-      AppState.addEventListener = addEventListener;
+      restore();
     }
   });
 
   test("a failure notice also survives backgrounding, as in SwiftUI", async () => {
-    const listeners = new Set<(state: AppStateStatus) => void>();
-    const addEventListener = AppState.addEventListener;
-    AppState.addEventListener = (event, handler) => {
-      const onChange = handler as (state: AppStateStatus) => void;
-      if (event === "change") listeners.add(onChange);
-      return { remove: () => { listeners.delete(onChange); } };
-    };
-    const moveApp = (state: AppStateStatus) => {
-      AppState.currentState = state;
-      listeners.forEach((onChange) => onChange(state));
-    };
+    const { moveApp, restore } = stubAppState();
     try {
       jest.mocked(pickAttachments).mockResolvedValueOnce({
         inputs: [attachmentInput("bad.txt", async () => { throw new Error("Couldn’t read bad.txt."); })],
@@ -1004,22 +1022,12 @@ describe("an interrupted import shows the SwiftUI notice", () => {
       await act(() => moveApp("active"));
       expect(screen.getByText("Couldn’t read bad.txt.")).toBeVisible();
     } finally {
-      AppState.addEventListener = addEventListener;
+      restore();
     }
   });
 
   test("not when backgrounding with only the picker open", async () => {
-    const listeners = new Set<(state: AppStateStatus) => void>();
-    const addEventListener = AppState.addEventListener;
-    AppState.addEventListener = (event, handler) => {
-      const onChange = handler as (state: AppStateStatus) => void;
-      if (event === "change") listeners.add(onChange);
-      return { remove: () => { listeners.delete(onChange); } };
-    };
-    const moveApp = (state: AppStateStatus) => {
-      AppState.currentState = state;
-      listeners.forEach((onChange) => onChange(state));
-    };
+    const { moveApp, restore } = stubAppState();
     try {
       const picker = Promise.withResolvers<Awaited<ReturnType<typeof pickAttachments>>>();
       jest.mocked(pickAttachments).mockReturnValueOnce(picker.promise);
@@ -1031,7 +1039,7 @@ describe("an interrupted import shows the SwiftUI notice", () => {
       await act(() => picker.resolve({ inputs: [] }));
       expect(screen.queryByText(stopped)).toBeNull();
     } finally {
-      AppState.addEventListener = addEventListener;
+      restore();
     }
   });
 });

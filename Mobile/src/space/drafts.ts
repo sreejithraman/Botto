@@ -122,7 +122,7 @@ export function useSpaceDraft(scope: string, id: string) {
      */
     pasteText: (text: string, caret?: DraftCaret): DraftCaret | undefined => {
       const existing = current(key).text;
-      if (caret?.text !== existing) {
+      if (caret?.text !== existing || !(caret.start >= 0 && caret.start <= caret.end && caret.end <= existing.length)) {
         setSpaceDraft(scope, id, existing && !/\s$/u.test(existing) ? `${existing}\n${text}` : existing + text);
         return undefined;
       }

@@ -114,13 +114,13 @@ export class AttachmentImports {
     const batch = this.batch;
     if (!batch) return;
     // A picker still open has not started an import.
-    if (notify && batch.jobs.length && this.state.pending.length) this.publish({ notice: importStoppedNotice });
+    const interrupted = notify && batch.jobs.length > 0 && this.state.pending.length > 0;
     const draining = batch.uploading ? batch.current : undefined;
     for (const job of batch.jobs) {
       if (this.state.pending.some(({ id }) => id === job.id) && !job.controller.signal.aborted) this.stopJob(batch, job);
     }
     if (!draining) this.batch = undefined;
-    this.publish({ busy: Boolean(draining), pending: this.state.pending.flatMap((item) => item.id === draining?.id
+    this.publish({ ...(interrupted && { notice: importStoppedNotice }), busy: Boolean(draining), pending: this.state.pending.flatMap((item) => item.id === draining?.id
       ? [{ ...item, phase: "Cancelling" }] : []) });
   }
 

@@ -89,6 +89,8 @@ export function SpaceComposer({
   const model = currentModel(models, selectedSpace.model, bot?.defaultModel);
 
   useLayoutEffect(() => { field.current.text = draft.text; }, [draft.text]);
+  // The field applies a placed caret as it commits. Holding it would move the caret on a later text change.
+  useEffect(() => { if (placedCaret) placeCaret(undefined); }, [placedCaret]);
 
   useLayoutEffect(() => {
     imports.bind(attachmentVisible && AppState.currentState !== "background" && selection !== undefined
@@ -290,14 +292,13 @@ export function SpaceComposer({
           selection={placedCaret}
           onChangeText={(text) => {
             edit(text);
-            // UIKit may report the new selection before or after the text.
             field.current.text = text;
-            if (field.current.caret) field.current.caret = { ...field.current.caret, text };
+            // Fabric reports the new selection after the text. Without one, the old caret no longer applies.
+            field.current.caret = undefined;
           }}
           onFocus={() => { field.current.focused = true; }}
           onBlur={() => { field.current.focused = false; }}
           onSelectionChange={({ nativeEvent: { selection: range } }) => {
-            if (placedCaret) placeCaret(undefined);
             if (field.current.focused) field.current.caret = { text: field.current.text, ...range };
           }}
           multiline
@@ -314,7 +315,7 @@ export function SpaceComposer({
             </Menu>
           </Host>
           <AttachmentPasteButton style={styles.paste} testID="composer-paste-attachment" enabled={canAttach}
-            tint={color.inkSecondary[tone]}
+            tint={color.inkSecondary[tone]} fill={color.raised[tone]}
             onPaste={({ nativeEvent: { offer } }) => {
               void pick({ paste: offer }).finally(() => nativeAttachments.discardPaste(offer));
             }} />

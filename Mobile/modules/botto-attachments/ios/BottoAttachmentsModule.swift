@@ -19,6 +19,9 @@ public final class BottoAttachmentsModule: Module {
             Prop("tint") { (view: AttachmentPasteControl, tint: UIColor?) in
                 view.tint = tint ?? .secondaryLabel
             }
+            Prop("fill") { (view: AttachmentPasteControl, fill: UIColor?) in
+                view.fill = fill ?? .systemBackground
+            }
         }
 
         AsyncFunction("capturePaste") { (offer: String, limit: Int, promise: Promise) in
@@ -88,9 +91,13 @@ private final class AttachmentPasteControl: ExpoView {
     var pasteEnabled = true {
         didSet { control?.isEnabled = pasteEnabled }
     }
-    /// A bare glyph in the composer's secondary ink, like the Add control beside it.
+    /// The Add glyph's ink on the composer's own opaque fill, so it reads as a bare glyph beside Add.
+    /// The system checks a paste control's legibility against these two colors.
     var tint: UIColor = .secondaryLabel {
         didSet { if tint != oldValue { install() } }
+    }
+    var fill: UIColor = .systemBackground {
+        didSet { if fill != oldValue { install() } }
     }
 
     required init(appContext: AppContext? = nil) {
@@ -107,7 +114,7 @@ private final class AttachmentPasteControl: ExpoView {
         let configuration = UIPasteControl.Configuration()
         configuration.displayMode = .iconOnly
         configuration.baseForegroundColor = tint
-        configuration.baseBackgroundColor = .clear
+        configuration.baseBackgroundColor = fill
         let control = UIPasteControl(configuration: configuration)
         control.target = self
         control.isEnabled = pasteEnabled
