@@ -20,13 +20,21 @@ run_owned_phase() {
   return "$status"
 }
 
-# Cleanup and evidence limits count from the watchdog's start, so a launch stall
+# Cleanup limits count from the watchdog's start, so a launch stall
 # cannot skip shutdown after a passing smoke. Once cleanup starts, every phase
 # also ends by one shared cleanup deadline inside the job's reserve.
 run_simulator_phase() {
   local phase=$1 limit=$2
   shift 2
   run_owned_phase "$phase" "$limit" --timeout "$limit" ${cleanup_deadline:+--deadline "$cleanup_deadline"} -- "$@"
+}
+
+# Failure evidence may run after the smoke cutoff. It ends within 90s of the
+# cutoff, which leaves cleanup and the upload room in the job's reserve.
+run_evidence_phase() {
+  local phase=$1 limit=$2
+  shift 2
+  run_owned_phase "$phase" "$limit" --timeout "$limit" --deadline "$(( MOBILE_SMOKE_DEADLINE + 90 ))" -- "$@"
 }
 
 # Smoke limits count from here, before Python starts: launches can stall for
@@ -93,12 +101,8 @@ sys.exit(f"No available {family} simulator")
   run_smoke_phase boot 180 xcrun simctl boot "$udid"
   run_smoke_phase bootstatus 300 xcrun simctl bootstatus "$udid" -b
   # The first phase after boot absorbs the launch stall, so install keeps the
-  # long limit and the photo import below keeps its own short attempts.
+  # long limit.
   run_smoke_phase install 420 xcrun simctl install "$udid" "$APP_PATH"
-  if [[ "$family" == iPhone && "${RUN_ATTACHMENT_SMOKE:-}" == true ]]; then
-    # Seed before the demo smoke so a stalled import fails early and leaves evidence.
-    seed_photo_library "$RUNNER_TEMP/mobile-attachments"
-  fi
   run_smoke_phase maestro 720 maestro --device "$udid" test --test-output-dir "$output" \
     --debug-output "$output/diagnostics" --flatten-debug-output \
     --format junit --output "$output/results.xml" Mobile/.maestro/demo-smoke.yaml
@@ -107,72 +111,30 @@ sys.exit(f"No available {family} simulator")
   fi
 }
 
-count_seeded_pngs() {
-  (find "$1" -type f -iname '*.png' 2>/dev/null || true) | wc -l | tr -d ' '
-}
-
-seed_photo_library() {
-  local scratch=$1 data_path dcim baseline added=0 attempt
-  mark_smoke_phase "preparing the Photos smoke fixtures"
-  mkdir -p "$scratch"
-  python3 - "$scratch" <<'PY'
-import pathlib, struct, sys, zlib
-
-destination = pathlib.Path(sys.argv[1])
-def chunk(kind, data):
-    return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
-
-header = chunk(b'IHDR', struct.pack('>IIBBBBB', 64, 64, 8, 2, 0, 0, 0))
-for name, rgb in [('blue', bytes([52, 90, 147])), ('orange', bytes([180, 98, 50]))]:
-    pixels = (b'\0' + rgb * 64) * 64
-    image = b'\x89PNG\r\n\x1a\n' + header + chunk(b'IDAT', zlib.compress(pixels)) + chunk(b'IEND', b'')
-    (destination / (name + '.png')).write_bytes(image)
-PY
-  data_path=$(python3 -c '
-import json, os, sys
-udid = sys.argv[1]
-for devices in json.load(sys.stdin)["devices"].values():
-    for device in devices:
-        if device["udid"] == udid:
-            print(device.get("dataPath") or os.path.expanduser(f"~/Library/Developer/CoreSimulator/Devices/{udid}/data"))
-            sys.exit(0)
-sys.exit(f"No data path for {udid}")
-' "$udid" < "$output/devices.json")
-  dcim="$data_path/Media/DCIM"
-  baseline=$(count_seeded_pngs "$dcim")
-  for attempt in 1 2; do
-    run_smoke_phase "addmedia-$attempt" 90 xcrun simctl addmedia "$udid" "$scratch/blue.png" "$scratch/orange.png" || true
-    added=$(( $(count_seeded_pngs "$dcim") - baseline ))
-    mark_smoke_phase "DCIM gained $added PNG files over its baseline of $baseline"
-    if (( added >= 2 )); then return 0; fi
-  done
-  echo "Simulator data path: $data_path"
-  find "$dcim" -print 2>/dev/null | head -50 || true
-  find "$data_path/Media" -maxdepth 3 -path "$data_path/Media/PhotoData/*" -prune -o -print 2>/dev/null | head -50 || true
-  echo "::error::DCIM gained $added of the 2 seeded photos after two addmedia attempts"
-  return 1
-}
-
 run_attachment_smoke() {
   local app="$1/Botto.app" result=0 started=${EPOCHSECONDS:-$(date +%s)}
-  mkdir -p "$output/attachments"
-  run_smoke_phase attachment-copy 60 ditto "$APP_PATH" "$app"
+  mkdir -p "$1" "$output/attachments"
+  # Hosted Macs vary a lot: embed took 53-65s on healthy runs and passed 150s on a
+  # slow one, sign took 6-17s and then 60s+, install 8-13s and then 60s+. The limits
+  # below allow several times the healthy time; the smoke cutoff still bounds the sum.
+  # The Photos flow took 1m56s on a healthy run and 4m52s on a slow one (47678727045).
+  run_smoke_phase attachment-copy 120 ditto "$APP_PATH" "$app"
   # The paired smoke and welcome-first attachment flow use the same native app.
-  run_smoke_phase attachment-embed 150 bash -c 'cd Mobile && exec env EXPO_PUBLIC_BOTTO_DEMO_SMOKE=1 \
+  run_smoke_phase attachment-embed 360 bash -c 'cd Mobile && exec env EXPO_PUBLIC_BOTTO_DEMO_SMOKE=1 \
     EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE=1 EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE=photos "$2" export:embed \
     --entry-file index.ts --platform ios --dev false --minify false --bytecode \
     --bundle-output "$1/main.jsbundle" --assets-dest "$1"' _ "$app" "${EXPO_CLI:-../node_modules/.bin/expo}"
-  run_smoke_phase attachment-sign 60 bash -c 'codesign --force --sign - --preserve-metadata=entitlements "$1" &&
+  run_smoke_phase attachment-sign 180 bash -c 'codesign --force --sign - --preserve-metadata=entitlements "$1" &&
     codesign --verify --strict "$1"' _ "$app"
-  run_smoke_phase attachment-install 60 xcrun simctl install "$udid" "$app"
-  run_smoke_phase attachment-maestro 360 maestro --device "$udid" test --test-output-dir "$output/attachments" \
+  run_smoke_phase attachment-install 180 xcrun simctl install "$udid" "$app"
+  run_smoke_phase attachment-maestro 600 maestro --device "$udid" test --test-output-dir "$output/attachments" \
     --format junit --output "$output/attachments/results.xml" Mobile/.maestro/space/attachments-photos.yaml || result=$?
   if (( result != 0 )) &&
      [[ -z "$(find "$output/attachments" -path '*/screen-hierarchy/*.json' -print -quit)" ]]; then
     # Assertion failures leave debug artifacts, but startup errors and timeouts may not.
-    run_simulator_phase attachment-failure-screenshot 30 maestro --device "$udid" test --no-reinstall-driver \
+    run_evidence_phase attachment-failure-screenshot 30 maestro --device "$udid" test --no-reinstall-driver \
       --test-output-dir "$output/attachments" Mobile/.maestro/space/attachments-failure-evidence.yaml || true
-    run_simulator_phase attachment-failure-hierarchy 30 bash -c \
+    run_evidence_phase attachment-failure-hierarchy 30 bash -c \
       'exec maestro --device "$1" hierarchy --no-reinstall-driver > "$2"' _ "$udid" "$output/attachments/failure-hierarchy.txt" || true
   fi
   mark_smoke_phase "attachment smoke added $(( ${EPOCHSECONDS:-$(date +%s)} - started )) seconds"

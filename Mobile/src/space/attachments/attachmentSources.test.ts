@@ -39,6 +39,51 @@ test("Photos uses only the scoped multi-picker and returns one input per selecti
   expect(localFile.bytes).not.toHaveBeenCalled();
 });
 
+describe("the hosted smoke's photo fixture", () => {
+  const names = ["EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE", "EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE"] as const;
+  const original = names.map((name) => process.env[name]);
+  afterEach(() => names.forEach((name, i) => {
+    if (original[i] === undefined) delete process.env[name]; else process.env[name] = original[i];
+  }));
+
+  test("a build with the photos fixture returns two PNGs and never opens the picker", async () => {
+    process.env.EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE = "photos";
+    process.env.EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE = "1";
+    const { inputs } = await pickAttachments("photos", 3);
+    expect(launchImageLibraryAsync).not.toHaveBeenCalled();
+    expect(inputs.map(({ name, mimeType }) => [name, mimeType])).toEqual([
+      ["Photo.png", "image/png"], ["Photo 2.png", "image/png"],
+    ]);
+    const first = await inputs[0]!.read(1_000_000);
+    expect(Array.from(first.data.subarray(0, 8))).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    expect(first).toMatchObject({ name: "Photo.png", mimeType: "image/png" });
+  });
+
+  test("the fixture respects the room left in the message", async () => {
+    process.env.EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE = "photos";
+    process.env.EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE = "1";
+    expect((await pickAttachments("photos", 1)).inputs).toHaveLength(1);
+  });
+
+  test("the photos fixture without the pairing fixture still opens the system picker", async () => {
+    process.env.EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE = "photos";
+    delete process.env.EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE;
+    jest.mocked(launchImageLibraryAsync).mockResolvedValueOnce({ canceled: true, assets: null });
+    await pickAttachments("photos", 2);
+    expect(launchImageLibraryAsync).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([undefined, "1", "files", ""])("fixture value %p still opens the system picker", async (value) => {
+    process.env.EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE = "1";
+    if (value === undefined) delete process.env.EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE;
+    else process.env.EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE = value;
+    jest.mocked(launchImageLibraryAsync).mockResolvedValueOnce({ canceled: true, assets: null });
+    const { inputs } = await pickAttachments("photos", 2);
+    expect(launchImageLibraryAsync).toHaveBeenCalledTimes(1);
+    expect(inputs).toEqual([]);
+  });
+});
+
 test.each([
   ["payload", "payload"],
   ["archive.unknownkind", "archive.unknownkind"],

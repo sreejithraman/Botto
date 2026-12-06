@@ -1,5 +1,8 @@
 appId: com.sree.botto
 ---
+# The hosted build sets EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE=photos, so choosing
+# Photo library returns two fixture images without opening the system picker.
+# See README.md for why the hosted smoke bypasses it.
 - extendedWaitUntil:
     visible:
       id: composer-add-attachment
@@ -15,41 +18,8 @@ appId: com.sree.botto
     text: '^Photo library$'
     waitToSettleTimeoutMs: 1000
 - extendedWaitUntil:
-    visible: '^Done$'
-    timeout: 12000
-- extendedWaitUntil:
-    visible:
-      text: '^Photo, [^,]+, [^,]+(, [^,]+)?$'
-      index: 1
-    timeout: 10000
-- takeScreenshot: "${BATCH}-photo-library"
-# Picking the second fixture first keeps the first at index 0 if the selected label changes.
-- tapOn:
-    text: '^Photo, [^,]+, [^,]+(, [^,]+)?$'
-    index: 1
-    waitToSettleTimeoutMs: 1000
-- extendedWaitUntil:
-    visible:
-      text: '^Photo, [^,]+, [^,]+(, [^,]+)?$'
-      index: 0
-    timeout: 10000
-- tapOn:
-    text: '^Photo, [^,]+, [^,]+(, [^,]+)?$'
-    index: 0
-    waitToSettleTimeoutMs: 1000
-- extendedWaitUntil:
-    visible:
-      text: '^Done$'
-      enabled: true
-    timeout: 10000
-- takeScreenshot: "${BATCH}-photos-selected"
-- tapOn:
-    text: '^Done$'
-    enabled: true
-    waitToSettleTimeoutMs: 1000
-# XCTest may still be unwinding the remote picker. Wait for the two new app tiles.
-- extendedWaitUntil:
     visible:
       id: composer-pending-attachment
       index: 1
-    timeout: 120000
+    timeout: 30000
+- takeScreenshot: "${BATCH}-photos-selected"

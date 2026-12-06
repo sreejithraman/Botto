@@ -4,6 +4,7 @@ import { getDocumentAsync } from "expo-document-picker";
 import { File } from "expo-file-system";
 import { launchImageLibraryAsync, UIImagePickerPreferredAssetRepresentationMode } from "expo-image-picker";
 import nativeAttachments from "../../../modules/botto-attachments/BottoAttachments";
+import { photoFixtureEnabled, photoFixtureInputs } from "./photoFixture";
 import { attachmentExcerpt, type SentAttachmentPreview } from "./sentAttachmentPreviews";
 
 export type AttachmentSource = "photos" | "files" | { readonly paste: string };
@@ -43,6 +44,7 @@ export async function pickAttachments(source: AttachmentSource, room: number): P
   }
   if (room <= 0) throw new Error(attachmentBudgetNotice);
   if (source === "photos") {
+    if (photoFixtureEnabled()) return { inputs: photoFixtureInputs(room) };
     const { assets } = await launchImageLibraryAsync({
       mediaTypes: ["images"], allowsMultipleSelection: true, selectionLimit: room, orderedSelection: true,
       preferredAssetRepresentationMode: UIImagePickerPreferredAssetRepresentationMode.Compatible,

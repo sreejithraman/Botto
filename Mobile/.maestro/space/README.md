@@ -40,13 +40,18 @@ until the replay cancels them.
   from Files before launching the replay. The flow pastes it, removes it,
   selects it from the picker, and sends it without a text draft.
 - `attachments-photos.yaml` runs on the hosted iPhone smoke device after
-  the job installs the app and seeds two sample images in its photo library.
-  The job checks that two new PNGs landed in the simulator's DCIM folder,
-  retries the seed once, and fails before the demo smoke if they are still
-  missing. The flow selects both,
-  cancels one upload and keeps its sibling, cancels a second batch, and
-  sends the kept photo. The flow waits for Done and taps the first two photo
-  accessibility labels, which belong to the new fixtures.
+  the job installs the app. The job builds it with
+  `EXPO_PUBLIC_BOTTO_ATTACHMENT_FIXTURE=photos` (with the pairing fixture), so choosing Photo library
+  returns two fixture PNGs and never opens the system photo picker. The flow
+  picks both, cancels one upload and keeps its sibling, cancels a second batch,
+  and sends the kept photo. Only builds with that variable set bypass the
+  picker; normal and production builds open PHPicker as usual.
+  The hosted smoke bypasses PHPicker because Maestro 2.13.0's iOS driver waits
+  3 seconds for a static screen after every tap and then fetches the view
+  hierarchy. That fetch asks the remote picker (`com.apple.mobileslideshow.photospicker`)
+  while it is tearing down and wedged hosted runs for minutes, and no flow
+  command can skip it. The real picker pick, cancel, Cancel All and send are
+  checked on a device in the end-of-program batch instead.
 - `attachments-sent-deck.yaml` starts with three files in
   On My iPhone → Downloads. Name them `w107-deck-a.png`, `w107-deck-b.pdf`,
   and `w107-deck-c.txt`. The text file contains `W107 third original`.
