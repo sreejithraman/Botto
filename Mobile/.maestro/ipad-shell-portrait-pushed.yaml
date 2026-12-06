@@ -5,7 +5,7 @@ name: iPad portrait, pushed sidebar (iPad Pro 13, 1032 pt)
 # Pushed: the conversation stays reachable beside the sidebar, and the sidebar button closes it.
 - assertVisible: Plan three days in Lisbon\.
 - tapOn:
-    id: sidebar-toggle
+    id: close-spaces
 - assertNotVisible:
     id: spaces-panel
 - assertVisible:

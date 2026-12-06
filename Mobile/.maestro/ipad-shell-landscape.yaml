@@ -19,7 +19,7 @@ name: iPad rail and pushed sidebar (landscape; rotate the simulator first with `
 - tapOn: Rename
 - tapOn: Cancel
 - tapOn:
-    id: sidebar-toggle
+    id: open-spaces
 - assertVisible:
     id: spaces-panel
 - assertVisible: Pinned
@@ -37,7 +37,7 @@ name: iPad rail and pushed sidebar (landscape; rotate the simulator first with `
     text: ^Tax documents$
 - takeScreenshot: ipad-landscape-sidebar-pick
 - tapOn:
-    id: sidebar-toggle
+    id: close-spaces
 - assertNotVisible:
     id: spaces-panel
 - assertVisible:
@@ -51,7 +51,7 @@ name: iPad rail and pushed sidebar (landscape; rotate the simulator first with `
 - assertVisible:
     id: spaces-panel
 - tapOn:
-    id: sidebar-toggle
+    id: close-spaces
 - longPressOn:
     id: rail-pin-thread-garden
 - tapOn: Unpin
