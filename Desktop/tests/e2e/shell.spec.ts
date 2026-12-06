@@ -1155,7 +1155,11 @@ test("selects the open Space in the service and follows its live changes", async
   await withFake(app, (fake) => fake.receiveReply("thread-lisbon", "Porto has great tiles too."));
   await expect(room.getByRole("list", { name: "Messages" }).locator(":scope > li").last()).toHaveText("Porto has great tiles too.");
 
-  await withFake(app, (fake) => fake.renameSpace("thread-lisbon", "Porto trip"));
+  await withFake(app, async (fake) => {
+    // The inspector can interrupt the host while it publishes the reply's read receipt.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await fake.renameSpace("thread-lisbon", "Porto trip");
+  });
   await expect(page.getByRole("heading", { level: 1, name: "Porto trip" })).toBeVisible();
   await expect(page).toHaveTitle("Porto trip – Botto");
 });
