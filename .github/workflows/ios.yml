@@ -265,7 +265,7 @@ jobs:
           # Hosted XCTest startup can exceed Maestro's default 120 seconds.
           MAESTRO_DRIVER_STARTUP_TIMEOUT: '180000'
           RUN_IPAD: true # W117 TEMP: revert before ready
-          RUN_ATTACHMENT_SMOKE: 'false' # W117 TEMP: revert before ready
+          RUN_ATTACHMENT_SMOKE: 'true'
         run: |
           source Mobile/scripts/ci-simulator-smoke.sh
           families=(iPhone)
