@@ -277,12 +277,13 @@ import WebKit
         web.frame = CGRect(x: 0, y: 100, width: 390, height: 300)
         host.view.addSubview(web)
         // A loaded hosted runner has frozen the whole test process for 20 seconds. The first
-        // recognition here blocks the main actor for longer than the whole observation budget.
+        // recognition here blocks the main actor for longer than the whole observation budget; the
+        // test is about that budget, so later recognitions answer at once.
         var stalled = false
         let observed = try await MountedReplyFileDocument.waitForText("Starved runner", in: host.view,
             observationBudget: .seconds(2), recognize: { pixels in
             if !stalled { stalled = true; usleep(3_000_000); return [] }
-            return try await NativeTextRecognition.recognize(pixels, languages: ["en-US"])
+            return ["Starved runner"]
         })
         #expect(stalled)
         #expect(observed === web, "Time the main actor was unscheduled belongs to the runner, not to the document")
@@ -679,7 +680,7 @@ import WebKit
     init() {
         beat = Task { [weak self] in
             while !Task.isCancelled {
-                let expected = ContinuousClock.now + Self.interval
+                guard let expected = self?.lastBeat.advanced(by: Self.interval) else { return }
                 try? await Task.sleep(until: expected)
                 guard let self else { return }
                 let now = ContinuousClock.now
@@ -732,7 +733,9 @@ import WebKit
         var deadline = start + stage.budget(observation: observationBudget)
         var stageStalls = stalls.total
         // A stage's budget runs from its start, minus the time the main actor was not scheduled.
-        func limit() -> ContinuousClock.Instant { deadline + (stalls.total - stageStalls) }
+        // At most one more budget, so a real hang still ends the wait.
+        func credit() -> Duration { min(stalls.total - stageStalls, stage.budget(observation: observationBudget)) }
+        func limit() -> ContinuousClock.Instant { deadline + credit() }
         func begin(_ next: Stage) { stage = next; deadline = .now + next.budget(observation: observationBudget); stageStalls = stalls.total }
         var observation: Observation?
         var rendererStates: [String] = []
@@ -756,7 +759,7 @@ import WebKit
                 guard let observation, observation.isCurrent, ContinuousClock.now < limit() else { continue }
                 if let words = observation.words, words.localizedStandardContains(expected) {
                     if start.duration(to: .now) > slowReadiness {
-                        recordReadiness("late: phase=\(phase) elapsed=\(start.duration(to: .now)) polls=\(polls) maximumPollGap=\(maximumPollGap)")
+                        recordReadiness("late: phase=\(phase) elapsed=\(start.duration(to: .now)) polls=\(polls) maximumPollGap=\(maximumPollGap) mainActorStalls=\(stalls.total)")
                     }
                     return web
                 }
@@ -766,7 +769,7 @@ import WebKit
         let details = """
         phase=\(phase) stage=\(stage.rawValue) elapsed=\(start.duration(to: .now))
         renderers=\(rendererStates.joined(separator: " | ")) views=\(webViews(in: root).count) root=\(root.bounds) attached=\(root.window != nil)
-        polls=\(polls) maximumPollGap=\(maximumPollGap)
+        polls=\(polls) maximumPollGap=\(maximumPollGap) mainActorStalls=\(stalls.total)
         observedRenderers=\(seenRenderers.map { "\($0.key): \($0.value.state) watchdog=\($0.value.lastWatchdogFailure ?? "<none>")" }.sorted().joined(separator: " | "))
         words=\(observation?.words ?? "<none>") current=\(observation?.isCurrent ?? false)
         \(diagnostics())
