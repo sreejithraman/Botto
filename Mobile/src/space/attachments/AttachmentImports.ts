@@ -43,11 +43,14 @@ interface Snapshot {
   readonly notice?: string;
 }
 
+export const importStoppedNotice = "Attachment import stopped. Check the attached files before sending.";
+
 /** One picker and ordered upload batch for a mounted Space's current opening. */
 export class AttachmentImports {
   private state: Snapshot = { ready: [], pending: [], busy: false };
   private readonly listeners = new Set<() => void>();
   private owner?: Owner;
+  private lastOwner?: Owner;
   private batch?: Batch;
   private nextId = 0;
 
@@ -63,12 +66,24 @@ export class AttachmentImports {
     this.listeners.forEach((listener) => listener());
   }
 
+  /**
+   * Hiding or backgrounding the Space (no owner) or renewing its opening stops an import, as SwiftUI does.
+   * Only a different Space clears an interruption notice.
+   */
   bind(owner?: Owner) {
     if (this.owner?.service === owner?.service && this.owner?.spaceId === owner?.spaceId &&
         this.owner?.selection === owner?.selection) return;
+    const otherSpace = owner !== undefined && this.lastOwner !== undefined &&
+      (owner.service !== this.lastOwner.service || owner.spaceId !== this.lastOwner.spaceId);
     this.owner = owner;
-    this.cancelAll();
-    if (this.state.notice !== undefined) this.publish({ notice: undefined });
+    if (owner) this.lastOwner = owner;
+    if (otherSpace) {
+      this.stop(false);
+      if (this.state.notice !== undefined) this.publish({ notice: undefined });
+      return;
+    }
+    if (owner && this.state.notice !== importStoppedNotice && this.state.notice !== undefined) this.publish({ notice: undefined });
+    this.stop(true);
   }
 
   remove(path: string) {
@@ -90,8 +105,14 @@ export class AttachmentImports {
   }
 
   cancelAll() {
+    this.stop(true);
+  }
+
+  private stop(notify: boolean) {
     const batch = this.batch;
     if (!batch) return;
+    // A picker still open has not started an import.
+    if (notify && batch.jobs.length && this.state.pending.length) this.publish({ notice: importStoppedNotice });
     const draining = batch.uploading ? batch.current : undefined;
     for (const job of batch.jobs) {
       if (this.state.pending.some(({ id }) => id === job.id) && !job.controller.signal.aborted) this.stopJob(batch, job);

@@ -19,5 +19,6 @@ export default requireNativeModule<BottoAttachments>("BottoAttachments");
 
 export const AttachmentPasteButton = requireNativeView<ViewProps & {
   enabled: boolean;
+  tint?: string;
   onPaste: (event: { nativeEvent: { offer: string } }) => void;
 }>("BottoAttachments");
