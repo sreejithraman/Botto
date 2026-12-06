@@ -117,6 +117,7 @@ run_attachment_smoke() {
   # Hosted Macs vary a lot: embed took 53-65s on healthy runs and passed 150s on a
   # slow one, sign took 6-17s and then 60s+, install 8-13s and then 60s+. The limits
   # below allow several times the healthy time; the smoke cutoff still bounds the sum.
+  # The Photos flow took 1m56s on a healthy run and 4m52s on a slow one (47678727045).
   run_smoke_phase attachment-copy 120 ditto "$APP_PATH" "$app"
   # The paired smoke and welcome-first attachment flow use the same native app.
   run_smoke_phase attachment-embed 360 bash -c 'cd Mobile && exec env EXPO_PUBLIC_BOTTO_DEMO_SMOKE=1 \
@@ -126,7 +127,7 @@ run_attachment_smoke() {
   run_smoke_phase attachment-sign 180 bash -c 'codesign --force --sign - --preserve-metadata=entitlements "$1" &&
     codesign --verify --strict "$1"' _ "$app"
   run_smoke_phase attachment-install 180 xcrun simctl install "$udid" "$app"
-  run_smoke_phase attachment-maestro 360 maestro --device "$udid" test --test-output-dir "$output/attachments" \
+  run_smoke_phase attachment-maestro 600 maestro --device "$udid" test --test-output-dir "$output/attachments" \
     --format junit --output "$output/attachments/results.xml" Mobile/.maestro/space/attachments-photos.yaml || result=$?
   if (( result != 0 )) &&
      [[ -z "$(find "$output/attachments" -path '*/screen-hierarchy/*.json' -print -quit)" ]]; then
