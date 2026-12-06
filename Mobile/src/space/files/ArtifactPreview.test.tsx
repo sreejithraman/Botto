@@ -306,6 +306,21 @@ test("paging moves the export target to the PDF and retains the neighboring orig
   expect(download).toHaveBeenCalledTimes(2);
 });
 
+test("a single file in Quick Look keeps the full width and has no swipe edges", async () => {
+  const html = { path: "/demo/report.html", name: "report.html", mimeType: "text/html" };
+  const message = { ...reply, attachments: [html] };
+  const context = await source(message);
+  jest.spyOn(context.service, "downloadAttachment")
+    .mockResolvedValue({ ...html, data: new TextEncoder().encode("<p>Report</p>") });
+  await render(transcript(message, context));
+  await fireEvent.press(screen.getByRole("button", { name: "Open report.html" }));
+  const preview = await screen.findByTestId("artifact-quick-look");
+  await fireEvent(preview, "quickLookAttached");
+  expect(edgeInset(screen.getByTestId("artifact-quick-look"))).toBeUndefined();
+  expect(screen.queryByTestId("artifact-previous-edge")).toBeNull();
+  expect(screen.queryByTestId("artifact-next-edge")).toBeNull();
+});
+
 test("a paged PDF that falls back to Quick Look moves aside for its swipe edges", async () => {
   const deck = { ...reply, attachments: [notes, pdf] };
   const context = await source(deck);
