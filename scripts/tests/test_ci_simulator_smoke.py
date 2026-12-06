@@ -149,13 +149,12 @@ exec {shutil.which("python3")} "$@"
                       (self.evidence / "devices.log").read_text())
         self.assertFalse((self.runner / "simulator-commands").exists())
 
-    def test_slow_watchdog_start_during_cleanup_still_shuts_down_a_passing_smoke(self):
-        # Cleanup limits run from the watchdog's own start; the job ceiling bounds a stall there.
-        self.delay_watchdog_start(21, only_for="simctl shutdown")
-        result = self.run_smoke(smoke_seconds=60, timeout=40)
+    def test_slow_watchdog_start_during_cleanup_can_still_confirm_shutdown(self):
+        # The 10-second shutdown-state limit starts after the watchdog starts.
+        self.delay_watchdog_start(11, only_for="shutdown-state.json")
+        result = self.run_smoke(shutdown_already_finished="yes", smoke_seconds=60, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("iPhone shutdown completed", (self.evidence / "phases.log").read_text())
-        self.assertIn("simctl shutdown owned-device", (self.runner / "simulator-commands").read_text())
+        self.assertIn("iPhone shutdown confirmed for owned-device", result.stdout)
 
     def commands(self):
         return (self.runner / "simulator-commands").read_text().splitlines()

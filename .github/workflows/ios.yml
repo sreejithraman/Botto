@@ -53,8 +53,6 @@ jobs:
             # A cross-directory rename must count in both directories.
             git diff --no-renames --name-only -z HEAD^1 HEAD -- |
               python3 scripts/classify-ci-changes.py | tee -a "$GITHUB_OUTPUT"
-            ipad_paths=$(git diff --no-renames --name-only HEAD^1 HEAD -- Mobile/.maestro/ Mobile/src/)
-            if [[ -n "$ipad_paths" ]]; then echo 'mobile_ipad=true' >> "$GITHUB_OUTPUT"; fi
           else
             run_full=true
             if [[ "$NATIVE_DIAGNOSTIC" == true ]]; then run_full=false; fi
