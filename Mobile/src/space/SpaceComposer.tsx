@@ -64,13 +64,13 @@ export function SpaceComposer({
   attachmentVisible = active, canOpenSpace, feedback, recordSentAttachmentPreviews,
 }: Props) {
   const spaceId = selectedSpace.id;
-  const { draft, edit, pasteText, beginSend, finishSend } = useSpaceDraft(workspaceScope, spaceId);
+  const { draft, edit, pasteText, caretAt, beginSend, finishSend } = useSpaceDraft(workspaceScope, spaceId);
   const label = `Message ${botName}`;
   const key = JSON.stringify([workspaceScope, spaceId]);
   const { busy, stopping, notice, editing } = useSyncExternalStore(subscribe, () => operations.get(key) ?? idle);
   const [imports] = useState(() => new AttachmentImports());
   // The field's last caret while focused. UIKit keeps it after the Paste control takes the tap.
-  const field = useRef<{ text: string; focused: boolean; caret?: DraftCaret }>({ text: draft.text, focused: false });
+  const field = useRef<{ focused: boolean; caret?: DraftCaret }>({ focused: false });
   const [placedCaret, placeCaret] = useState<{ start: number; end: number }>();
   const attachments = useSyncExternalStore(imports.subscribe, imports.snapshot);
   const selection = conversation?.selection;
@@ -88,7 +88,6 @@ export function SpaceComposer({
   const models = modelList?.service === service ? modelList.options : [];
   const model = currentModel(models, selectedSpace.model, bot?.defaultModel);
 
-  useLayoutEffect(() => { field.current.text = draft.text; }, [draft.text]);
   // The field applies a placed caret as it commits. Holding it would move the caret on a later text change.
   useEffect(() => { if (placedCaret) placeCaret(undefined); }, [placedCaret]);
 
@@ -292,14 +291,13 @@ export function SpaceComposer({
           selection={placedCaret}
           onChangeText={(text) => {
             edit(text);
-            field.current.text = text;
             // Fabric reports the new selection after the text. Without one, the old caret no longer applies.
             field.current.caret = undefined;
           }}
           onFocus={() => { field.current.focused = true; }}
           onBlur={() => { field.current.focused = false; }}
           onSelectionChange={({ nativeEvent: { selection: range } }) => {
-            if (field.current.focused) field.current.caret = { text: field.current.text, ...range };
+            if (field.current.focused) field.current.caret = caretAt(range);
           }}
           multiline
         />

@@ -116,6 +116,8 @@ export function useSpaceDraft(scope: string, id: string) {
   return {
     draft,
     edit: (text: string) => setSpaceDraft(scope, id, text),
+    /** Binds a selection to the draft as stored now, which typing has already updated. */
+    caretAt: (range: { start: number; end: number }): DraftCaret => ({ text: current(key).text, start: range.start, end: range.end }),
     /**
      * Inserts at a caret read from this exact text and returns the caret after it.
      * Without one it appends on a new line and returns nothing.
