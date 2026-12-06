@@ -176,7 +176,7 @@ exec {shutil.which("python3")} "$@"
         self.assertIn("iPhone attachment-maestro failed (exit 1)", markers)
         self.assertNotIn("attachment-failure", markers)
 
-    def test_only_cleanup_phases_share_the_cleanup_deadline(self):
+    def test_cleanup_phases_share_one_deadline_and_evidence_phases_end_past_the_cutoff(self):
         calls = self.runner / "watchdog-calls"
         shim = self.runner / "python3"
         shim.write_text(f'''#!/bin/bash
@@ -194,7 +194,7 @@ exec {shutil.which("python3")} "$@"
         for evidence in ("attachments-failure-evidence.yaml", "hierarchy --no-reinstall-driver"):
             args = watchdog_args(evidence)
             self.assertIn("--timeout", args, evidence)
-            self.assertIn(str(int(self.smoke_deadline) + 90), args, evidence)
+            self.assertEqual(args[args.index("--deadline") + 1], str(self.smoke_deadline + 90), evidence)
         deadlines = set()
         for cleanup in ("simctl io owned-device screenshot", "simctl terminate", "simctl shutdown"):
             args = watchdog_args(cleanup)

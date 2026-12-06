@@ -20,7 +20,7 @@ run_owned_phase() {
   return "$status"
 }
 
-# Cleanup and evidence limits count from the watchdog's start, so a launch stall
+# Cleanup limits count from the watchdog's start, so a launch stall
 # cannot skip shutdown after a passing smoke. Once cleanup starts, every phase
 # also ends by one shared cleanup deadline inside the job's reserve.
 run_simulator_phase() {
@@ -30,7 +30,7 @@ run_simulator_phase() {
 }
 
 # Failure evidence may run after the smoke cutoff, so it ends by a short grace
-# past the cutoff, inside the job's reserve and before cleanup's own deadline.
+# past the cutoff, so cleanup and the upload still fit the job's reserve.
 run_evidence_phase() {
   local phase=$1 limit=$2
   shift 2
