@@ -869,6 +869,31 @@ test.each(["header", "panel"])("keeps the current start on a repeat New space ta
   expect(await screen.findByTestId("t3-fresh-message")).toHaveDisplayValue("");
 });
 
+test("can return to New space after leaving during a pending start", async () => {
+  const service = new FakeBottoService();
+  const create = service.createSpace.bind(service);
+  const gate = Promise.withResolvers<void>();
+  jest.spyOn(service, "createSpace").mockImplementation(async (options) => {
+    await gate.promise;
+    return create(options);
+  });
+  mockSavedConnection(service);
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
+  await fireEvent.changeText(await screen.findByTestId("t3-fresh-message"), "Plan three days.");
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+  expect(service.createSpace).toHaveBeenCalledTimes(1);
+
+  await fireEvent.press(screen.getByTestId("t3-away-thread-garden"));
+  expect(await screen.findByTestId("space-title")).toHaveTextContent("Garden plan");
+  await fireEvent.press(screen.getByRole("button", { name: "New space" }));
+  expect(await screen.findByTestId("t3-fresh-message")).toHaveDisplayValue("Plan three days.");
+  await act(async () => gate.resolve());
+
+  expect(await screen.findByRole("button", { name: "Open Space" })).toBeVisible();
+  expect(service.mutationLog().filter(({ method }) => method === "send")).toEqual([]);
+});
+
 test("opens Settings from Spaces and resets only the demo’s fresh draft", async () => {
   const router = await renderRouter();
   async function openSettings() {

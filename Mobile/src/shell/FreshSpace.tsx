@@ -106,13 +106,13 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
       update({ connectionBlocked: true, error: undefined });
       return;
     }
-    const startedAt = navigationVersion();
-    const stillHere = () => exposure.current === startedHere && navigationVersion() === startedAt;
+    const operation = { kind: "start" as const, navigationVersion: navigationVersion() };
+    const stillHere = () => exposure.current === startedHere && navigationVersion() === operation.navigationVersion;
     const title = name.trim();
     const messageText = text.trim();
     let id = existing;
 
-    lock.operation = { kind: "start", navigationVersion: startedAt };
+    lock.operation = operation;
     update({ pending: "start", error: undefined });
     Keyboard.dismiss();
     try {
@@ -138,7 +138,7 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
       } else {
         update(emptyFreshDraft);
       }
-      if (stillHere()) openCreatedSpace(id, startedAt);
+      if (stillHere()) openCreatedSpace(id, operation.navigationVersion);
     } catch (failure) {
       const code = failure instanceof BottoServiceError ? failure.code : undefined;
       const lostAcknowledgment = code === "uncertain";

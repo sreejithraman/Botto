@@ -211,6 +211,36 @@ test("a notification that opens during a fresh start keeps its Space selected", 
   expect(screen.getByLabelText("Message Pip")).toHaveDisplayValue("Plan three days.");
 });
 
+test("a repeat New space tap keeps the start ahead of an earlier notification", async () => {
+  mockAuthenticatedAlerts();
+  const create = service.createSpace.bind(service);
+  const creating = Promise.withResolvers<void>();
+  jest.spyOn(service, "createSpace").mockImplementation(async (options) => {
+    await creating.promise;
+    return create(options);
+  });
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
+  await fireEvent.changeText(await screen.findByLabelText("Message Pip"), "Plan three days.");
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+  expect(service.createSpace).toHaveBeenCalledTimes(1);
+
+  const snapshot = await service.snapshot();
+  const directory = Promise.withResolvers<typeof snapshot>();
+  const read = jest.mocked(service.snapshot).mockReturnValueOnce(directory.promise);
+  const receive = jest.mocked(Notifications.addNotificationResponseReceivedListener).mock.lastCall?.[0]!;
+  await act(async () => receive(response("before-repeat-new-space", "thread-lisbon")));
+  expect(read.mock.results.at(-1)?.value).toBe(directory.promise);
+
+  await fireEvent.press(screen.getByRole("button", { name: "New space" }));
+  await act(async () => directory.resolve(snapshot));
+  await act(async () => creating.resolve());
+
+  expect(service.mutationLog()).not.toContainEqual({ method: "selectSpace", args: ["thread-lisbon"] });
+  const transcript = within(await screen.findByTestId("chat-transcript"));
+  expect(await transcript.findByText("Plan three days.")).toBeVisible();
+}, 20_000);
+
 test("a Space chosen through the panel wins over a tap waiting on its host directory", async () => {
   mockAuthenticatedAlerts();
   await renderRouter();
