@@ -110,6 +110,30 @@ test("creates scheduled routines, pauses one and deletes another", async () => {
   expect(await service.listRoutines()).toEqual([{ ...standup, enabled: false }]);
 });
 
+test("chooses a Space for a scheduled routine and can switch back to its own Space", async () => {
+  const service = new FakeBottoService();
+  await service.setSpaceArchived("thread-garden", true);
+  await openPage(service);
+  await fireEvent.press(await screen.findByRole("button", { name: "Add a routine" }));
+  await fireEvent.changeText(screen.getByLabelText("Routine name"), "Weekly plan");
+  await fireEvent.changeText(screen.getByLabelText("Routine prompt"), "Make a plan.");
+
+  const ownSpace = screen.getByRole("button", { name: "Runs in its own Space" });
+  await fireEvent.press(ownSpace);
+  expect(screen.queryByRole("button", { name: "Garden plan" })).toBeNull();
+  await fireEvent.press(screen.getByRole("button", { name: "Lisbon trip" }));
+  const existing = screen.getByRole("button", { name: "Runs in Lisbon trip" });
+  await fireEvent.press(existing);
+  await fireEvent.press(screen.getByRole("button", { name: "Its own Space" }));
+  await fireEvent.press(ownSpace);
+  await fireEvent.press(screen.getByRole("button", { name: "Lisbon trip" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Add routine" }));
+
+  expect(await screen.findByRole("switch", { name: "Weekly plan active" })).toBeVisible();
+  expect((await service.listRoutines()).find(({ name }) => name === "Weekly plan"))
+    .toMatchObject({ spaceId: "thread-lisbon" });
+});
+
 test("reviews a workflow routine and answers its ask in the linked Space", async () => {
   const service = new FakeBottoService();
   await openPage(service);

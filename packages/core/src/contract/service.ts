@@ -285,6 +285,8 @@ export interface BottoService {
     readonly name: string;
     readonly prompt: string;
     readonly schedule: RoutineSchedule;
+    /** Omit to create a Space named after the routine. */
+    readonly spaceId?: string;
   }): Promise<Routine>;
   setRoutineEnabled(routineId: string, enabled: boolean): Promise<void>;
   deleteRoutine(routineId: string): Promise<void>;

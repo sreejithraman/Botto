@@ -1,6 +1,7 @@
 import type { Platform } from "../platform.ts";
 import type {
   BotBrain,
+  BottoService,
   DownloadedFile,
   OutputFile,
   ProviderStatus,
@@ -191,7 +192,7 @@ export class Workspace {
   }
 
   async createRoutine(
-    input: { readonly name: string; readonly prompt: string; readonly schedule: RoutineSchedule },
+    input: Parameters<BottoService["createRoutine"]>[0],
     modelSelection: ModelSelection,
     runtimeMode: Payload<"scheduledTasks.upsert">["runtimeMode"],
     createSpace: (title: string) => Promise<string>,
@@ -199,7 +200,9 @@ export class Workspace {
     const title = requireName(input.name);
     const prompt = requiredText(input.prompt, "Enter what Botto should do.");
     const schedule = checkedSchedule(input.schedule);
-    const threadId = await createSpace(title);
+    const { spaceId } = input;
+    if (spaceId !== undefined) this.requireActiveSpace(spaceId);
+    const threadId = spaceId ?? await createSpace(title);
     const { task } = await this.access.mutate("scheduledTasks.upsert", {
       commandId: operationID(this.platform), title, prompt, enabled: true,
       schedule: {

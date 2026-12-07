@@ -654,6 +654,39 @@ test("a routine is created, paused and deleted, and a workflow routine asks in p
   expect((await withFake(app, (fake) => fake.listWorkflowRoutines())).map((routine) => routine.proposal.name)).toContain("Plan dinner");
 });
 
+test("a scheduled routine can run in an existing Space", async ({ app, page }, testInfo) => {
+  await openBotPage(page);
+  const routines = section(page, "Routines");
+  await routines.getByRole("button", { name: "Add a routine" }).click();
+  const form = routines.getByRole("form", { name: "New routine" });
+  await form.getByRole("textbox", { name: "Name" }).fill("Morning brief");
+  await form.getByRole("textbox", { name: "What should Pip do?" }).fill("Summarize the news and my calendar.");
+  await form.getByRole("radio", { name: "Weekdays" }).click();
+  await form.getByLabel("Time").fill("07:45");
+
+  const destination = form.getByRole("button", { name: "Runs in its own Space" });
+  await destination.press("Enter");
+  const menu = form.getByRole("menu", { name: "Space" });
+  const ownSpace = menu.getByRole("menuitemradio", { name: "Its own Space" });
+  const garden = menu.getByRole("menuitemradio", { name: "Garden plan" });
+  const existing = form.getByRole("button", { name: "Runs in Garden plan" });
+  await expect(ownSpace).toBeChecked();
+  await garden.press("Enter");
+  await expect(existing).toBeFocused();
+  await existing.press("Enter");
+  await ownSpace.press("Enter");
+  await expect(destination).toBeFocused();
+  await shoot(page, testInfo, "routine-own-space", form);
+  await destination.press("Enter");
+  await garden.press("Enter");
+  await shoot(page, testInfo, "routine-existing-space", form);
+
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(routines).toContainText("Weekdays · 7:45 AM · in Garden plan");
+  expect((await withFake(app, (fake) => fake.listRoutines())).find((routine) => routine.name === "Morning brief"))
+    .toMatchObject({ spaceId: "thread-garden" });
+});
+
 test("the default model is chosen from a menu", async ({ app, page }, testInfo) => {
   await openBotPage(page);
   const model = section(page, "Default model");

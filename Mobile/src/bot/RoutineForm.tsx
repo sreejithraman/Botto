@@ -30,18 +30,26 @@ export function RoutineForm({ service, spaces, connected, onCreated, onCancel }:
   const [customDays, setCustomDays] = useState<readonly number[]>(weekdays);
   const [asks, setAsks] = useState(false);
   const [spaceId, setSpaceId] = useState<string>();
+  const [choosingSpace, setChoosingSpace] = useState(false);
   const [proposal, setProposal] = useState<WorkflowRoutineProposal>();
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
 
   const liveSpaces = spaces.filter((item) => !item.isArchived);
-  const target = liveSpaces.find((item) => item.id === spaceId) ?? liveSpaces.find((item) => item.isMain) ?? liveSpaces[0];
+  const target = spaceId === undefined && asks
+    ? liveSpaces.find((item) => item.isMain) ?? liveSpaces[0]
+    : liveSpaces.find((item) => item.id === spaceId);
   const proposalSpace = liveSpaces.find((item) => item.id === proposal?.spaceId);
   const clock = /^([01]\d|2[0-3]):([0-5]\d)$/u.exec(time.trim());
   const days = repeat.days ?? customDays;
   const schedule = clock && days.length > 0 ? { hour: Number(clock[1]), minute: Number(clock[2]), days } : undefined;
   const ready = !!name.trim() && !!prompt.trim() && schedule !== undefined && (!asks || target !== undefined);
+
+  function chooseSpace(id?: string) {
+    setSpaceId(id);
+    setChoosingSpace(false);
+  }
 
   async function submit() {
     if (submitting.current) return;
@@ -61,7 +69,7 @@ export function RoutineForm({ service, spaces, connected, onCreated, onCancel }:
         const input = { name: name.trim(), prompt: prompt.trim(), schedule };
         if (asks && target) setProposal(await service.proposeWorkflowRoutine({ ...input, spaceId: target.id }));
         else if (!asks) {
-          await service.createRoutine(input);
+          await service.createRoutine(spaceId === undefined ? input : { ...input, spaceId });
           onCreated();
         }
       }
@@ -114,15 +122,23 @@ export function RoutineForm({ service, spaces, connected, onCreated, onCancel }:
             <Text style={[textStyle("headline"), { color: colors.ink }]}>Ask before each run</Text>
             <Switch accessibilityLabel="Ask before each run" value={asks} onValueChange={setAsks} disabled={saving} />
           </View>
-          {asks && (
-            <>
-              <Detail>Ask in</Detail>
-              <View style={row}>
-                {liveSpaces.map((item) => (
-                  <Action key={item.id} label={routineSpaceTitle(item)} selected={target?.id === item.id} disabled={saving} onPress={() => setSpaceId(item.id)} />
-                ))}
-              </View>
-            </>
+          {asks ? <Detail>Ask in</Detail> : (
+            <Action
+              label={target ? `Runs in ${routineSpaceTitle(target)}` : spaceId === undefined ? "Runs in its own Space" : "Choose a Space"}
+              expanded={choosingSpace}
+              disabled={saving}
+              onPress={() => setChoosingSpace((open) => !open)}
+            />
+          )}
+          {(asks || choosingSpace) && (
+            <View style={row}>
+              {!asks && (
+                <Action label="Its own Space" selected={spaceId === undefined} disabled={saving} onPress={() => chooseSpace()} />
+              )}
+              {liveSpaces.map((item) => (
+                <Action key={item.id} label={routineSpaceTitle(item)} selected={target?.id === item.id} disabled={saving} onPress={() => chooseSpace(item.id)} />
+              ))}
+            </View>
           )}
         </>
       )}
