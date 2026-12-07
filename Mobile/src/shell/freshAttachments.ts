@@ -1,4 +1,4 @@
-import { attachmentByteLimit, attachmentLimits } from "@botto/core/contract";
+import { attachmentByteLimit, attachmentLimits, attachmentUploadIssue } from "@botto/core/contract";
 import { safeArtifactFilename } from "@botto/core/presentation";
 import { getDocumentAsync } from "expo-document-picker";
 import { File } from "expo-file-system";
@@ -27,34 +27,56 @@ export async function pickFreshAttachments(source: "photos" | "files"): Promise<
   ));
 }
 
-/** A Paste's files, copied out of the pasteboard, and its text. */
-export async function pasteFreshAttachments(offer: string, room: number): Promise<{ files: FreshAttachment[]; text?: string }> {
-  const { files, text } = await nativeAttachments.capturePaste(offer, room + 1);
+/**
+ * A Paste added to the draft's files: each pasted file is copied out of the pasteboard only while the message has
+ * room for it, and a paste that fails, or that the message can't carry, leaves no copies behind.
+ */
+export async function pasteFreshAttachments(
+  offer: string, current: readonly FreshAttachment[],
+): Promise<{ files: FreshAttachment[]; text?: string }> {
+  const { count, totalBytes } = attachmentLimits;
+  const { files, text } = await nativeAttachments.capturePaste(offer, count - current.length + 1);
   const copies: FreshAttachment[] = [];
   try {
+    if (current.length + files.length > count) throw new Error(budgetNotice);
+    let room = totalBytes - current.reduce((total, file) => total + file.bytes, 0);
     for (const file of files) {
-      const copy = await nativeAttachments.copyPastedFile(file.id, attachmentByteLimit(file.mimeType));
-      if (!copy) throw new Error(`${safeArtifactFilename(file.name)} is too large to attach.`);
-      copies.push(attachment(copy.uri, safeArtifactFilename(copy.name), copy.mimeType));
+      const name = safeArtifactFilename(file.name);
+      const limit = Math.min(attachmentByteLimit(file.mimeType), room);
+      const copy = await nativeAttachments.copyPastedFile(file.id, limit);
+      if (!copy) throw new Error(limit === room ? budgetNotice : `${name} is too large to attach.`);
+      const pasted = attachment(copy.uri, safeArtifactFilename(copy.name), copy.mimeType);
+      copies.push(pasted);
+      room -= pasted.bytes;
     }
+    validateFreshAttachments([...current, ...copies]);
+    return { files: copies, text };
+  } catch (failure) {
+    for (const copy of copies) discardCopy(copy);
+    throw failure;
   } finally {
     for (const file of files) nativeAttachments.discardPastedFile(file.id);
   }
-  return { files: copies, text };
+}
+
+function discardCopy({ uri }: FreshAttachment) {
+  try { new File(uri).delete(); } catch { /* Already gone. */ }
 }
 
 function attachment(uri: string, name: string, mimeType: string, size?: number): FreshAttachment {
   return { uri, name, mimeType, bytes: size ?? new File(uri).size };
 }
 
+/** The draft's files fit one message, and each is one the engine will take (`attachmentUploadIssue`). */
 export function validateFreshAttachments(files: readonly FreshAttachment[]) {
-  const { count, totalBytes, imageBytes, fileBytes } = attachmentLimits;
+  const { count, totalBytes } = attachmentLimits;
   if (files.length > count || files.reduce((total, file) => total + file.bytes, 0) > totalBytes) {
-    throw new Error("That’s more than one message can carry.");
+    throw new Error(budgetNotice);
   }
   for (const file of files) {
-    if (file.bytes > (file.mimeType.startsWith("image/") ? imageBytes : fileBytes)) {
-      throw new Error(`${file.name} is too large to attach.`);
-    }
+    const issue = attachmentUploadIssue(file.name, file.mimeType, file.bytes);
+    if (issue) throw new Error(issue);
   }
 }
+
+const budgetNotice = "That’s more than one message can carry.";

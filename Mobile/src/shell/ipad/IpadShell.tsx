@@ -12,8 +12,8 @@ import {
 } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
-  Easing, LayoutAnimationConfig, ReduceMotion, type SharedValue, useAnimatedKeyboard, useAnimatedStyle, useDerivedValue,
-  useSharedValue, withSpring, withTiming,
+  Easing, LayoutAnimationConfig, ReduceMotion, type SharedValue, useAnimatedStyle, useDerivedValue, useSharedValue,
+  withSpring, withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
@@ -29,6 +29,7 @@ import {
 } from "./geometry";
 import { PinIcon } from "./PinIcon";
 import { SurfaceFill, SurfaceRing, surfaceShadow } from "./SurfaceFill";
+import { useDockedKeyboard } from "./useDockedKeyboard";
 import { useReduceMotion } from "./useReduceMotion";
 
 /**
@@ -52,16 +53,14 @@ interface MorphState {
   readonly progress: SharedValue<number>;
   /** How much of the sidebar's own backgrounds the moving surface can show (see `heldWhole`). */
   readonly held: SharedValue<number>;
-  /** The surface's growing (right) edge, in the shell's space. */
+  /** The surface's growing (right) edge, from the sidebar's left edge. */
   readonly edge: SharedValue<number>;
-  /** Where the open sidebar starts, in the shell's space. */
-  readonly sideX: number;
   readonly morph: Morph | null;
 }
 
 const MorphContext = createContext<MorphState | null>(null);
-/** The path of the Pinned row being drawn, while its pin glides. */
-const RowTravel = createContext<Travel | null>(null);
+/** How far PinnedRow carries the gliding row's name from where it rests, or null while it doesn't glide. */
+const NameShift = createContext<SharedValue<number> | null>(null);
 
 function useMorphState() {
   const state = useContext(MorphContext);
@@ -101,13 +100,10 @@ export function IpadShell() {
   const wasOpen = useRef(open);
   const back = useRef<() => void>(undefined);
   // A docked keyboard shortens the sidebar, so its corners and inset stay above the keyboard.
-  const keyboard = useAnimatedKeyboard();
-  const sideAbove = useDerivedValue(() => ({ ...side, height: Math.max(0, side.height - keyboard.height.value) }));
+  const keyboard = useDockedKeyboard();
+  const sideAbove = useDerivedValue(() => ({ ...side, height: Math.max(0, side.height - keyboard.value) }));
   const held = useDerivedValue(() => reduceMotion ? 1 : heldWhole(rail, sideAbove.value, progress.value));
-  const edge = useDerivedValue(() => {
-    const frame = reduceMotion ? side : surfaceFrame(rail, side, progress.value);
-    return frame.x + frame.width;
-  });
+  const edge = useDerivedValue(() => lerp(rail.x + rail.width, side.x + side.width, progress.value) - side.x);
 
   // Closed and settled: set only when a close (morph or fade) has finished, so the sidebar keeps what it shows
   // until it has folded away.
@@ -177,7 +173,7 @@ export function IpadShell() {
     progress.value = hold;
   }, [hold]);
 
-  const morphState = useMemo(() => ({ progress, held, edge, sideX: side.x, morph }), [progress, held, edge, side.x, morph]);
+  const morphState = useMemo(() => ({ progress, held, edge, morph }), [progress, held, edge, morph]);
   // The sidebar keeps its search and other state until it has folded away, so the rows the pins glide from
   // stay where they were measured.
   const sidebar = useMemo<SidebarLayout>(() => ({
@@ -406,18 +402,18 @@ function Reveal({ children, fill, style: own }: PropsWithChildren<{ fill?: boole
 }
 
 /**
- * A gliding Pinned row's name: it shows once the widening surface holds it whole, so the moving edge never cuts it.
+ * A sidebar row's name. While its Pinned row glides, it shows once the widening surface holds it whole, so the moving
+ * edge never cuts it.
  */
 function Name({ children, style }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
-  const { progress, edge, sideX } = useMorphState();
-  const travel = useContext(RowTravel);
+  const { progress, edge } = useMorphState();
+  const shift = useContext(NameShift);
   const start = useSharedValue(0);
   const width = useSharedValue(0);
   const nameStyle = useAnimatedStyle(() => {
-    if (!travel) return { opacity: 1 };
-    // Where PinnedRow carries the name: along its pin's path, and clear of the icon while that is still larger.
-    const shift = (travel.from.x - travel.to.x + travel.from.width - travel.to.width) * (1 - progress.value);
-    const end = sideX + ipad.rowInset + start.value + shift + width.value;
+    if (!shift) return { opacity: 1 };
+    if (!width.value) return { opacity: 0 };
+    const end = ipad.rowInset + start.value + shift.value + width.value;
     return { opacity: clamp((edge.value - end) / ipad.rowInset) };
   });
   return (
@@ -439,21 +435,20 @@ function PinnedRow({ item, index, render }: { item: Space; index: number; render
   const tone = useTone();
   const { progress, held, morph } = useMorphState();
   const travel = morph?.travel[index] ?? null;
+  // The row follows its pin's path; the name rides further right while the icon is still larger than the row's.
+  const glide = useDerivedValue(() => travel ? lerp(travel.from.x, travel.to.x, progress.value) - travel.to.x : 0);
+  const extra = useDerivedValue(() => travel ? lerp(travel.from.width, travel.to.width, progress.value) - travel.to.width : 0);
+  const nameShift = useDerivedValue(() => glide.value + extra.value);
   const moveStyle = useAnimatedStyle(() => {
     if (!travel) return { opacity: morph ? held.value : 1, transform: [{ translateX: 0 }, { translateY: 0 }] };
-    const p = progress.value;
     return {
       opacity: 1,
-      transform: [
-        { translateX: lerp(travel.from.x, travel.to.x, p) - travel.to.x },
-        { translateY: lerp(travel.from.y, travel.to.y, p) - travel.to.y },
-      ],
+      transform: [{ translateX: glide.value }, { translateY: lerp(travel.from.y, travel.to.y, progress.value) - travel.to.y }],
     };
   });
   const labelStyle = useAnimatedStyle(() => {
     if (!travel) return { opacity: 1, transform: [{ translateX: 0 }, { translateY: 0 }] };
-    const extra = lerp(travel.from.width, travel.to.width, progress.value) - travel.to.width;
-    return { opacity: progress.value, transform: [{ translateX: extra }, { translateY: extra / 2 }] };
+    return { opacity: progress.value, transform: [{ translateX: extra.value }, { translateY: extra.value / 2 }] };
   });
   const iconStyle = useAnimatedStyle(() => ({
     transform: [{ scale: travel ? lerp(1, travel.to.width / travel.from.width, progress.value) : 1 }],
@@ -471,7 +466,7 @@ function PinnedRow({ item, index, render }: { item: Space; index: number; render
       )}
       <Animated.View style={moveStyle}>
         <Animated.View style={labelStyle}>
-          <RowTravel.Provider value={travel}>{render(travel !== null)}</RowTravel.Provider>
+          <NameShift.Provider value={travel && nameShift}>{render(travel !== null)}</NameShift.Provider>
         </Animated.View>
         {travel && (
           // The copy leaves the moment the morph ends, where the rail's or row's own icon takes over.

@@ -1,4 +1,4 @@
-import { type Attachment, attachmentLimits, BottoServiceError, type ModelOption } from "@botto/core/contract";
+import { type Attachment, BottoServiceError, type ModelOption } from "@botto/core/contract";
 import { displayTitle, greeting, needsYou, whileYouWereAway } from "@botto/core/domain";
 import { shortTime } from "@botto/core/presentation";
 import { color, radius, space } from "@botto/core/tokens";
@@ -73,10 +73,10 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
     update({ pending: "pick", error: undefined });
     try {
       const added = typeof source === "string" ? { files: await pickFreshAttachments(source) }
-        : await pasteFreshAttachments(source.paste, attachmentLimits.count - files.length);
+        : await pasteFreshAttachments(source.paste, files);
       const next = [...files, ...added.files.filter((file) => !files.some(({ uri }) => uri === file.uri))];
       validateFreshAttachments(next);
-      update({ files: next, ...(added.text ? { text: text + added.text } : {}) });
+      update((draft) => ({ files: next, ...(added.text ? { text: draft.text + added.text } : {}) }));
     } catch (failure) {
       update({ error: failure instanceof Error ? failure.message : "Couldn’t add the attachment." });
     } finally {

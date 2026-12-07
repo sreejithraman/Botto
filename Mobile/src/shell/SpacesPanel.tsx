@@ -45,7 +45,7 @@ export interface SidebarLayout {
   readonly Reveal: ComponentType<PropsWithChildren<{ fill?: boolean; style?: StyleProp<ViewStyle> }>>;
   /** Wraps one Pinned row (Main first). `bare` draws the row without its icon or selection. */
   readonly PinnedRow: ComponentType<{ item: Space; index: number; render: (bare: boolean) => ReactNode }>;
-  /** Holds a bare row's name, so the moving surface's edge never cuts it. */
+  /** Holds a row's name, so the moving surface's edge never cuts a gliding one. */
   readonly Name: ComponentType<PropsWithChildren<{ style?: StyleProp<ViewStyle> }>>;
   /** Where the list and its Pinned rows sit; the Pinned rows are null while search or a file hides them. */
   readonly onMeasure: (part: "list" | "pinned", frame: LayoutRectangle | undefined) => void;
@@ -172,7 +172,8 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
             selected={shell.selected?.id === item.id}
             // A row still gliding in from the rail keeps its status out of sight until the surface holds it whole.
             Status={bare ? sidebar?.Reveal : undefined}
-            Title={bare ? sidebar?.Name : undefined}
+            // Mounted at rest too, so a name is already measured when its row starts to glide.
+            Title={sidebar?.Name}
             actions={actions}
             onPress={() => open(item.id, item.isArchived)}
             menuActions={actionsFor(item)}
@@ -520,7 +521,7 @@ const styles = StyleSheet.create({
   countText: textStyle("footnote"),
   rowText: { ...textStyle("callout"), fontSize: 17 },
   section: { ...textStyle("footnote"), paddingHorizontal: space[3], paddingTop: space[4], paddingBottom: space[1] },
-  sidebarList: { paddingHorizontal: 10 },
+  sidebarList: { paddingHorizontal: ipad.rowInset },
   foot: { flexDirection: "row", alignItems: "center", gap: space[2], paddingHorizontal: 10, paddingTop: space[3] },
   footDivider: { position: "absolute", top: 0, left: 12, right: 12, height: StyleSheet.hairlineWidth },
   searchField: {
