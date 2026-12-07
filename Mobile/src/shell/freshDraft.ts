@@ -1,6 +1,13 @@
 import type { BottoService, ModelOption } from "@botto/core/contract";
 import { useState } from "react";
-import type { FreshAttachment } from "./freshAttachments";
+
+/** A file for the first message, read in full when added (`pickAttachments` has checked it). */
+export interface FreshAttachment {
+  readonly id: string;
+  readonly name: string;
+  readonly mimeType: string;
+  readonly data: Uint8Array;
+}
 
 export interface FreshDraft {
   readonly name: string;

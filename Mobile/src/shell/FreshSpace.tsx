@@ -1,11 +1,10 @@
-import { type Attachment, BottoServiceError, type ModelOption } from "@botto/core/contract";
+import { type Attachment, attachmentLimits, BottoServiceError, type ModelOption } from "@botto/core/contract";
 import { displayTitle, greeting, needsYou, whileYouWereAway } from "@botto/core/domain";
 import { shortTime } from "@botto/core/presentation";
 import { color, radius, space } from "@botto/core/tokens";
 import { Button, Host, Menu } from "@expo/ui/swift-ui";
 import { disabled, frame, tint } from "@expo/ui/swift-ui/modifiers";
 import { setStringAsync } from "expo-clipboard";
-import { File } from "expo-file-system";
 import { SymbolView } from "expo-symbols";
 import { type ComponentRef, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -15,10 +14,11 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { textStyle } from "../design/fonts";
 import { AttachControls } from "../space/attachments/AttachControls";
-import type { AttachmentSource } from "../space/attachments/attachmentSources";
+import {
+  attachmentBudgetNotice, type AttachmentInput, type AttachmentSource, pickAttachments,
+} from "../space/attachments/attachmentSources";
 import { setSpaceDraft } from "../space/drafts";
-import { pasteFreshAttachments, pickFreshAttachments, validateFreshAttachments } from "./freshAttachments";
-import { emptyFreshDraft } from "./freshDraft";
+import { emptyFreshDraft, type FreshAttachment } from "./freshDraft";
 import { useShell } from "./Shell";
 import { useTone } from "./ShellControls";
 import { useStillFace } from "./shellIcons";
@@ -67,23 +67,30 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
     if (connected && connectionBlocked) update({ connectionBlocked: false });
   }, [connected, connectionBlocked, update]);
 
+  // The Space composer's picker and Paste. The draft holds each file's bytes until send (at most one message's
+  // 50 MB), so no copy outlives the add.
   async function pick(source: AttachmentSource) {
     if (!exposure.current || !canEdit || lock.held) return;
     lock.held = true;
     update({ pending: "pick", error: undefined });
+    let inputs: readonly AttachmentInput[] = [];
     try {
-      const added = typeof source === "string" ? { files: await pickFreshAttachments(source) }
-        : await pasteFreshAttachments(source.paste, files);
-      const next = [...files, ...added.files.filter((file) => !files.some(({ uri }) => uri === file.uri))];
-      validateFreshAttachments(next);
-      update((draft) => ({
-        files: next,
-        ...(added.text ? { text: draft.text + added.text } : {}),
-        ...("issue" in added ? { error: added.issue } : {}),
-      }));
+      const picked = await pickAttachments(source, attachmentLimits.count - files.length);
+      inputs = picked.inputs;
+      if (picked.text) update((draft) => ({ text: draft.text + picked.text }));
+      if (files.length + inputs.length > attachmentLimits.count) throw new Error(attachmentBudgetNotice);
+      let remaining = attachmentLimits.totalBytes - files.reduce((bytes, file) => bytes + file.data.byteLength, 0);
+      const added: FreshAttachment[] = [];
+      for (const input of inputs) {
+        const { data, name = input.name, mimeType = input.mimeType } = await input.read(remaining);
+        remaining -= data.byteLength;
+        added.push({ id: String(nextFile++), name, mimeType, data });
+      }
+      update((draft) => ({ files: [...draft.files, ...added] }));
     } catch (failure) {
       update({ error: failure instanceof Error ? failure.message : "Couldn’t add the attachment." });
     } finally {
+      for (const input of inputs) input.discard();
       lock.held = false;
       update({ pending: undefined });
     }
@@ -119,9 +126,7 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
           const attachments: Attachment[] = [];
           for (const file of files) {
             if (!stillHere()) return;
-            const data = await new File(file.uri).bytes();
-            if (!stillHere()) return;
-            attachments.push(await service.uploadAttachment({ spaceId, name: file.name, mimeType: file.mimeType, data }));
+            attachments.push(await service.uploadAttachment({ spaceId, name: file.name, mimeType: file.mimeType, data: file.data }));
           }
           if (!stillHere()) return;
           await service.send({ spaceId, selection, text: messageText, attachments });
@@ -252,8 +257,8 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
             <ScrollView style={styles.attachments} keyboardShouldPersistTaps="handled">
               {files.map((file) => (
                 <Pressable
-                  key={file.uri} accessibilityRole="button" accessibilityLabel={`Remove ${file.name}`}
-                  disabled={!canEdit} onPress={() => update({ files: files.filter(({ uri }) => uri !== file.uri) })}
+                  key={file.id} accessibilityRole="button" accessibilityLabel={`Remove ${file.name}`}
+                  disabled={!canEdit} onPress={() => update({ files: files.filter(({ id }) => id !== file.id) })}
                   style={styles.file}
                 >
                   <Text numberOfLines={1} style={[styles.noteText, styles.caption, ink]}>{file.name}</Text>
@@ -295,6 +300,8 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
     </KeyboardAvoidingView>
   );
 }
+
+let nextFile = 0;
 
 function RecoveryButton({ label, onPress }: { label: string; onPress: () => void }) {
   const tone = useTone();

@@ -722,6 +722,8 @@ test("uploads an attachment to the new Space before the first send", async () =>
     assets: [{ uri: "file:///tmp/notes.txt", name: "notes.txt", mimeType: "text/plain", size: 3, lastModified: 0 }],
   } satisfies Awaited<ReturnType<typeof getDocumentAsync>>);
   jest.spyOn(File.prototype, "bytes").mockResolvedValue(new Uint8Array([65, 66, 67]));
+  jest.spyOn(File.prototype, "size", "get").mockReturnValue(3);
+  const deleted = jest.spyOn(File.prototype, "delete").mockClear().mockImplementation(() => {});
   await renderRouter();
   await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
   await fireEvent.press(await screen.findByRole("button", { name: "Add attachment" }));
@@ -740,6 +742,8 @@ test("uploads an attachment to the new Space before the first send", async () =>
   ]));
   const snapshot = await service.snapshot();
   expect(snapshot.conversation?.messages[0]?.attachments[0]?.name).toBe("notes.txt");
+  // The draft held the bytes, so the picker's copy went when the file was added.
+  expect(deleted).toHaveBeenCalledTimes(1);
 });
 
 function mockPaste(...sizes: number[]) {
@@ -754,6 +758,7 @@ function mockPaste(...sizes: number[]) {
   });
   const bytes = [...sizes];
   jest.spyOn(File.prototype, "size", "get").mockImplementation(() => bytes.shift() ?? 0);
+  jest.spyOn(File.prototype, "bytes").mockResolvedValue(new Uint8Array([65, 66, 67]));
   return {
     released: jest.spyOn(native, "discardPastedFile").mockClear(),
     deleted: jest.spyOn(File.prototype, "delete").mockClear().mockImplementation(() => {}),
@@ -773,12 +778,12 @@ test("pastes files and text into the new Space's composer and sends them", async
   const service = new FakeBottoService();
   mockSavedConnection(service);
   const { released, deleted } = mockPaste(3);
-  jest.spyOn(File.prototype, "bytes").mockResolvedValue(new Uint8Array([65, 66, 67]));
   const page = await pasteIntoNewSpace();
   expect(await page.findByRole("button", { name: "Remove clip.txt" })).toBeVisible();
   expect(page.getByTestId("t3-fresh-message")).toHaveDisplayValue("Notes from the clipboard");
+  // The draft holds the bytes: the pasteboard item is released and its scratch copy is gone.
   expect(released).toHaveBeenCalledWith("clip-0");
-  expect(deleted).not.toHaveBeenCalled();
+  expect(deleted).toHaveBeenCalledTimes(1);
   await fireEvent.press(page.getByRole("button", { name: "Send message" }));
 
   await waitFor(() => expect(service.mutationLog().filter(({ method }) =>
