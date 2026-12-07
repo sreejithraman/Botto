@@ -53,6 +53,9 @@ export function tabForSpace(tabs: SpaceTabs, id: string | null): SpaceTabName {
   return tabs.slots.find((slot) => slot.space?.id === id)?.name ?? "main";
 }
 
+/** The longest label that keeps five tabs and their gaps on an iPhone SE; longer ones end in an ellipsis. */
+const tabLabelLength = 10;
+
 function shortTitles(titles: readonly string[]): string[] {
   const words = titles.map((title) => title.split(/\s+/u));
   let labels = words.map((parts) => parts[0]);
@@ -65,5 +68,8 @@ function shortTitles(titles: readonly string[]): string[] {
         : label
     ));
   }
-  return labels;
+  return labels.map((label) => {
+    const characters = Array.from(label);
+    return characters.length > tabLabelLength ? `${characters.slice(0, tabLabelLength - 1).join("").trimEnd()}…` : label;
+  });
 }

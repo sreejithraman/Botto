@@ -6,7 +6,10 @@ import { SymbolView } from "expo-symbols";
 import {
   createContext, type PropsWithChildren, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from "react";
-import { Alert, Keyboard, type LayoutRectangle, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import {
+  Alert, Keyboard, type LayoutRectangle, Pressable, ScrollView, type StyleProp, StyleSheet, useWindowDimensions, View,
+  type ViewStyle,
+} from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   Easing, LayoutAnimationConfig, ReduceMotion, type SharedValue, useAnimatedStyle, useDerivedValue, useSharedValue,
@@ -25,7 +28,7 @@ import {
   toggleFrame, type Travel, travellers,
 } from "./geometry";
 import { PinIcon } from "./PinIcon";
-import { SurfaceFill, surfaceRing, surfaceShadow } from "./SurfaceFill";
+import { SurfaceFill, SurfaceRing, surfaceShadow } from "./SurfaceFill";
 import { useReduceMotion } from "./useReduceMotion";
 
 /**
@@ -206,7 +209,8 @@ export function IpadShell() {
     const frame = reduceMotion ? side : surfaceFrame(rail, side, progress.value);
     return { left: side.x - frame.x, top: side.y - frame.y };
   });
-  const panelShown = useDerivedValue(() => reduceMotion ? 1 : progress.value);
+  // The panel colour is whole by the time the rail has gone, so the glass never shows through it mid-morph.
+  const panelShown = useDerivedValue(() => reduceMotion ? 1 : 1 - railFade(progress.value));
   const railStyle = useAnimatedStyle(() => ({
     opacity: reduceMotion ? 1 - progress.value : railFade(progress.value),
   }));
@@ -251,7 +255,7 @@ export function IpadShell() {
         )}
         {reduceMotion && <RailSurface rail={rail} tone={tone} progress={progress} />}
         <Animated.View pointerEvents="box-none" style={[styles.surface, { boxShadow: surfaceShadow[tone] }, surfaceStyle]}>
-          <View pointerEvents="box-none" style={[styles.clip, { borderColor: surfaceRing[tone] }]}>
+          <View pointerEvents="box-none" style={styles.clip}>
             <SurfaceFill tone={tone} panelShown={panelShown} />
             <Animated.View
               testID="spaces-panel"
@@ -264,6 +268,7 @@ export function IpadShell() {
             >
               <SpacesPanelContent sidebar={sidebar} />
             </Animated.View>
+            <SurfaceRing tone={tone} />
           </View>
         </Animated.View>
         <Animated.View
@@ -283,7 +288,7 @@ export function IpadShell() {
             onPress={() => setOpen(!open)}
             style={({ pressed }) => [styles.toggleButton, pressed && { backgroundColor: color.surfaceStrong[tone] }]}
           >
-            <SymbolView accessible={false} name="sidebar.left" size={22} tintColor={color.inkSecondary[tone]} />
+            <SymbolView accessible={false} name="sidebar.left" size={22} tintColor={color.ink[tone]} />
           </Pressable>
         </Animated.View>
       </View>
@@ -308,8 +313,9 @@ function RailSurface({ rail, tone, progress }: { rail: Rect; tone: "light" | "da
     <Animated.View pointerEvents="none" style={[styles.surface, {
       left: rail.x, top: rail.y, width: rail.width, height: rail.height, boxShadow: surfaceShadow[tone],
     }, style]}>
-      <View style={[styles.clip, { borderColor: surfaceRing[tone] }]}>
+      <View style={styles.clip}>
         <SurfaceFill tone={tone} panelShown={none} />
+        <SurfaceRing tone={tone} />
       </View>
     </Animated.View>
   );
@@ -379,10 +385,10 @@ function Rail({ pins, morph, progress, reduceMotion, onScroll }: {
 }
 
 /** Everything in the sidebar but the Pinned rows: it shows only once the surface holds it whole. */
-function Reveal({ children, fill }: PropsWithChildren<{ fill?: boolean }>) {
+function Reveal({ children, fill, style: own }: PropsWithChildren<{ fill?: boolean; style?: StyleProp<ViewStyle> }>) {
   const { held, morph } = useMorphState();
   const style = useAnimatedStyle(() => ({ opacity: morph ? held.value : 1 }));
-  return <Animated.View style={[fill && styles.fill, style]}>{children}</Animated.View>;
+  return <Animated.View style={[fill && styles.fill, own, style]}>{children}</Animated.View>;
 }
 
 /**
@@ -456,10 +462,7 @@ const styles = StyleSheet.create({
   content: { flex: 1 },
   edge: { position: "absolute", left: 0, bottom: 0, width: ipad.edgeZone },
   surface: { position: "absolute", borderRadius: ipad.radius, borderCurve: "continuous" },
-  clip: {
-    ...StyleSheet.absoluteFill, overflow: "hidden", borderRadius: ipad.radius, borderCurve: "continuous",
-    borderWidth: StyleSheet.hairlineWidth,
-  },
+  clip: { ...StyleSheet.absoluteFill, overflow: "hidden", borderRadius: ipad.radius, borderCurve: "continuous" },
   sidebar: { position: "absolute" },
   rail: { position: "absolute", borderRadius: ipad.radius, borderCurve: "continuous", overflow: "hidden" },
   railInner: { flex: 1, alignItems: "center" },

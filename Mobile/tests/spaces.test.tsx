@@ -100,7 +100,6 @@ async function verifyInitialSpaceNavigation() {
   expect(panel.getByRole("button", { name: "Create a space" })).toBeVisible();
   expect(panel.queryByText("Old ideas")).toBeNull();
 
-  await fireEvent.press(panel.getByRole("button", { name: "Search" }));
   await fireEvent.changeText(panel.getByLabelText("Search Spaces and files"), "Lisbon");
   expect(panel.queryByRole("button", { name: "Tax documents" })).toBeNull();
   await fireEvent.press(panel.getByRole("button", { name: "Lisbon trip" }));
@@ -161,6 +160,44 @@ test("pinning, dragging and unpinning update the saved pin order", async () => {
   expect(screen.getByDisplayValue("A note for Garden plan")).toBeVisible();
 });
 
+test("keeps the panel highlight on the selected Space while pins move and change", async () => {
+  const service = new FakeBottoService();
+  await service.setSpacePinned("thread-taxes", true);
+  mockSavedConnection(service);
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "Spaces" }));
+  await fireEvent.press(within(await screen.findByTestId("spaces-panel")).getByRole("button", { name: "Lisbon trip" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Spaces" }));
+  const panel = within(await screen.findByTestId("spaces-panel"));
+  const highlighted = () => panel.getAllByRole("button", { selected: true }).map((row) => row.props.accessibilityLabel);
+  expect(highlighted()).toEqual(["Lisbon trip"]);
+
+  // The highlight follows the Space, not the row it was on, as pins reorder and the pin set changes.
+  await fireEvent(panel.getByRole("button", { name: "Tax documents" }), "accessibilityAction", { nativeEvent: { actionName: "moveUp" } });
+  await waitFor(() => expect(service.mutationLog()).toContainEqual({
+    method: "movePinnedSpace", args: ["thread-taxes", { before: "thread-lisbon" }],
+  }));
+  expect(highlighted()).toEqual(["Lisbon trip"]);
+  await fireEvent(panel.getByRole("button", { name: "Garden plan, Needs you" }), "accessibilityAction", { nativeEvent: { actionName: "pin" } });
+  await waitFor(async () => expect((await service.snapshot()).spaces.find(({ id }) => id === "thread-garden")?.isPinned).toBe(true));
+  expect(highlighted()).toEqual(["Lisbon trip"]);
+  await fireEvent(panel.getByRole("button", { name: "Lisbon trip" }), "accessibilityAction", { nativeEvent: { actionName: "unpin" } });
+  await waitFor(async () => expect((await service.snapshot()).spaces.find(({ id }) => id === "thread-lisbon")?.isPinned).toBe(false));
+  expect(highlighted()).toEqual(["Lisbon trip"]);
+});
+
+test("names the bot on Main and the Space shown under the bot's tab", async () => {
+  const router = await renderRouter();
+  // Launch opens the Space that needs you; unpinned, it shows under the bot's tab (W19-M2) and names itself.
+  await waitFor(() => expect(screen.getByTestId("space-title")).toHaveTextContent("Garden plan"));
+  expect(router.getPathname()).toBe("/main");
+
+  await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
+  await fireEvent.press(within(await screen.findByTestId("spaces-panel")).getByRole("button", { name: "Pip, Main Space" }));
+  await waitFor(() => expect(screen.getByTestId("space-title")).toHaveTextContent("Pip"));
+  expect(router.getPathname()).toBe("/main");
+});
+
 test("uses the iPad rail at 600 points", async () => {
   mockIPad(true);
   jest.mocked(Dimensions.get).mockReturnValue({ ...window, width: 600 });
@@ -209,13 +246,12 @@ test("starts the iPad sidebar over once it has closed", async () => {
   await renderRouter();
   await fireEvent.press(await screen.findByRole("button", { name: "Show sidebar" }));
   const panel = within(screen.getByTestId("spaces-panel"));
-  await fireEvent.press(panel.getByRole("button", { name: "Search" }));
   await fireEvent.changeText(panel.getByLabelText("Search Spaces and files"), "Lisbon");
   expect(panel.queryByRole("button", { name: "Tax documents" })).toBeNull();
 
   await fireEvent.press(screen.getByRole("button", { name: "Hide sidebar" }));
   await fireEvent.press(screen.getByRole("button", { name: "Show sidebar" }));
-  expect(panel.queryByLabelText("Search Spaces and files")).toBeNull();
+  expect(panel.getByLabelText("Search Spaces and files")).toHaveDisplayValue("");
   expect(panel.getByRole("button", { name: "Tax documents" })).toBeVisible();
 });
 
@@ -300,7 +336,6 @@ test("changes a Space icon from the panel and returns to the same search", async
   const panel = within(await screen.findByTestId("spaces-panel"));
   const main = panel.getByRole("button", { name: "Pip, Main Space" });
   expect(main.props.accessibilityActions).not.toContainEqual(expect.objectContaining({ name: "changeIcon" }));
-  await fireEvent.press(panel.getByRole("button", { name: "Search" }));
   await fireEvent.changeText(panel.getByLabelText("Search Spaces and files"), "Lisbon");
   await fireEvent(await panel.findByTestId("space-row-thread-lisbon"), "accessibilityAction", { nativeEvent: { actionName: "changeIcon" } });
 
@@ -617,7 +652,6 @@ test("finds Spaces and output files together and opens the matched output", asyn
   await renderRouter();
   await fireEvent.press(await screen.findByRole("button", { name: "Spaces" }));
   const panel = within(await screen.findByTestId("spaces-panel"));
-  await fireEvent.press(panel.getByRole("button", { name: "Search" }));
   const query = panel.getByLabelText("Search Spaces and files");
   await fireEvent.changeText(query, "xyzzy");
   expect(await panel.findByText("Nothing matches “xyzzy”.")).toBeVisible();
@@ -766,7 +800,6 @@ test("opens an archived Space from search with a transcript and no draft", async
   await renderRouter();
   await fireEvent.press(await screen.findByRole("button", { name: "Spaces" }));
   const panel = within(await screen.findByTestId("spaces-panel"));
-  await fireEvent.press(panel.getByRole("button", { name: "Search" }));
   await fireEvent.changeText(panel.getByLabelText("Search Spaces and files"), "Old ideas");
   await fireEvent.press(await panel.findByTestId("space-row-thread-old"));
   expect(await screen.findByTestId("transcript-text-old-1")).toBeVisible();

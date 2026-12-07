@@ -76,7 +76,6 @@ name: iPhone Space management
 - assertVisible:
     id: t3-archived-toggle
     text: "^(archive, )?Hide archived 1$"
-- tapOn: "^Search$"
 - tapOn:
     id: t3-drawer-search
 - inputText: Lisbon

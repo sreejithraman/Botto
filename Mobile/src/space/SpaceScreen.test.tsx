@@ -27,6 +27,7 @@ jest.mock("react-native-safe-area-context", () => require("react-native-safe-are
 jest.mock("expo-sqlite/kv-store");
 // The icon sheet's own behavior is covered with the Spaces shell. Here it only covers the Space.
 jest.mock("../shell/SpaceIconPicker", () => ({ SpaceIconSheet: () => null }));
+jest.mock("../avatar", () => ({ BotAvatar: () => null }));
 jest.mock("./attachments/attachmentSources", () => ({ ...jest.requireActual("./attachments/attachmentSources"), pickAttachments: jest.fn() }));
 jest.mock("@expo/ui/swift-ui", () => {
   const React = require("react");
@@ -526,6 +527,13 @@ test("steers the current turn by default and queues through the working action m
   await fireEvent.press(screen.getByRole("button", { name: "Queue" }));
   expect((await service.snapshot()).conversation?.queuedMessages.map(({ text }) => text)).toEqual(["Check museum hours"]);
   await act(() => service.reset("default"));
+});
+
+test("keeps showing the Space’s model while no models are listed", async () => {
+  const service = new FakeBottoService();
+  jest.spyOn(service, "listModels").mockResolvedValue([]);
+  await render(page({ service, space: lisbon }));
+  expect(await screen.findByRole("button", { name: "Model: claude-opus" })).toBeVisible();
 });
 
 test("changes the selected Space’s model from the composer chip", async () => {

@@ -166,6 +166,8 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
             isWorking={working && !waiting}
             isTyping={isTyping}
             botName={botName}
+            botLook={reader.bot?.look}
+            offline={reader.offline}
             tone={tone}
             onAtLatestChange={setAtLatest}
             onLayout={() => setLaidOut(true)}

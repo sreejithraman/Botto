@@ -3,7 +3,7 @@ import { displayTitle, needsYou } from "@botto/core/domain";
 import { color } from "@botto/core/tokens";
 import { Button, ContextMenu, Host, RNHostView } from "@expo/ui/swift-ui";
 import { SymbolView } from "expo-symbols";
-import type { ReactElement, ReactNode } from "react";
+import type { ComponentType, PropsWithChildren, ReactElement, ReactNode } from "react";
 import { Image, Pressable, type StyleProp, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { textStyle } from "../design/fonts";
 import { useTone } from "./ShellControls";
@@ -16,7 +16,7 @@ export interface RowAction {
   perform: () => void;
 }
 
-export function SpaceRow({ item, selected, bare, onPress, actions = [], menuActions = [], trailing, face }: {
+export function SpaceRow({ item, selected, bare, onPress, actions = [], menuActions = [], trailing, face, Status = View }: {
   item: Space;
   selected?: boolean;
   /** Drawn without its icon or selection: the iPad's rail carries those while it morphs into the sidebar. */
@@ -26,6 +26,8 @@ export function SpaceRow({ item, selected, bare, onPress, actions = [], menuActi
   menuActions?: readonly SpaceMenuAction[];
   trailing?: ReactNode;
   face?: ReturnType<typeof import("./shellIcons").useStillFace>;
+  /** Holds the status and unread dot. The iPad's sidebar fades them in once its surface holds them whole. */
+  Status?: ComponentType<PropsWithChildren<{ style?: StyleProp<ViewStyle> }>>;
 }) {
   const tone = useTone();
   const title = displayTitle(item);
@@ -50,11 +52,13 @@ export function SpaceRow({ item, selected, bare, onPress, actions = [], menuActi
             <SymbolView accessible={false} name="face.smiling.fill" size={26} tintColor={color.action[tone]} />
         ) : <SpaceIcon space={item} size={28} />}
       </View>
-      <Text numberOfLines={1} style={[item.isMain ? styles.headline : styles.callout, styles.title, { color: color.ink[tone] }]}>
-        {title}
-      </Text>
-      {status && <Text numberOfLines={1} style={[styles.caption, { color: secondaryStatus ? color.inkSecondary[tone] : color.action[tone] }]}>{status}</Text>}
-      {unread && <View style={[styles.dot, { backgroundColor: color.action[tone] }]} />}
+      <Text numberOfLines={1} style={[styles.title, { color: color.ink[tone] }]}>{title}</Text>
+      {(status || unread) && (
+        <Status style={styles.status}>
+          {status && <Text numberOfLines={1} style={[styles.caption, { color: secondaryStatus ? color.inkSecondary[tone] : color.action[tone] }]}>{status}</Text>}
+          {unread && <View style={[styles.dot, { backgroundColor: color.action[tone] }]} />}
+        </Status>
+      )}
     </Pressable>
   );
   return (
@@ -86,15 +90,17 @@ export function SpaceMenu({ actions, style, children }: {
   );
 }
 
+/** A row's name: Allo Text semibold at the 17 pt of system rows, as in W6 A·5 and W19's sidebar. */
+export const rowTitle = { ...textStyle("footnote"), fontSize: 17 };
+
 const styles = StyleSheet.create({
   row: { flex: 1, flexDirection: "row", alignItems: "center", borderRadius: 14 },
   menu: { flex: 1, alignSelf: "stretch" },
   item: { flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 10 },
-  title: { flex: 1 },
+  title: { ...rowTitle, flex: 1 },
   tile: { width: 28, height: 28 },
   hidden: { opacity: 0 },
   dot: { width: 7, height: 7, borderRadius: 4 },
-  headline: textStyle("headline"),
-  callout: textStyle("callout"),
-  caption: { ...textStyle("caption"), maxWidth: "40%" },
+  status: { maxWidth: "40%", flexDirection: "row", alignItems: "center", gap: 10 },
+  caption: { ...textStyle("caption"), flexShrink: 1 },
 });

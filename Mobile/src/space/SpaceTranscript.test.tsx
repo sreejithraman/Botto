@@ -9,6 +9,7 @@ import { StyleSheet } from "react-native";
 import { performanceChunks, performanceHistory } from "./performanceFixture";
 import { SpaceTranscript, type SpaceTranscriptProps } from "./SpaceTranscript";
 
+jest.mock("../avatar", () => ({ BotAvatar: () => null }));
 jest.mock("../../modules/botto-rich-content/BottoRichContent", () => ({
   __esModule: true, default: require("react-native").View, FileViewport: require("react-native").View,
 }));

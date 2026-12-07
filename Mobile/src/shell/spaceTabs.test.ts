@@ -41,12 +41,12 @@ test("replaces the fourth pin with More when more than five tabs would appear", 
   const studio = await addPin("Studio plans");
   const fourPins = spaceTabs((await service.snapshot()).spaces, "Pip");
   expect(fourPins.slots.filter((slot) => !slot.hidden).map((slot) => slot.label))
-    .toEqual(["Pip", "Lisbon", "Weekend research", "Weekend plan", "Studio"]);
+    .toEqual(["Pip", "Lisbon", "Weekend r…", "Weekend p…", "Studio"]);
 
   await service.setSpacePinned("thread-garden", true);
   const overflow = spaceTabs((await service.snapshot()).spaces, "Pip");
   expect(overflow.slots.filter((slot) => !slot.hidden).map((slot) => slot.label))
-    .toEqual(["Pip", "Lisbon", "Weekend research", "Weekend plan", "More"]);
+    .toEqual(["Pip", "Lisbon", "Weekend r…", "Weekend p…", "More"]);
   expect(overflow.overflow.map((item) => item.id)).toEqual([studio, "thread-garden"]);
   expect(overflow.slots.at(-1)).toMatchObject({ badge: 1 });
   expect(tabForSpace(overflow, weekend)).toBe("pin-2");
