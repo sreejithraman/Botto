@@ -550,6 +550,35 @@ test("stops saying models are loading once the list fails", async () => {
   expect(screen.queryByText("Loading models…")).toBeNull();
 });
 
+test("keeps the models it listed when a later refresh fails", async () => {
+  const listeners = new Set<(state: AppStateStatus) => void>();
+  const addEventListener = AppState.addEventListener;
+  AppState.addEventListener = (event, handler) => {
+    const onChange = handler as (state: AppStateStatus) => void;
+    if (event === "change") listeners.add(onChange);
+    return { remove: () => { listeners.delete(onChange); } };
+  };
+  try {
+    const service = new FakeBottoService();
+    const listModels = jest.spyOn(service, "listModels");
+    await render(page({ service, space: lisbon }));
+    expect(await screen.findByRole("button", { name: "Model: Claude Opus" })).toBeVisible();
+    listModels.mockRejectedValue(new Error("offline"));
+    for (const state of ["background", "active"] as const) {
+      await act(async () => {
+        AppState.currentState = state;
+        listeners.forEach((onChange) => onChange(state));
+      });
+    }
+    await waitFor(() => expect(listModels).toHaveBeenCalledTimes(2));
+    await fireEvent.press(await screen.findByRole("button", { name: "Model: Claude Opus" }));
+    expect(await screen.findByText("GPT Codex")).toBeVisible();
+    expect(screen.queryByText("No models available")).toBeNull();
+  } finally {
+    AppState.addEventListener = addEventListener;
+  }
+});
+
 test("changes the selected Space’s model from the composer chip", async () => {
   const service = new FakeBottoService({ replyDelayMs: 5_000 });
   const option = (await service.listModels()).find(({ label }) => label === "GPT Codex")!;
