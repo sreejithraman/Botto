@@ -83,13 +83,7 @@ exec /bin/sleep 60
         }
         return subprocess.run(
             ["bash", "-euo", "pipefail", "-c",
-             '''source Mobile/scripts/ci-simulator-smoke.sh
-(start_smoke_simulator iPhone)
-echo 'build finished' >> "$RUNNER_TEMP/simulator-commands"
-(
-    trap 'cleanup_smoke_simulator "$?" iPhone' EXIT
-    run_smoke_flows iPhone
-)'''],
+             'source Mobile/scripts/ci-simulator-smoke.sh; (run_demo_smoke iPhone)'],
             cwd=ROOT, env=env, capture_output=True, text=True, timeout=timeout,
         )
 
@@ -112,12 +106,6 @@ echo 'build finished' >> "$RUNNER_TEMP/simulator-commands"
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("CoreSimulator diagnostic", (self.evidence / "devices.log").read_text())
         self.assertIn("iPhone shutdown confirmed for owned-device", result.stdout)
-        self.assertEqual(self.commands()[:4], [
-            "simctl list devices available -j",
-            "simctl boot owned-device",
-            "build finished",
-            "simctl bootstatus owned-device -b",
-        ])
 
     def test_unconfirmed_shutdown_warns_after_a_passing_smoke(self):
         result = self.run_smoke(SMOKE_SHUTDOWN_UNCONFIRMED="yes")

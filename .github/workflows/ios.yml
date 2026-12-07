@@ -237,10 +237,6 @@ jobs:
         if: steps.reuse-app.outputs.ready != 'true'
         working-directory: Mobile/ios
         run: bash ../scripts/prepare-ci-simulator-provider.sh "$RUNNER_TEMP/botto-mobile/ExpoModulesProvider.swift"
-      - name: Start the iPhone simulator
-        run: |
-          source Mobile/scripts/ci-simulator-smoke.sh
-          start_smoke_simulator iPhone
       - name: Build the Debug simulator app
         if: steps.reuse-app.outputs.ready != 'true'
         env:
@@ -276,15 +272,8 @@ jobs:
           families=(iPhone)
           if [[ "$RUN_IPAD" == true ]]; then families+=(iPad); fi
           for family in "${families[@]}"; do (
-            trap 'cleanup_smoke_simulator "$?" "$family"' EXIT
-            if [[ "$family" == iPad ]]; then start_smoke_simulator "$family"; fi
-            run_smoke_flows "$family"
+            run_demo_smoke "$family"
           ); done
-      - name: Clean up any remaining smoke simulators
-        if: always()
-        run: |
-          source Mobile/scripts/ci-simulator-smoke.sh
-          for family in iPhone iPad; do (cleanup_smoke_simulator 0 "$family"); done
       - name: Save Expo smoke results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
