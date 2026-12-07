@@ -60,8 +60,11 @@ export function tabForSpace(tabs: SpaceTabs, id: string | null): SpaceTabName {
   return tabs.slots.find((slot) => slot.space?.id === id)?.name ?? "main";
 }
 
-/** The longest label that keeps five tabs and their gaps on an iPhone SE; longer ones end in an ellipsis. */
-const tabLabelLength = 10;
+/**
+ * The widest label that keeps five tabs and their gaps on an iPhone SE, in Latin letters; a wide (East Asian)
+ * character counts as two. Longer labels end in an ellipsis.
+ */
+const tabLabelWidth = 10;
 
 function shortTitles(titles: readonly string[]): string[] {
   const words = titles.map((title) => title.split(/\s+/u));
@@ -75,27 +78,36 @@ function shortTitles(titles: readonly string[]): string[] {
         : label
     ));
   }
-  // Shortening can cut off the word that told two titles apart. Those labels start where their titles differ.
-  const short = labels.map(fit);
-  return short.map((label, index) => {
-    const peers = short.flatMap((other, peer) => (peer !== index && sameWord(other, label) ? [peer] : []));
-    if (!peers.length) return label;
-    const shared = Math.max(...peers.map((peer) => sharedWords(words[index], words[peer])));
-    return shared < words[index].length ? fit(words[index].slice(shared).join(" ")) : label;
-  });
+  // Shortening can cut off what told two titles apart. Those keep both ends, as a middle-truncated label does.
+  const short = labels.map((label) => fit(label));
+  const folded = short.map((label) => label.toLocaleLowerCase());
+  return short.map((label, index) => (
+    folded.indexOf(folded[index]) !== folded.lastIndexOf(folded[index]) ? fit(titles[index], "middle") : label
+  ));
 }
 
-function fit(label: string) {
+const wide = /[\u1100-\u115F\u2E80-\u303E\u3041-\u33FF\u3400-\u4DBF\u4E00-\u9FFF\uA000-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6]/u;
+
+const width = (character: string) => (wide.test(character) ? 2 : 1);
+
+/** The leading characters that fit in `limit`. */
+function take(characters: readonly string[], limit: number) {
+  const kept: string[] = [];
+  let used = 0;
+  for (const character of characters) {
+    used += width(character);
+    if (used > limit) break;
+    kept.push(character);
+  }
+  return kept;
+}
+
+function fit(label: string, keep: "start" | "middle" = "start") {
   const characters = Array.from(label);
-  return characters.length > tabLabelLength ? `${characters.slice(0, tabLabelLength - 1).join("").trimEnd()}…` : label;
-}
-
-function sameWord(a: string, b: string) {
-  return a.toLocaleLowerCase() === b.toLocaleLowerCase();
-}
-
-function sharedWords(a: readonly string[], b: readonly string[]) {
-  let count = 0;
-  while (count < a.length && count < b.length && sameWord(a[count], b[count])) count++;
-  return count;
+  if (characters.reduce((sum, character) => sum + width(character), 0) <= tabLabelWidth) return label;
+  const budget = tabLabelWidth - 1; // The ellipsis takes one.
+  const head = take(characters, keep === "start" ? budget : Math.ceil(budget / 2)).join("").trimEnd();
+  if (keep === "start") return `${head}…`;
+  const tail = take([...characters].reverse(), Math.floor(budget / 2)).reverse().join("").trimStart();
+  return `${head}…${tail}`;
 }

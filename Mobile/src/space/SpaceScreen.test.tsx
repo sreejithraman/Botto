@@ -32,17 +32,18 @@ jest.mock("./attachments/attachmentSources", () => ({ ...jest.requireActual("./a
 jest.mock("@expo/ui/swift-ui", () => {
   const React = require("react");
   const { Pressable, Text, View } = require("react-native");
-  const Button = ({ label, onPress }: { label: string; onPress: () => void }) => (
-    <Pressable accessibilityRole="button" onPress={onPress}><Text>{label}</Text></Pressable>
+  const isDisabled = (modifiers?: { $type: string; disabled?: boolean }[]) => modifiers?.some(({ $type, disabled }) => $type === "disabled" && disabled);
+  const Button = ({ label, onPress, modifiers }: { label: string; onPress?: () => void; modifiers?: { $type: string; disabled?: boolean }[] }) => (
+    <Pressable accessibilityRole="button" disabled={isDisabled(modifiers)} onPress={onPress}><Text>{label}</Text></Pressable>
   );
   function Menu({ label, children, onPrimaryAction, modifiers }: {
     label: React.ReactNode; children: React.ReactNode; onPrimaryAction?: () => void;
-    modifiers?: { $type: string; label?: string }[];
+    modifiers?: { $type: string; label?: string; disabled?: boolean }[];
   }) {
     const [open, setOpen] = React.useState(false);
     const show = () => setOpen(true);
     return <><Pressable accessibilityRole="button" onPress={onPrimaryAction ?? show} onLongPress={show}
-      accessibilityLabel={modifiers?.find(({ $type }) => $type === "accessibilityLabel")?.label}>
+      disabled={isDisabled(modifiers)} accessibilityLabel={modifiers?.find(({ $type }) => $type === "accessibilityLabel")?.label}>
       {typeof label === "string" ? <Text>{label}</Text> : null}
     </Pressable>{open && children}</>;
   }
@@ -535,8 +536,18 @@ test("keeps showing the Space’s model while no models are listed", async () =>
   await render(page({ service, space: lisbon }));
   const chip = await screen.findByRole("button", { name: "Model: claude-opus" });
   // As in SwiftUI, the chip still opens and says why there is nothing to pick.
+  expect(chip).toBeEnabled();
   await fireEvent.press(chip);
-  expect(await screen.findByText("No models available")).toBeVisible();
+  expect(await screen.findByRole("button", { name: "No models available" })).toBeDisabled();
+});
+
+test("stops saying models are loading once the list fails", async () => {
+  const service = new FakeBottoService();
+  jest.spyOn(service, "listModels").mockRejectedValue(new Error("offline"));
+  await render(page({ service, space: lisbon }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Model: claude-opus" }));
+  expect(await screen.findByRole("button", { name: "No models available" })).toBeDisabled();
+  expect(screen.queryByText("Loading models…")).toBeNull();
 });
 
 test("changes the selected Space’s model from the composer chip", async () => {

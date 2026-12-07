@@ -114,9 +114,9 @@ export function SpaceComposer({
   useEffect(() => {
     if (!active || connection !== "connected") return;
     let current = true;
-    void service.listModels().then((options) => {
-      if (current) setModelList({ service, options });
-    }, () => {});
+    // A list that fails to load leaves nothing to pick, rather than loading for ever.
+    const settle = (options: readonly ModelOption[]) => { if (current) setModelList({ service, options }); };
+    void service.listModels().then(settle, () => settle([]));
     return () => { current = false; };
   }, [active, connection, service]);
 

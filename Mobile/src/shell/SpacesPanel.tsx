@@ -3,7 +3,7 @@ import { needsYou } from "@botto/core/domain";
 import { color, space } from "@botto/core/tokens";
 import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { type ComponentRef, type ComponentType, Fragment, type PropsWithChildren, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ComponentRef, type ComponentType, Fragment, type PropsWithChildren, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
   type GestureResponderEvent, Keyboard, type LayoutRectangle, LayoutAnimation, Modal, Pressable, ScrollView,
   type StyleProp, StyleSheet, Text, TextInput, useWindowDimensions, View, type ViewStyle,
@@ -80,7 +80,7 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
     },
   });
   const [drag, setDrag] = useState<PinDrag>();
-  const { foot, lift } = useKeyboardLift(shown);
+  const { foot, lift, onFootLayout } = useKeyboardLift(shown);
   const searchField = useRef<ComponentRef<typeof TextInput>>(null);
   const face = useStillFace(shell.workspace.bot?.look);
   const { main, pinned, spaces, archived } = shell.groups;
@@ -204,7 +204,8 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
         <View style={[styles.sidebarTop, { height: sidebar.top }]}>
           {!picker && !output && (
             <Reveal>
-              <Text accessibilityRole="header" numberOfLines={1} style={[styles.sidebarTitle, { color: color.ink[tone] }]}>
+              <Text accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.8}
+                style={[styles.sidebarTitle, { color: color.ink[tone] }]}>
                 {botName ?? "Spaces"}
               </Text>
             </Reveal>
@@ -340,7 +341,7 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
             )}
           </ScrollView>
           <Reveal>
-            <View ref={foot} style={[styles.foot, { paddingBottom: (sidebar?.footInset ?? space[2]) + lift }]}>
+            <View ref={foot} onLayout={onFootLayout} style={[styles.foot, { paddingBottom: (sidebar?.footInset ?? space[2]) + lift }]}>
               <View style={[styles.footDivider, { backgroundColor: color.lineSubtle[tone] }]} />
               <ShellButton label="Settings" name="gearshape" filled quiet onPress={() => {
                 resetPanel();
@@ -400,45 +401,48 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
 /**
  * How far the keyboard covers the panel's foot, so its Search field rides above the keyboard while you type. The
  * foot ends at the panel's bottom edge, which its padding doesn't move, so one measurement holds while it lifts.
- * A keyboard already up when the panel opens (the iPad's sidebar beside the composer) counts too.
+ * The lift follows the keyboard's last frame, starting from one already up (the iPad's sidebar beside the
+ * composer), and is measured again whenever the foot lays out, as when it returns from a file preview.
  */
 function useKeyboardLift(shown: boolean) {
   const foot = useRef<ComponentRef<typeof View>>(null);
+  // With Prefer Cross-Fade Transitions the keyboard reports a top of 0 and covers nothing.
+  const keyboardTop = useRef<number>(undefined);
+  const applied = useRef(0);
   const [lift, setLift] = useState(0);
-  useEffect(() => {
-    if (!shown) {
-      setLift(0);
+  const follow = useCallback((duration = 0) => {
+    const top = keyboardTop.current;
+    function apply(next: number) {
+      if (next === applied.current) return;
+      applied.current = next;
+      if (duration) LayoutAnimation.configureNext({ duration, update: { duration, type: LayoutAnimation.Types.keyboard } });
+      setLift(next);
+    }
+    if (!top) {
+      apply(0);
       return;
     }
-    let current = true;
-    function animate(duration: number) {
-      if (duration) LayoutAnimation.configureNext({ duration, update: { duration, type: LayoutAnimation.Types.keyboard } });
-    }
-    // Hiding needs no measurement, so it lands even while a file preview or the icon picker replaces the foot.
-    // With Prefer Cross-Fade Transitions the keyboard reports a top of 0 and covers nothing.
-    function follow(top: number | undefined, duration = 0) {
-      if (!top) {
-        animate(duration);
-        setLift(0);
-        return;
-      }
-      foot.current?.measureInWindow((_x, y, _width, height) => {
-        if (!current) return;
-        animate(duration);
-        setLift(Math.max(0, Math.round(y + height - top)));
-      });
-    }
-    follow(Keyboard.isVisible() ? Keyboard.metrics()?.screenY : undefined);
+    foot.current?.measureInWindow((_x, y, _width, height) => {
+      if (keyboardTop.current === top) apply(Math.max(0, Math.round(y + height - top)));
+    });
+  }, []);
+  useEffect(() => {
+    keyboardTop.current = shown && Keyboard.isVisible() ? Keyboard.metrics()?.screenY : undefined;
+    follow();
+    if (!shown) return;
     const subscriptions = [
-      Keyboard.addListener("keyboardWillShow", ({ duration, endCoordinates }) => follow(endCoordinates.screenY, duration)),
-      Keyboard.addListener("keyboardWillHide", ({ duration }) => follow(undefined, duration)),
+      Keyboard.addListener("keyboardWillShow", ({ duration, endCoordinates }) => {
+        keyboardTop.current = endCoordinates.screenY;
+        follow(duration);
+      }),
+      Keyboard.addListener("keyboardWillHide", ({ duration }) => {
+        keyboardTop.current = undefined;
+        follow(duration);
+      }),
     ];
-    return () => {
-      current = false;
-      subscriptions.forEach((subscription) => subscription.remove());
-    };
-  }, [shown]);
-  return { foot, lift };
+    return () => subscriptions.forEach((subscription) => subscription.remove());
+  }, [follow, shown]);
+  return { foot, lift, onFootLayout: () => follow() };
 }
 
 function DragHandle({ ids, index, id, height, onChange, onMove }: {

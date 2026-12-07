@@ -55,7 +55,7 @@ test("replaces the fourth pin with More when more than five tabs would appear", 
 
 test("keeps shortened labels apart and VoiceOver reading whole names", async () => {
   const service = new FakeBottoService();
-  for (const title of ["Customer support", "Customer success"]) {
+  for (const title of ["Customer support", "Customer success", "Photography"]) {
     const space = await service.createSpace({ title });
     await service.setSpacePinned(space.id, true);
   }
@@ -63,7 +63,19 @@ test("keeps shortened labels apart and VoiceOver reading whole names", async () 
   expect(tabs.slots.filter((slot) => !slot.hidden).map(({ label, title }) => [label, title])).toEqual([
     ["Professor…", "Professor Pipsqueak"],
     ["Lisbon", "Lisbon trip"],
-    ["support", "Customer support"],
-    ["success", "Customer success"],
+    ["Custo…port", "Customer support"],
+    ["Custo…cess", "Customer success"],
+    ["Photograp…", "Photography"],
   ]);
+});
+
+test("tells apart titles that differ inside a word and fits wide characters", async () => {
+  const service = new FakeBottoService();
+  for (const title of ["Photography", "Photographs", "週末の京都旅行の計画"]) {
+    const space = await service.createSpace({ title });
+    await service.setSpacePinned(space.id, true);
+  }
+  const tabs = spaceTabs((await service.snapshot()).spaces, "Pip");
+  expect(tabs.slots.filter((slot) => !slot.hidden).map(({ label }) => label))
+    .toEqual(["Pip", "Lisbon", "Photo…aphy", "Photo…aphs", "週末の京…"]);
 });
