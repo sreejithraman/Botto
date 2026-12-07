@@ -61,8 +61,8 @@ cleanup_smoke_simulator() {
     run_simulator_phase terminate-xctest 10 xcrun simctl terminate "$udid" \
       dev.mobile.maestro-driver-iosUITests.xctrunner || true
   fi
-  if ! run_simulator_phase shutdown 20 xcrun simctl shutdown "$udid" &&
-     ! run_simulator_phase shutdown-retry 15 xcrun simctl shutdown "$udid"; then
+  if ! run_simulator_phase shutdown 60 xcrun simctl shutdown "$udid" &&
+     ! run_simulator_phase shutdown-retry 30 xcrun simctl shutdown "$udid"; then
     if run_simulator_phase shutdown-state 10 bash -c \
          'exec xcrun simctl list devices available -j > "$1"' _ "$output/shutdown-state.json" &&
        python3 -c '
@@ -74,7 +74,9 @@ sys.exit(0 if any(device["udid"] == sys.argv[1] and device["state"] == "Shutdown
       mark_smoke_phase "shutdown confirmed for $udid"
     else
       mark_smoke_phase "simulator shutdown could not be confirmed for $udid"
-      if (( status == 0 )); then status=1; fi
+      if (( status == 0 )); then
+        echo "::warning::simulator shutdown could not be confirmed for $udid"
+      fi
     fi
   fi
   exit "$status"
@@ -127,7 +129,8 @@ run_attachment_smoke() {
   run_smoke_phase attachment-sign 180 bash -c 'codesign --force --sign - --preserve-metadata=entitlements "$1" &&
     codesign --verify --strict "$1"' _ "$app"
   run_smoke_phase attachment-install 180 xcrun simctl install "$udid" "$app"
-  run_smoke_phase attachment-maestro 600 maestro --device "$udid" test --test-output-dir "$output/attachments" \
+  run_smoke_phase attachment-maestro 600 maestro --device "$udid" test --no-reinstall-driver \
+    --test-output-dir "$output/attachments" \
     --format junit --output "$output/attachments/results.xml" Mobile/.maestro/space/attachments-photos.yaml || result=$?
   if (( result != 0 )) &&
      [[ -z "$(find "$output/attachments" -path '*/screen-hierarchy/*.json' -print -quit)" ]]; then

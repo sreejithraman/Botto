@@ -38,6 +38,9 @@ mobile = shared_js or any(path.startswith(b"Mobile/") or path == expo_icon for p
 for job, selected in (("native", native), ("desktop", desktop), ("mobile", mobile)):
     print(f"{job}={'true' if run_all or selected else 'false'}")
 
+if any(path.startswith((b"Mobile/.maestro/", b"Mobile/src/")) for path in paths):
+    print("mobile_ipad=true")
+
 # Reuse an app only when every changed path is known to be JavaScript-only.
 js_directories = (b"Mobile/app/", b"Mobile/src/", b"Mobile/tests/", b"Mobile/__mocks__/",
                   b"packages/core/src/", b"packages/core/test/", b"packages/core/tests/")

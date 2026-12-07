@@ -32,7 +32,13 @@ class CIChangesTests(unittest.TestCase):
     def test_shared_javascript_can_reuse_the_mobile_app(self):
         self.assertEqual(
             self.classify(b"Mobile/index.ts", b"Mobile/src/thread.tsx", b"packages/core/src/index.ts"),
-            {"native": "false", "desktop": "true", "mobile": "true", "reuse_mobile_app": "true"},
+            {
+                "native": "false",
+                "desktop": "true",
+                "mobile": "true",
+                "mobile_ipad": "true",
+                "reuse_mobile_app": "true",
+            },
         )
 
     def test_native_build_inputs_require_a_full_mobile_build(self):

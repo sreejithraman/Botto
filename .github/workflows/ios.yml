@@ -32,6 +32,7 @@ jobs:
       native: ${{ steps.classify.outputs.native }}
       desktop: ${{ steps.classify.outputs.desktop }}
       mobile: ${{ steps.classify.outputs.mobile }}
+      mobile_ipad: ${{ steps.classify.outputs.mobile_ipad }}
       reuse_mobile_app: ${{ steps.classify.outputs.reuse_mobile_app }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -258,13 +259,13 @@ jobs:
             ${{ runner.temp }}/botto-mobile/Build
             ${{ runner.temp }}/botto-mobile/ExpoModulesProvider.swift
           key: ${{ steps.native-build.outputs.cache-primary-key }}
-      - name: Run demo and attachment smoke on iPhone and demo smoke on main's iPad
+      - name: Run iPhone smoke and iPad smoke when selected
         env:
           APP_PATH: ${{ steps.native-inputs.outputs.app }}
           MAESTRO_CLI_NO_ANALYTICS: '1'
           # Hosted XCTest startup can exceed Maestro's default 120 seconds.
           MAESTRO_DRIVER_STARTUP_TIMEOUT: '180000'
-          RUN_IPAD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          RUN_IPAD: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && needs.changes.outputs.mobile_ipad == 'true') }}
           RUN_ATTACHMENT_SMOKE: 'true'
         run: |
           source Mobile/scripts/ci-simulator-smoke.sh
