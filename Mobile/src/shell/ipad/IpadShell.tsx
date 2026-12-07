@@ -28,7 +28,7 @@ import {
   toggleFrame, type Travel, travellers,
 } from "./geometry";
 import { PinIcon } from "./PinIcon";
-import { SurfaceFill, SurfaceRing, surfaceShadow } from "./SurfaceFill";
+import { SurfaceFill, SurfaceRing, sidebarGround, surfaceShadow } from "./SurfaceFill";
 import { useDockedKeyboard } from "./useDockedKeyboard";
 import { useReduceMotion } from "./useReduceMotion";
 
@@ -182,13 +182,14 @@ export function IpadShell() {
     rowHeight: ipad.row,
     keepsOpenOnPick: !closesOnPick,
     footInset: 10,
+    ground: sidebarGround[tone],
     Reveal,
     PinnedRow,
     Name,
     onMeasure: (part, frame) => { measured.current[part] = frame; },
     onScroll: (offset) => { measured.current.scroll = offset; },
     onBack: (step) => { back.current = step; },
-  }), [closesOnPick, resting]);
+  }), [closesOnPick, resting, tone]);
 
   const covered = open && !pushes;
   // Floating over the content, whether it opens there or a rotation puts it there, the sidebar takes over from

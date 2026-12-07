@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { OutputPreview } from "../bot/Outputs";
+import { EdgeFade } from "../design/EdgeFade";
 import { textStyle } from "../design/fonts";
 import { useShell, useWideShell } from "./Shell";
 import { ShellButton, useTone } from "./ShellControls";
@@ -41,6 +42,8 @@ export interface SidebarLayout {
   readonly rowHeight: number;
   readonly keepsOpenOnPick: boolean;
   readonly footInset: number;
+  /** The sidebar's own opaque colour, which the list fades into at its foot. */
+  readonly ground: string;
   /** Wraps everything except the Pinned rows. `fill` lets a flexing child, such as the icon picker, fill the sidebar. */
   readonly Reveal: ComponentType<PropsWithChildren<{ fill?: boolean; style?: StyleProp<ViewStyle> }>>;
   /** Wraps one Pinned row (Main first). `bare` draws the row without its icon or selection. */
@@ -347,6 +350,8 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
           </ScrollView>
           <Reveal>
             <View ref={foot} onLayout={onFootLayout} style={[styles.foot, { paddingBottom: (sidebar?.footInset ?? space[2]) + lift }]}>
+              {/* Rows scrolling under the foot fade away, so none shows sliced at its divider. */}
+              <EdgeFade edge="bottom" ground={sidebar?.ground ?? color.paper[tone]} />
               <View style={[styles.footDivider, { backgroundColor: color.lineSubtle[tone] }]} />
               <ShellButton label="Settings" name="gearshape" filled quiet onPress={() => {
                 resetPanel();
