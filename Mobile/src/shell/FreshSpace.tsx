@@ -76,7 +76,11 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
         : await pasteFreshAttachments(source.paste, files);
       const next = [...files, ...added.files.filter((file) => !files.some(({ uri }) => uri === file.uri))];
       validateFreshAttachments(next);
-      update((draft) => ({ files: next, ...(added.text ? { text: draft.text + added.text } : {}) }));
+      update((draft) => ({
+        files: next,
+        ...(added.text ? { text: draft.text + added.text } : {}),
+        ...("issue" in added ? { error: added.issue } : {}),
+      }));
     } catch (failure) {
       update({ error: failure instanceof Error ? failure.message : "Couldn’t add the attachment." });
     } finally {

@@ -29,11 +29,12 @@ export async function pickFreshAttachments(source: "photos" | "files"): Promise<
 
 /**
  * A Paste added to the draft's files: each pasted file is copied out of the pasteboard only while the message has
- * room for it, and a paste that fails, or that the message can't carry, leaves no copies behind.
+ * room for it. Files that fail, or that the message can't carry, leave no copies behind and come back as `issue`;
+ * the pasted text still comes back, as the Space composer keeps it.
  */
 export async function pasteFreshAttachments(
   offer: string, current: readonly FreshAttachment[],
-): Promise<{ files: FreshAttachment[]; text?: string }> {
+): Promise<{ files: FreshAttachment[]; text?: string; issue?: string }> {
   const { count, totalBytes } = attachmentLimits;
   const { files, text } = await nativeAttachments.capturePaste(offer, count - current.length + 1);
   const copies: FreshAttachment[] = [];
@@ -53,7 +54,7 @@ export async function pasteFreshAttachments(
     return { files: copies, text };
   } catch (failure) {
     for (const copy of copies) discardCopy(copy);
-    throw failure;
+    return { files: [], text, issue: failure instanceof Error ? failure.message : "Couldn’t add the attachment." };
   } finally {
     for (const file of files) nativeAttachments.discardPastedFile(file.id);
   }

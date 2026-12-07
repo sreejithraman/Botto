@@ -742,14 +742,22 @@ test("uploads an attachment to the new Space before the first send", async () =>
   expect(snapshot.conversation?.messages[0]?.attachments[0]?.name).toBe("notes.txt");
 });
 
-function mockPaste(bytes: number) {
+function mockPaste(...sizes: number[]) {
   const native = require("../modules/botto-attachments/BottoAttachments").default;
+  const names = sizes.map((_, index) => index ? `clip-${index}.txt` : "clip.txt");
   jest.spyOn(native, "capturePaste").mockResolvedValue({
-    files: [{ id: "clip", name: "clip.txt", mimeType: "text/plain" }], text: " from the clipboard",
+    files: names.map((name, index) => ({ id: `clip-${index}`, name, mimeType: "text/plain" })), text: " from the clipboard",
   });
-  jest.spyOn(native, "copyPastedFile").mockResolvedValue({ uri: "file:///tmp/clip.txt", name: "clip.txt", mimeType: "text/plain" });
-  jest.spyOn(File.prototype, "size", "get").mockReturnValue(bytes);
-  return { released: jest.spyOn(native, "discardPastedFile"), deleted: jest.spyOn(File.prototype, "delete").mockImplementation(() => {}) };
+  jest.spyOn(native, "copyPastedFile").mockImplementation(async (id) => {
+    const index = Number(String(id).slice("clip-".length));
+    return { uri: `file:///tmp/${names[index]}`, name: names[index], mimeType: "text/plain" };
+  });
+  const bytes = [...sizes];
+  jest.spyOn(File.prototype, "size", "get").mockImplementation(() => bytes.shift() ?? 0);
+  return {
+    released: jest.spyOn(native, "discardPastedFile").mockClear(),
+    deleted: jest.spyOn(File.prototype, "delete").mockClear().mockImplementation(() => {}),
+  };
 }
 
 async function pasteIntoNewSpace() {
@@ -769,7 +777,7 @@ test("pastes files and text into the new Space's composer and sends them", async
   const page = await pasteIntoNewSpace();
   expect(await page.findByRole("button", { name: "Remove clip.txt" })).toBeVisible();
   expect(page.getByTestId("t3-fresh-message")).toHaveDisplayValue("Notes from the clipboard");
-  expect(released).toHaveBeenCalledWith("clip");
+  expect(released).toHaveBeenCalledWith("clip-0");
   expect(deleted).not.toHaveBeenCalled();
   await fireEvent.press(page.getByRole("button", { name: "Send message" }));
 
@@ -783,16 +791,16 @@ test("pastes files and text into the new Space's composer and sends them", async
   ]));
 });
 
-test("a pasted file the engine won't take leaves no chip and no copy", async () => {
+test("a paste with a file the engine won't take keeps its text but no files or copies", async () => {
   const service = new FakeBottoService();
   mockSavedConnection(service);
-  const { released, deleted } = mockPaste(0);
+  const { released, deleted } = mockPaste(3, 0);
   const page = await pasteIntoNewSpace();
-  expect(await page.findByText("clip.txt can't be attached.")).toBeVisible();
-  expect(page.queryByRole("button", { name: "Remove clip.txt" })).toBeNull();
-  expect(page.getByTestId("t3-fresh-message")).toHaveDisplayValue("Notes");
-  expect(released).toHaveBeenCalledWith("clip");
-  expect(deleted).toHaveBeenCalledTimes(1);
+  expect(await page.findByText("clip-1.txt can't be attached.")).toBeVisible();
+  expect(page.queryByRole("button", { name: /^Remove / })).toBeNull();
+  expect(page.getByTestId("t3-fresh-message")).toHaveDisplayValue("Notes from the clipboard");
+  expect(released.mock.calls).toEqual([["clip-0"], ["clip-1"]]);
+  expect(deleted).toHaveBeenCalledTimes(2);
 });
 
 test("finishes creating and sending when the Spaces panel opens over the fresh page", async () => {

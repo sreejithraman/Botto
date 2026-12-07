@@ -406,7 +406,7 @@ function Reveal({ children, fill, style: own }: PropsWithChildren<{ fill?: boole
  * edge never cuts it.
  */
 function Name({ children, style }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
-  const { progress, edge } = useMorphState();
+  const { edge } = useMorphState();
   const shift = useContext(NameShift);
   const start = useSharedValue(0);
   const width = useSharedValue(0);
