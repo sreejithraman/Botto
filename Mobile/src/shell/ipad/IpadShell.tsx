@@ -12,8 +12,8 @@ import {
 } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
-  Easing, LayoutAnimationConfig, ReduceMotion, type SharedValue, useAnimatedStyle, useDerivedValue, useSharedValue,
-  withSpring, withTiming,
+  Easing, LayoutAnimationConfig, ReduceMotion, type SharedValue, useAnimatedKeyboard, useAnimatedStyle, useDerivedValue,
+  useSharedValue, withSpring, withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
@@ -52,10 +52,16 @@ interface MorphState {
   readonly progress: SharedValue<number>;
   /** How much of the sidebar's own backgrounds the moving surface can show (see `heldWhole`). */
   readonly held: SharedValue<number>;
+  /** The surface's growing (right) edge, in the shell's space. */
+  readonly edge: SharedValue<number>;
+  /** Where the open sidebar starts, in the shell's space. */
+  readonly sideX: number;
   readonly morph: Morph | null;
 }
 
 const MorphContext = createContext<MorphState | null>(null);
+/** The path of the Pinned row being drawn, while its pin glides. */
+const RowTravel = createContext<Travel | null>(null);
 
 function useMorphState() {
   const state = useContext(MorphContext);
@@ -94,7 +100,14 @@ export function IpadShell() {
   });
   const wasOpen = useRef(open);
   const back = useRef<() => void>(undefined);
-  const held = useDerivedValue(() => reduceMotion ? 1 : heldWhole(rail, side, progress.value));
+  // A docked keyboard shortens the sidebar, so its corners and inset stay above the keyboard.
+  const keyboard = useAnimatedKeyboard();
+  const sideAbove = useDerivedValue(() => ({ ...side, height: Math.max(0, side.height - keyboard.height.value) }));
+  const held = useDerivedValue(() => reduceMotion ? 1 : heldWhole(rail, sideAbove.value, progress.value));
+  const edge = useDerivedValue(() => {
+    const frame = reduceMotion ? side : surfaceFrame(rail, side, progress.value);
+    return frame.x + frame.width;
+  });
 
   // Closed and settled: set only when a close (morph or fade) has finished, so the sidebar keeps what it shows
   // until it has folded away.
@@ -164,7 +177,7 @@ export function IpadShell() {
     progress.value = hold;
   }, [hold]);
 
-  const morphState = useMemo(() => ({ progress, held, morph }), [progress, held, morph]);
+  const morphState = useMemo(() => ({ progress, held, edge, sideX: side.x, morph }), [progress, held, edge, side.x, morph]);
   // The sidebar keeps its search and other state until it has folded away, so the rows the pins glide from
   // stay where they were measured.
   const sidebar = useMemo<SidebarLayout>(() => ({
@@ -175,6 +188,7 @@ export function IpadShell() {
     footInset: 10,
     Reveal,
     PinnedRow,
+    Name,
     onMeasure: (part, frame) => { measured.current[part] = frame; },
     onScroll: (offset) => { measured.current.scroll = offset; },
     onBack: (step) => { back.current = step; },
@@ -198,7 +212,7 @@ export function IpadShell() {
   }));
   const scrimStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
   const surfaceStyle = useAnimatedStyle(() => {
-    const frame = reduceMotion ? side : surfaceFrame(rail, side, progress.value);
+    const frame = reduceMotion ? sideAbove.value : surfaceFrame(rail, sideAbove.value, progress.value);
     return {
       left: frame.x, top: frame.y, width: frame.width, height: frame.height,
       opacity: reduceMotion ? progress.value : 1,
@@ -207,9 +221,9 @@ export function IpadShell() {
   // The sidebar keeps its own place on screen while the surface around it grows and clips it.
   const sidebarStyle = useAnimatedStyle(() => {
     const frame = reduceMotion ? side : surfaceFrame(rail, side, progress.value);
-    return { left: side.x - frame.x, top: side.y - frame.y };
+    return { left: side.x - frame.x, top: side.y - frame.y, height: sideAbove.value.height };
   });
-  // The panel colour is whole by the time the rail has gone, so the glass never shows through it mid-morph.
+  // The glass hands over to the panel colour by the time the rail has gone (the glass sits on opaque paper).
   const panelShown = useDerivedValue(() => reduceMotion ? 1 : 1 - railFade(progress.value));
   const railStyle = useAnimatedStyle(() => ({
     opacity: reduceMotion ? 1 - progress.value : railFade(progress.value),
@@ -264,7 +278,7 @@ export function IpadShell() {
               importantForAccessibility={sidebarLive ? "auto" : "no-hide-descendants"}
               accessibilityViewIsModal={sidebarLive && !pushes}
               onAccessibilityEscape={dismiss}
-              style={[styles.sidebar, { width: side.width, height: side.height, opacity: reduceMotion || open || morph ? 1 : 0 }, sidebarStyle]}
+              style={[styles.sidebar, { width: side.width, opacity: reduceMotion || open || morph ? 1 : 0 }, sidebarStyle]}
             >
               <SpacesPanelContent sidebar={sidebar} />
             </Animated.View>
@@ -392,6 +406,31 @@ function Reveal({ children, fill, style: own }: PropsWithChildren<{ fill?: boole
 }
 
 /**
+ * A gliding Pinned row's name: it shows once the widening surface holds it whole, so the moving edge never cuts it.
+ */
+function Name({ children, style }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
+  const { progress, edge, sideX } = useMorphState();
+  const travel = useContext(RowTravel);
+  const start = useSharedValue(0);
+  const width = useSharedValue(0);
+  const nameStyle = useAnimatedStyle(() => {
+    if (!travel) return { opacity: 1 };
+    // Where PinnedRow carries the name: along its pin's path, and clear of the icon while that is still larger.
+    const shift = (travel.from.x - travel.to.x + travel.from.width - travel.to.width) * (1 - progress.value);
+    const end = sideX + ipad.rowInset + start.value + shift + width.value;
+    return { opacity: clamp((edge.value - end) / ipad.rowInset) };
+  });
+  return (
+    <View style={style} onLayout={({ nativeEvent }) => { start.value = nativeEvent.layout.x; }}>
+      <Animated.View style={[styles.name, nameStyle]}
+        onLayout={({ nativeEvent }) => { width.value = nativeEvent.layout.width; }}>
+        {children}
+      </Animated.View>
+    </View>
+  );
+}
+
+/**
  * A Pinned row while the rail morphs: its icon, drawn at the rail's size, glides between the rail and the row,
  * and the name rides beside it, staying clear of the icon while it's still larger than the row's.
  */
@@ -431,7 +470,9 @@ function PinnedRow({ item, index, render }: { item: Space; index: number; render
         <Animated.View style={[styles.rowHighlight, { backgroundColor: color.selection[tone] }, highlightStyle]} />
       )}
       <Animated.View style={moveStyle}>
-        <Animated.View style={labelStyle}>{render(travel !== null)}</Animated.View>
+        <Animated.View style={labelStyle}>
+          <RowTravel.Provider value={travel}>{render(travel !== null)}</RowTravel.Provider>
+        </Animated.View>
         {travel && (
           // The copy leaves the moment the morph ends, where the rail's or row's own icon takes over.
           <LayoutAnimationConfig skipExiting>
@@ -487,6 +528,7 @@ const styles = StyleSheet.create({
     alignItems: "center", justifyContent: "center",
   },
   rowHighlight: { ...StyleSheet.absoluteFill, borderRadius: 14, borderCurve: "continuous" },
+  name: { alignSelf: "flex-start", maxWidth: "100%" },
   travellingIcon: { position: "absolute", left: ipad.rowPadding, transformOrigin: "top left" },
   /** The rail's selected tile, carried with its icon and fading with the rail. */
   travellingTile: {

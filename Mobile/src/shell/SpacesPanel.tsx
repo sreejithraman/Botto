@@ -45,6 +45,8 @@ export interface SidebarLayout {
   readonly Reveal: ComponentType<PropsWithChildren<{ fill?: boolean; style?: StyleProp<ViewStyle> }>>;
   /** Wraps one Pinned row (Main first). `bare` draws the row without its icon or selection. */
   readonly PinnedRow: ComponentType<{ item: Space; index: number; render: (bare: boolean) => ReactNode }>;
+  /** Holds a bare row's name, so the moving surface's edge never cuts it. */
+  readonly Name: ComponentType<PropsWithChildren<{ style?: StyleProp<ViewStyle> }>>;
   /** Where the list and its Pinned rows sit; the Pinned rows are null while search or a file hides them. */
   readonly onMeasure: (part: "list" | "pinned", frame: LayoutRectangle | undefined) => void;
   readonly onScroll: (offset: number) => void;
@@ -80,7 +82,8 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
     },
   });
   const [drag, setDrag] = useState<PinDrag>();
-  const { foot, lift, onFootLayout } = useKeyboardLift(shown);
+  // The iPad's sidebar shortens itself to sit above the keyboard (IpadShell), so only the phone's panel lifts its foot.
+  const { foot, lift, onFootLayout } = useKeyboardLift(shown && !sidebar);
   const searchField = useRef<ComponentRef<typeof TextInput>>(null);
   const face = useStillFace(shell.workspace.bot?.look);
   const { main, pinned, spaces, archived } = shell.groups;
@@ -169,6 +172,7 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
             selected={shell.selected?.id === item.id}
             // A row still gliding in from the rail keeps its status out of sight until the surface holds it whole.
             Status={bare ? sidebar?.Reveal : undefined}
+            Title={bare ? sidebar?.Name : undefined}
             actions={actions}
             onPress={() => open(item.id, item.isArchived)}
             menuActions={actionsFor(item)}
@@ -401,8 +405,8 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
 /**
  * How far the keyboard covers the panel's foot, so its Search field rides above the keyboard while you type. The
  * foot ends at the panel's bottom edge, which its padding doesn't move, so one measurement holds while it lifts.
- * The lift follows the keyboard's last frame, starting from one already up (the iPad's sidebar beside the
- * composer), and is measured again whenever the foot lays out, as when it returns from a file preview.
+ * The lift follows the keyboard's last frame, starting from one already up, and is measured again whenever the
+ * foot lays out, as when it returns from a file preview.
  */
 function useKeyboardLift(shown: boolean) {
   const foot = useRef<ComponentRef<typeof View>>(null);

@@ -1,3 +1,4 @@
+import { color } from "@botto/core/tokens";
 import { Host, RoundedRectangle } from "@expo/ui/swift-ui";
 import { glassEffect, opacity, strokeBorder } from "@expo/ui/swift-ui/modifiers";
 import { Platform, StyleSheet, View } from "react-native";
@@ -19,11 +20,15 @@ const raised: Record<Tone, string> = { light: "rgba(255, 255, 255, 0.92)", dark:
 /**
  * The surface's fill: Liquid Glass for the rail on iOS 26 and later, turning into the sidebar's panel colour as
  * `panelShown` goes from 0 to 1. The surface around it clips both to the one continuous radius.
+ *
+ * The glass sits on the page's own paper. At rest the rail only ever covers the page's margin, so it looks as it
+ * always did; as the surface widens over the conversation mid-morph, nothing behind it shows through.
  */
 export function SurfaceFill({ tone, panelShown }: { tone: Tone; panelShown: SharedValue<number> }) {
   const panelStyle = useAnimatedStyle(() => ({ opacity: panelShown.value }));
   return (
     <>
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: color.paper[tone] }]} />
       {liquidGlass ? (
         <Host style={StyleSheet.absoluteFill} ignoreSafeArea="all">
           <RoundedRectangle cornerRadius={ipad.radius} modifiers={[

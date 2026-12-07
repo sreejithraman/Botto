@@ -1,7 +1,9 @@
-import { attachmentLimits } from "@botto/core/contract";
+import { attachmentByteLimit, attachmentLimits } from "@botto/core/contract";
+import { safeArtifactFilename } from "@botto/core/presentation";
 import { getDocumentAsync } from "expo-document-picker";
 import { File } from "expo-file-system";
 import { launchImageLibraryAsync } from "expo-image-picker";
+import nativeAttachments from "../../modules/botto-attachments/BottoAttachments";
 
 export interface FreshAttachment {
   readonly uri: string;
@@ -23,6 +25,22 @@ export async function pickFreshAttachments(source: "photos" | "files"): Promise<
   return (assets ?? []).map((asset) => attachment(
     asset.uri, asset.name, asset.mimeType ?? "application/octet-stream", asset.size,
   ));
+}
+
+/** A Paste's files, copied out of the pasteboard, and its text. */
+export async function pasteFreshAttachments(offer: string, room: number): Promise<{ files: FreshAttachment[]; text?: string }> {
+  const { files, text } = await nativeAttachments.capturePaste(offer, room + 1);
+  const copies: FreshAttachment[] = [];
+  try {
+    for (const file of files) {
+      const copy = await nativeAttachments.copyPastedFile(file.id, attachmentByteLimit(file.mimeType));
+      if (!copy) throw new Error(`${safeArtifactFilename(file.name)} is too large to attach.`);
+      copies.push(attachment(copy.uri, safeArtifactFilename(copy.name), copy.mimeType));
+    }
+  } finally {
+    for (const file of files) nativeAttachments.discardPastedFile(file.id);
+  }
+  return { files: copies, text };
 }
 
 function attachment(uri: string, name: string, mimeType: string, size?: number): FreshAttachment {

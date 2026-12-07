@@ -30,6 +30,10 @@ export = {
   useDerivedValue<T>(compute: () => T) {
     return { value: compute() };
   },
+  // No keyboard is up.
+  useAnimatedKeyboard() {
+    return { height: { value: 0 }, state: { value: 0 } };
+  },
   useAnimatedStyle<T>(compute: () => T) {
     return compute();
   },

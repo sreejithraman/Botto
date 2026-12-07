@@ -5,6 +5,7 @@ import {
   FlatList, Pressable, StyleSheet, Text, View,
   type ListRenderItemInfo, type NativeScrollEvent, type NativeSyntheticEvent,
 } from "react-native";
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { BotAvatar } from "../avatar";
 import { textStyle } from "../design/fonts";
 import { useCovering } from "./covering";
@@ -223,6 +224,16 @@ export function SpaceTranscript({
           </View>
         ) : <View collapsable={false} />}
       />
+      {/* Text scrolling out at the top fades away, so no cut line of it shows under the header. */}
+      <Svg pointerEvents="none" width="100%" height={space[4]} style={styles.fade}>
+        <Defs>
+          <LinearGradient id="transcript-fade" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor={color.paper[tone]} stopOpacity={1} />
+            <Stop offset="1" stopColor={color.paper[tone]} stopOpacity={0} />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill="url(#transcript-fade)" />
+      </Svg>
       {readerCurrent && fileReader && artifactSource && (
         <ArtifactReader selection={fileReader.selection} source={artifactSource} tone={tone}
           onClose={() => setFileReader(undefined)} />
@@ -326,6 +337,7 @@ const TranscriptRow = memo(function TranscriptRow({ message, ambiguous, streamin
 
 const styles = StyleSheet.create({
   transcript: { flex: 1 },
+  fade: { position: "absolute", top: 0, left: 0 },
   content: { paddingHorizontal: space[4], paddingVertical: space[3], gap: space[4], width: "100%", maxWidth: 720, alignSelf: "center" },
   outgoing: { alignSelf: "flex-end", maxWidth: "86%", paddingHorizontal: space[4], paddingVertical: space[3], borderRadius: radius.card },
   outgoingDeck: { alignItems: "flex-end", gap: space[2] },

@@ -1,4 +1,4 @@
-import { type Attachment, BottoServiceError, type ModelOption } from "@botto/core/contract";
+import { type Attachment, attachmentLimits, BottoServiceError, type ModelOption } from "@botto/core/contract";
 import { displayTitle, greeting, needsYou, whileYouWereAway } from "@botto/core/domain";
 import { shortTime } from "@botto/core/presentation";
 import { color, radius, space } from "@botto/core/tokens";
@@ -14,8 +14,10 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { textStyle } from "../design/fonts";
+import { AttachControls } from "../space/attachments/AttachControls";
+import type { AttachmentSource } from "../space/attachments/attachmentSources";
 import { setSpaceDraft } from "../space/drafts";
-import { pickFreshAttachments, validateFreshAttachments } from "./freshAttachments";
+import { pasteFreshAttachments, pickFreshAttachments, validateFreshAttachments } from "./freshAttachments";
 import { emptyFreshDraft } from "./freshDraft";
 import { useShell } from "./Shell";
 import { useTone } from "./ShellControls";
@@ -65,15 +67,16 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
     if (connected && connectionBlocked) update({ connectionBlocked: false });
   }, [connected, connectionBlocked, update]);
 
-  async function pick(source: "photos" | "files") {
+  async function pick(source: AttachmentSource) {
     if (!exposure.current || !canEdit || lock.held) return;
     lock.held = true;
     update({ pending: "pick", error: undefined });
     try {
-      const added = await pickFreshAttachments(source);
-      const next = [...files, ...added.filter((file) => !files.some(({ uri }) => uri === file.uri))];
+      const added = typeof source === "string" ? { files: await pickFreshAttachments(source) }
+        : await pasteFreshAttachments(source.paste, attachmentLimits.count - files.length);
+      const next = [...files, ...added.files.filter((file) => !files.some(({ uri }) => uri === file.uri))];
       validateFreshAttachments(next);
-      update({ files: next });
+      update({ files: next, ...(added.text ? { text: text + added.text } : {}) });
     } catch (failure) {
       update({ error: failure instanceof Error ? failure.message : "Couldn’t add the attachment." });
     } finally {
@@ -255,29 +258,25 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
               ))}
             </ScrollView>
           )}
-          <View style={styles.controls}>
-            <Host matchContents>
-              <Menu label="Add attachment" systemImage="plus" modifiers={[frame({ minHeight: 44 }), disabled(!canEdit)]}>
-                <Button label="Photo library" systemImage="photo" onPress={() => void pick("photos")} />
-                <Button label="Choose a file" systemImage="doc" onPress={() => void pick("files")} />
-              </Menu>
-            </Host>
-            <Host matchContents>
-              <Menu label={model?.label ?? defaultLabel ?? "Model"}
-                modifiers={[frame({ minHeight: 44 }), tint(color.action[tone]), disabled(!canEdit)]}>
-                {models.length ? (
-                  <>
-                    <Button label="Use bot default" onPress={() => update({ model: undefined })} />
-                    {models.map((option) => (
-                      <Button key={option.id} label={option.label}
-                        systemImage={option.id === model?.id ? "checkmark" : undefined}
-                        onPress={() => update({ model: option })} />
-                    ))}
-                  </>
-                ) : <Button label="No models available" modifiers={[disabled(true)]} />}
-              </Menu>
-            </Host>
-            <View style={styles.spacer} />
+          <View style={styles.composerControls}>
+            <AttachControls enabled={canEdit} tone={tone} onPick={pick} />
+            <View style={styles.model}>
+              <Host matchContents>
+                <Menu label={model?.label ?? defaultLabel ?? "Model"}
+                  modifiers={[frame({ minHeight: 44 }), tint(color.action[tone]), disabled(!canEdit)]}>
+                  {models.length ? (
+                    <>
+                      <Button label="Use bot default" onPress={() => update({ model: undefined })} />
+                      {models.map((option) => (
+                        <Button key={option.id} label={option.label}
+                          systemImage={option.id === model?.id ? "checkmark" : undefined}
+                          onPress={() => update({ model: option })} />
+                      ))}
+                    </>
+                  ) : <Button label="No models available" modifiers={[disabled(true)]} />}
+                </Menu>
+              </Host>
+            </View>
             <Pressable
               accessibilityRole="button" accessibilityLabel={sendLabel} accessibilityState={{ busy: pending === "start" }}
               testID="t3-fresh-send" disabled={!canSend} onPress={() => void start()}
@@ -318,7 +317,9 @@ const styles = StyleSheet.create({
   composer: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 26, padding: space[2] },
   message: { ...textStyle("body"), paddingHorizontal: space[2], paddingVertical: space[2], minHeight: 44, maxHeight: 100 },
   controls: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: space[2] },
-  spacer: { flex: 1 },
+  // As the Space composer's row (SpaceComposer.tsx).
+  composerControls: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space[2] },
+  model: { flex: 1, alignItems: "flex-start" },
   attachments: { maxHeight: 100 },
   file: { minHeight: 44, paddingHorizontal: space[2], flexDirection: "row", alignItems: "center", gap: space[2] },
   recoveryButton: { minHeight: 44, justifyContent: "center" },
