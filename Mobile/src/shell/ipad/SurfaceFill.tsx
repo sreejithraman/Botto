@@ -13,7 +13,7 @@ const liquidGlass = Platform.OS === "ios" && Number.parseInt(String(Platform.Ver
  * The open sidebar's ground: warm paper with a little of the surface tone, as in W6 A·5. Opaque, so rows read
  * cleanly over any conversation behind it.
  */
-const panel: Record<Tone, string> = { light: "#F5F2ED", dark: "#1D1C1A" };
+export const sidebarGround: Record<Tone, string> = { light: "#F5F2ED", dark: "#1D1C1A" };
 /** Before iOS 26, the rail's stand-in for glass: the raised colour, a touch see-through. */
 const raised: Record<Tone, string> = { light: "rgba(255, 255, 255, 0.92)", dark: "rgba(42, 40, 38, 0.92)" };
 
@@ -37,7 +37,7 @@ export function SurfaceFill({ tone, panelShown }: { tone: Tone; panelShown: Shar
           ]} />
         </Host>
       ) : <View style={[StyleSheet.absoluteFill, { backgroundColor: raised[tone] }]} />}
-      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: panel[tone] }, panelStyle]} />
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: sidebarGround[tone] }, panelStyle]} />
     </>
   );
 }

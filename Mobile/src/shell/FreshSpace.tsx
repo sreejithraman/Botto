@@ -23,6 +23,9 @@ import { useShell } from "./Shell";
 import { useTone } from "./ShellControls";
 import { useStillFace } from "./shellIcons";
 
+/** The greeting's face, drawn at the size it shows so its edges stay smooth. */
+const faceSize = 96;
+
 export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpenBotPage: () => void }) {
   const {
     service, workspace, workspaceScope, openSpace, openCreatedSpace, fresh, openConversation,
@@ -35,7 +38,7 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
   const exposure = useRef<object | undefined>(undefined);
   const message = useRef<ComponentRef<typeof TextInput>>(null);
   const botName = workspace.bot?.name ?? "Botto";
-  const face = useStillFace(workspace.bot?.look);
+  const face = useStillFace(workspace.bot?.look, faceSize);
   const defaultModel = workspace.bot?.defaultModel;
   const defaultLabel = models.find((option) =>
     option.providerInstanceId === defaultModel?.providerInstanceId && option.modelId === defaultModel.model,
@@ -316,7 +319,7 @@ const styles = StyleSheet.create({
   page: { flex: 1 },
   scroll: { flexGrow: 1, justifyContent: "center", alignItems: "center", padding: space[5], paddingTop: 60, gap: space[6] },
   greeting: { alignItems: "center", gap: space[2] },
-  face: { width: 96, height: 96 },
+  face: { width: faceSize, height: faceSize },
   title: textStyle("largeTitle"),
   body: textStyle("body"),
   caption: textStyle("footnote"),
