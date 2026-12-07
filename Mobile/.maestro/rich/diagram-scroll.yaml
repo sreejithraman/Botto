@@ -12,8 +12,9 @@ name: Read a diagram after scrolling away and back
     times: 3
     commands:
       - scrollUntilVisible:
-          element: inline-visual-test.html
+          element: Update preview
           direction: DOWN
+      - assertNotVisible: Show Mermaid source
       - scrollUntilVisible:
           element: Show Mermaid source
           direction: UP

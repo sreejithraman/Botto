@@ -3,6 +3,8 @@
 # Accepted behaviour (D14): iOS can restore the archived SwiftUI window, so a cold link
 # may land on Main. Opening the same link again while the app runs shows address review.
 # A cold link that opens review skips the retry; the screenshot shows when a retry ran.
+# For Agent Device replay, use replay-upgrade-cold-pair-link.sh to accept a prompt
+# while the app is closed and resume at the same step.
 appId: com.sree.botto
 name: Retry each cold pairing link after upgrading from SwiftUI
 ---

@@ -4,7 +4,7 @@ import { FakeBottoService } from "@botto/core/fake";
 import { router as navigation } from "expo-router";
 import { act, fireEvent, renderRouter, screen } from "expo-router/testing-library";
 import { Storage } from "expo-sqlite/kv-store";
-import { Alert, Dimensions } from "react-native";
+import { Alert, AppState, Dimensions } from "react-native";
 import { redirectSystemPath } from "../../app/+native-intent";
 import { credentialStore, importLegacyData } from "../../modules/botto-continuity";
 import { setSpaceDraft } from "../space/drafts";
@@ -42,6 +42,7 @@ jest.mock("../settings/SettingsNativeRows", () => {
 Object.assign(jest.requireMock("react-native-reanimated"), { isSharedValue: () => false });
 
 const window = Dimensions.get("window");
+const appState = AppState.currentState;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -51,7 +52,10 @@ beforeEach(() => {
   jest.mocked(createPairingRuntime).mockImplementation(pairingFixture);
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  AppState.currentState = appState;
+  jest.restoreAllMocks();
+});
 
 test("Welcome toggles the festival greeting and still offers pairing", async () => {
   await renderRouter();
@@ -213,6 +217,7 @@ test("an unreachable saved Mac still opens the workspace and offers Connection d
 });
 
 test("a cold launch with an unreachable Mac opens the cached conversation and draft", async () => {
+  AppState.currentState = "active";
   const setup = { ...configuration, id: "adb1a9f1-a2f7-4269-ba29-7208877f5b50" };
   mockSavedConnection(new FakeBottoService(), setup);
   const online = await renderRouter();
@@ -225,13 +230,16 @@ test("a cold launch with an unreachable Mac opens the cached conversation and dr
   offline.setConnection({ state: "disconnected" });
   offline.failNext("connect", { code: "disconnected", message: "Mac is asleep" });
   const select = jest.spyOn(offline, "selectSpace");
+  const send = jest.spyOn(offline, "send");
   mockSavedConnection(offline, setup);
   await renderRouter();
 
   expect(await screen.findByText("May I order the seed trays?")).toBeVisible();
   expect(screen.getByDisplayValue("Keep the garden draft")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+  expect(screen.getByText("Reconnect to send. Your message is kept.")).toBeVisible();
   expect(select).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
 
   snapshot.mockRestore();
   await act(async () => {

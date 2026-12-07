@@ -190,6 +190,22 @@ glass) and the Spaces list were checked before and after, light and dark
 - The engine checks run only on a developer's Apple Silicon Mac. CI runs the
   fake (W16-F12, routed to W38).
 
+## Expo parity follow-ups (W121)
+
+The W121 proof index names the local captures and logs behind these rows.
+The comparison uses an iPhone 17 Pro simulator on iOS 27.0. The baseline
+product revision is `8a450b8e`. The offline launch fix is `6bc3e72c`.
+
+| W83 item | Classification | Verdict | Observation and evidence |
+| --- | --- | --- | --- |
+| F6 · Rich preview controls and scroll return | Flow | Passed | The corrected replays reached the Source and Expand toolbars and returned to the diagram after scrolling away three times. HTML interaction, original source, and expanded Mermaid zoom and fit passed on the unchanged app. |
+| F7 · Archive and restore | Flow | Passed | The newly selected Space offered Archive and omitted Mark as read. The replay archived and restored Japan plans, checked the archive count, and reopened a Space and its output through Search. |
+| F8 · Demo drafts on cold relaunch | Flow | Passed | The unchanged app restored both exact drafts. The corrected replay checks the composer ID and captures each editable value after relaunch. |
+| F9 · Festival greeting | Flow | Passed | The button keeps the `Botto` label when its value changes. The corrected light and dark replays captured the Japanese wordmark and dressed faces at Welcome and Settings, then captured each screen after restoring the English wordmark. |
+| F10 · Real PHPicker | Simulator library | Blocked | Two PNG imports on a fresh slim iPhone lease returned `PHPhotosErrorDomain` 3301, matching the earlier iPads. The picker showed “Unable to Load Photos” and canceled back to the preserved draft. The standalone Photos app did not provide a usable library. Real selection, Cancel All, and send remain untested. |
+| F12 · Upgraded cold pairing links | Runner | Passed | The first app-scoped tap reproduced the failure. The wrapper accepted the system confirmation and resumed the same Maestro plan. Both exact destinations were reviewed and canceled. |
+| F13 · Offline cold launch | Product | Passed | After one connected W121 launch, the app reopened the cached conversation and exact draft offline. The baseline showed a fresh page. W121 required reconnection to send and restored the live conversation when the engine returned. The route regression verifies no send was dispatched offline. |
+
 ## Open questions
 
 - `ConnectionVault` reads, updates and deletes without an access-group filter.
