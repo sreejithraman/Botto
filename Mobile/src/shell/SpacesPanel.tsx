@@ -514,7 +514,8 @@ const styles = StyleSheet.create({
   fileTitle: { ...textStyle("callout"), flex: 1 },
   preview: { padding: space[4], gap: space[3] },
   resultNotice: { ...textStyle("callout"), padding: space[3] },
-  list: { paddingHorizontal: space[2], paddingBottom: space[3] },
+  // As deep as the foot's fade, so the last row clears it at the end of the list.
+  list: { paddingHorizontal: space[2], paddingBottom: space[4] },
   row: { flex: 1 },
   sidebarTop: { justifyContent: "center", paddingLeft: ipad.rowInset + ipad.rowPadding, paddingRight: ipad.rowInset + ipad.toggleWidth + space[2] },
   sidebarTitle: textStyle("title2"),
