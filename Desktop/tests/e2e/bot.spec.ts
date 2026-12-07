@@ -664,12 +664,13 @@ test("a scheduled routine can run in an existing Space", async ({ app, page }, t
   await form.getByRole("radio", { name: "Weekdays" }).click();
   await form.getByLabel("Time").fill("07:45");
 
-  const destination = form.getByRole("button", { name: "Runs in its own Space" });
+  const runLocation = form.getByRole("group", { name: "Runs in" });
+  const destination = runLocation.getByRole("button", { name: "Its own Space", exact: true });
   await destination.press("Enter");
   const menu = form.getByRole("menu", { name: "Space" });
   const ownSpace = menu.getByRole("menuitemradio", { name: "Its own Space" });
   const garden = menu.getByRole("menuitemradio", { name: "Garden plan" });
-  const existing = form.getByRole("button", { name: "Runs in Garden plan" });
+  const existing = runLocation.getByRole("button", { name: "Garden plan", exact: true });
   await expect(ownSpace).toBeChecked();
   await garden.press("Enter");
   await expect(existing).toBeFocused();
@@ -677,7 +678,11 @@ test("a scheduled routine can run in an existing Space", async ({ app, page }, t
   await ownSpace.press("Enter");
   await expect(destination).toBeFocused();
   await shoot(page, testInfo, "routine-own-space", form);
+  await shoot(page, testInfo, "routine-destination-focus");
   await destination.press("Enter");
+  await menu.scrollIntoViewIfNeeded();
+  await expect(garden).toBeInViewport();
+  await shoot(page, testInfo, "routine-open-spaces");
   await garden.press("Enter");
   await shoot(page, testInfo, "routine-existing-space", form);
 

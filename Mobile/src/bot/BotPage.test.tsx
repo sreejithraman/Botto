@@ -2,6 +2,25 @@ import { FakeBottoService, fakeSeeds } from "@botto/core/fake";
 import { act, fireEvent, renderRouter, screen, waitFor } from "expo-router/testing-library";
 import { BotPage } from "./BotPage";
 
+jest.mock("@expo/ui/swift-ui", () => {
+  const { Pressable, View } = jest.requireActual("react-native");
+  return {
+    Host: View,
+    HStack: View,
+    Image: View,
+    Spacer: View,
+    Text: jest.requireActual("react-native").Text,
+    Menu: ({ children, modifiers }: {
+      children: React.ReactNode; modifiers: { $type: string; label?: string }[];
+    }) => <View accessibilityLabel={modifiers.find(({ $type }) => $type === "accessibilityLabel")?.label}>
+      {children}
+    </View>,
+    Button: ({ label, onPress }: { label: string; onPress: () => void }) => (
+      <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} />
+    ),
+  };
+});
+
 async function openPage(service: FakeBottoService) {
   await renderRouter({ bot: () => <BotPage service={service} /> }, { initialUrl: "/bot" });
 }
@@ -118,19 +137,19 @@ test("chooses a Space for a scheduled routine and can switch back to its own Spa
   await fireEvent.changeText(screen.getByLabelText("Routine name"), "Weekly plan");
   await fireEvent.changeText(screen.getByLabelText("Routine prompt"), "Make a plan.");
 
-  const ownSpace = screen.getByRole("button", { name: "Runs in its own Space" });
-  await fireEvent.press(ownSpace);
+  expect(screen.getByText("Runs in")).toBeVisible();
+  expect(screen.getByLabelText("Runs in, Its own Space")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Garden plan" })).toBeNull();
   await fireEvent.press(screen.getByRole("button", { name: "Lisbon trip" }));
-  expect(screen.getByRole("button", { name: "Runs in Lisbon trip" })).toBeVisible();
+  expect(screen.getByLabelText("Runs in, Lisbon trip")).toBeVisible();
   await act(() => service.setSpaceArchived("thread-lisbon", true));
   expect(screen.getByRole("button", { name: "Add routine" })).toBeDisabled();
-  await fireEvent.press(screen.getByRole("button", { name: "Choose a Space" }));
+  expect(screen.getByLabelText("Runs in, Choose a Space")).toBeVisible();
   await fireEvent.press(screen.getByRole("button", { name: "Its own Space" }));
+  expect(screen.getByLabelText("Runs in, Its own Space")).toBeVisible();
   expect(screen.getByRole("button", { name: "Add routine" })).toBeEnabled();
 
   await act(() => service.setSpaceArchived("thread-lisbon", false));
-  await fireEvent.press(ownSpace);
   await fireEvent.press(screen.getByRole("button", { name: "Lisbon trip" }));
   await fireEvent.press(screen.getByRole("button", { name: "Add routine" }));
 

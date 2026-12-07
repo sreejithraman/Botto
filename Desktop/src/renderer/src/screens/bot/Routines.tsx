@@ -282,8 +282,9 @@ function RoutineForm(props: { readonly spaces: readonly Space[]; readonly botNam
     ? live.find((space) => space.isMain) ?? live[0]
     : live.find((space) => space.id === spaceId);
   const proposalSpace = spaces.find((space) => space.id === proposal?.spaceId);
-  const destination = target ? `${asks ? "Asks" : "Runs"} in ${routineSpaceTitle(target)}`
-    : !asks && spaceId === undefined ? "Runs in its own Space" : "Choose a Space";
+  const destination = target ? routineSpaceTitle(target)
+    : !asks && spaceId === undefined ? "Its own Space" : "Choose a Space";
+  const destinationHeading = `${heading}-destination`;
   const schedule = (): RoutineSchedule | undefined => {
     const [hour, minute] = time.split(":").map(Number);
     if (hour === undefined || minute === undefined || Number.isNaN(hour) || Number.isNaN(minute)) return undefined;
@@ -388,25 +389,32 @@ function RoutineForm(props: { readonly spaces: readonly Space[]; readonly botNam
               )}
               <TextField label="Time" labelHidden type="time" className="bot-routine-form__time" value={time} onChange={(event) => setTime(event.target.value)} />
             </div>
-            <MenuButton
-              label="Space"
-              text={destination}
-              icon="chevronDown"
-              items={[
-                ...(asks ? [] : [{
-                  id: "own-space",
-                  label: "Its own Space",
-                  checked: spaceId === undefined,
-                  onSelect: () => setSpaceId(undefined),
-                }]),
-                ...live.map((space) => ({
-                  id: `space:${space.id}`,
-                  label: routineSpaceTitle(space),
-                  checked: space.id === target?.id,
-                  onSelect: () => setSpaceId(space.id),
-                })),
-              ]}
-            />
+            <div
+              className={asks ? "b-field" : "b-field bot-routine-form__destination"}
+              role={asks ? undefined : "group"}
+              aria-labelledby={asks ? undefined : destinationHeading}
+            >
+              {!asks && <span className="b-field__label" id={destinationHeading}>Runs in</span>}
+              <MenuButton
+                label="Space"
+                text={asks && target ? `Asks in ${destination}` : destination}
+                icon="chevronDown"
+                items={[
+                  ...(asks ? [] : [{
+                    id: "own-space",
+                    label: "Its own Space",
+                    checked: spaceId === undefined,
+                    onSelect: () => setSpaceId(undefined),
+                  }]),
+                  ...live.map((space) => ({
+                    id: `space:${space.id}`,
+                    label: routineSpaceTitle(space),
+                    checked: space.id === target?.id,
+                    onSelect: () => setSpaceId(space.id),
+                  })),
+                ]}
+              />
+            </div>
           </>
         )}
         {error && (
