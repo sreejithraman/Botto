@@ -1,12 +1,15 @@
+import { emptySnapshot } from "@botto/core/contract";
 import { decodeConnectionConfiguration, encodeConnectionConfiguration } from "@botto/core/pairing";
 import { FakeBottoService } from "@botto/core/fake";
 import { router as navigation } from "expo-router";
 import { act, fireEvent, renderRouter, screen } from "expo-router/testing-library";
 import { Storage } from "expo-sqlite/kv-store";
-import { Alert, Dimensions } from "react-native";
+import { Alert, AppState, Dimensions } from "react-native";
 import { redirectSystemPath } from "../../app/+native-intent";
 import { credentialStore, importLegacyData } from "../../modules/botto-continuity";
 import { setSpaceDraft } from "../space/drafts";
+import type { SpaceHistory } from "../space/spaceHistory";
+import { workspaceDirectory } from "../space/workspaceDirectory";
 import { createPairingRuntime } from "./connection";
 import { pairingFixture } from "./fixture";
 import { testConnection as configuration, mockSavedConnection } from "./testConnection";
@@ -15,6 +18,14 @@ jest.mock("react-native-safe-area-context", () => require("react-native-safe-are
 jest.mock("@shopify/react-native-skia", () => ({ Skia: { Surface: { Make: () => null } } }));
 jest.mock("../avatar", () => ({ BotAvatar: () => null }));
 jest.mock("expo-sqlite/kv-store");
+jest.mock("../space/spaceCache", () => {
+  const histories = new Map<string, SpaceHistory>();
+  const key = (scope: string, id: string) => JSON.stringify([scope, id]);
+  return { spaceCache: {
+    async load(scope: string, id: string) { return histories.get(key(scope, id)); },
+    async save(scope: string, id: string, history: SpaceHistory) { histories.set(key(scope, id), history); },
+  } };
+});
 jest.mock("./connection", () => ({ ...jest.requireActual("./connection"), createPairingRuntime: jest.fn() }));
 jest.mock("../../modules/botto-continuity", () => ({
   credentialStore: { load: jest.fn(), save: jest.fn(), clear: jest.fn() },
@@ -32,16 +43,21 @@ jest.mock("../settings/SettingsNativeRows", () => {
 Object.assign(jest.requireMock("react-native-reanimated"), { isSharedValue: () => false });
 
 const window = Dimensions.get("window");
+const appState = AppState.currentState;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  for (const key of Storage.getAllKeysSync()) Storage.removeItemSync(key);
   jest.spyOn(Dimensions, "get").mockReturnValue({ ...window, width: 390 });
   jest.mocked(credentialStore.load).mockResolvedValue(undefined);
   jest.mocked(importLegacyData).mockResolvedValue({ settings: {}, drafts: [] });
   jest.mocked(createPairingRuntime).mockImplementation(pairingFixture);
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  AppState.currentState = appState;
+  jest.restoreAllMocks();
+});
 
 test("Welcome toggles the festival greeting and still offers pairing", async () => {
   await renderRouter();
@@ -202,6 +218,41 @@ test("an unreachable saved Mac still opens the workspace and offers Connection d
   expect(credentialStore.clear).not.toHaveBeenCalled();
 });
 
+test("a cold launch with an unreachable Mac opens the cached conversation and draft", async () => {
+  AppState.currentState = "active";
+  const setup = { ...configuration, id: "adb1a9f1-a2f7-4269-ba29-7208877f5b50" };
+  mockSavedConnection(new FakeBottoService(), setup);
+  const online = await renderRouter();
+  expect(await screen.findByText("May I order the seed trays?")).toBeVisible();
+  await fireEvent.changeText(screen.getByLabelText("Message Pip"), "Keep the garden draft");
+  await online.unmount();
+
+  const offline = new FakeBottoService();
+  const snapshot = jest.spyOn(offline, "snapshot").mockResolvedValue(emptySnapshot);
+  offline.setConnection({ state: "disconnected" });
+  offline.failNext("connect", { code: "disconnected", message: "Mac is asleep" });
+  const select = jest.spyOn(offline, "selectSpace");
+  const send = jest.spyOn(offline, "send");
+  mockSavedConnection(offline, setup);
+  await renderRouter();
+
+  expect(await screen.findByText("May I order the seed trays?")).toBeVisible();
+  expect(screen.getByLabelText("Message Pip")).toBeVisible();
+  expect(screen.getByDisplayValue("Keep the garden draft")).toBeVisible();
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+  expect(screen.getByText("Reconnect to send. Your message is kept.")).toBeVisible();
+  expect(select).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+
+  snapshot.mockRestore();
+  await act(async () => {
+    await offline.connect();
+    await offline.renameSpace("thread-garden", "Reconnected garden");
+  });
+  expect(await screen.findByText("Reconnected garden")).toBeVisible();
+  expect(screen.getByDisplayValue("Keep the garden draft")).toBeVisible();
+}, 15_000);
+
 test("a late legacy import preserves an explicit edit made in the mounted workspace", async () => {
   mockSavedConnection(new FakeBottoService());
   let finishImport!: (data: Awaited<ReturnType<typeof importLegacyData>>) => void;
@@ -258,8 +309,12 @@ test("Forget from Settings retires the paired service and returns to Welcome", a
   });
   await renderRouter(undefined, { initialUrl: "/settings" });
   expect(await screen.findByText("studio.example")).toBeVisible();
+  const directory = workspaceDirectory.load(configuration.id);
+  expect(directory?.spaces.length).toBeGreaterThan(0);
   await fireEvent.press(await screen.findByRole("button", { name: "Forget on this device" }));
   expect(await screen.findByRole("button", { name: "Pair with your Mac" })).toBeVisible();
   expect(credentialStore.clear).toHaveBeenCalledTimes(1);
   expect(disconnect).toHaveBeenCalledTimes(1);
+  workspaceDirectory.save(configuration.id, directory!);
+  expect(workspaceDirectory.load(configuration.id)).toBeUndefined();
 });

@@ -5,6 +5,7 @@ import type { CredentialStore } from "@botto/core/t3";
 import { createContext, type PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { LegacyData } from "../../modules/botto-continuity";
 import { artifactCaptures } from "../space/files/artifactCaptures";
+import { workspaceDirectory } from "../space/workspaceDirectory";
 import { openPairing, type MountedConnection, type PairingRuntime } from "./connection";
 
 interface Session {
@@ -51,6 +52,7 @@ export function ConnectionProvider({ credentials, runtime, importLegacyData, chi
   const mount = useCallback((next: MountedConnection | undefined) => {
     const previous = mounted.current;
     mounted.current = next;
+    workspaceDirectory.setActiveScope(next?.configuration.id);
     if (previous && previous !== next) void previous.service.disconnect().catch(() => {});
   }, []);
 
@@ -135,6 +137,8 @@ export function ConnectionProvider({ credentials, runtime, importLegacyData, chi
         void opened.service.disconnect();
         return;
       }
+      const previousID = mounted.current?.configuration.id ?? session.saved?.id;
+      if (previousID && previousID !== opened.configuration.id) workspaceDirectory.forget();
       mount(opened);
       setSession({ loading: false, saved: opened.configuration, mounted: opened });
     } finally {
@@ -147,6 +151,7 @@ export function ConnectionProvider({ credentials, runtime, importLegacyData, chi
     const scope = mounted.current?.configuration.id ?? savedID;
     mount(undefined);
     setSession({ loading: false });
+    workspaceDirectory.forget();
     void artifactCaptures.forget(scope).catch(() => {});
   }, [mount, savedID]);
 

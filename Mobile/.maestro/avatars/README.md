@@ -22,7 +22,8 @@ An unavailable setting, a missing trait, or an unreadable draft is an incomplete
 
 Build `greeting.yaml` and `first-run.yaml` with
 `EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE=1` so they start at an isolated Welcome.
-Keep the two dressed greetings in light and dark. If replay cannot match the greeting's
-accessibility value, check **ボット** and the three dressed faces in each capture
-and **Botto** after toggling back. The first-run fixture's copyable pairing link
+Keep the two dressed greetings in light and dark. The replay captures the toggle
+because Maestro matches the stable button label. Check **ボット** and the three dressed
+faces in each festival capture and **Botto** after toggling back. The Welcome and
+Settings Jest tests assert both accessibility values. The first-run fixture's copyable pairing link
 is in the flow comment. Verify that Main opens with the chosen face after setup.

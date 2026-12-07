@@ -5,6 +5,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { spaceCache } from "./spaceCache";
 import { spaceHistory, type SpaceHistory } from "./spaceHistory";
+import { workspaceDirectory } from "./workspaceDirectory";
 
 interface Opening {
   readonly service: BottoService;
@@ -35,13 +36,15 @@ export function useSpaceReader(
 
   useEffect(() => {
     let current = true;
+    const cachedBot = workspaceDirectory.load(workspaceScope)?.bot;
+    if (cachedBot) setBot((existing) => existing?.service === service ? existing : { service, value: cachedBot });
     void spaceCache.load(workspaceScope, spaceId).then((history) => {
       if (current) setSaved((existing) => existing ?? history);
     }, () => {}).finally(() => {
       if (current) setCacheReady(true);
     });
     return () => { current = false; };
-  }, [workspaceScope, spaceId]);
+  }, [service, workspaceScope, spaceId]);
 
   useEffect(() => {
     if (!focused) {
@@ -139,7 +142,7 @@ export function useSpaceReader(
       snapshot = events.reduce(observe, initial ?? emptySnapshot);
       connectionKnown = initial !== undefined || events.some((event) => event.type === "connection");
       failed = !connectionKnown;
-      if (initial || events.some((event) => event.type === "bot")) setBot({ service, value: snapshot.bot });
+      if (snapshot.bot || snapshot.connection.state === "connected") setBot({ service, value: snapshot.bot });
       synchronize();
       void open();
     }
@@ -163,7 +166,10 @@ export function useSpaceReader(
 
       const previousConnection = connectionKnown ? snapshot.connection.state : undefined;
       snapshot = observe(snapshot, event);
-      if (event.type === "bot") setBot({ service, value: snapshot.bot });
+      const connected = snapshot.connection.state === "connected";
+      if ((event.type === "bot" && (snapshot.bot || connected)) || (event.type === "connection" && connected)) {
+        setBot({ service, value: snapshot.bot });
+      }
       if (event.type === "selection" && pending && event.spaceId !== spaceId) pending.superseded = true;
       const connectionChanged = event.type === "connection" && previousConnection !== event.connection.state;
       if (connectionChanged) {

@@ -20,9 +20,10 @@ through the Expo CI demo launch mode.
 
 The composer flows use Milo’s demo with `EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE=1`.
 Each flow clears app data on its first launch. The draft flow then relaunches
-with the same app data. For Agent Device panel replay, check the exact draft
-text in the `t3-space-message` field’s accessibility value. Its Maestro text
-selector matches the field label.
+with the same app data. Read **Save the main draft for tomorrow.** in
+`main-draft-restored-after-relaunch` and **Draft a separate research note.** in
+`research-draft-restored-after-relaunch`. The captures are required because the
+Maestro selector sees the field label and the draft is its editable value.
 For the steer flow, also set `EXPO_PUBLIC_BOTTO_COMPOSER_FIXTURE=1` when
 bundling the app. The two flags give Milo a 90-second reply delay so the
 turn is still active when the menu opens.

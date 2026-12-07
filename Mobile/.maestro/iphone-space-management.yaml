@@ -53,11 +53,8 @@ name: iPhone Space management
     id: "^space-row-thread-fake-[0-9]+$"
     text: "^Japan plans(?:, .*|$)"
 - assertVisible: Pin
-- tapOn: Mark as read
-- assertVisible: "^Japan plans$"
-- longPressOn:
-    id: "^space-row-thread-fake-[0-9]+$"
-    text: "^Japan plans$"
+# The selected conversation has already been marked read.
+- assertNotVisible: Mark as read
 - tapOn: "^Archive$"
 - assertNotVisible:
     id: "^space-row-thread-fake-[0-9]+$"

@@ -28,6 +28,13 @@ replay. The app starts with an empty credential store. The flow taps the native
 Paste button, inspects the reviewed destination, and connects to the fresh-bot fake.
 Both presets use memory for credentials and network-free fake workspaces.
 
+For the in-place upgrade flow, start with the paired SwiftUI app stopped and
+install the Expo build over it. Run `bash Mobile/.maestro/replay-upgrade-cold-pair-link.sh`
+with the Device panel's bound driver path and an artifact directory. If iOS
+shows its first-use confirmation while Botto is closed, the wrapper accepts it
+and resumes `upgrade-cold-pair-link.yaml` at the same step. The flow checks both
+exact destinations, cancels both reviews and keeps the paired workspace.
+
 ## iPad rail and sidebar
 
 Use the same build (`EXPO_PUBLIC_BOTTO_INTERNAL_TOOLS=1`, `EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE=paired`).

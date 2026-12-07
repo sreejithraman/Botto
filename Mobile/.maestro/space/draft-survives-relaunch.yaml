@@ -21,10 +21,20 @@ name: Space drafts survive relaunch and a Space switch
 - tapOn:
     text: Explore the demo
     optional: true
-- assertVisible: 'Save the main draft for tomorrow\.'
+# The input's label identifies the field. Its restored value is in the capture.
+- assertVisible:
+    id: t3-space-message
+- assertVisible:
+    id: t3-space-send
+    enabled: true
+- takeScreenshot: main-draft-restored-after-relaunch
 - tapOn:
     id: open-spaces
 - tapOn:
     id: space-row-demo-milo-research
-- assertVisible: 'Draft a separate research note\.'
-- takeScreenshot: draft-restored-after-relaunch
+- assertVisible:
+    id: t3-space-message
+- assertVisible:
+    id: t3-space-send
+    enabled: true
+- takeScreenshot: research-draft-restored-after-relaunch
