@@ -4,7 +4,7 @@ import { color, space } from "@botto/core/tokens";
 import { Button, Host, Image, Menu } from "@expo/ui/swift-ui";
 import {
   accessibilityHidden, accessibilityHint, accessibilityIdentifier, accessibilityLabel, background, buttonStyle, clipShape,
-  disabled, frame, menuIndicator, menuStyle,
+  disabled, font, frame, menuIndicator, menuStyle, tint as tintColor,
 } from "@expo/ui/swift-ui/modifiers";
 import { SymbolView } from "expo-symbols";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -90,6 +90,8 @@ export function SpaceComposer({
   const [modelList, setModelList] = useState<{ service: BottoService; options: readonly ModelOption[] }>();
   const models = modelList?.service === service ? modelList.options : [];
   const model = currentModel(models, selectedSpace.model, bot?.defaultModel);
+  // A Space keeps showing its model while the list of models to choose from is unavailable, as in SwiftUI.
+  const showsModel = models.length > 0 || Boolean(selectedSpace.model ?? bot?.defaultModel);
 
   // The field applies a placed caret as it commits. Holding it would move the caret on a later text change.
   useEffect(() => { if (placedCaret) placeCaret(undefined); }, [placedCaret]);
@@ -114,7 +116,11 @@ export function SpaceComposer({
     let current = true;
     void service.listModels().then((options) => {
       if (current) setModelList({ service, options });
-    }, () => {});
+    }, () => {
+      // A refresh that fails keeps the list it had. A first load that fails leaves nothing to pick, rather than
+      // loading for ever.
+      if (current) setModelList((previous) => (previous?.service === service ? previous : { service, options: [] }));
+    });
     return () => { current = false; };
   }, [active, connection, service]);
 
@@ -305,8 +311,8 @@ export function SpaceComposer({
         />
         <View style={styles.controls}>
           <Host matchContents>
-            <Menu label={<Image systemName="plus" color={color.inkSecondary[tone]} size={19}
-              modifiers={[frame({ width: 44, height: 44 }), accessibilityHidden()]} />}
+            <Menu label={<Image systemName="plus" color={color.inkSecondary[tone]}
+              modifiers={[font({ size: 17, weight: "medium" }), frame({ width: 44, height: 44 }), accessibilityHidden()]} />}
               modifiers={[menuStyle("button"), buttonStyle("plain"), menuIndicator("hidden"),
                 accessibilityLabel("Add attachment"), accessibilityIdentifier("composer-add-attachment"),
                 disabled(!canAttach)]}>
@@ -320,9 +326,15 @@ export function SpaceComposer({
               void pick({ paste: offer }).finally(() => nativeAttachments.discardPaste(offer));
             }} />
           <View style={styles.model}>
-            {models.length > 0 && (
+            {showsModel && (
               <Host matchContents>
-                <Menu label={model.label} modifiers={[frame({ minHeight: 44 }), accessibilityLabel(`Model: ${model.label}`)]}>
+                <Menu label={model.label} modifiers={[
+                  frame({ minHeight: 44 }), tintColor(color.action[tone]), accessibilityLabel(`Model: ${model.label}`),
+                ]}>
+                  {models.length === 0 && (
+                    <Button modifiers={[disabled(true)]} label={connection !== "connected" ? "Connect to switch models" :
+                      modelList?.service === service ? "No models available" : "Loading models…"} />
+                  )}
                   {models.map((option) => (
                     <Button key={option.id} label={option.label} systemImage={option.id === model.option?.id ? "checkmark" : undefined}
                       onPress={() => void perform(() => service.setSpaceModel(spaceId, option), "The model didn’t change.",

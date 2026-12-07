@@ -10,6 +10,7 @@ import { SpaceTranscript, type SpaceTranscriptProps } from "../SpaceTranscript";
 import { useSpaceRequests } from "../useSpaceRequests";
 import type { ArtifactSource } from "./artifactSource";
 
+jest.mock("../../avatar", () => ({ BotAvatar: () => null }));
 jest.mock("expo-sharing", () => ({ shareAsync: jest.fn(async () => {}) }));
 jest.mock("../../../modules/botto-rich-content/BottoRichContent", () => {
   const { View } = jest.requireActual("react-native");

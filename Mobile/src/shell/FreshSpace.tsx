@@ -3,7 +3,7 @@ import { displayTitle, greeting, needsYou, whileYouWereAway } from "@botto/core/
 import { shortTime } from "@botto/core/presentation";
 import { color, radius, space } from "@botto/core/tokens";
 import { Button, Host, Menu } from "@expo/ui/swift-ui";
-import { disabled, frame } from "@expo/ui/swift-ui/modifiers";
+import { disabled, frame, tint } from "@expo/ui/swift-ui/modifiers";
 import { setStringAsync } from "expo-clipboard";
 import { File } from "expo-file-system";
 import { SymbolView } from "expo-symbols";
@@ -263,7 +263,8 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
               </Menu>
             </Host>
             <Host matchContents>
-              <Menu label={model?.label ?? defaultLabel ?? "Model"} modifiers={[frame({ minHeight: 44 }), disabled(!canEdit)]}>
+              <Menu label={model?.label ?? defaultLabel ?? "Model"}
+                modifiers={[frame({ minHeight: 44 }), tint(color.action[tone]), disabled(!canEdit)]}>
                 {models.length ? (
                   <>
                     <Button label="Use bot default" onPress={() => update({ model: undefined })} />

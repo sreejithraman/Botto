@@ -41,14 +41,41 @@ test("replaces the fourth pin with More when more than five tabs would appear", 
   const studio = await addPin("Studio plans");
   const fourPins = spaceTabs((await service.snapshot()).spaces, "Pip");
   expect(fourPins.slots.filter((slot) => !slot.hidden).map((slot) => slot.label))
-    .toEqual(["Pip", "Lisbon", "Weekend research", "Weekend plan", "Studio"]);
+    .toEqual(["Pip", "Lisbon", "Weekend r…", "Weekend p…", "Studio"]);
 
   await service.setSpacePinned("thread-garden", true);
   const overflow = spaceTabs((await service.snapshot()).spaces, "Pip");
   expect(overflow.slots.filter((slot) => !slot.hidden).map((slot) => slot.label))
-    .toEqual(["Pip", "Lisbon", "Weekend research", "Weekend plan", "More"]);
+    .toEqual(["Pip", "Lisbon", "Weekend r…", "Weekend p…", "More"]);
   expect(overflow.overflow.map((item) => item.id)).toEqual([studio, "thread-garden"]);
   expect(overflow.slots.at(-1)).toMatchObject({ badge: 1 });
   expect(tabForSpace(overflow, weekend)).toBe("pin-2");
   expect(tabForSpace(overflow, studio)).toBe("more");
+});
+
+test("keeps shortened labels apart and VoiceOver reading whole names", async () => {
+  const service = new FakeBottoService();
+  for (const title of ["Customer support", "Customer success", "Photography"]) {
+    const space = await service.createSpace({ title });
+    await service.setSpacePinned(space.id, true);
+  }
+  const tabs = spaceTabs((await service.snapshot()).spaces, "Professor Pipsqueak");
+  expect(tabs.slots.filter((slot) => !slot.hidden).map(({ label, title }) => [label, title])).toEqual([
+    ["Professor…", "Professor Pipsqueak"],
+    ["Lisbon", "Lisbon trip"],
+    ["Custo…port", "Customer support"],
+    ["Custo…cess", "Customer success"],
+    ["Photograp…", "Photography"],
+  ]);
+});
+
+test("tells apart titles that differ inside a word and fits wide characters", async () => {
+  const service = new FakeBottoService();
+  for (const title of ["Photography", "Photographs", "週末の京都旅行の計画"]) {
+    const space = await service.createSpace({ title });
+    await service.setSpacePinned(space.id, true);
+  }
+  const tabs = spaceTabs((await service.snapshot()).spaces, "Pip");
+  expect(tabs.slots.filter((slot) => !slot.hidden).map(({ label }) => label))
+    .toEqual(["Pip", "Lisbon", "Photo…aphy", "Photo…aphs", "週末の京…"]);
 });

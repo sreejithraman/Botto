@@ -9,6 +9,7 @@ import { StyleSheet } from "react-native";
 import { performanceChunks, performanceHistory } from "./performanceFixture";
 import { SpaceTranscript, type SpaceTranscriptProps } from "./SpaceTranscript";
 
+jest.mock("../avatar", () => ({ BotAvatar: () => null }));
 jest.mock("../../modules/botto-rich-content/BottoRichContent", () => ({
   __esModule: true, default: require("react-native").View, FileViewport: require("react-native").View,
 }));
@@ -59,6 +60,16 @@ test("leaves the native footer as an anchor when the only reply is growing", asy
 
   // FlatList passes the header, reply and footer to the native scroll view.
   expect(screen.getByTestId("chat-transcript").props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 2 });
+});
+
+test("greets with the bot in an empty Space and says how to pick it up while offline", async () => {
+  const view = await render(renderTranscript({ messages: [] }));
+  expect(screen.getByRole("header", { name: "Hello, Pip." })).toBeVisible();
+  expect(screen.getByText(/This is a good place to start\./u)).toBeVisible();
+
+  await view.rerender(renderTranscript({ messages: [], offline: true }));
+  expect(screen.getByText(/Reconnect to pick this space up\./u)).toBeVisible();
+  expect(screen.queryByText(/This is a good place to start/u)).toBeNull();
 });
 
 test("renders headings, separated paragraphs and highlighted code on one read-only text surface", async () => {

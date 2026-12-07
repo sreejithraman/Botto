@@ -1,11 +1,12 @@
 import type { OutputFile, Space } from "@botto/core/contract";
-import { color, radius, space } from "@botto/core/tokens";
+import { needsYou } from "@botto/core/domain";
+import { color, space } from "@botto/core/tokens";
 import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { type ComponentRef, type ComponentType, Fragment, type PropsWithChildren, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ComponentRef, type ComponentType, Fragment, type PropsWithChildren, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
-  type GestureResponderEvent, Keyboard, type LayoutRectangle, Modal, Pressable, ScrollView,
-  StyleSheet, Text, TextInput, useWindowDimensions, View,
+  type GestureResponderEvent, Keyboard, type LayoutRectangle, LayoutAnimation, Modal, Pressable, ScrollView,
+  type StyleProp, StyleSheet, Text, TextInput, useWindowDimensions, View, type ViewStyle,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { OutputPreview } from "../bot/Outputs";
@@ -13,7 +14,8 @@ import { textStyle } from "../design/fonts";
 import { useShell, useWideShell } from "./Shell";
 import { ShellButton, useTone } from "./ShellControls";
 import { SpaceIconPicker } from "./SpaceIconPicker";
-import { type RowAction, SpaceRow } from "./SpaceRow";
+import { type RowAction, rowTitle, SpaceRow } from "./SpaceRow";
+import { ipad } from "./ipad/geometry";
 import { useStillFace } from "./shellIcons";
 import { useSpaceActions } from "./spaceActions";
 import { useSpaceSearch } from "./spaceSearch";
@@ -40,7 +42,7 @@ export interface SidebarLayout {
   readonly keepsOpenOnPick: boolean;
   readonly footInset: number;
   /** Wraps everything except the Pinned rows. `fill` lets a flexing child, such as the icon picker, fill the sidebar. */
-  readonly Reveal: ComponentType<PropsWithChildren<{ fill?: boolean }>>;
+  readonly Reveal: ComponentType<PropsWithChildren<{ fill?: boolean; style?: StyleProp<ViewStyle> }>>;
   /** Wraps one Pinned row (Main first). `bare` draws the row without its icon or selection. */
   readonly PinnedRow: ComponentType<{ item: Space; index: number; render: (bare: boolean) => ReactNode }>;
   /** Where the list and its Pinned rows sit; the Pinned rows are null while search or a file hides them. */
@@ -61,7 +63,6 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
   const tone = useTone();
   const { fontScale } = useWindowDimensions();
   const rowHeight = Math.max(sidebar?.rowHeight ?? 44, Math.ceil(22 * fontScale + 12));
-  const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const [selectedOutput, setSelectedOutput] = useState<{ scope: string; file: OutputFile }>();
@@ -79,6 +80,7 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
     },
   });
   const [drag, setDrag] = useState<PinDrag>();
+  const { foot, lift, onFootLayout } = useKeyboardLift(shown);
   const searchField = useRef<ComponentRef<typeof TextInput>>(null);
   const face = useStillFace(shell.workspace.bot?.look);
   const { main, pinned, spaces, archived } = shell.groups;
@@ -87,7 +89,7 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
   const dropBefore = drag && beforePin(drag.ids, drag.from, drag.to);
 
   function clearPanel() {
-    setSearching(false);
+    searchField.current?.blur();
     setQuery("");
     setShowArchived(false);
     setSelectedOutput(undefined);
@@ -134,6 +136,10 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
   }
 
   const Reveal = sidebar?.Reveal ?? Fragment;
+  const botName = shell.workspace.bot?.name;
+  // Home is the new-space page on iPad (W19-M1), so it's current while no Space is.
+  const atHome = !shell.selected;
+  const needing = shell.workspace.spaces.filter(needsYou).length;
 
   function pinnedRow(item: Space, index: number) {
     const pinIndex = index - (main ? 1 : 0);
@@ -161,6 +167,8 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
             face={face}
             bare={bare}
             selected={shell.selected?.id === item.id}
+            // A row still gliding in from the rail keeps its status out of sight until the surface holds it whole.
+            Status={bare ? sidebar?.Reveal : undefined}
             actions={actions}
             onPress={() => open(item.id, item.isArchived)}
             menuActions={actionsFor(item)}
@@ -192,7 +200,18 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
 
   const content = (
     <>
-      {sidebar && <View style={{ height: sidebar.top }} />}
+      {sidebar && (
+        <View style={[styles.sidebarTop, { height: sidebar.top }]}>
+          {!picker && !output && (
+            <Reveal>
+              <Text accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.8}
+                style={[styles.sidebarTitle, { color: color.ink[tone] }]}>
+                {botName ?? "Spaces"}
+              </Text>
+            </Reveal>
+          )}
+        </View>
+      )}
       {picker ? (sidebar ? <sidebar.Reveal fill>{picker}</sidebar.Reveal> : picker) : output ? (
         <>
           <View style={styles.header}>
@@ -211,30 +230,18 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
           {!sidebar && (
             <View style={styles.header}>
               <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, { color: color.ink[tone] }]}>
-                {shell.workspace.bot?.name ?? "Spaces"}
+                {botName ?? "Spaces"}
               </Text>
               <ShellButton label="Close Spaces" name="xmark" onPress={resetPanel} />
             </View>
           )}
-          <Reveal>
-            {searching && (
-              <TextInput
-                ref={searchField}
-                autoFocus={!query}
-                testID="t3-drawer-search"
-                accessibilityLabel="Search Spaces and files"
-                placeholder="Search Spaces and files"
-                placeholderTextColor={color.inkTertiary[tone]}
-                value={query}
-                onChangeText={setQuery}
-                clearButtonMode="while-editing"
-                style={[styles.search, { color: color.ink[tone], backgroundColor: color.surface[tone] }]}
-              />
-            )}
-            {(actionError ?? shell.pinError) && (
-              <Text accessibilityRole="alert" style={[styles.notice, { color: color.error[tone] }]}>{actionError ?? shell.pinError}</Text>
-            )}
-          </Reveal>
+          {(actionError ?? shell.pinError) && (
+            <Reveal>
+              <Text accessibilityRole="alert" style={[styles.notice, styles.error, { color: color.error[tone] }]}>
+                {actionError ?? shell.pinError}
+              </Text>
+            </Reveal>
+          )}
           <ScrollView
             contentContainerStyle={[styles.list, sidebar && styles.sidebarList]}
             keyboardShouldPersistTaps="handled"
@@ -248,7 +255,7 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
               <Reveal>
                 {matching.spaces.length > 0 && heading("Spaces")}
                 {matching.spaces.map((item) => row(item))}
-                {matching.files.length > 0 && heading(`Made by ${shell.workspace.bot?.name ?? "Botto"}`)}
+                {matching.files.length > 0 && heading(`Made by ${botName ?? "Botto"}`)}
                 {matching.files.map((file) => (
                   <Pressable
                     key={file.relativePath} accessibilityRole="button" accessibilityLabel={`File ${file.name}`}
@@ -274,6 +281,28 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
               </Reveal>
             ) : (
               <>
+                {sidebar && (
+                  <Reveal>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={needing && !atHome ? `Home, ${needing} ${needing === 1 ? "Space needs" : "Spaces need"} you` : "Home"}
+                      accessibilityState={{ selected: atHome }}
+                      testID="sidebar-home"
+                      onPress={() => open(null)}
+                      style={[styles.home, { height: rowHeight }, atHome && { backgroundColor: color.selection[tone] }]}
+                    >
+                      <View style={styles.homeIcon}>
+                        <SymbolView accessible={false} name="house" size={22} tintColor={color.ink[tone]} />
+                      </View>
+                      <Text numberOfLines={1} style={[styles.homeName, { color: color.ink[tone] }]}>Home</Text>
+                      {needing > 0 && !atHome && (
+                        <View style={[styles.count, { backgroundColor: color.action[tone] }]}>
+                          <Text style={[styles.countText, { color: color.onAction[tone] }]}>{needing}</Text>
+                        </View>
+                      )}
+                    </Pressable>
+                  </Reveal>
+                )}
                 <Reveal>{(main || pinned.length > 0) && heading("Pinned")}</Reveal>
                 <View onLayout={sidebar && (({ nativeEvent }) => sidebar.onMeasure("pinned", nativeEvent.layout))}>
                   {(main ? [main, ...pinned] : pinned).map(pinnedRow)}
@@ -288,7 +317,7 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
                     <View style={[styles.createIcon, { backgroundColor: color.surface[tone] }]}>
                       <SymbolView accessible={false} name="plus" size={16} tintColor={color.inkSecondary[tone]} />
                     </View>
-                    <Text style={[styles.notice, { color: color.ink[tone] }]}>Create a space</Text>
+                    <Text style={[styles.rowText, { color: color.ink[tone] }]}>Create a space</Text>
                   </Pressable>
                   {archived.length > 0 && (
                     <>
@@ -312,17 +341,28 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
             )}
           </ScrollView>
           <Reveal>
-            <View style={sidebar ? [styles.sidebarFoot, { paddingBottom: sidebar.footInset }] : [styles.footer, { borderColor: color.lineSubtle[tone] }]}>
-              {sidebar && <View style={[styles.footDivider, { backgroundColor: color.lineSubtle[tone] }]} />}
-              <ShellButton label="Settings" name="gearshape" onPress={() => {
+            <View ref={foot} onLayout={onFootLayout} style={[styles.foot, { paddingBottom: (sidebar?.footInset ?? space[2]) + lift }]}>
+              <View style={[styles.footDivider, { backgroundColor: color.lineSubtle[tone] }]} />
+              <ShellButton label="Settings" name="gearshape" filled quiet onPress={() => {
                 resetPanel();
                 router.push("/settings");
               }} />
-              <ShellButton label="Search" name="magnifyingglass" onPress={() => {
-                if (searching) searchField.current?.focus();
-                setSearching(true);
-              }} />
-              <ShellButton label="New space" name="square.and.pencil" onPress={() => open(null)} />
+              <View style={[styles.searchField, { backgroundColor: color.surface[tone] }]}>
+                <SymbolView accessible={false} name="magnifyingglass" size={17} tintColor={color.inkTertiary[tone]} />
+                <TextInput
+                  ref={searchField}
+                  testID="t3-drawer-search"
+                  accessibilityLabel="Search Spaces and files"
+                  placeholder="Search"
+                  placeholderTextColor={color.inkTertiary[tone]}
+                  value={query}
+                  onChangeText={setQuery}
+                  clearButtonMode="while-editing"
+                  returnKeyType="search"
+                  style={[styles.rowText, styles.searchInput, { color: color.ink[tone] }]}
+                />
+              </View>
+              <ShellButton label="New space" name="square.and.pencil" filled onPress={() => open(null)} />
             </View>
           </Reveal>
         </>
@@ -356,6 +396,53 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
       </View>
     </Modal>
   );
+}
+
+/**
+ * How far the keyboard covers the panel's foot, so its Search field rides above the keyboard while you type. The
+ * foot ends at the panel's bottom edge, which its padding doesn't move, so one measurement holds while it lifts.
+ * The lift follows the keyboard's last frame, starting from one already up (the iPad's sidebar beside the
+ * composer), and is measured again whenever the foot lays out, as when it returns from a file preview.
+ */
+function useKeyboardLift(shown: boolean) {
+  const foot = useRef<ComponentRef<typeof View>>(null);
+  // With Prefer Cross-Fade Transitions the keyboard reports a top of 0 and covers nothing.
+  const keyboardTop = useRef<number>(undefined);
+  const applied = useRef(0);
+  const [lift, setLift] = useState(0);
+  const follow = useCallback((duration = 0) => {
+    const top = keyboardTop.current;
+    function apply(next: number) {
+      if (next === applied.current) return;
+      applied.current = next;
+      if (duration) LayoutAnimation.configureNext({ duration, update: { duration, type: LayoutAnimation.Types.keyboard } });
+      setLift(next);
+    }
+    if (!top) {
+      apply(0);
+      return;
+    }
+    foot.current?.measureInWindow((_x, y, _width, height) => {
+      if (keyboardTop.current === top) apply(Math.max(0, Math.round(y + height - top)));
+    });
+  }, []);
+  useEffect(() => {
+    keyboardTop.current = shown && Keyboard.isVisible() ? Keyboard.metrics()?.screenY : undefined;
+    follow();
+    if (!shown) return;
+    const subscriptions = [
+      Keyboard.addListener("keyboardWillShow", ({ duration, endCoordinates }) => {
+        keyboardTop.current = endCoordinates.screenY;
+        follow(duration);
+      }),
+      Keyboard.addListener("keyboardWillHide", ({ duration }) => {
+        keyboardTop.current = undefined;
+        follow(duration);
+      }),
+    ];
+    return () => subscriptions.forEach((subscription) => subscription.remove());
+  }, [follow, shown]);
+  return { foot, lift, onFootLayout: () => follow() };
 }
 
 function DragHandle({ ids, index, id, height, onChange, onMove }: {
@@ -419,12 +506,23 @@ const styles = StyleSheet.create({
   resultNotice: { ...textStyle("callout"), padding: space[3] },
   list: { paddingHorizontal: space[2], paddingBottom: space[3] },
   row: { flex: 1 },
-  search: { ...textStyle("callout"), margin: space[3], paddingHorizontal: space[3], minHeight: 44, borderRadius: radius.card },
+  sidebarTop: { justifyContent: "center", paddingLeft: ipad.rowInset + ipad.rowPadding, paddingRight: ipad.rowInset + ipad.toggleWidth + space[2] },
+  sidebarTitle: textStyle("title2"),
+  error: { paddingHorizontal: space[5], paddingVertical: space[2] },
+  home: { flexDirection: "row", alignItems: "center", paddingHorizontal: ipad.rowPadding, gap: 10, borderRadius: 14 },
+  homeIcon: { width: ipad.rowIcon, alignItems: "center" },
+  homeName: { ...rowTitle, flex: 1 },
+  count: { minWidth: 24, minHeight: 24, borderRadius: 12, paddingHorizontal: 7, alignItems: "center", justifyContent: "center" },
+  countText: textStyle("footnote"),
+  rowText: { ...textStyle("callout"), fontSize: 17 },
   section: { ...textStyle("footnote"), paddingHorizontal: space[3], paddingTop: space[4], paddingBottom: space[1] },
   sidebarList: { paddingHorizontal: 10 },
-  sidebarFoot: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 10, paddingTop: space[2] },
+  foot: { flexDirection: "row", alignItems: "center", gap: space[2], paddingHorizontal: 10, paddingTop: space[3] },
   footDivider: { position: "absolute", top: 0, left: 12, right: 12, height: StyleSheet.hairlineWidth },
-  footer: { borderTopWidth: StyleSheet.hairlineWidth, flexDirection: "row", justifyContent: "space-between", paddingHorizontal: space[3], paddingVertical: space[2] },
+  searchField: {
+    flex: 1, minHeight: 44, borderRadius: 22, flexDirection: "row", alignItems: "center", gap: space[2], paddingLeft: 14,
+  },
+  searchInput: { flex: 1, alignSelf: "stretch", paddingRight: space[2] },
   handle: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   dropLine: { position: "absolute", top: -1, left: 10, right: 10, height: 2, zIndex: 1 },
   endLine: { height: 2 },

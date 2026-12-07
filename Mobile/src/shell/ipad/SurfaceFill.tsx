@@ -1,5 +1,5 @@
 import { Host, RoundedRectangle } from "@expo/ui/swift-ui";
-import { glassEffect, opacity } from "@expo/ui/swift-ui/modifiers";
+import { glassEffect, opacity, strokeBorder } from "@expo/ui/swift-ui/modifiers";
 import { Platform, StyleSheet, View } from "react-native";
 import Animated, { type SharedValue, useAnimatedStyle } from "react-native-reanimated";
 import { ipad } from "./geometry";
@@ -37,13 +37,31 @@ export function SurfaceFill({ tone, panelShown }: { tone: Tone; panelShown: Shar
   );
 }
 
-/** The rail's and sidebar's lift: Desktop's floating elevation, less its ring, which the clip's hairline draws. */
+/**
+ * The surface's hairline, drawn last inside the clip. SwiftUI draws it, so it keeps the continuous corner: React
+ * Native draws a clipping view's own border on a path that loses `borderCurve`, and rounds the whole clip circular.
+ */
+export function SurfaceRing({ tone }: { tone: Tone }) {
+  return (
+    <Host pointerEvents="none" style={StyleSheet.absoluteFill} ignoreSafeArea="all">
+      <RoundedRectangle cornerRadius={ipad.radius} modifiers={[
+        opacity(0),
+        strokeBorder({
+          content: surfaceRing[tone], style: { lineWidth: StyleSheet.hairlineWidth },
+          shape: "roundedRectangle", cornerRadius: ipad.radius,
+        }),
+      ]} />
+    </Host>
+  );
+}
+
+/** The rail's and sidebar's lift: Desktop's floating elevation, less its ring, which `SurfaceRing` draws. */
 export const surfaceShadow: Record<Tone, string> = {
   light: "0px 10px 28px -12px rgba(60, 40, 20, 0.22), 0px 2px 6px 0px rgba(60, 40, 20, 0.06)",
   dark: "0px 14px 34px -14px rgba(0, 0, 0, 0.7)",
 };
 
-export const surfaceRing: Record<Tone, string> = {
+const surfaceRing: Record<Tone, string> = {
   light: "rgba(31, 31, 28, 0.07)",
   dark: "rgba(242, 238, 232, 0.10)",
 };

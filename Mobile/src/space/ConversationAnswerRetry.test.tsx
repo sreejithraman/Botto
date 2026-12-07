@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
 import { AppState } from "react-native";
 import { SpaceScreen } from "./SpaceScreen";
 
+jest.mock("../avatar", () => ({ BotAvatar: () => null }));
 jest.mock("react-native-reanimated", () => ({}));
 jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
 jest.mock("expo-sqlite/kv-store");

@@ -1,10 +1,11 @@
-import type { Message, PendingRequest } from "@botto/core/contract";
+import type { BotLook, Message, PendingRequest } from "@botto/core/contract";
 import { color, radius, space } from "@botto/core/tokens";
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList, Pressable, StyleSheet, Text, View,
   type ListRenderItemInfo, type NativeScrollEvent, type NativeSyntheticEvent,
 } from "react-native";
+import { BotAvatar } from "../avatar";
 import { textStyle } from "../design/fonts";
 import { useCovering } from "./covering";
 import { RequestCards, RequestConfirmation } from "./RequestCard";
@@ -31,6 +32,9 @@ export interface SpaceTranscriptProps {
   readonly isWorking: boolean;
   readonly isTyping: boolean;
   readonly botName: string;
+  readonly botLook?: BotLook;
+  /** No connection: an empty Space says it has nothing saved rather than inviting a first message. */
+  readonly offline?: boolean;
   readonly tone: SpaceTone;
   readonly onAtLatestChange: (atLatest: boolean) => void;
   readonly onLayout: () => void;
@@ -51,7 +55,7 @@ const anchorHistory = { minIndexForVisible: 1 };
 
 export function SpaceTranscript({
   messages, artifactSource, sentAttachmentPreviews, requests, requestCards, canOpenDetails = true, onDetailsChange,
-  hasEarlierMessages, isWorking, isTyping, botName, tone, onAtLatestChange, onLayout,
+  hasEarlierMessages, isWorking, isTyping, botName, botLook, offline, tone, onAtLatestChange, onLayout,
 }: SpaceTranscriptProps) {
   const list = useRef<FlatList<Row>>(null);
   const [fileReader, setFileReader] = useState<{ source: ArtifactSource; selection: ArtifactSelection }>();
@@ -156,7 +160,7 @@ export function SpaceTranscript({
         renderItem={renderItem}
         keyExtractor={keyExtractor}
         style={styles.transcript}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, rows.length === 0 && styles.empty]}
         contentInsetAdjustmentBehavior="never"
         automaticallyAdjustContentInsets={false}
         keyboardShouldPersistTaps="handled"
@@ -182,7 +186,13 @@ export function SpaceTranscript({
           reading.current = false;
         }}
         ListEmptyComponent={!isWorking && !hasRequestCards ? (
-          <Text style={[styles.notice, { color: color.inkSecondary[tone] }]}>Hello, {botName}.</Text>
+          <View style={styles.greeting}>
+            <BotAvatar look={botLook} size={90} motion={artifactSource?.focused === false ? "still" : "live"} />
+            <Text accessibilityRole="header" style={[styles.greetingTitle, { color: color.ink[tone] }]}>Hello, {botName}.</Text>
+            <Text style={[styles.greetingBody, { color: color.inkSecondary[tone] }]}>
+              {offline ? "No saved messages yet.\nReconnect to pick this space up." : "A thought, a question, a little job.\nThis is a good place to start."}
+            </Text>
+          </View>
         ) : undefined}
         ListHeaderComponent={isWorking || hasRequestCards ? (
           <View style={styles.notices}>
@@ -323,6 +333,10 @@ const styles = StyleSheet.create({
   files: { gap: space[2], marginTop: space[2] },
   outgoingFiles: { width: 220, maxWidth: "100%" },
   notices: { gap: space[2], paddingVertical: space[3] },
+  empty: { flexGrow: 1 },
+  greeting: { flexGrow: 1, alignItems: "center", justifyContent: "center", gap: space[4], paddingVertical: 44 },
+  greetingTitle: { ...textStyle("title2"), textAlign: "center" },
+  greetingBody: { ...textStyle("subheadline"), textAlign: "center" },
   notice: { ...textStyle("caption"), textAlign: "center" },
   indicator: { borderRadius: radius.pill, alignSelf: "flex-start", paddingHorizontal: space[4], paddingVertical: space[2] },
   latest: {
