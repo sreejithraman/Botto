@@ -86,7 +86,7 @@ run_demo_smoke() {
   local install_limit=420 maestro_limit=720
   family=$1
   if [[ "$family" == iPad ]]; then
-    # Hosted process launches can stall after boot, so shift time from Maestro to install.
+    # Hosted iPad installs can stall after boot, so shift time from Maestro to install.
     install_limit=600
     maestro_limit=540
   fi

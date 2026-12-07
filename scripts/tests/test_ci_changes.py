@@ -30,9 +30,16 @@ class CIChangesTests(unittest.TestCase):
         )
 
     def test_simulator_smoke_script_selects_the_ipad_leg(self):
-        smoke = self.classify(b"Mobile/scripts/ci-simulator-smoke.sh")
-        self.assertEqual(smoke["mobile"], "true")
-        self.assertEqual(smoke["mobile_ipad"], "true")
+        self.assertEqual(
+            self.classify(b"Mobile/scripts/ci-simulator-smoke.sh"),
+            {
+                "native": "false",
+                "desktop": "false",
+                "mobile": "true",
+                "mobile_ipad": "true",
+                "reuse_mobile_app": "false",
+            },
+        )
         self.assertNotIn("mobile_ipad", self.classify(b"Mobile/scripts/embed-ci-simulator.sh"))
 
     def test_shared_javascript_can_reuse_the_mobile_app(self):

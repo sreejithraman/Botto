@@ -148,12 +148,19 @@ exec {shutil.which("python3")} "$@"
     def commands(self):
         return (self.runner / "simulator-commands").read_text().splitlines()
 
-    def test_ipad_smoke_moves_180_seconds_from_maestro_to_install(self):
-        result = self.run_smoke(family="iPad", smoke_seconds=1200)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        markers = (self.runner / "mobile-smoke/iPad/phases.log").read_text()
-        self.assertIn("iPad install started (limit 600s)", markers)
-        self.assertIn("iPad maestro started (limit 540s)", markers)
+    def test_demo_smoke_allocates_install_and_maestro_time_by_family(self):
+        iphone = self.run_smoke(smoke_seconds=1200)
+        self.assertEqual(iphone.returncode, 0, iphone.stdout + iphone.stderr)
+        iphone_markers = (self.evidence / "phases.log").read_text()
+        self.assertIn("iPhone install started (limit 420s)", iphone_markers)
+        self.assertIn("iPhone maestro started (limit 720s)", iphone_markers)
+
+        ipad = self.run_smoke(family="iPad", smoke_seconds=1200, RUN_ATTACHMENT_SMOKE="true")
+        self.assertEqual(ipad.returncode, 0, ipad.stdout + ipad.stderr)
+        ipad_markers = (self.runner / "mobile-smoke/iPad/phases.log").read_text()
+        self.assertIn("iPad install started (limit 600s)", ipad_markers)
+        self.assertIn("iPad maestro started (limit 540s)", ipad_markers)
+        self.assertNotIn("iPad attachment-", ipad_markers)
 
     def test_attachment_smoke_embeds_the_photo_fixture_and_runs_the_photos_flow(self):
         result = self.run_smoke(smoke_seconds=60, timeout=40, RUN_ATTACHMENT_SMOKE="true")
