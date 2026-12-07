@@ -82,13 +82,20 @@ sys.exit(0 if any(device["udid"] == sys.argv[1] and device["state"] == "Shutdown
   exit "$status"
 }
 
+run_demo_setup() {
+  local suffix=$1 bootstatus_limit=$2 install_limit=$3
+  run_smoke_phase "boot$suffix" 180 xcrun simctl boot "$udid" &&
+    run_smoke_phase "bootstatus$suffix" "$bootstatus_limit" xcrun simctl bootstatus "$udid" -b &&
+    run_smoke_phase "install$suffix" "$install_limit" xcrun simctl install "$udid" "$APP_PATH"
+}
+
 run_demo_smoke() {
-  local install_limit=420 maestro_limit=720
+  local bootstatus_limit=300 install_limit=420 setup_status=0
   family=$1
   if [[ "$family" == iPad ]]; then
-    # Hosted iPad installs can stall after boot, so shift time from Maestro to install.
+    # Hosted iPads can spend several minutes in either readiness or app install.
+    bootstatus_limit=600
     install_limit=600
-    maestro_limit=540
   fi
   output="$RUNNER_TEMP/mobile-smoke/$family"
   mkdir -p "$output"
@@ -106,19 +113,25 @@ sys.exit(f"No available {family} simulator")
 ' "$family" < "$output/devices.json")
   mark_smoke_phase "using simulator $udid"
   trap 'cleanup_smoke_simulator "$?"' EXIT
-  run_smoke_phase boot 180 xcrun simctl boot "$udid"
-  run_smoke_phase bootstatus 300 xcrun simctl bootstatus "$udid" -b
-  run_smoke_phase install "$install_limit" xcrun simctl install "$udid" "$APP_PATH"
-  run_smoke_phase maestro "$maestro_limit" maestro --device "$udid" test --test-output-dir "$output" \
+  run_demo_setup "" "$bootstatus_limit" "$install_limit" || setup_status=$?
+  if (( setup_status == 124 )); then
+    # Reboot only during setup, with separate logs and the same smoke deadline.
+    run_smoke_phase setup-retry-shutdown 60 xcrun simctl shutdown "$udid" || return "$setup_status"
+    run_demo_setup -retry "$bootstatus_limit" "$install_limit" || return $?
+  elif (( setup_status != 0 )); then
+    return "$setup_status"
+  fi
+  # The hosted driver alone has taken over seven minutes to become ready.
+  run_smoke_phase maestro 720 maestro --device "$udid" test --test-output-dir "$output" \
     --debug-output "$output/diagnostics" --flatten-debug-output \
-    --format junit --output "$output/results.xml" Mobile/.maestro/demo-smoke.yaml
+    --format junit --output "$output/results.xml" Mobile/.maestro/demo-smoke.yaml || return $?
   if [[ "$family" == iPhone && "${RUN_ATTACHMENT_SMOKE:-}" == true ]]; then
     run_attachment_smoke "$RUNNER_TEMP/mobile-attachments"
   fi
 }
 
 run_attachment_smoke() {
-  local app="$1/Botto.app" result=0 started=${EPOCHSECONDS:-$(date +%s)}
+  local app="$1/Botto.app" result=0 install_status=0 started=${EPOCHSECONDS:-$(date +%s)}
   mkdir -p "$1" "$output/attachments"
   # Hosted Macs vary a lot: embed took 53-65s on healthy runs and passed 150s on a
   # slow one, sign took 6-17s and then 60s+, install 8-13s and then 60s+. The limits
@@ -132,7 +145,14 @@ run_attachment_smoke() {
     --bundle-output "$1/main.jsbundle" --assets-dest "$1"' _ "$app" "${EXPO_CLI:-../node_modules/.bin/expo}"
   run_smoke_phase attachment-sign 180 bash -c 'codesign --force --sign - --preserve-metadata=entitlements "$1" &&
     codesign --verify --strict "$1"' _ "$app"
-  run_smoke_phase attachment-install 180 xcrun simctl install "$udid" "$app"
+  run_smoke_phase attachment-install 180 xcrun simctl install "$udid" "$app" || install_status=$?
+  if (( install_status != 0 )); then
+    # This hosted simctl refusal has occurred for a signed app that passed on adjacent attempts.
+    if (( install_status != 1 )) || ! grep -Fxq 'refused: Operation not permitted' "$output/attachment-install.log"; then
+      return "$install_status"
+    fi
+    run_smoke_phase attachment-install-retry 180 xcrun simctl install "$udid" "$app" || return $?
+  fi
   run_smoke_phase attachment-maestro 600 maestro --device "$udid" test --no-reinstall-driver \
     --test-output-dir "$output/attachments" \
     --format junit --output "$output/attachments/results.xml" Mobile/.maestro/space/attachments-photos.yaml || result=$?

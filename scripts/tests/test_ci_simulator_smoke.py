@@ -29,6 +29,21 @@ case "$2" in
     ;;
   boot) touch "$RUNNER_TEMP/booted" ;;
   io) touch "$5" ;;
+  bootstatus|install)
+    if [[ "$2" == install && "$4" == */mobile-attachments/Botto.app && -n "${SMOKE_ATTACHMENT_INSTALL_ERROR:-}" &&
+          ! -f "$RUNNER_TEMP/attachment-install-failed" ]]; then
+      touch "$RUNNER_TEMP/attachment-install-failed"
+      echo "$SMOKE_ATTACHMENT_INSTALL_ERROR" >&2
+      exit 1
+    fi
+    if [[ "$2" == "${SMOKE_SETUP_FAILURE:-}" ]]; then
+      if [[ ! -f "$RUNNER_TEMP/setup-failed" || "${SMOKE_SETUP_FAILS_TWICE:-}" == yes ]]; then
+        touch "$RUNNER_TEMP/setup-failed"
+        echo "planted $2 failure" >&2
+        exit "${SMOKE_SETUP_EXIT:-124}"
+      fi
+    fi
+    ;;
   shutdown)
     if [[ "$SMOKE_SHUTDOWN_UNCONFIRMED" == yes ]]; then exit 124; fi
     if [[ "$SMOKE_SHUTDOWN_ALREADY_FINISHED" == yes ]]; then
@@ -97,6 +112,7 @@ exec /bin/sleep 60
         self.assertIn("Waiting for the planted selector", (self.evidence / "maestro.log").read_text())
         self.assertTrue((self.evidence / "failure-screen.png").is_file())
         commands = (self.runner / "simulator-commands").read_text().splitlines()
+        self.assertEqual(sum("demo-smoke.yaml" in command for command in commands), 1)
         self.assertEqual(commands[-2:], [
             "simctl terminate owned-device dev.mobile.maestro-driver-iosUITests.xctrunner",
             "simctl shutdown owned-device",
@@ -149,18 +165,66 @@ exec {shutil.which("python3")} "$@"
         return (self.runner / "simulator-commands").read_text().splitlines()
 
     def test_demo_smoke_allocates_install_and_maestro_time_by_family(self):
-        iphone = self.run_smoke(smoke_seconds=1200)
+        iphone = self.run_smoke(smoke_seconds=1800)
         self.assertEqual(iphone.returncode, 0, iphone.stdout + iphone.stderr)
         iphone_markers = (self.evidence / "phases.log").read_text()
+        self.assertIn("iPhone bootstatus started (limit 300s)", iphone_markers)
         self.assertIn("iPhone install started (limit 420s)", iphone_markers)
         self.assertIn("iPhone maestro started (limit 720s)", iphone_markers)
 
-        ipad = self.run_smoke(family="iPad", smoke_seconds=1200, RUN_ATTACHMENT_SMOKE="true")
+        ipad = self.run_smoke(family="iPad", smoke_seconds=1800, RUN_ATTACHMENT_SMOKE="true")
         self.assertEqual(ipad.returncode, 0, ipad.stdout + ipad.stderr)
         ipad_markers = (self.runner / "mobile-smoke/iPad/phases.log").read_text()
+        self.assertIn("iPad bootstatus started (limit 600s)", ipad_markers)
         self.assertIn("iPad install started (limit 600s)", ipad_markers)
-        self.assertIn("iPad maestro started (limit 540s)", ipad_markers)
+        self.assertIn("iPad maestro started (limit 720s)", ipad_markers)
         self.assertNotIn("iPad attachment-", ipad_markers)
+
+    def test_ipad_bootstatus_timeout_reboots_once_before_running_maestro(self):
+        result = self.run_smoke(family="iPad", smoke_seconds=60, SMOKE_SETUP_FAILURE="bootstatus")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        evidence = self.runner / "mobile-smoke/iPad"
+        self.assertIn("planted bootstatus failure", (evidence / "bootstatus.log").read_text())
+        self.assertTrue((evidence / "bootstatus-retry.log").is_file())
+        self.assertEqual(self.commands()[1:7], [
+            "simctl boot owned-ipad",
+            "simctl bootstatus owned-ipad -b",
+            "simctl shutdown owned-ipad",
+            "simctl boot owned-ipad",
+            "simctl bootstatus owned-ipad -b",
+            f"simctl install owned-ipad {self.runner / 'Botto.app'}",
+        ])
+        self.assertEqual(sum("demo-smoke.yaml" in command for command in self.commands()), 1)
+
+    def test_second_install_timeout_fails_before_maestro(self):
+        result = self.run_smoke(family="iPad", smoke_seconds=60, SMOKE_SETUP_FAILURE="install",
+                                SMOKE_SETUP_FAILS_TWICE="yes")
+        self.assertEqual(result.returncode, 124, result.stdout + result.stderr)
+        self.assertIn("iPad install-retry failed (exit 124)", result.stdout)
+        self.assertEqual(self.commands().count("simctl boot owned-ipad"), 2)
+        self.assertFalse(any(command.startswith("maestro ") for command in self.commands()))
+
+    def test_other_setup_error_fails_without_rebooting(self):
+        result = self.run_smoke(family="iPad", smoke_seconds=60, SMOKE_SETUP_FAILURE="install",
+                                SMOKE_SETUP_EXIT="17")
+        self.assertEqual(result.returncode, 17, result.stdout + result.stderr)
+        self.assertEqual(self.commands().count("simctl boot owned-ipad"), 1)
+        self.assertFalse(any(command.startswith("maestro ") for command in self.commands()))
+
+    def test_attachment_install_retries_the_host_refusal_before_the_flow(self):
+        result = self.run_smoke(smoke_seconds=60, RUN_ATTACHMENT_SMOKE="true",
+                                SMOKE_ATTACHMENT_INSTALL_ERROR="refused: Operation not permitted")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("refused: Operation not permitted", (self.evidence / "attachment-install.log").read_text())
+        self.assertIn("iPhone attachment-install-retry completed", result.stdout)
+        self.assertEqual(sum("attachments-photos.yaml" in command for command in self.commands()), 1)
+
+    def test_attachment_install_rejects_another_error_without_retrying(self):
+        result = self.run_smoke(smoke_seconds=60, RUN_ATTACHMENT_SMOKE="true",
+                                SMOKE_ATTACHMENT_INSTALL_ERROR="Invalid app bundle")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertNotIn("attachment-install-retry", result.stdout)
+        self.assertFalse(any("attachments-photos.yaml" in command for command in self.commands()))
 
     def test_attachment_smoke_embeds_the_photo_fixture_and_runs_the_photos_flow(self):
         result = self.run_smoke(smoke_seconds=60, timeout=40, RUN_ATTACHMENT_SMOKE="true")
