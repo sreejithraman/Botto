@@ -52,6 +52,18 @@ run_smoke_phase() {
   run_owned_phase "$phase" "$(( deadline - now ))" --deadline "$deadline" -- "$@"
 }
 
+confirm_smoke_shutdown() {
+  local run_phase=$1 phase=$2 state_file="$output/$2.json"
+  "$run_phase" "$phase" 10 bash -c \
+    'exec xcrun simctl list devices available -j > "$1"' _ "$state_file" &&
+    python3 -c '
+import json, sys
+devices = json.load(sys.stdin)["devices"]
+sys.exit(0 if any(device["udid"] == sys.argv[1] and device["state"] == "Shutdown"
+                  for runtime in devices.values() for device in runtime) else 1)
+' "$udid" < "$state_file"
+}
+
 cleanup_smoke_simulator() {
   local status=$1
   trap - EXIT
@@ -63,14 +75,7 @@ cleanup_smoke_simulator() {
   fi
   if ! run_simulator_phase shutdown 60 xcrun simctl shutdown "$udid" &&
      ! run_simulator_phase shutdown-retry 30 xcrun simctl shutdown "$udid"; then
-    if run_simulator_phase shutdown-state 10 bash -c \
-         'exec xcrun simctl list devices available -j > "$1"' _ "$output/shutdown-state.json" &&
-       python3 -c '
-import json, sys
-devices = json.load(sys.stdin)["devices"]
-sys.exit(0 if any(device["udid"] == sys.argv[1] and device["state"] == "Shutdown"
-                  for runtime in devices.values() for device in runtime) else 1)
-' "$udid" < "$output/shutdown-state.json"; then
+    if confirm_smoke_shutdown run_simulator_phase shutdown-state; then
       mark_smoke_phase "shutdown confirmed for $udid"
     else
       mark_smoke_phase "simulator shutdown could not be confirmed for $udid"
@@ -90,11 +95,11 @@ run_demo_setup() {
 }
 
 run_demo_smoke() {
-  local bootstatus_limit=300 install_limit=420 setup_status=0
+  local retry_bootstatus_limit=300 install_limit=420 setup_status=0
   family=$1
   if [[ "$family" == iPad ]]; then
-    # Hosted iPads can spend several minutes in either readiness or app install.
-    bootstatus_limit=600
+    # Start recovery at the usual readiness limit and give the retry more time.
+    retry_bootstatus_limit=600
     install_limit=600
   fi
   output="$RUNNER_TEMP/mobile-smoke/$family"
@@ -113,11 +118,14 @@ sys.exit(f"No available {family} simulator")
 ' "$family" < "$output/devices.json")
   mark_smoke_phase "using simulator $udid"
   trap 'cleanup_smoke_simulator "$?"' EXIT
-  run_demo_setup "" "$bootstatus_limit" "$install_limit" || setup_status=$?
+  run_demo_setup "" 300 "$install_limit" || setup_status=$?
   if (( setup_status == 124 )); then
-    # Reboot only during setup, with separate logs and the same smoke deadline.
-    run_smoke_phase setup-retry-shutdown 60 xcrun simctl shutdown "$udid" || return "$setup_status"
-    run_demo_setup -retry "$bootstatus_limit" "$install_limit" || return $?
+    echo "::warning::$family simulator setup timed out. Rebooting once if shutdown can be confirmed."
+    if ! run_smoke_phase setup-retry-shutdown 60 xcrun simctl shutdown "$udid" &&
+       ! confirm_smoke_shutdown run_smoke_phase setup-retry-shutdown-state; then
+      return "$setup_status"
+    fi
+    run_demo_setup -retry "$retry_bootstatus_limit" "$install_limit" || return $?
   elif (( setup_status != 0 )); then
     return "$setup_status"
   fi
@@ -147,10 +155,11 @@ run_attachment_smoke() {
     codesign --verify --strict "$1"' _ "$app"
   run_smoke_phase attachment-install 180 xcrun simctl install "$udid" "$app" || install_status=$?
   if (( install_status != 0 )); then
-    # This hosted simctl refusal has occurred for a signed app that passed on adjacent attempts.
+    # dev-process.py can print this refusal before xcrun starts on a hosted runner.
     if (( install_status != 1 )) || ! grep -Fxq 'refused: Operation not permitted' "$output/attachment-install.log"; then
       return "$install_status"
     fi
+    echo "::warning::$family attachment install could not start. Retrying once."
     run_smoke_phase attachment-install-retry 180 xcrun simctl install "$udid" "$app" || return $?
   fi
   run_smoke_phase attachment-maestro 600 maestro --device "$udid" test --no-reinstall-driver \
