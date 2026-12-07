@@ -52,3 +52,18 @@ test("replaces the fourth pin with More when more than five tabs would appear", 
   expect(tabForSpace(overflow, weekend)).toBe("pin-2");
   expect(tabForSpace(overflow, studio)).toBe("more");
 });
+
+test("keeps shortened labels apart and VoiceOver reading whole names", async () => {
+  const service = new FakeBottoService();
+  for (const title of ["Customer support", "Customer success"]) {
+    const space = await service.createSpace({ title });
+    await service.setSpacePinned(space.id, true);
+  }
+  const tabs = spaceTabs((await service.snapshot()).spaces, "Professor Pipsqueak");
+  expect(tabs.slots.filter((slot) => !slot.hidden).map(({ label, title }) => [label, title])).toEqual([
+    ["Professor…", "Professor Pipsqueak"],
+    ["Lisbon", "Lisbon trip"],
+    ["support", "Customer support"],
+    ["success", "Customer success"],
+  ]);
+});

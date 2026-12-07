@@ -255,6 +255,24 @@ test("starts the iPad sidebar over once it has closed", async () => {
   expect(panel.getByRole("button", { name: "Tax documents" })).toBeVisible();
 });
 
+test("titles the iPad sidebar with the bot and counts the Spaces that need you on its Home row", async () => {
+  mockIPad(true);
+  jest.mocked(Dimensions.get).mockReturnValue({ ...window, width: 1180, height: 820 });
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "Show sidebar" }));
+  const panel = within(screen.getByTestId("spaces-panel"));
+  expect(panel.getByRole("header", { name: "Pip" })).toBeVisible();
+  const home = panel.getByTestId("sidebar-home");
+  expect(home).toHaveAccessibleName("Home, 1 Space needs you");
+  expect(home).not.toBeSelected();
+
+  await fireEvent.press(home);
+  expect(await screen.findByTestId("t3-fresh-send")).toBeVisible();
+  expect(home).toHaveAccessibleName("Home");
+  expect(home).toBeSelected();
+  expect(within(home).queryByText("1")).toBeNull();
+});
+
 test("floats the iPad sidebar over a scrim in portrait and closes it on pick", async () => {
   mockIPad(true);
   jest.mocked(Dimensions.get).mockReturnValue({ ...window, width: 820, height: 1180 });

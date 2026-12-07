@@ -6,7 +6,10 @@ export type SpaceTabName = "main" | (typeof pinSlotNames)[number] | "more";
 
 interface SpaceTab {
   readonly name: SpaceTabName;
+  /** What the tab shows, shortened to fit the bar. */
   readonly label: string;
+  /** What VoiceOver reads: the whole name. */
+  readonly title: string;
   readonly badge: number;
   readonly hidden: boolean;
   readonly space?: Space;
@@ -19,7 +22,9 @@ export interface SpaceTabs {
 
 export function spaceTabs(spaces: readonly Space[], botName?: string): SpaceTabs {
   const { main, pinned, spaces: unpinned } = shelf(spaces);
-  const labels = shortTitles(pinned.map(displayTitle));
+  const titles = pinned.map(displayTitle);
+  const labels = shortTitles(titles);
+  const mainTitle = botName?.trim() || (main ? displayTitle(main) : "Main");
   // The iPhone bar fits five items. More takes the fourth pin's place.
   const visiblePins = pinned.length > pinSlotNames.length ? pinSlotNames.length - 1 : pinned.length;
   const overflow = pinned.slice(visiblePins);
@@ -27,7 +32,8 @@ export function spaceTabs(spaces: readonly Space[], botName?: string): SpaceTabs
     slots: [
       {
         name: "main",
-        label: botName?.trim() || (main ? displayTitle(main) : "Main"),
+        label: fit(mainTitle),
+        title: mainTitle,
         badge: (main && needsYou(main) ? 1 : 0) + unpinned.filter(needsYou).length,
         hidden: false,
         space: main,
@@ -37,12 +43,13 @@ export function spaceTabs(spaces: readonly Space[], botName?: string): SpaceTabs
         return {
           name,
           label: item ? labels[index] : "",
+          title: item ? titles[index] : "",
           badge: item && needsYou(item) ? 1 : 0,
           hidden: !item,
           space: item,
         };
       }),
-      { name: "more", label: "More", badge: overflow.filter(needsYou).length, hidden: !overflow.length },
+      { name: "more", label: "More", title: "More", badge: overflow.filter(needsYou).length, hidden: !overflow.length },
     ],
     overflow,
   };
@@ -68,8 +75,27 @@ function shortTitles(titles: readonly string[]): string[] {
         : label
     ));
   }
-  return labels.map((label) => {
-    const characters = Array.from(label);
-    return characters.length > tabLabelLength ? `${characters.slice(0, tabLabelLength - 1).join("").trimEnd()}…` : label;
+  // Shortening can cut off the word that told two titles apart. Those labels start where their titles differ.
+  const short = labels.map(fit);
+  return short.map((label, index) => {
+    const peers = short.flatMap((other, peer) => (peer !== index && sameWord(other, label) ? [peer] : []));
+    if (!peers.length) return label;
+    const shared = Math.max(...peers.map((peer) => sharedWords(words[index], words[peer])));
+    return shared < words[index].length ? fit(words[index].slice(shared).join(" ")) : label;
   });
+}
+
+function fit(label: string) {
+  const characters = Array.from(label);
+  return characters.length > tabLabelLength ? `${characters.slice(0, tabLabelLength - 1).join("").trimEnd()}…` : label;
+}
+
+function sameWord(a: string, b: string) {
+  return a.toLocaleLowerCase() === b.toLocaleLowerCase();
+}
+
+function sharedWords(a: readonly string[], b: readonly string[]) {
+  let count = 0;
+  while (count < a.length && count < b.length && sameWord(a[count], b[count])) count++;
+  return count;
 }

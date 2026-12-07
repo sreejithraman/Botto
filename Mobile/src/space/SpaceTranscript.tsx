@@ -187,7 +187,7 @@ export function SpaceTranscript({
         }}
         ListEmptyComponent={!isWorking && !hasRequestCards ? (
           <View style={styles.greeting}>
-            <BotAvatar look={botLook} size={90} motion="live" />
+            <BotAvatar look={botLook} size={90} motion={artifactSource?.focused === false ? "still" : "live"} />
             <Text accessibilityRole="header" style={[styles.greetingTitle, { color: color.ink[tone] }]}>Hello, {botName}.</Text>
             <Text style={[styles.greetingBody, { color: color.inkSecondary[tone] }]}>
               {offline ? "No saved messages yet.\nReconnect to pick this space up." : "A thought, a question, a little job.\nThis is a good place to start."}

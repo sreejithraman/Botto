@@ -325,9 +325,12 @@ export function SpaceComposer({
             {showsModel && (
               <Host matchContents>
                 <Menu label={model.label} modifiers={[
-                  frame({ minHeight: 44 }), tintColor(color.action[tone]), disabled(models.length === 0),
-                  accessibilityLabel(`Model: ${model.label}`),
+                  frame({ minHeight: 44 }), tintColor(color.action[tone]), accessibilityLabel(`Model: ${model.label}`),
                 ]}>
+                  {models.length === 0 && (
+                    <Button modifiers={[disabled(true)]} label={connection !== "connected" ? "Connect to switch models" :
+                      modelList?.service === service ? "No models available" : "Loading models…"} />
+                  )}
                   {models.map((option) => (
                     <Button key={option.id} label={option.label} systemImage={option.id === model.option?.id ? "checkmark" : undefined}
                       onPress={() => void perform(() => service.setSpaceModel(spaceId, option), "The model didn’t change.",

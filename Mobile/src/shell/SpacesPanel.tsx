@@ -15,6 +15,7 @@ import { useShell, useWideShell } from "./Shell";
 import { ShellButton, useTone } from "./ShellControls";
 import { SpaceIconPicker } from "./SpaceIconPicker";
 import { type RowAction, rowTitle, SpaceRow } from "./SpaceRow";
+import { ipad } from "./ipad/geometry";
 import { useStillFace } from "./shellIcons";
 import { useSpaceActions } from "./spaceActions";
 import { useSpaceSearch } from "./spaceSearch";
@@ -357,7 +358,7 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
                   onChangeText={setQuery}
                   clearButtonMode="while-editing"
                   returnKeyType="search"
-                  style={[styles.searchInput, { color: color.ink[tone] }]}
+                  style={[styles.rowText, styles.searchInput, { color: color.ink[tone] }]}
                 />
               </View>
               <ShellButton label="New space" name="square.and.pencil" filled onPress={() => open(null)} />
@@ -399,6 +400,7 @@ export function SpacesPanelContent({ sidebar }: { sidebar?: SidebarLayout }) {
 /**
  * How far the keyboard covers the panel's foot, so its Search field rides above the keyboard while you type. The
  * foot ends at the panel's bottom edge, which its padding doesn't move, so one measurement holds while it lifts.
+ * A keyboard already up when the panel opens (the iPad's sidebar beside the composer) counts too.
  */
 function useKeyboardLift(shown: boolean) {
   const foot = useRef<ComponentRef<typeof View>>(null);
@@ -408,17 +410,33 @@ function useKeyboardLift(shown: boolean) {
       setLift(0);
       return;
     }
-    function follow(duration: number, next: (bottom: number) => number) {
+    let current = true;
+    function animate(duration: number) {
+      if (duration) LayoutAnimation.configureNext({ duration, update: { duration, type: LayoutAnimation.Types.keyboard } });
+    }
+    // Hiding needs no measurement, so it lands even while a file preview or the icon picker replaces the foot.
+    // With Prefer Cross-Fade Transitions the keyboard reports a top of 0 and covers nothing.
+    function follow(top: number | undefined, duration = 0) {
+      if (!top) {
+        animate(duration);
+        setLift(0);
+        return;
+      }
       foot.current?.measureInWindow((_x, y, _width, height) => {
-        if (duration) LayoutAnimation.configureNext({ duration, update: { duration, type: LayoutAnimation.Types.keyboard } });
-        setLift(Math.max(0, Math.round(next(y + height))));
+        if (!current) return;
+        animate(duration);
+        setLift(Math.max(0, Math.round(y + height - top)));
       });
     }
+    follow(Keyboard.isVisible() ? Keyboard.metrics()?.screenY : undefined);
     const subscriptions = [
-      Keyboard.addListener("keyboardWillShow", ({ duration, endCoordinates }) => follow(duration, (bottom) => bottom - endCoordinates.screenY)),
-      Keyboard.addListener("keyboardWillHide", ({ duration }) => follow(duration, () => 0)),
+      Keyboard.addListener("keyboardWillShow", ({ duration, endCoordinates }) => follow(endCoordinates.screenY, duration)),
+      Keyboard.addListener("keyboardWillHide", ({ duration }) => follow(undefined, duration)),
     ];
-    return () => subscriptions.forEach((subscription) => subscription.remove());
+    return () => {
+      current = false;
+      subscriptions.forEach((subscription) => subscription.remove());
+    };
   }, [shown]);
   return { foot, lift };
 }
@@ -484,13 +502,13 @@ const styles = StyleSheet.create({
   resultNotice: { ...textStyle("callout"), padding: space[3] },
   list: { paddingHorizontal: space[2], paddingBottom: space[3] },
   row: { flex: 1 },
-  sidebarTop: { justifyContent: "center", paddingLeft: 22, paddingRight: 10 + 52 + space[2] },
+  sidebarTop: { justifyContent: "center", paddingLeft: ipad.rowInset + ipad.rowPadding, paddingRight: ipad.rowInset + ipad.toggleWidth + space[2] },
   sidebarTitle: textStyle("title2"),
   error: { paddingHorizontal: space[5], paddingVertical: space[2] },
-  home: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 10, borderRadius: 14 },
-  homeIcon: { width: 28, alignItems: "center" },
+  home: { flexDirection: "row", alignItems: "center", paddingHorizontal: ipad.rowPadding, gap: 10, borderRadius: 14 },
+  homeIcon: { width: ipad.rowIcon, alignItems: "center" },
   homeName: { ...rowTitle, flex: 1 },
-  count: { minWidth: 24, height: 24, borderRadius: 12, paddingHorizontal: 7, alignItems: "center", justifyContent: "center" },
+  count: { minWidth: 24, minHeight: 24, borderRadius: 12, paddingHorizontal: 7, alignItems: "center", justifyContent: "center" },
   countText: textStyle("footnote"),
   rowText: { ...textStyle("callout"), fontSize: 17 },
   section: { ...textStyle("footnote"), paddingHorizontal: space[3], paddingTop: space[4], paddingBottom: space[1] },
@@ -498,9 +516,9 @@ const styles = StyleSheet.create({
   foot: { flexDirection: "row", alignItems: "center", gap: space[2], paddingHorizontal: 10, paddingTop: space[3] },
   footDivider: { position: "absolute", top: 0, left: 12, right: 12, height: StyleSheet.hairlineWidth },
   searchField: {
-    flex: 1, height: 44, borderRadius: 22, flexDirection: "row", alignItems: "center", gap: space[2], paddingLeft: 14,
+    flex: 1, minHeight: 44, borderRadius: 22, flexDirection: "row", alignItems: "center", gap: space[2], paddingLeft: 14,
   },
-  searchInput: { ...textStyle("callout"), fontSize: 17, flex: 1, alignSelf: "stretch", paddingRight: space[2] },
+  searchInput: { flex: 1, alignSelf: "stretch", paddingRight: space[2] },
   handle: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   dropLine: { position: "absolute", top: -1, left: 10, right: 10, height: 2, zIndex: 1 },
   endLine: { height: 2 },

@@ -1,4 +1,3 @@
-import { displayTitle } from "@botto/core/domain";
 import { color } from "@botto/core/tokens";
 import { usePathname, useRouter } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
@@ -35,7 +34,7 @@ export default function SpaceTabsLayout() {
         },
       })}
     >
-      {shell.tabs.slots.map(({ name, label, badge, hidden, space }) => {
+      {shell.tabs.slots.map(({ name, label, title, badge, hidden, space }) => {
         const pin = name !== "main" && space ? pinImagesFor(space, scale) : undefined;
         return (
           <NativeTabs.Trigger
@@ -43,7 +42,7 @@ export default function SpaceTabsLayout() {
             name={name}
             hidden={hidden}
             testID={`space-tab-${name}`}
-            accessibilityLabel={name === "main" || !space ? label : displayTitle(space)}
+            accessibilityLabel={title}
             disableAutomaticContentInsets
             disableScrollToTop
           >

@@ -533,7 +533,10 @@ test("keeps showing the Space’s model while no models are listed", async () =>
   const service = new FakeBottoService();
   jest.spyOn(service, "listModels").mockResolvedValue([]);
   await render(page({ service, space: lisbon }));
-  expect(await screen.findByRole("button", { name: "Model: claude-opus" })).toBeVisible();
+  const chip = await screen.findByRole("button", { name: "Model: claude-opus" });
+  // As in SwiftUI, the chip still opens and says why there is nothing to pick.
+  await fireEvent.press(chip);
+  expect(await screen.findByText("No models available")).toBeVisible();
 });
 
 test("changes the selected Space’s model from the composer chip", async () => {
