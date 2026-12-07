@@ -83,7 +83,13 @@ sys.exit(0 if any(device["udid"] == sys.argv[1] and device["state"] == "Shutdown
 }
 
 run_demo_smoke() {
+  local install_limit=420 maestro_limit=720
   family=$1
+  if [[ "$family" == iPad ]]; then
+    # Hosted iPad installs can stall after boot, so shift time from Maestro to install.
+    install_limit=600
+    maestro_limit=540
+  fi
   output="$RUNNER_TEMP/mobile-smoke/$family"
   mkdir -p "$output"
   run_smoke_phase devices 90 bash -c \
@@ -102,10 +108,8 @@ sys.exit(f"No available {family} simulator")
   trap 'cleanup_smoke_simulator "$?"' EXIT
   run_smoke_phase boot 180 xcrun simctl boot "$udid"
   run_smoke_phase bootstatus 300 xcrun simctl bootstatus "$udid" -b
-  # The first phase after boot absorbs the launch stall, so install keeps the
-  # long limit.
-  run_smoke_phase install 420 xcrun simctl install "$udid" "$APP_PATH"
-  run_smoke_phase maestro 720 maestro --device "$udid" test --test-output-dir "$output" \
+  run_smoke_phase install "$install_limit" xcrun simctl install "$udid" "$APP_PATH"
+  run_smoke_phase maestro "$maestro_limit" maestro --device "$udid" test --test-output-dir "$output" \
     --debug-output "$output/diagnostics" --flatten-debug-output \
     --format junit --output "$output/results.xml" Mobile/.maestro/demo-smoke.yaml
   if [[ "$family" == iPhone && "${RUN_ATTACHMENT_SMOKE:-}" == true ]]; then

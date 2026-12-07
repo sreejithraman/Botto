@@ -25,7 +25,7 @@ case "$2" in
     echo 'CoreSimulator diagnostic' >&2
     state=Shutdown
     if [[ "$SMOKE_SHUTDOWN_UNCONFIRMED" == yes && -f "$RUNNER_TEMP/booted" ]]; then state=Booted; fi
-    printf '{"devices":{"iOS":[{"name":"iPhone test","state":"%s","udid":"owned-device","dataPath":"%s/sim-data"}]}}\\n' "$state" "$RUNNER_TEMP"
+    printf '{"devices":{"iOS":[{"name":"iPhone test","state":"%s","udid":"owned-device","dataPath":"%s/sim-data"},{"name":"iPad test","state":"Shutdown","udid":"owned-ipad"}]}}\\n' "$state" "$RUNNER_TEMP"
     ;;
   boot) touch "$RUNNER_TEMP/booted" ;;
   io) touch "$5" ;;
@@ -66,7 +66,8 @@ exec /bin/sleep 60
             tool.write_text("#!/bin/bash\n" + script)
             tool.chmod(0o755)
 
-    def run_smoke(self, *, hangs="no", shutdown_already_finished="no", smoke_seconds=5, timeout=12, **extra):
+    def run_smoke(self, *, family="iPhone", hangs="no", shutdown_already_finished="no",
+                  smoke_seconds=5, timeout=12, **extra):
         self.smoke_deadline = int(time.time()) + smoke_seconds
         env = {
             **os.environ,
@@ -83,7 +84,7 @@ exec /bin/sleep 60
         }
         return subprocess.run(
             ["bash", "-euo", "pipefail", "-c",
-             'source Mobile/scripts/ci-simulator-smoke.sh; (run_demo_smoke iPhone)'],
+             'source Mobile/scripts/ci-simulator-smoke.sh; (run_demo_smoke "$1")', '_', family],
             cwd=ROOT, env=env, capture_output=True, text=True, timeout=timeout,
         )
 
@@ -146,6 +147,20 @@ exec {shutil.which("python3")} "$@"
 
     def commands(self):
         return (self.runner / "simulator-commands").read_text().splitlines()
+
+    def test_demo_smoke_allocates_install_and_maestro_time_by_family(self):
+        iphone = self.run_smoke(smoke_seconds=1200)
+        self.assertEqual(iphone.returncode, 0, iphone.stdout + iphone.stderr)
+        iphone_markers = (self.evidence / "phases.log").read_text()
+        self.assertIn("iPhone install started (limit 420s)", iphone_markers)
+        self.assertIn("iPhone maestro started (limit 720s)", iphone_markers)
+
+        ipad = self.run_smoke(family="iPad", smoke_seconds=1200, RUN_ATTACHMENT_SMOKE="true")
+        self.assertEqual(ipad.returncode, 0, ipad.stdout + ipad.stderr)
+        ipad_markers = (self.runner / "mobile-smoke/iPad/phases.log").read_text()
+        self.assertIn("iPad install started (limit 600s)", ipad_markers)
+        self.assertIn("iPad maestro started (limit 540s)", ipad_markers)
+        self.assertNotIn("iPad attachment-", ipad_markers)
 
     def test_attachment_smoke_embeds_the_photo_fixture_and_runs_the_photos_flow(self):
         result = self.run_smoke(smoke_seconds=60, timeout=40, RUN_ATTACHMENT_SMOKE="true")
