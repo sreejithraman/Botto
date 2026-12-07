@@ -2,17 +2,22 @@ import type { ServiceSnapshot } from "@botto/core/contract";
 import { Storage } from "expo-sqlite/kv-store";
 
 type WorkspaceDirectory = Pick<ServiceSnapshot, "spaces" | "bot">;
-const key = (scope: string) => `space-directory:${scope}`;
+const key = "space-directory";
+let activeScope: string | undefined;
 
 // The directory gives the offline shell enough information to mount its cached
 // readers. Connection state and live conversation handles never go on disk.
 export const workspaceDirectory = {
+  setActiveScope(scope: string | undefined) {
+    activeScope = scope;
+  },
+
   load(scope: string): WorkspaceDirectory | undefined {
     try {
-      const stored = Storage.getItemSync(key(scope));
+      const stored = Storage.getItemSync(key);
       if (stored === null) return undefined;
-      const directory: (WorkspaceDirectory & { version: number }) | null = JSON.parse(stored);
-      if (directory?.version === 1 && Array.isArray(directory.spaces) && directory.spaces.every((space) =>
+      const directory: (WorkspaceDirectory & { version: number; scope: string }) | null = JSON.parse(stored);
+      if (directory?.version === 1 && directory.scope === scope && Array.isArray(directory.spaces) && directory.spaces.every((space) =>
         typeof space?.id === "string" && typeof space.title === "string" && Array.isArray(space.pendingRequests))) {
         return { spaces: directory.spaces, bot: directory.bot };
       }
@@ -22,8 +27,9 @@ export const workspaceDirectory = {
   },
 
   save(scope: string, { spaces, bot }: WorkspaceDirectory) {
+    if (activeScope !== scope) return;
     try {
-      Storage.setItemSync(key(scope), JSON.stringify({ version: 1, bot,
+      Storage.setItemSync(key, JSON.stringify({ version: 1, scope, bot,
         spaces: spaces.map(({ isDrawingIcon: _, ...space }) => space),
       }));
     } catch {
@@ -31,7 +37,7 @@ export const workspaceDirectory = {
     }
   },
 
-  forget(scope: string) {
-    try { Storage.removeItemSync(key(scope)); } catch { /* The retired pairing no longer reads this scope. */ }
+  forget() {
+    try { Storage.removeItemSync(key); } catch { /* The retired pairing no longer reads this scope. */ }
   },
 };

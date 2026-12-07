@@ -9,7 +9,7 @@ appId: com.sree.botto
 name: Retry each cold pairing link after upgrading from SwiftUI
 ---
 - openLink: "t3code://pair?url=https%3A%2F%2Fstudio.example&token=sample"
-- tapOn:
+- tapOn: # cold launch confirmation
     text: "^Open$"
     optional: true
 - extendedWaitUntil:
@@ -39,7 +39,7 @@ name: Retry each cold pairing link after upgrading from SwiftUI
     id: open-spaces
 - stopApp
 - openLink: "t3code://pair?url=https%3A%2F%2Fsecond.example&token=sample"
-- tapOn:
+- tapOn: # cold launch confirmation
     text: "^Open$"
     optional: true
 - extendedWaitUntil:

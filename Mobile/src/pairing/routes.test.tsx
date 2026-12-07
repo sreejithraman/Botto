@@ -9,6 +9,7 @@ import { redirectSystemPath } from "../../app/+native-intent";
 import { credentialStore, importLegacyData } from "../../modules/botto-continuity";
 import { setSpaceDraft } from "../space/drafts";
 import type { SpaceHistory } from "../space/spaceHistory";
+import { workspaceDirectory } from "../space/workspaceDirectory";
 import { createPairingRuntime } from "./connection";
 import { pairingFixture } from "./fixture";
 import { testConnection as configuration, mockSavedConnection } from "./testConnection";
@@ -46,6 +47,7 @@ const appState = AppState.currentState;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  for (const key of Storage.getAllKeysSync()) Storage.removeItemSync(key);
   jest.spyOn(Dimensions, "get").mockReturnValue({ ...window, width: 390 });
   jest.mocked(credentialStore.load).mockResolvedValue(undefined);
   jest.mocked(importLegacyData).mockResolvedValue({ settings: {}, drafts: [] });
@@ -235,6 +237,7 @@ test("a cold launch with an unreachable Mac opens the cached conversation and dr
   await renderRouter();
 
   expect(await screen.findByText("May I order the seed trays?")).toBeVisible();
+  expect(screen.getByLabelText("Message Pip")).toBeVisible();
   expect(screen.getByDisplayValue("Keep the garden draft")).toBeVisible();
   await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
   expect(screen.getByText("Reconnect to send. Your message is kept.")).toBeVisible();
@@ -306,8 +309,12 @@ test("Forget from Settings retires the paired service and returns to Welcome", a
   });
   await renderRouter(undefined, { initialUrl: "/settings" });
   expect(await screen.findByText("studio.example")).toBeVisible();
+  const directory = workspaceDirectory.load(configuration.id);
+  expect(directory?.spaces.length).toBeGreaterThan(0);
   await fireEvent.press(await screen.findByRole("button", { name: "Forget on this device" }));
   expect(await screen.findByRole("button", { name: "Pair with your Mac" })).toBeVisible();
   expect(credentialStore.clear).toHaveBeenCalledTimes(1);
   expect(disconnect).toHaveBeenCalledTimes(1);
+  workspaceDirectory.save(configuration.id, directory!);
+  expect(workspaceDirectory.load(configuration.id)).toBeUndefined();
 });

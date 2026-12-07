@@ -49,6 +49,7 @@ function useShellState(service: BottoService, workspaceScope: string, cacheDirec
     return liveWorkspace;
   }, [cached, connection, liveWorkspace, service, spaces.length]);
   const [loadedService, setLoadedService] = useState<BottoService>();
+  const [serviceWithDirectory, setServiceWithDirectory] = useState<BottoService>();
   const ready = loadedService === service;
   const [selection, setSelection] = useState<Selection>({ id: null });
   const [moreSpaceId, setMoreSpaceId] = useState<string>();
@@ -171,6 +172,7 @@ function useShellState(service: BottoService, workspaceScope: string, cacheDirec
     setCached(directory && { service, directory });
     setWorkspace(emptyWorkspace);
     setLoadedService(directory ? service : undefined);
+    setServiceWithDirectory(undefined);
     commitSpace(initialSpace(directory?.spaces ?? [])?.id ?? null);
     setMoreSpaceId(undefined);
     setOpening(false);
@@ -182,6 +184,7 @@ function useShellState(service: BottoService, workspaceScope: string, cacheDirec
       switch (event.type) {
         case "spaces":
           changed.add("spaces");
+          setServiceWithDirectory(service);
           setWorkspace((current) => ({ ...current, spaces: event.spaces }));
           break;
         case "bot":
@@ -197,7 +200,10 @@ function useShellState(service: BottoService, workspaceScope: string, cacheDirec
     });
     void service.snapshot().then((snapshot) => {
       if (!active) return;
-      if (snapshot.connection.state === "connected" && !changed.has("connection")) setCached(undefined);
+      if (snapshot.connection.state === "connected") {
+        setCached(undefined);
+        setServiceWithDirectory(service);
+      }
       const initial = initialSpace(snapshot.spaces);
       setWorkspace((current) => ({
         spaces: changed.has("spaces") ? current.spaces : snapshot.spaces,
@@ -223,10 +229,10 @@ function useShellState(service: BottoService, workspaceScope: string, cacheDirec
   }, [cacheDirectory, commitSpace, service, workspaceScope]);
 
   useEffect(() => {
-    if (cacheDirectory && ready && connection?.state === "connected") {
+    if (cacheDirectory && serviceWithDirectory === service && connection?.state === "connected") {
       workspaceDirectory.save(workspaceScope, { bot, spaces });
     }
-  }, [bot, cacheDirectory, connection?.state, ready, spaces, workspaceScope]);
+  }, [bot, cacheDirectory, connection?.state, service, serviceWithDirectory, spaces, workspaceScope]);
 
   const groups = useMemo(() => shelf(workspace.spaces), [workspace.spaces]);
   const tabs = useMemo(() => spaceTabs(workspace.spaces, workspace.bot?.name), [workspace]);
