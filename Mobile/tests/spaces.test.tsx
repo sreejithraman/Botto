@@ -835,6 +835,40 @@ test("finishes creating and sending when the Spaces panel opens over the fresh p
   expect(await within(screen.getByTestId("chat-transcript")).findByText("Plan three days.")).toBeVisible();
 });
 
+test.each(["header", "panel"])("keeps the current start on a repeat New space tap from the %s", async (entry) => {
+  const service = new FakeBottoService();
+  const create = service.createSpace.bind(service);
+  const gate = Promise.withResolvers<void>();
+  const creating = jest.spyOn(service, "createSpace").mockImplementation(async (options) => {
+    await gate.promise;
+    return create(options);
+  });
+  mockSavedConnection(service);
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
+  await fireEvent.changeText(await screen.findByLabelText("Message Pip"), "Plan three days.");
+  await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
+  expect(creating).toHaveBeenCalledTimes(1);
+
+  if (entry === "panel") {
+    await fireEvent.press(screen.getByRole("button", { name: "Spaces" }));
+    const panel = within(await screen.findByTestId("spaces-panel"));
+    await fireEvent.press(panel.getByRole("button", { name: "New space" }));
+    expect(screen.queryByTestId("spaces-panel")).toBeNull();
+  } else {
+    await fireEvent.press(screen.getByRole("button", { name: "New space" }));
+  }
+  expect(screen.getByTestId("t3-fresh-message")).toHaveDisplayValue("Plan three days.");
+
+  await act(async () => gate.resolve());
+  const transcript = within(await screen.findByTestId("chat-transcript"));
+  expect(await transcript.findByText("Plan three days.")).toBeVisible();
+  expect(creating).toHaveBeenCalledTimes(1);
+
+  await fireEvent.press(screen.getByRole("button", { name: "New space" }));
+  expect(await screen.findByTestId("t3-fresh-message")).toHaveDisplayValue("");
+});
+
 test("opens Settings from Spaces and resets only the demo’s fresh draft", async () => {
   const router = await renderRouter();
   async function openSettings() {

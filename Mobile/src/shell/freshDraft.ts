@@ -26,10 +26,17 @@ export const emptyFreshDraft: FreshDraft = {
   created: undefined, uncertain: false, connectionBlocked: false, error: undefined,
 };
 
+interface FreshDraftLock {
+  operation?: { kind: "pick" } | { kind: "start"; navigationVersion: number };
+}
+
 // Keep the draft and its operation lock above the native tab slots. Those slots
 // can remount as pins change, even while the user's first message is in flight.
 export function useFreshDraft(service: BottoService, scope: string) {
-  const makeState = () => ({ service, scope, lock: { held: false }, draft: emptyFreshDraft });
+  function makeState() {
+    const lock: FreshDraftLock = {};
+    return { service, scope, lock, draft: emptyFreshDraft };
+  }
   const [state, setState] = useState(makeState);
   if (state.scope !== scope) {
     setState(makeState());

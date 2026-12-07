@@ -54,7 +54,7 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
 
   const needsMain = ready && !groups.main;
   useEffect(() => {
-    if (focused && connected && needsMain && !lock.held) openConversation(null);
+    if (focused && connected && needsMain && !lock.operation) openConversation(null);
   }, [connected, focused, lock, needsMain, openConversation]);
 
   useEffect(() => {
@@ -73,8 +73,8 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
   // The Space composer's picker and Paste. The draft holds each file's bytes until send (at most one message's
   // 50 MB), so no copy outlives the add.
   async function pick(source: AttachmentSource) {
-    if (!exposure.current || !canEdit || lock.held) return;
-    lock.held = true;
+    if (!exposure.current || !canEdit || lock.operation) return;
+    lock.operation = { kind: "pick" };
     update({ pending: "pick", error: undefined });
     let inputs: readonly AttachmentInput[] = [];
     try {
@@ -94,14 +94,14 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
       update({ error: failure instanceof Error ? failure.message : "Couldn’t add the attachment." });
     } finally {
       for (const input of inputs) input.discard();
-      lock.held = false;
+      lock.operation = undefined;
       update({ pending: undefined });
     }
   }
 
   async function start(existing?: string) {
     const startedHere = exposure.current;
-    if (!startedHere || lock.held || (existing ? uncertain : !canSend)) return;
+    if (!startedHere || lock.operation || (existing ? uncertain : !canSend)) return;
     if (!connected) {
       update({ connectionBlocked: true, error: undefined });
       return;
@@ -112,7 +112,7 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
     const messageText = text.trim();
     let id = existing;
 
-    lock.held = true;
+    lock.operation = { kind: "start", navigationVersion: startedAt };
     update({ pending: "start", error: undefined });
     Keyboard.dismiss();
     try {
@@ -150,7 +150,7 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
           : failure instanceof Error ? failure.message : "Couldn’t start the Space.",
       });
     } finally {
-      lock.held = false;
+      lock.operation = undefined;
       update({ pending: undefined });
     }
   }
