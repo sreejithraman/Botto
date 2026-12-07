@@ -16,7 +16,7 @@ export interface RowAction {
   perform: () => void;
 }
 
-export function SpaceRow({ item, selected, bare, onPress, actions = [], menuActions = [], trailing, face, Status = View }: {
+export function SpaceRow({ item, selected, bare, onPress, actions = [], menuActions = [], trailing, face, Status = View, Title = View }: {
   item: Space;
   selected?: boolean;
   /** Drawn without its icon or selection: the iPad's rail carries those while it morphs into the sidebar. */
@@ -28,6 +28,8 @@ export function SpaceRow({ item, selected, bare, onPress, actions = [], menuActi
   face?: ReturnType<typeof import("./shellIcons").useStillFace>;
   /** Holds the status and unread dot. The iPad's sidebar fades them in once its surface holds them whole. */
   Status?: ComponentType<PropsWithChildren<{ style?: StyleProp<ViewStyle> }>>;
+  /** Holds the name. The iPad's sidebar shows a gliding row's name once its surface holds it whole. */
+  Title?: ComponentType<PropsWithChildren<{ style?: StyleProp<ViewStyle> }>>;
 }) {
   const tone = useTone();
   const title = displayTitle(item);
@@ -52,7 +54,9 @@ export function SpaceRow({ item, selected, bare, onPress, actions = [], menuActi
             <SymbolView accessible={false} name="face.smiling.fill" size={26} tintColor={color.action[tone]} />
         ) : <SpaceIcon space={item} size={28} />}
       </View>
-      <Text numberOfLines={1} style={[styles.title, { color: color.ink[tone] }]}>{title}</Text>
+      <Title style={styles.titleBox}>
+        <Text numberOfLines={1} style={[rowTitle, { color: color.ink[tone] }]}>{title}</Text>
+      </Title>
       {(status || unread) && (
         <Status style={styles.status}>
           {status && <Text numberOfLines={1} style={[styles.caption, { color: secondaryStatus ? color.inkSecondary[tone] : color.action[tone] }]}>{status}</Text>}
@@ -97,7 +101,7 @@ const styles = StyleSheet.create({
   row: { flex: 1, flexDirection: "row", alignItems: "center", borderRadius: 14 },
   menu: { flex: 1, alignSelf: "stretch" },
   item: { flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 10 },
-  title: { ...rowTitle, flex: 1 },
+  titleBox: { flex: 1 },
   tile: { width: 28, height: 28 },
   hidden: { opacity: 0 },
   dot: { width: 7, height: 7, borderRadius: 4 },

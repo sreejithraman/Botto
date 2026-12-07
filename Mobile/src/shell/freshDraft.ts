@@ -1,6 +1,13 @@
 import type { BottoService, ModelOption } from "@botto/core/contract";
 import { useState } from "react";
-import type { FreshAttachment } from "./freshAttachments";
+
+/** A file for the first message, read in full when added (`pickAttachments` has checked it). */
+export interface FreshAttachment {
+  readonly id: string;
+  readonly name: string;
+  readonly mimeType: string;
+  readonly data: Uint8Array;
+}
 
 export interface FreshDraft {
   readonly name: string;
@@ -32,9 +39,10 @@ export function useFreshDraft(service: BottoService, scope: string) {
     setState({ ...makeState(), draft: { ...state.draft, pending: undefined } });
   }
 
-  function update(patch: Partial<FreshDraft>) {
+  /** A patch, or one made from the draft as it is now, as when an await may have let it change. */
+  function update(patch: Partial<FreshDraft> | ((draft: FreshDraft) => Partial<FreshDraft>)) {
     setState((current) => current.lock === state.lock
-      ? { ...current, draft: { ...current.draft, ...patch } }
+      ? { ...current, draft: { ...current.draft, ...(typeof patch === "function" ? patch(current.draft) : patch) } }
       : current);
   }
 

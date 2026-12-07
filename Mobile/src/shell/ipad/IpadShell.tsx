@@ -29,6 +29,7 @@ import {
 } from "./geometry";
 import { PinIcon } from "./PinIcon";
 import { SurfaceFill, SurfaceRing, surfaceShadow } from "./SurfaceFill";
+import { useDockedKeyboard } from "./useDockedKeyboard";
 import { useReduceMotion } from "./useReduceMotion";
 
 /**
@@ -52,10 +53,14 @@ interface MorphState {
   readonly progress: SharedValue<number>;
   /** How much of the sidebar's own backgrounds the moving surface can show (see `heldWhole`). */
   readonly held: SharedValue<number>;
+  /** The surface's growing (right) edge, from the sidebar's left edge. */
+  readonly edge: SharedValue<number>;
   readonly morph: Morph | null;
 }
 
 const MorphContext = createContext<MorphState | null>(null);
+/** How far PinnedRow carries the gliding row's name from where it rests, or null while it doesn't glide. */
+const NameShift = createContext<SharedValue<number> | null>(null);
 
 function useMorphState() {
   const state = useContext(MorphContext);
@@ -94,7 +99,11 @@ export function IpadShell() {
   });
   const wasOpen = useRef(open);
   const back = useRef<() => void>(undefined);
-  const held = useDerivedValue(() => reduceMotion ? 1 : heldWhole(rail, side, progress.value));
+  // A docked keyboard shortens the sidebar, so its corners and inset stay above the keyboard.
+  const keyboard = useDockedKeyboard();
+  const sideAbove = useDerivedValue(() => ({ ...side, height: Math.max(0, side.height - keyboard.value) }));
+  const held = useDerivedValue(() => reduceMotion ? 1 : heldWhole(rail, sideAbove.value, progress.value));
+  const edge = useDerivedValue(() => lerp(rail.x + rail.width, side.x + side.width, progress.value) - side.x);
 
   // Closed and settled: set only when a close (morph or fade) has finished, so the sidebar keeps what it shows
   // until it has folded away.
@@ -164,7 +173,7 @@ export function IpadShell() {
     progress.value = hold;
   }, [hold]);
 
-  const morphState = useMemo(() => ({ progress, held, morph }), [progress, held, morph]);
+  const morphState = useMemo(() => ({ progress, held, edge, morph }), [progress, held, edge, morph]);
   // The sidebar keeps its search and other state until it has folded away, so the rows the pins glide from
   // stay where they were measured.
   const sidebar = useMemo<SidebarLayout>(() => ({
@@ -175,6 +184,7 @@ export function IpadShell() {
     footInset: 10,
     Reveal,
     PinnedRow,
+    Name,
     onMeasure: (part, frame) => { measured.current[part] = frame; },
     onScroll: (offset) => { measured.current.scroll = offset; },
     onBack: (step) => { back.current = step; },
@@ -198,7 +208,7 @@ export function IpadShell() {
   }));
   const scrimStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
   const surfaceStyle = useAnimatedStyle(() => {
-    const frame = reduceMotion ? side : surfaceFrame(rail, side, progress.value);
+    const frame = reduceMotion ? sideAbove.value : surfaceFrame(rail, sideAbove.value, progress.value);
     return {
       left: frame.x, top: frame.y, width: frame.width, height: frame.height,
       opacity: reduceMotion ? progress.value : 1,
@@ -207,9 +217,9 @@ export function IpadShell() {
   // The sidebar keeps its own place on screen while the surface around it grows and clips it.
   const sidebarStyle = useAnimatedStyle(() => {
     const frame = reduceMotion ? side : surfaceFrame(rail, side, progress.value);
-    return { left: side.x - frame.x, top: side.y - frame.y };
+    return { left: side.x - frame.x, top: side.y - frame.y, height: sideAbove.value.height };
   });
-  // The panel colour is whole by the time the rail has gone, so the glass never shows through it mid-morph.
+  // The glass hands over to the panel colour by the time the rail has gone (the glass sits on opaque paper).
   const panelShown = useDerivedValue(() => reduceMotion ? 1 : 1 - railFade(progress.value));
   const railStyle = useAnimatedStyle(() => ({
     opacity: reduceMotion ? 1 - progress.value : railFade(progress.value),
@@ -264,7 +274,7 @@ export function IpadShell() {
               importantForAccessibility={sidebarLive ? "auto" : "no-hide-descendants"}
               accessibilityViewIsModal={sidebarLive && !pushes}
               onAccessibilityEscape={dismiss}
-              style={[styles.sidebar, { width: side.width, height: side.height, opacity: reduceMotion || open || morph ? 1 : 0 }, sidebarStyle]}
+              style={[styles.sidebar, { width: side.width, opacity: reduceMotion || open || morph ? 1 : 0 }, sidebarStyle]}
             >
               <SpacesPanelContent sidebar={sidebar} />
             </Animated.View>
@@ -392,6 +402,31 @@ function Reveal({ children, fill, style: own }: PropsWithChildren<{ fill?: boole
 }
 
 /**
+ * A sidebar row's name. While its Pinned row glides, it shows once the widening surface holds it whole, so the moving
+ * edge never cuts it.
+ */
+function Name({ children, style }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
+  const { edge } = useMorphState();
+  const shift = useContext(NameShift);
+  const start = useSharedValue(0);
+  const width = useSharedValue(0);
+  const nameStyle = useAnimatedStyle(() => {
+    if (!shift) return { opacity: 1 };
+    if (!width.value) return { opacity: 0 };
+    const end = ipad.rowInset + start.value + shift.value + width.value;
+    return { opacity: clamp((edge.value - end) / ipad.rowInset) };
+  });
+  return (
+    <View style={style} onLayout={({ nativeEvent }) => { start.value = nativeEvent.layout.x; }}>
+      <Animated.View style={[styles.name, nameStyle]}
+        onLayout={({ nativeEvent }) => { width.value = nativeEvent.layout.width; }}>
+        {children}
+      </Animated.View>
+    </View>
+  );
+}
+
+/**
  * A Pinned row while the rail morphs: its icon, drawn at the rail's size, glides between the rail and the row,
  * and the name rides beside it, staying clear of the icon while it's still larger than the row's.
  */
@@ -400,21 +435,20 @@ function PinnedRow({ item, index, render }: { item: Space; index: number; render
   const tone = useTone();
   const { progress, held, morph } = useMorphState();
   const travel = morph?.travel[index] ?? null;
+  // The row follows its pin's path; the name rides further right while the icon is still larger than the row's.
+  const glide = useDerivedValue(() => travel ? lerp(travel.from.x, travel.to.x, progress.value) - travel.to.x : 0);
+  const extra = useDerivedValue(() => travel ? lerp(travel.from.width, travel.to.width, progress.value) - travel.to.width : 0);
+  const nameShift = useDerivedValue(() => glide.value + extra.value);
   const moveStyle = useAnimatedStyle(() => {
     if (!travel) return { opacity: morph ? held.value : 1, transform: [{ translateX: 0 }, { translateY: 0 }] };
-    const p = progress.value;
     return {
       opacity: 1,
-      transform: [
-        { translateX: lerp(travel.from.x, travel.to.x, p) - travel.to.x },
-        { translateY: lerp(travel.from.y, travel.to.y, p) - travel.to.y },
-      ],
+      transform: [{ translateX: glide.value }, { translateY: lerp(travel.from.y, travel.to.y, progress.value) - travel.to.y }],
     };
   });
   const labelStyle = useAnimatedStyle(() => {
     if (!travel) return { opacity: 1, transform: [{ translateX: 0 }, { translateY: 0 }] };
-    const extra = lerp(travel.from.width, travel.to.width, progress.value) - travel.to.width;
-    return { opacity: progress.value, transform: [{ translateX: extra }, { translateY: extra / 2 }] };
+    return { opacity: progress.value, transform: [{ translateX: extra.value }, { translateY: extra.value / 2 }] };
   });
   const iconStyle = useAnimatedStyle(() => ({
     transform: [{ scale: travel ? lerp(1, travel.to.width / travel.from.width, progress.value) : 1 }],
@@ -431,7 +465,9 @@ function PinnedRow({ item, index, render }: { item: Space; index: number; render
         <Animated.View style={[styles.rowHighlight, { backgroundColor: color.selection[tone] }, highlightStyle]} />
       )}
       <Animated.View style={moveStyle}>
-        <Animated.View style={labelStyle}>{render(travel !== null)}</Animated.View>
+        <Animated.View style={labelStyle}>
+          <NameShift.Provider value={travel && nameShift}>{render(travel !== null)}</NameShift.Provider>
+        </Animated.View>
         {travel && (
           // The copy leaves the moment the morph ends, where the rail's or row's own icon takes over.
           <LayoutAnimationConfig skipExiting>
@@ -487,6 +523,7 @@ const styles = StyleSheet.create({
     alignItems: "center", justifyContent: "center",
   },
   rowHighlight: { ...StyleSheet.absoluteFill, borderRadius: 14, borderCurve: "continuous" },
+  name: { alignSelf: "flex-start", maxWidth: "100%" },
   travellingIcon: { position: "absolute", left: ipad.rowPadding, transformOrigin: "top left" },
   /** The rail's selected tile, carried with its icon and fading with the rail. */
   travellingTile: {

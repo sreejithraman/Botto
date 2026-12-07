@@ -3,18 +3,18 @@ import { currentModel, hasArrived, unconfirmedSend } from "@botto/core/presentat
 import { color, space } from "@botto/core/tokens";
 import { Button, Host, Image, Menu } from "@expo/ui/swift-ui";
 import {
-  accessibilityHidden, accessibilityHint, accessibilityIdentifier, accessibilityLabel, background, buttonStyle, clipShape,
-  disabled, font, frame, menuIndicator, menuStyle, tint as tintColor,
+  accessibilityHint, accessibilityIdentifier, accessibilityLabel, background, buttonStyle, clipShape, disabled, frame,
+  menuIndicator, menuStyle, tint as tintColor,
 } from "@expo/ui/swift-ui/modifiers";
 import { SymbolView } from "expo-symbols";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AccessibilityInfo, AppState, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { textStyle } from "../design/fonts";
-import nativeAttachments, { AttachmentPasteButton } from "../../modules/botto-attachments/BottoAttachments";
 import type { createConversationHaptics } from "../haptics";
 import { useCovered } from "./covering";
 import { useSpaceDraft, type DraftCaret } from "./drafts";
 import { QueuedMessages, type QueuedEdit } from "./QueuedMessages";
+import { AttachControls } from "./attachments/AttachControls";
 import { AttachmentImports, type StagedAttachment } from "./attachments/AttachmentImports";
 import { AttachmentTiles } from "./attachments/AttachmentTiles";
 import { pickAttachments, type AttachmentSource } from "./attachments/attachmentSources";
@@ -310,21 +310,7 @@ export function SpaceComposer({
           multiline
         />
         <View style={styles.controls}>
-          <Host matchContents>
-            <Menu label={<Image systemName="plus" color={color.inkSecondary[tone]}
-              modifiers={[font({ size: 17, weight: "medium" }), frame({ width: 44, height: 44 }), accessibilityHidden()]} />}
-              modifiers={[menuStyle("button"), buttonStyle("plain"), menuIndicator("hidden"),
-                accessibilityLabel("Add attachment"), accessibilityIdentifier("composer-add-attachment"),
-                disabled(!canAttach)]}>
-              <Button label="Photo library" systemImage="photo" onPress={() => void pick("photos")} />
-              <Button label="Choose a file" systemImage="doc" onPress={() => void pick("files")} />
-            </Menu>
-          </Host>
-          <AttachmentPasteButton style={styles.paste} testID="composer-paste-attachment" enabled={canAttach}
-            tint={color.inkSecondary[tone]} fill={color.raised[tone]}
-            onPaste={({ nativeEvent: { offer } }) => {
-              void pick({ paste: offer }).finally(() => nativeAttachments.discardPaste(offer));
-            }} />
+          <AttachControls enabled={canAttach} tone={tone} onPick={pick} />
           <View style={styles.model}>
             {showsModel && (
               <Host matchContents>
@@ -387,6 +373,5 @@ const styles = StyleSheet.create({
   check: { alignSelf: "flex-start", minHeight: 44, justifyContent: "center" },
   controls: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space[2] },
   model: { flex: 1, alignItems: "flex-start" },
-  paste: { width: 44, height: 44 },
   send: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
 });

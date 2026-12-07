@@ -20,8 +20,13 @@ jest.mock("@expo/ui/swift-ui", () => {
   const React = require("react");
   const { Pressable, Text } = require("react-native");
   const container = ({ children }: { children: React.ReactNode }) => children;
-  const button = ({ label, onPress }: { label: string; onPress?: () => void }) => (
-    <Pressable accessibilityRole="button" onPress={onPress}><Text>{label}</Text></Pressable>
+  const button = ({ label, onPress, modifiers }: {
+    label: React.ReactNode; onPress?: () => void; modifiers?: { $type: string; label?: string }[];
+  }) => (
+    <Pressable accessibilityRole="button" onPress={onPress}
+      accessibilityLabel={modifiers?.find(({ $type }) => $type === "accessibilityLabel")?.label}>
+      {typeof label === "string" ? <Text>{label}</Text> : null}
+    </Pressable>
   );
   return {
     ...jest.requireActual("@expo/ui/swift-ui"),
@@ -29,9 +34,11 @@ jest.mock("@expo/ui/swift-ui", () => {
     RNHostView: container,
     ContextMenu: Object.assign(container, { Trigger: container, Items: () => null }),
     Button: button,
-    Menu: ({ label, children }: { label: string; children: React.ReactNode }) => {
+    Menu: ({ label, children, modifiers }: {
+      label: React.ReactNode; children: React.ReactNode; modifiers?: { $type: string; label?: string }[];
+    }) => {
       const [open, setOpen] = React.useState(false);
-      return <>{button({ label, onPress: () => setOpen(!open) })}{open && children}</>;
+      return <>{button({ label, modifiers, onPress: () => setOpen(!open) })}{open && children}</>;
     },
   };
 });
@@ -715,6 +722,8 @@ test("uploads an attachment to the new Space before the first send", async () =>
     assets: [{ uri: "file:///tmp/notes.txt", name: "notes.txt", mimeType: "text/plain", size: 3, lastModified: 0 }],
   } satisfies Awaited<ReturnType<typeof getDocumentAsync>>);
   jest.spyOn(File.prototype, "bytes").mockResolvedValue(new Uint8Array([65, 66, 67]));
+  jest.spyOn(File.prototype, "size", "get").mockReturnValue(3);
+  const deleted = jest.spyOn(File.prototype, "delete").mockClear().mockImplementation(() => {});
   await renderRouter();
   await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
   await fireEvent.press(await screen.findByRole("button", { name: "Add attachment" }));
@@ -733,6 +742,70 @@ test("uploads an attachment to the new Space before the first send", async () =>
   ]));
   const snapshot = await service.snapshot();
   expect(snapshot.conversation?.messages[0]?.attachments[0]?.name).toBe("notes.txt");
+  // The draft held the bytes, so the picker's copy went when the file was added.
+  expect(deleted).toHaveBeenCalledTimes(1);
+});
+
+function mockPaste(...sizes: number[]) {
+  const native = require("../modules/botto-attachments/BottoAttachments").default;
+  const names = sizes.map((_, index) => index ? `clip-${index}.txt` : "clip.txt");
+  jest.spyOn(native, "capturePaste").mockResolvedValue({
+    files: names.map((name, index) => ({ id: `clip-${index}`, name, mimeType: "text/plain" })), text: " from the clipboard",
+  });
+  jest.spyOn(native, "copyPastedFile").mockImplementation(async (id) => {
+    const index = Number(String(id).slice("clip-".length));
+    return { uri: `file:///tmp/${names[index]}`, name: names[index], mimeType: "text/plain" };
+  });
+  const bytes = [...sizes];
+  jest.spyOn(File.prototype, "size", "get").mockImplementation(() => bytes.shift() ?? 0);
+  jest.spyOn(File.prototype, "bytes").mockResolvedValue(new Uint8Array([65, 66, 67]));
+  return {
+    released: jest.spyOn(native, "discardPastedFile").mockClear(),
+    deleted: jest.spyOn(File.prototype, "delete").mockClear().mockImplementation(() => {}),
+  };
+}
+
+async function pasteIntoNewSpace() {
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "New space" }));
+  await fireEvent.changeText(await screen.findByTestId("t3-fresh-message"), "Notes");
+  const page = within(screen.getByTestId("t3-fresh-page"));
+  await fireEvent(page.getByTestId("composer-paste-attachment"), "paste", { nativeEvent: { offer: "offer" } });
+  return page;
+}
+
+test("pastes files and text into the new Space's composer and sends them", async () => {
+  const service = new FakeBottoService();
+  mockSavedConnection(service);
+  const { released, deleted } = mockPaste(3);
+  const page = await pasteIntoNewSpace();
+  expect(await page.findByRole("button", { name: "Remove clip.txt" })).toBeVisible();
+  expect(page.getByTestId("t3-fresh-message")).toHaveDisplayValue("Notes from the clipboard");
+  // The draft holds the bytes: the pasteboard item is released and its scratch copy is gone.
+  expect(released).toHaveBeenCalledWith("clip-0");
+  expect(deleted).toHaveBeenCalledTimes(1);
+  await fireEvent.press(page.getByRole("button", { name: "Send message" }));
+
+  await waitFor(() => expect(service.mutationLog().filter(({ method }) =>
+    method === "uploadAttachment" || method === "send",
+  )).toEqual([
+    { method: "uploadAttachment", args: [expect.objectContaining({ name: "clip.txt", data: new Uint8Array([65, 66, 67]) })] },
+    { method: "send", args: [expect.objectContaining({
+      text: "Notes from the clipboard", attachments: [expect.objectContaining({ name: "clip.txt" })],
+    })] },
+  ]));
+});
+
+test("a paste with a file the engine won't take keeps its text but no files or copies", async () => {
+  const service = new FakeBottoService();
+  mockSavedConnection(service);
+  const { released, deleted } = mockPaste(3, 0);
+  const page = await pasteIntoNewSpace();
+  expect(await page.findByText("clip-1.txt can't be attached.")).toBeVisible();
+  expect(page.queryByRole("button", { name: /^Remove / })).toBeNull();
+  expect(page.getByTestId("t3-fresh-message")).toHaveDisplayValue("Notes from the clipboard");
+  expect(released.mock.calls).toEqual([["clip-0"], ["clip-1"]]);
+  expect(deleted).toHaveBeenCalledTimes(2);
 });
 
 test("finishes creating and sending when the Spaces panel opens over the fresh page", async () => {
