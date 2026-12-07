@@ -15,9 +15,137 @@ being reviewed.
 Signed physical iPhone pairing over LAN, Tailscale, or a public HTTPS tunnel
 and background APNs delivery require their own evidence.
 
-These iOS checks cover the SwiftUI app in `App/`. The Expo app in `Mobile/`
-has no recorded recipe results yet. Each iPhone and iPad recipe says how it
-will be checked there ([two iPhone and iPad apps](agents/verification/index.md#two-iphone-and-ipad-apps)).
+These iOS workspace checks cover SwiftUI in `App/`. The Expo results are
+recorded in the parity gate below.
+
+## Expo iPhone and iPad parity gate
+
+W83 compares Expo with the frozen SwiftUI app at `8a450b8e`. The iPhone 17 Pro
+and iPhone SE (3rd generation) use iOS 27.0. Simulator builds for the parity
+gate are local. Live checks use the pinned T3 engine on a disposable loopback
+port with a temporary home, without a model provider. Demo and paired fixtures
+use in-memory data.
+
+Paths below are relative to the program record's `reports/W58-proof/W83/`.
+The [Mobile Jest job](https://github.com/sreejithraman/Botto/actions/runs/47745335524/job/146385745549)
+passed 492 tests in 49 suites at the same revision. Where the development
+launcher intervened, a scratch copy of the existing Maestro flow selected its
+embedded bundle before running the original assertions.
+
+### Verification recipes
+
+| Assertion or recipe | Target | Revision | Verdict | Evidence and observation |
+| --- | --- | --- | --- | --- |
+| [start](agents/verification/features/start.md) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| [auth](agents/verification/features/auth.md) | iPhone 17 Pro, disposable engine | `8a450b8e` | untested | `swiftui-paired-relaunch.txt`, `expo-debug-upgraded-settled.txt`, `swiftui-rollback-main.txt`. Paired relaunch and install-back were observed. Interruption and recovery are pending |
+| [inbox](agents/verification/features/inbox.md) | iPhone SE, paired fixture in light and dark | `8a450b8e` | untested | `iphone-se-light/replay.json`, `iphone-se-dark/replay.json`. The tab, pin, overflow and navigation replays passed on SE. The other models and live activity checks are pending |
+| [library](agents/verification/features/library.md) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| [chats](agents/verification/features/chats.md) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| [chat](agents/verification/features/chat.md) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| [requests](agents/verification/features/requests.md) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| [bots](agents/verification/features/bots.md) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| [avatars](agents/verification/features/avatars.md) | iPhone SE, paired fixture | `8a450b8e` | untested | `se-avatars-saves/replay.json`, `se-avatars-surprise/replay.json`, `se-avatars-draft/replay.json`, `se-avatars-sample/replay.json`. Save, Surprise and sample replays passed. Saved engine appearance, greeting, Reduce Motion and largest type are pending |
+| [uploads](agents/verification/features/uploads.md) | Expo iPad Air 11, iPadOS 27.0 | `8a450b8e` | blocked | `ipad-air-keyboard/staged.txt`, `real-paste/light-pasted.txt`, `real-paste/dark-pasted.txt`, `ipad-air-phpicker-unavailable.png`. Native Files staging and text Paste passed. Native photo selection and the complete attachment budget and retirement paths are pending |
+| [rich](agents/verification/features/rich.md) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| [artifacts](agents/verification/features/artifacts.md) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| [settings](agents/verification/features/settings.md) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| [haptics](agents/verification/features/haptics.md) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| [notifications](agents/verification/features/notifications.md) | Signed iPhone | `8a450b8e` | untested | `prebuild-shape.log`, `extension-embedding.log`, `hosted-mobile-js.log`. Simulator prebuild and coordinator tests passed. Device delivery and taps wait for G1 |
+
+### Parity inventory
+
+| Assertion or recipe | Target | Revision | Verdict | Evidence and observation |
+| --- | --- | --- | --- | --- |
+| Platform configuration (start) | Expo and SwiftUI simulator builds | `8a450b8e` | passed | `platform-shape.log`, `prebuild-shape.log`, `extension-embedding.log`. Compared generated metadata and verified the app embeds one extension. Device signing and route delivery remain in G1 |
+| Internal build configuration (settings.developer, haptics.playground) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Initial Space selection (inbox.navigation, chats.choose) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Welcome and saved setup recovery (start.first-run, settings.storage-recovery) | Hosted Mobile Jest, saved setup fixtures | `8a450b8e` | passed | `hosted-mobile-js.log`, `hosted-assertions-index.log`. Welcome offers pairing and demo. Retry recovers an unreadable setup and an older setup can be forgotten |
+| First-run name and look (start.pair, avatars.setup) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Connection status, notices, and disabled actions (auth.interruption, auth.recovery) | Hosted Mobile Jest, interrupted connection fixture | `8a450b8e` | passed | `hosted-mobile-js.log`, `hosted-assertions-index.log`. An unreachable saved Mac still opens the workspace and offers recovery. Connection-required actions stay gated |
+| Pairing sheet, review, consent, and completion (start.pair, start.address) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Camera QR and denied permission (start.qr) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Photo-library QR (start.qr) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Pairing URLs, route limits, exchange, and re-pair (auth.access, auth.recovery) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| External pairing deep link (start.external, D15) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Existing Keychain connection (auth.access, D3, O4) | iPhone 17 Pro, disposable engine | `8a450b8e` | passed | `swiftui-paired-relaunch.txt`, `expo-debug-upgraded-settled.txt`, `swiftui-rollback-main.txt`. The paired Main opened after both installs and kept the same draft |
+| Demo sample world and switching (start.demo, requests.approval, rich.read) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Development launch fixtures (start.demo, chat.history) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Spaces ordering, pins, and activity (inbox.pins, inbox.activity, inbox.navigation) | iPhone SE and iPad Air 11, paired fixtures | `8a450b8e` | untested | `iphone-se-light/replay.json`, `iphone-se-dark/replay.json`, `ipad-air-landscape-light/replay.json`, `ipad-air-portrait-light/replay.json`. Pinned and Spaces sections, selection and needs-you held on the exposed surfaces. Live row activity and the other device sizes are pending |
+| Create, rename, pin, archive, and mark read (chats.choose, chats.isolation, inbox.pins) | iPhone SE, paired fixture | `8a450b8e` | blocked | `se-iphone-space-management/replay.json`. Create, rename, pin and unpin passed. The replay asked to Mark as read on an already-read row and did not reach archive, unarchive or search |
+| Spaces and output file search (inbox.find, library.outputs) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| While you were away (inbox.activity) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Cache-first activity and prior state (inbox.activity, chats.recovery) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Space icon picker, drawing, redraw, and description (inbox.navigation) | iPhone SE, paired fixture | `8a450b8e` | passed | `se-space-icons/replay.json`. The existing glyph, first-letter, drawing, redraw and description flow completed |
+| Conversation header and Botto page (chat.reading-position, bots.profile) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Transcript virtualization, position, and missing history (chat.history, chat.reading-position) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Markdown, code, and selection (chat.history, rich.read) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Work details and tool rows (chat.history, requests.stop) | Hosted Mobile Jest, transcript fixtures | `8a450b8e` | passed | `hosted-mobile-js.log`, `hosted-assertions-index.log`. The same tool group opens one sheet, expands payload, and retires the sheet when the group disappears |
+| Composer, model, and working action Menu (chat.send, requests.stop, W110-F1) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Composer paste from the clipboard (uploads.paste, W110-F1) | Expo iPad Air 11, both themes | `8a450b8e` | untested | `real-paste/light-pasted.txt`, `real-paste/dark-pasted.txt`, `hosted-mobile-js.log`. Native text Paste passed. Image and file payloads have Jest coverage and still need native clipboard proof |
+| Drafts across Spaces and relaunches (chat.drafts, O4) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Send, steer, queue, stop, and operation IDs (chat.send, requests.stop) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Queued list, edits, and announcements (chat.send, requests.recovery) | Hosted Mobile Jest, working conversation fixtures | `8a450b8e` | untested | `hosted-mobile-js.log`, `hosted-assertions-index.log`. Queue editing and Keep as draft passed. Native announcement delivery is still open |
+| Subscriptions and bounded history (chat.history, inbox.activity) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Approvals, questions, and retained drafts (requests.approval, requests.question, requests.recovery) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Per-Space model selection (chat.send, chats.isolation) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Routine Run and Skip (requests.question, bots.profile) | Hosted Mobile Jest, routine fixtures | `8a450b8e` | passed | `hosted-mobile-js.log`, `hosted-assertions-index.log`. Run and Skip each answer the current routine through the shared service |
+| Retry opening the Space (chats.recovery) | Hosted Mobile Jest, conversation fixtures | `8a450b8e` | passed | `hosted-mobile-js.log`, `hosted-assertions-index.log`. Retry reopens the current Space exactly once and preserves a draft across a failed reopen |
+| Attachment pickers, staging, budgets, cancellations, and sent deck (uploads.file, uploads.photo, uploads.paste, uploads.sent, uploads.budget, uploads.retirement) | Expo iPad Air 11, slim iPadOS 27.0 lease | `8a450b8e` | blocked | `ipad-air-keyboard/staged.txt`, `ipad-air-photo-import.log`, `ipad-air-phpicker-unavailable.png`, `hosted-mobile-js.log`. Native Files staging passed. Photo selection was blocked by the simulator library |
+| Rich syntax and file references (rich.read, library.outputs) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Isolated rendering and cache (rich.boundaries, rich.scroll-lifetime, rich.cache) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Source, Expand, Zoom, and Fit (rich.source-expand, rich.zoom) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Reader formats, paging, zoom, and Quick Look (artifacts.preview, W108-F1) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Save and share files (artifacts.save, artifacts.share) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Offline file captures (library.captures, artifacts.recovery, artifacts.retirement) | Hosted Mobile Jest, offline capture fixtures | `8a450b8e` | untested | `hosted-mobile-js.log`, `hosted-assertions-index.log`. Offline capture and retirement logic passed in Jest. Native file and blob readback is open |
+| Output versus reference, size limits, and Made by Botto (library.navigation, library.outputs, W108-F1) | iPhone 17 Pro, disposable engine | `8a450b8e` | untested | `near-limit/summary.txt`, `expo-near-limit-search.txt`, `near-limit/swiftui-first-probe/swiftui-ascii.png`. The near-limit log files appeared as outputs and rendered in Expo. Over-limit exclusion and output versus reference scope remain open |
+| Botto page and editing (bots.profile, library.navigation, avatars.edit) | Hosted Mobile Jest, Botto page fixture | `8a450b8e` | untested | `hosted-mobile-js.log`, `hosted-assertions-index.log`. The page and service-write cases passed. Native and conflict-readback coverage is incomplete |
+| Look v2, catalog, and small-face rule (avatars.edit, avatars.identity, avatars.containment) | iPhone SE, paired fixture | `8a450b8e` | untested | `se-avatars-saves/replay.json`, `se-avatars-sample/replay.json`, `hosted-mobile-js.log`. Save and reopen flows passed. The small-face runtime checks were not exercised |
+| Activity motion, Reduce Motion, and Low Power stills (avatars.motion, W74-F3) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Look, Surprise, keep chips, sample, and greeting (avatars.edit, avatars.greeting, avatars.textures) | iPhone SE, paired fixture | `8a450b8e` | untested | `se-avatars-saves/replay.json`, `se-avatars-surprise/replay.json`, `se-avatars-draft/replay.json`, `se-avatars-sample/replay.json`. The existing avatar replays passed. First run and festival greeting are pending |
+| Haptic modes, streaming, and policies (haptics.preferences, haptics.chat) | Hosted Mobile Jest, haptic policy fixtures | `8a450b8e` | passed | `hosted-mobile-js.log`, `hosted-assertions-index.log`. The policy tests cover modes and scoped conversation feedback. Hardware feel stays in G1 |
+| Haptic impacts, Knock, and Ta-da (haptics.playground, W75-F4) | Hosted Mobile Jest, haptic policy fixtures | `8a450b8e` | untested | `hosted-mobile-js.log`, `hosted-assertions-index.log`. Policy dispatch is covered. The native interruption, reset and hardware feel remain open |
+| Encrypted notifications (notifications.setup, notifications.delivery, notifications.previews, notifications.routing, notifications.visibility, notifications.removal, notifications.recovery) | Expo simulator prebuild and hosted Mobile Jest | `8a450b8e` | untested | `prebuild-shape.log`, `hosted-mobile-js.log`. The extension and coordinator tests passed. APNs and actual registrations remain in G1 |
+| Settings and local data (settings.appearance, settings.developer, settings.about, settings.forget, settings.storage-recovery) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Developer menu and playground (haptics.playground, settings.developer) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Accessibility, type size, targets, and modal dismissal (avatars.containment, inbox.navigation, W110-F1) | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| Appearance and touch defaults in place (settings.appearance, haptics.preferences, D3, O4) | iPhone 17 Pro, disposable engine | `8a450b8e` | passed | `swiftui-paired-settings-before-upgrade.txt`, `expo-upgraded-settings.txt`. Dark, Subtle and streaming off carried over in place |
+
+### Batched simulator checks
+
+| Assertion or recipe | Target | Revision | Verdict | Evidence and observation |
+| --- | --- | --- | --- | --- |
+| W75-F4 | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| W95-F2 | iPad Air 11, iPadOS 27.0 | `8a450b8e` | passed | `ipad-air-morph/air-portrait-light.mp4`, `ipad-air-morph/contact-sheet.png`, `ipad-air-morph/reduce-motion-setting.txt`, `ipad-air-morph/crossfade-contact-sheet.png`. The normal run opened and closed with a morph. The Reduce Motion capture showed the rail fading to the sidebar. Visual acceptance is pending |
+| W95-F4 | iPad Air 11, iPadOS 27.0, portrait | `8a450b8e` | passed | `ipad-air-keyboard/before.png`, `ipad-air-keyboard/after.png`, `ipad-air-keyboard/before-keyboard.json`, `ipad-air-keyboard/after-keyboard.json`, `ipad-air-keyboard/after-close.txt`. Two files staged through Files. Opening the floating sidebar dismissed the keyboard and both tiles survived closing the sidebar |
+| W110-F1 appearance | SwiftUI iPhone 17 Pro and Expo iPad Air 11, both themes | `8a450b8e` | passed | `swiftui-composer-light.png`, `swiftui-composer-dark.png`, `real-paste/light-before.png`, `real-paste/dark-before.png`. Expo exposes a dedicated, visibly enabled Paste beside Add. The SwiftUI composer uses the text view interaction. The screenshots use different screen sizes |
+| W110-F1 paste | Expo iPad Air 11, both themes | `8a450b8e` | passed | `real-paste/light-pasted.txt`, `real-paste/dark-pasted.txt`. The native control inserted the simulator clipboard text into the composer |
+| W110-F1 Add tree | Expo iPad Air 11 and iPhone 17 Pro, simulator tree | `8a450b8e` | untested | `real-paste/light-focused.txt`, `real-paste/dark-focused.txt`, `expo-debug-upgraded-settled.txt`. The iPad tree exposes Add attachment. The iPhone XCTest tree also includes an Add image child. Actual VoiceOver focus and speech remain untested |
+| W110-F1 working menu tree | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| W110-F1 caret | Expo iPad Air 11, both themes | `8a450b8e` | passed | `real-paste/light-caret.txt`, `real-paste/dark-caret.txt`. The next typed exclamation mark followed the inserted text in both themes |
+| W116-D1 | Expo iPad Air 11, slim iPadOS 27.0 lease | `8a450b8e` | blocked | `ipad-air-photo-import.log`, `ipad-air-phpicker-unavailable.png`, `ipad-air-after-phpicker-cancel.txt`. The real picker opened and its close control returned to the composer. The library refused fixture import and the picker could not load photos. Picking, Cancel All, and sending wait for a Photos-capable target |
+| W117-F3 landscape | iPad Air 11, iPadOS 27.0, light and dark | `8a450b8e` | passed | `ipad-air-landscape-light/replay.json`, `ipad-air-landscape-dark/replay.json`. Both close-spaces steps returned to the rail in both themes |
+| W117-F3 pushed portrait | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| W113-F1 | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| W74-F3 | iPad Air 11, iPadOS 27.0 | `8a450b8e` | blocked | `ipad-air-system-settings.txt`, `low-power-search.txt`, `low-power-battery-search.txt`. Settings showed no Battery or Low Power Mode control on this simulator. Verify stills under G1 |
+| W108-F1 | iPhone 17 Pro, disposable engine | `8a450b8e` | blocked | `near-limit/summary.txt`, `near-limit/swiftui-close-retry.json`, `near-limit/swiftui-first-probe/swiftui-ascii.png`. Both Expo files rendered. SwiftUI displayed ASCII, then the timed capture and close retry stalled. SwiftUI Unicode and comparable latency remain open |
+| D3 upgrade | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| D3 fresh | Requested iOS simulator | `8a450b8e` | untested | No completed W83 observation for this assertion |
+| D15 | iPhone 17 Pro, upgraded SwiftUI profile | `8a450b8e` | blocked | `d15-cold-pair-upgrade/replay.json`, `d15-after-platform-open.txt`. The driver stopped at the system confirmation. After accepting it the Expo Debug launcher required opening the embedded bundle before reaching the app |
+
+### Gate G1 on a physical iPhone
+
+| Assertion or recipe | Target | Revision | Verdict | Evidence and observation |
+| --- | --- | --- | --- | --- |
+| Pair on LAN | Signed iPhone | `8a450b8e` | untested | Waiting for the user’s iPhone and a signed build under G1 |
+| Pair on Tailscale | Signed iPhone | `8a450b8e` | untested | Waiting for the user’s iPhone and a signed build under G1 |
+| Pair on HTTPS | Signed iPhone | `8a450b8e` | untested | Waiting for the user’s iPhone and a signed build under G1 |
+| Read the Keychain after lock | Signed iPhone | `8a450b8e` | untested | Waiting for the user’s iPhone and a signed build under G1 |
+| Scan a physical pairing QR | Signed iPhone | `8a450b8e` | untested | Waiting for the user’s iPhone and a signed build under G1 |
+| Upgrade the current TestFlight build and install SwiftUI back | Signed iPhone | `8a450b8e` | untested | Waiting for the user’s iPhone and a signed build under G1 |
+| Receive and tap an APNs notification | Signed iPhone | `8a450b8e` | untested | Waiting for the user’s iPhone and a signed build under G1 |
+| Feel haptic patterns and feedback | Signed iPhone | `8a450b8e` | untested | Waiting for the user’s iPhone and a signed build under G1 |
+| Swipe the edge with a finger | Signed iPhone | `8a450b8e` | untested | Waiting for the user’s iPhone and a signed build under G1 |
+
 
 ## Botto Desktop
 
