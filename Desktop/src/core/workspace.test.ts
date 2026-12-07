@@ -411,10 +411,12 @@ test("rejects an unavailable routine Space before making any mutations", async (
       if (method === "scheduledTasks.upsert") return { task: { ...payload, id: "garden-brief" } };
     },
   });
-  pushShell({
-    kind: "thread.updated",
-    thread: { ...main, id: "garden", title: "Garden", archivedAt: "2026-12-01T08:00:00.000Z" },
-  });
+  const garden = { ...main, id: "garden", title: "Garden" };
+  const readGarden = async () => (await service.snapshot()).spaces.find((space) => space.id === garden.id);
+  pushShell({ kind: "thread.updated", thread: garden });
+  await expect.poll(readGarden).toMatchObject({ isArchived: false });
+  pushShell({ kind: "thread.updated", thread: { ...garden, archivedAt: "2026-12-01T08:00:00.000Z" } });
+  await expect.poll(readGarden).toMatchObject({ isArchived: true });
   await expect(service.createRoutine({
     name: "Garden brief", prompt: "Check the plants", schedule: { hour: 8, minute: 0, days: [1] }, spaceId: "garden",
   })).rejects.toMatchObject({ code: "notFound" });

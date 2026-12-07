@@ -44,7 +44,8 @@ export function RoutineForm({ service, spaces, connected, onCreated, onCancel }:
   const clock = /^([01]\d|2[0-3]):([0-5]\d)$/u.exec(time.trim());
   const days = repeat.days ?? customDays;
   const schedule = clock && days.length > 0 ? { hour: Number(clock[1]), minute: Number(clock[2]), days } : undefined;
-  const ready = !!name.trim() && !!prompt.trim() && schedule !== undefined && (!asks || target !== undefined);
+  const destinationReady = target !== undefined || (!asks && spaceId === undefined);
+  const ready = !!name.trim() && !!prompt.trim() && schedule !== undefined && destinationReady;
 
   function chooseSpace(id?: string) {
     setSpaceId(id);

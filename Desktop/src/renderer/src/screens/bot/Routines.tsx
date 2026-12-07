@@ -289,7 +289,9 @@ function RoutineForm(props: { readonly spaces: readonly Space[]; readonly botNam
     if (hour === undefined || minute === undefined || Number.isNaN(hour) || Number.isNaN(minute)) return undefined;
     return { hour, minute, days: asks ? weekOrder.filter((day) => chosenDays.has(day)) : dayPresets[days] };
   };
-  const ready = name.trim() !== "" && prompt.trim() !== "" && schedule() !== undefined && (!asks || (target !== undefined && chosenDays.size > 0));
+  const destinationReady = target !== undefined || (!asks && spaceId === undefined);
+  const ready = name.trim() !== "" && prompt.trim() !== "" && schedule() !== undefined
+    && destinationReady && (!asks || chosenDays.size > 0);
 
   const run = (action: () => Promise<void>) => {
     if (saving) return;

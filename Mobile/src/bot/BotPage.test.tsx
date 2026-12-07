@@ -122,9 +122,14 @@ test("chooses a Space for a scheduled routine and can switch back to its own Spa
   await fireEvent.press(ownSpace);
   expect(screen.queryByRole("button", { name: "Garden plan" })).toBeNull();
   await fireEvent.press(screen.getByRole("button", { name: "Lisbon trip" }));
-  const existing = screen.getByRole("button", { name: "Runs in Lisbon trip" });
-  await fireEvent.press(existing);
+  expect(screen.getByRole("button", { name: "Runs in Lisbon trip" })).toBeVisible();
+  await act(() => service.setSpaceArchived("thread-lisbon", true));
+  expect(screen.getByRole("button", { name: "Add routine" })).toBeDisabled();
+  await fireEvent.press(screen.getByRole("button", { name: "Choose a Space" }));
   await fireEvent.press(screen.getByRole("button", { name: "Its own Space" }));
+  expect(screen.getByRole("button", { name: "Add routine" })).toBeEnabled();
+
+  await act(() => service.setSpaceArchived("thread-lisbon", false));
   await fireEvent.press(ownSpace);
   await fireEvent.press(screen.getByRole("button", { name: "Lisbon trip" }));
   await fireEvent.press(screen.getByRole("button", { name: "Add routine" }));
