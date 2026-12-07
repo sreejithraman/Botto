@@ -8,6 +8,7 @@ import { type NotificationConnection, NotificationsProvider } from "../notificat
 import { applyAppearance, readAppearance } from "../settings/appearance";
 import type { SettingsConnectionSource } from "../settings/connection";
 import { forgetSpaceDrafts, seedSpaceDrafts } from "../space/drafts";
+import { workspaceDirectory } from "../space/workspaceDirectory";
 import { attachmentUploadFixture } from "./attachmentUploadFixture";
 import { useFreshDraft } from "./freshDraft";
 import { createSpaceIconChanges } from "./spaceIconChanges";
@@ -35,10 +36,18 @@ interface Selection {
 
 const emptyWorkspace: Workspace = { spaces: [] };
 
-function useShellState(service: BottoService, workspaceScope: string) {
+function useShellState(service: BottoService, workspaceScope: string, cacheDirectory = false) {
   const fresh = useFreshDraft(service, workspaceScope);
   const iconChanges = useMemo(() => createSpaceIconChanges(service), [service, workspaceScope]);
-  const [workspace, setWorkspace] = useState(emptyWorkspace);
+  const [liveWorkspace, setWorkspace] = useState(emptyWorkspace);
+  const [cached, setCached] = useState<{ service: BottoService; directory: Workspace }>();
+  const { bot, connection, spaces } = liveWorkspace;
+  const workspace = useMemo(() => {
+    if (cached?.service === service && connection?.state !== "connected" && !spaces.length) {
+      return { ...cached.directory, connection };
+    }
+    return liveWorkspace;
+  }, [cached, connection, liveWorkspace, service, spaces.length]);
   const [loadedService, setLoadedService] = useState<BottoService>();
   const ready = loadedService === service;
   const [selection, setSelection] = useState<Selection>({ id: null });
@@ -158,9 +167,11 @@ function useShellState(service: BottoService, workspaceScope: string) {
     let active = true;
     activeService.current = service;
     launchPending.current = true;
+    const directory = cacheDirectory ? workspaceDirectory.load(workspaceScope) : undefined;
+    setCached(directory && { service, directory });
     setWorkspace(emptyWorkspace);
-    setLoadedService(undefined);
-    commitSpace(null);
+    setLoadedService(directory ? service : undefined);
+    commitSpace(initialSpace(directory?.spaces ?? [])?.id ?? null);
     setMoreSpaceId(undefined);
     setOpening(false);
     setPinError(undefined);
@@ -179,12 +190,14 @@ function useShellState(service: BottoService, workspaceScope: string) {
           break;
         case "connection":
           changed.add("connection");
+          if (event.connection.state === "connected") setCached(undefined);
           setWorkspace((current) => ({ ...current, connection: event.connection }));
           break;
       }
     });
     void service.snapshot().then((snapshot) => {
       if (!active) return;
+      if (snapshot.connection.state === "connected" && !changed.has("connection")) setCached(undefined);
       const initial = initialSpace(snapshot.spaces);
       setWorkspace((current) => ({
         spaces: changed.has("spaces") ? current.spaces : snapshot.spaces,
@@ -207,7 +220,13 @@ function useShellState(service: BottoService, workspaceScope: string) {
       activeService.current = undefined;
       unsubscribe();
     };
-  }, [commitSpace, service]);
+  }, [cacheDirectory, commitSpace, service, workspaceScope]);
+
+  useEffect(() => {
+    if (cacheDirectory && ready && connection?.state === "connected") {
+      workspaceDirectory.save(workspaceScope, { bot, spaces });
+    }
+  }, [bot, cacheDirectory, connection?.state, ready, spaces, workspaceScope]);
 
   const groups = useMemo(() => shelf(workspace.spaces), [workspace.spaces]);
   const tabs = useMemo(() => spaceTabs(workspace.spaces, workspace.bot?.name), [workspace]);
@@ -293,7 +312,7 @@ const ShellContext = createContext<(ReturnType<typeof useShellState> & Workspace
 export function ShellProvider({
   service, workspaceScope, initialDrafts, notificationConnection, settingsConnection, children,
 }: PropsWithChildren<WorkspaceConnection>) {
-  const shell = useShellState(service, workspaceScope);
+  const shell = useShellState(service, workspaceScope, settingsConnection?.saved?.id === workspaceScope);
   const [demoService] = useState(() => new FakeBottoService({
     seed: "milo",
     replyDelayMs: process.env.EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE === "1" &&
