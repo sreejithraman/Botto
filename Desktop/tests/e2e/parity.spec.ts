@@ -7,7 +7,6 @@
 //
 // Run with `npm run test:e2e:parity`. Set BOTTO_PARITY_SHOTS to a folder to keep
 // the screenshots. The W39 cases alone can opt into an approved Codex sign-in.
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
@@ -630,7 +629,7 @@ test.describe("W39 real model turns", { tag: "@real-model" }, () => {
     await expect(room.getByRole("status").filter({ hasText: /^Botto is /u })).toBeVisible();
     const streaming = room.locator(".rich-reply--streaming");
     await expect(streaming.getByRole("heading", { name: "Sample garden" })).toBeVisible({ timeout: 60_000 });
-    await expect(streaming.getByText("Garden list complete.", { exact: true })).toHaveCount(0);
+    expect(await streaming.innerText({ timeout: 1_000 })).not.toContain("Garden list complete.");
     await shoot(page, testInfo, "streaming");
     const finished = replies(room).filter({ hasText: "Garden list complete." });
     await expect(finished.getByRole("listitem")).toHaveCount(32, { timeout: 60_000 });
@@ -694,7 +693,7 @@ test.describe("W39 real model turns", { tag: "@real-model" }, () => {
       const defaults = page.getByRole("region", { name: "Default model" });
       await defaults.getByRole("button", { name: /^Default model:/u }).click();
       await page.getByRole("menuitemradio", { name: `${alternate.label} · ${alternate.providerName}`, exact: true }).click();
-      await expect.poll(() => botFile(engine).model).toBe(alternate.modelId);
+      await expect.poll(() => botFile(engine)).toMatchObject({ model: alternate.modelId, providerInstanceID: "codex" });
       await expect(defaults.getByRole("button", { name: `Default model: ${alternate.label}` })).toBeVisible();
       await shoot(page, testInfo, "default-model");
       const chosen = { providerInstanceId: "codex", model: alternate.modelId };
@@ -702,6 +701,13 @@ test.describe("W39 real model turns", { tag: "@real-model" }, () => {
       await phone.connect();
       expect((await phone.snapshot()).bot?.defaultModel).toMatchObject(chosen);
       expect((await phone.createSpace()).model).toMatchObject(chosen);
+      await defaults.getByRole("button", { name: /^Default model:/u }).click();
+      await page.getByRole("menuitemradio", { name: "Automatic", exact: true }).click();
+      await expect(defaults.getByRole("button", { name: "Default model: Automatic" })).toBeVisible();
+      await expect.poll(() => {
+        const { model, providerInstanceID } = botFile(engine);
+        return { model, providerInstanceID };
+      }).toStrictEqual({ model: undefined, providerInstanceID: undefined });
     } finally {
       await phone.disconnect();
     }
@@ -731,10 +737,7 @@ test.describe("W39 real model turns", { tag: "@real-model" }, () => {
         const active = routines.getByRole("switch", { name: `${name} active` });
         await expect(active).toBeChecked();
         await expect.poll(saved).toMatchObject({ enabled: true, proposal: { spaceId: main.id } });
-        const routine = (await saved())!;
-        execFileSync(engine!.wrapper, ["workflow", "start", "--base-dir", engine!.baseDir, "--json", "--key", "w39-routine",
-          "--input", JSON.stringify({ scheduledAt: new Date().toISOString() }), `botto-routine-${routine.id.toLowerCase()}`],
-        { env: {}, stdio: "ignore", timeout: 15_000 });
+        await engine!.startOnlyWorkflow();
 
         await goHome(page);
         const room = await openMain(page);
@@ -888,15 +891,6 @@ test.describe("desktop.bot", () => {
     } finally {
       await phone.disconnect();
     }
-  });
-
-  test("desktop.bot.a7: Automatic clears the default model on the engine", async ({ page, engine }) => {
-    await openBotPage(page);
-    const button = page.getByRole("region", { name: "Default model" }).getByRole("button", { name: /^Default model:/u });
-    await button.click();
-    await page.getByRole("menuitemradio", { name: "Automatic" }).click();
-    await expect(button).toHaveAccessibleName("Default model: Automatic");
-    await expect.poll(() => botFile(engine).model).toBeUndefined();
   });
 
   test("desktop.bot.a8: the page lists what the bot made and shows its folder", async ({ page }, testInfo) => {

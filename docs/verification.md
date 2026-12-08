@@ -331,10 +331,13 @@ glass) and the Spaces list were checked before and after, light and dark
 
 ### Real model turns (W39)
 
-The eight model-turn cases in `parity.spec.ts` passed on omarsree with
-Electron, released T3 v0.1.12, and Codex CLI 0.174.0 using GPT-6 Luna. The
-run used a disposable loopback engine with the approved Codex sign-in in
-place. Captures for both appearances are in the program's W39 proof index.
+The eight model-turn cases in `parity.spec.ts` passed together on
+7 December 2026. The run used the `28da2b3e` Desktop build on omarsree
+(Linux x64, Xvfb, Electron 45.3.2), released T3 v0.1.12 (`ca81b7b97a1c`),
+and Codex CLI 0.174.0 with GPT-6 Luna. The engine used disposable data and
+loopback, and the harness masked the approved Codex home's settings and
+instructions in a private mount namespace. The program's W39 proof index
+has the run details and captures for both appearances.
 The [Desktop verification recipe](agents/verification/features/desktop.md#run-it)
 describes the opt-in run.
 

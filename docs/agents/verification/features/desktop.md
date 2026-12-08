@@ -11,7 +11,9 @@ screenshots, are in the [verification record](../../../verification.md#botto-des
 Run commands in `Desktop/` after `npm ci`, with Node 22.12 or later. The Mac
 checks use Apple Silicon and stage the pinned engine (`scripts/t3-engine-pin.json`)
 on their first run. On Linux, set `BOTTO_TEST_T3` to the executable from the
-matching release for the host architecture.
+matching release for the host architecture. Verify the archive against the
+release's `SHA256SUMS` before extracting it. The real-provider run checks the
+executable's version against the repository pin.
 
 | Target | Command | What it proves |
 | --- | --- | --- |
@@ -35,18 +37,22 @@ The engine uses a free port and a temporary data folder. The wrapper hides
 provider CLIs by default. It never touches `~/.botto`, port 3774, or port 3775.
 
 On 2026-12-07 the maintainer approved using omarsree's existing Codex sign-in
-in place for W39. Set `BOTTO_PARITY_CODEX` to the absolute path of the Codex
-executable and `BOTTO_PARITY_CODEX_HOME` to that signed-in Codex home. Codex
-uses its credentials in place, and the test conversations may appear in its
-history. Run the cases with:
+in place for W39. This run uses Linux with Bubblewrap at `/usr/bin/bwrap`.
+Set `BOTTO_PARITY_CODEX` to the absolute path of the Codex executable and
+`BOTTO_PARITY_CODEX_HOME` to that signed-in Codex home. The harness hides the
+home's settings, instructions, skills, rules, and plugins in the Codex
+process's mount namespace and disables hooks. Codex uses its credentials
+in place, and the test conversations may appear in its history.
+The approval is specific to omarsree's existing login and keeps its credentials
+in that home. Use a disposable provider account for other runs.
 
 ```sh
 npm run test:e2e:parity -- --grep @real-model
 ```
 
 These cases run the engine on loopback with a temporary `HOME` and engine data
-folder. They use `gpt-6-luna` for replies and skip when the approved Codex home
-is absent. Keep account details and credentials out of run artifacts.
+folder. They use `gpt-6-luna` for replies and skip when `BOTTO_PARITY_CODEX_HOME`
+is unset. Keep account details and credentials out of run artifacts.
 
 Record each assertion as `passed`, `failed`, `blocked` or `untested`, with the
 target (fake, engine or packaged), revision and evidence. `pending (W#)` means
