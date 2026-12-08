@@ -256,10 +256,10 @@ test("a read-only bot tries migration once until its source changes", async () =
 });
 
 test.each(["look", "avatar"] as const)("setLook refreshes after a competing %s edit", async (key) => {
-  const look = rollLook();
+  const look = chooseLook(undefined, { shape: "mug", texture: "flat" });
   const original = { ...manifest, look, avatar: mirrorV1(look, look.definition!) };
   const { service, files } = await connected({ botFile: original });
-  const other = rollLook();
+  const other = chooseLook(look, { shape: "cat" });
   const changed = { ...original, [key]: key === "look" ? other : { ...original.avatar, expression: "happy" } };
   files.set("bot.json", JSON.stringify(changed));
   await expect(service.setLook(chooseLook(look, { texture: "neon" }))).rejects.toMatchObject({ code: "conflict" });

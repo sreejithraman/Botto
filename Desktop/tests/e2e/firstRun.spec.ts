@@ -6,6 +6,7 @@ import type { Page, TestInfo } from "@playwright/test";
 import { closeBotto, expect, launchBotto, test, withFake } from "./fixtures.ts";
 
 async function shoot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
+  const reducedMotion = await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches ? "reduce" : "no-preference");
   // The window scrolls its content; shoot all of it.
   const scroller = page.locator("main.b-shell__main");
   for (const colorScheme of ["light", "dark"] as const) {
@@ -30,7 +31,7 @@ async function shoot(page: Page, testInfo: TestInfo, name: string): Promise<void
       await grow(false);
     }
   }
-  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion });
 }
 
 const meet = (page: Page) => page.getByRole("heading", { level: 1, name: "Meet your new bot" });
@@ -149,7 +150,7 @@ test.describe("on a fresh install", () => {
     await nameField(page).focus();
     await expect(page).toHaveTitle("Botto");
     // Places' shortcuts wait for first run, and leave the keyboard where it is.
-    for (const keys of ["Meta+Shift+H", "Meta+BracketLeft", "Meta+BracketRight"]) await page.keyboard.press(keys);
+    for (const keys of ["ControlOrMeta+Shift+H", "ControlOrMeta+BracketLeft", "ControlOrMeta+BracketRight"]) await page.keyboard.press(keys);
     await expect(nameField(page)).toBeFocused();
     expect(await page.evaluate(() => window.location.hash)).toBe("#/space/space-elsewhere");
     await page.keyboard.press("Enter");
@@ -161,7 +162,7 @@ test.describe("on a fresh install", () => {
     expect(await writes(app)).toEqual(["setUpBot"]);
   });
 
-  test("says when a provider is signed out, and checks again on coming back", async ({ app, page }, testInfo) => {
+  test("says when a provider is signed out, and checks again on coming back", { tag: "@macos" }, async ({ app, page }, testInfo) => {
     await ready(page);
     await withFake(app, (fake) => fake.setProviders([{ id: "codex", driver: "codex", state: "needsSignIn" }]));
     await page.keyboard.type("Pip");

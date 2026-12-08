@@ -97,7 +97,7 @@ test("opens on Home with the bot's greeting and every live Space", async ({ page
   await shoot(page, testInfo.outputPath("shell-home.png"));
 });
 
-test("moves between Home and Spaces with the keyboard alone", async ({ page }, testInfo) => {
+test("moves between Home and Spaces with the keyboard alone", { tag: "@macos" }, async ({ page }, testInfo) => {
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
   // Tab reaches the sidebar button, then the rail at its first Space; the arrow keys move within it.
   await page.keyboard.press("Tab");
@@ -206,6 +206,7 @@ test("moves between Home and Spaces with the keyboard alone", async ({ page }, t
 });
 
 test("refocuses sidebar search when reopened before the navigation blur frame", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.clock.install();
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
   await page.keyboard.press(`${command}+K`);
@@ -231,6 +232,7 @@ test("refocuses sidebar search when reopened before the navigation blur frame", 
 });
 
 test("refocuses sidebar search when the shortcut follows focus leaving the sidebar", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.clock.install();
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
   await page.keyboard.press(`${command}+K`);
@@ -270,7 +272,7 @@ test("keeps keyboard focus when ⌃⌘S folds away what had it", async ({ page }
   const foldsFrom = async (focus: () => Promise<void>) => {
     await showSidebar(page);
     await focus();
-    await page.keyboard.press("Control+Meta+S");
+    await page.keyboard.press(sidebarShortcut);
     await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
   };
   // Another Space's row, the foot's Settings, and the bot's open menu all go back to the sidebar button.
@@ -290,7 +292,7 @@ test("keeps keyboard focus when ⌃⌘S folds away what had it", async ({ page }
   await expect(row(page, "Lisbon trip")).toBeFocused();
 });
 
-test("hears ⌘K pressed the moment Home first shows", async ({ app, page }) => {
+test("hears ⌘K pressed the moment Home first shows", { tag: "@macos" }, async ({ app, page }) => {
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
   // On a reload, ⌘K comes as soon as Home is on the page, before React's passive effects have run.
   await app.evaluate(({ BrowserWindow }) => {
@@ -306,11 +308,11 @@ test("hears ⌘K pressed the moment Home first shows", async ({ app, page }) => 
   await expect(find(page)).toBeFocused();
 });
 
-test("closes a sidebar opened for one pick once focus leaves it, like an overlay", async ({ page }) => {
+test("closes a sidebar opened for one pick once focus leaves it, like an overlay", { tag: "@macos" }, async ({ page }) => {
   const home = page.getByRole("main", { name: "Home" });
   await expect(home).toBeVisible();
   // ⌘K: a click between the sidebar's controls keeps it open; a click on the content closes it.
-  await page.keyboard.press("Meta+K");
+  await page.keyboard.press("ControlOrMeta+K");
   await expect(find(page)).toBeFocused();
   await settled(page);
   const panel = (await aside(page).boundingBox())!;
@@ -320,22 +322,22 @@ test("closes a sidebar opened for one pick once focus leaves it, like an overlay
   await home.getByRole("heading", { level: 1 }).click();
   await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
   // Tabbing out closes it too.
-  await page.keyboard.press("Meta+K");
+  await page.keyboard.press("ControlOrMeta+K");
   await expect(find(page)).toBeFocused();
   await home.getByRole("button").first().focus();
   await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
   // Picking the place already showing closes it too.
-  await page.keyboard.press("Meta+K");
+  await page.keyboard.press("ControlOrMeta+K");
   await expect(find(page)).toBeFocused();
   await homeRow(page).click();
   await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
   await row(page, "Lisbon trip").click();
-  await page.keyboard.press("Meta+K");
+  await page.keyboard.press("ControlOrMeta+K");
   await find(page).fill("Lisbon trip");
   await expect(page.getByRole("listbox", { name: "Spaces and files" }).getByRole("option", { selected: true })).toContainText("Lisbon trip");
   await find(page).press("Enter");
   await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
-  await page.keyboard.press("Meta+Shift+H");
+  await page.keyboard.press("ControlOrMeta+Shift+H");
   // Opened with its button, it stays open whatever has focus.
   await showSidebar(page);
   await home.getByRole("heading", { level: 1 }).click();
@@ -344,7 +346,7 @@ test("closes a sidebar opened for one pick once focus leaves it, like an overlay
   await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
 });
 
-test("grows the rail into the sidebar panel and back, or fades the new shape in with Reduce Motion", async ({ page }) => {
+test("grows the rail into the sidebar panel and back, or fades the new shape in with Reduce Motion", { tag: "@macos" }, async ({ page }) => {
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
   const shape = () =>
     aside(page).evaluate((element) => {
@@ -430,16 +432,16 @@ test("moves pinned Spaces with the keyboard and by dragging, and keeps the Main 
   await expect(pinned.nth(2)).toHaveAccessibleName("Tax documents");
 
   await row(page, "Tax documents").focus();
-  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowUp");
   await expect(pinned.nth(1)).toHaveAccessibleName("Tax documents");
   await expect(row(page, "Tax documents")).toBeFocused();
   await expect(moveStatus(page)).toHaveText("Tax documents moved to place 2 of 3 pinned.");
   // The Main Space stays first.
-  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowUp");
   await expect(pinned.nth(0)).toHaveAccessibleName("Pip, Main Space");
   await expect(pinned.nth(1)).toHaveAccessibleName("Tax documents");
   // ⌘2 now opens Tax documents.
-  await page.keyboard.press("Meta+2");
+  await page.keyboard.press("ControlOrMeta+2");
   await expect(page.getByRole("main", { name: "Tax documents" })).toBeVisible();
   await shoot(page, testInfo.outputPath("shell-pinned.png"));
 
@@ -493,7 +495,7 @@ test("shows where a dragged pin will land, inset like the rows", async ({ app, p
   await page.mouse.up();
 });
 
-test("puts the window buttons on the sidebar's top bar, open or not", async ({ app, page }) => {
+test("puts the window buttons on the sidebar's top bar, open or not", { tag: "@macos" }, async ({ app, page }) => {
   test.skip(process.platform !== "darwin", "macOS draws the window buttons.");
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
   const position = await app.evaluate(({ BrowserWindow }) =>
@@ -521,7 +523,7 @@ test("says a move from the order that results, not the one asked for", async ({ 
     };
   });
   await row(page, "Lisbon trip").focus();
-  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowDown");
   const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
   await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Garden plan/u]);
   await page.waitForTimeout(300);
@@ -533,7 +535,7 @@ test("says a move from the order that results, not the one asked for", async ({ 
   await expect(moveStatus(page)).toHaveText("");
   // Its own next move is said.
   await row(page, "Lisbon trip").focus();
-  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowUp");
   await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 2 of 3 pinned.");
 });
 
@@ -650,9 +652,9 @@ test("never says a move another one has overtaken, even when its key comes back"
     };
   });
   await row(page, "Lisbon trip").focus();
-  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowDown");
   await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
-  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowDown");
   await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Garden plan/u, /Lisbon trip/u]);
   await app.evaluate(() => (globalThis as unknown as { releaseMoves: () => void }).releaseMoves());
   await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 4 of 4 pinned.");
@@ -687,7 +689,7 @@ test("never says a move put back by another device before its reply came, when a
     };
   });
   await row(page, "Lisbon trip").focus();
-  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowDown");
   await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
   // Another device puts Lisbon trip back, then the reply comes.
   await app.evaluate(() => {
@@ -700,7 +702,7 @@ test("never says a move put back by another device before its reply came, when a
   await expect(moveStatus(page)).toHaveText("");
   // The same move again writes the same key: only it is said.
   await row(page, "Lisbon trip").focus();
-  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowDown");
   await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
   await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 3 of 4 pinned.");
   await page.waitForTimeout(300);
@@ -750,7 +752,7 @@ test("never says a move whose Space was unpinned elsewhere before its reply came
   });
   // To the end: only Garden plan is keyed, before Lisbon trip's own key.
   await row(page, "Lisbon trip").focus();
-  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowDown");
   await expect(pinned).toHaveText([/Pip/u, /Garden plan/u, /Lisbon trip/u]);
   await withFake(app, (fake) => fake.setSpacePinned("thread-lisbon", false));
   await expect(pinned).toHaveText([/Pip/u, /Garden plan/u]);
@@ -785,8 +787,8 @@ test("says a move asked while an earlier one of the same Space was still on its 
     };
   });
   await row(page, "Lisbon trip").focus();
-  await page.keyboard.press("Meta+Alt+ArrowDown");
-  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowDown");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowUp");
   await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
   await app.evaluate(() => (globalThis as unknown as { releaseMoves: () => void }).releaseMoves());
   await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Tax documents/u, /Garden plan/u]);
@@ -837,13 +839,13 @@ test("says the last of four moves of one Space asked while earlier ones were on 
     };
   });
   await row(page, "Lisbon trip").focus();
-  await page.keyboard.press("Meta+Alt+ArrowDown");
-  await page.keyboard.press("Meta+Alt+ArrowUp");
-  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowDown");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowUp");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowDown");
   await app.evaluate(() => (globalThis as unknown as { releaseMoves: () => void }).releaseMoves());
   // Once the first shows, Lisbon trip at the end, one more: up, before Garden plan.
   await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Garden plan/u, /Lisbon trip/u]);
-  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowUp");
   await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u], { timeout: 8_000 });
   await page.waitForTimeout(1_200);
   await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
@@ -910,7 +912,7 @@ test("never says a move whose Space another device moved before its reply came, 
   });
   // To the end: only Garden plan is keyed, before Lisbon trip's own key.
   await row(page, "Lisbon trip").focus();
-  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowDown");
   await expect(pinned).toHaveText([/Pip/u, /Garden plan/u, /Lisbon trip/u]);
   // Another device moves Lisbon trip back to the top; Garden plan keeps the key the move wrote.
   await withFake(app, (fake) => (fake as unknown as { updateSpace(id: string, fields: { pinOrder: string }): void }).updateSpace("thread-lisbon", { pinOrder: "a" }));
@@ -940,10 +942,10 @@ test("says moves whose replies come together, every one", async ({ app, page }) 
     };
   });
   await row(page, "Lisbon trip").focus();
-  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowDown");
   await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
   await row(page, "Garden plan, needs you, unread").focus();
-  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowUp");
   await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Garden plan/u, /Lisbon trip/u]);
   await app.evaluate(() => (globalThis as unknown as { releaseMoves: () => void }).releaseMoves());
   await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 4 of 4 pinned. Garden plan moved to place 3 of 4 pinned.");
@@ -969,10 +971,10 @@ test("says every move asked while another waits, though the window shows the fir
     };
   });
   await row(page, "Lisbon trip").focus();
-  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowDown");
   await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
   await row(page, "Garden plan, needs you, unread").focus();
-  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowUp");
   await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Garden plan/u, /Lisbon trip/u]);
   const release = () => app.evaluate(() => (globalThis as unknown as { releaseMove: Array<() => void> }).releaseMove.shift()!());
   await release();
@@ -987,7 +989,7 @@ test("says every move asked while another waits, though the window shows the fir
     delete (fake as { movePinnedSpace?: unknown }).movePinnedSpace;
   });
   await row(page, "Lisbon trip").focus();
-  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowUp");
   await expect(pinned).toHaveText([/Pip/u, /Tax documents/u, /Lisbon trip/u, /Garden plan/u]);
   await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 3 of 4 pinned.");
 });
@@ -1014,16 +1016,16 @@ test("says each Space of an announcement at the place it shows now, not where an
   const release = (id: string) =>
     app.evaluate((_electron, spaceId) => (globalThis as unknown as { releaseOf: Map<string, () => void> }).releaseOf.get(spaceId)!(), id);
   await row(page, "Garden plan, needs you, unread").focus();
-  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowUp");
   await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u, /Garden plan/u, /Tax documents/u]);
   await row(page, "Lisbon trip").focus();
-  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowDown");
   await expect(pinned).toHaveText([/Pip/u, /Garden plan/u, /Lisbon trip/u, /Tax documents/u]);
   await release("thread-lisbon");
   await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 3 of 4 pinned.");
   // While Garden plan's reply still waits, Tax documents moves above Lisbon trip.
   await row(page, "Tax documents").focus();
-  await page.keyboard.press("Meta+Alt+ArrowUp");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowUp");
   await expect(pinned).toHaveText([/Pip/u, /Garden plan/u, /Tax documents/u, /Lisbon trip/u]);
   await release("thread-garden");
   await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 4 of 4 pinned. Garden plan moved to place 2 of 4 pinned.");
@@ -1061,7 +1063,7 @@ test("keeps saying a move that left its Space's key alone when a later pin lands
   });
   // To the end: only Garden plan is keyed, before Lisbon trip's own key.
   await row(page, "Lisbon trip").focus();
-  await page.keyboard.press("Meta+Alt+ArrowDown");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowDown");
   await expect(pinned).toHaveText([/Pip/u, /Garden plan/u, /Lisbon trip/u]);
   // Tax documents is dragged in after it, at the end.
   const card = page.locator('.spaces__card[data-space-id="thread-taxes"] .b-tile__open');
@@ -1153,7 +1155,7 @@ test("gives a Space's content the full reading column", async ({ page }) => {
 
 test("starts a Space from the sidebar's search", async ({ page }) => {
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
-  await page.keyboard.press("Meta+K");
+  await page.keyboard.press("ControlOrMeta+K");
   await find(page).fill("Bike repair");
   await expect(page.getByRole("listbox", { name: "Spaces and files" }).getByRole("option", { selected: true })).toContainText(
     "Start “Bike repair”",
@@ -1177,7 +1179,7 @@ test("keeps the sidebar's search, and the place, under a window-wide problem", a
   await expect(page).toHaveTitle("Botto");
   // The sidebar stays, out of sight, keeping what was typed; shortcuts stay quiet behind the problem.
   await expect(page.locator(".b-sidebar")).toBeHidden();
-  for (const key of ["Meta+2", "Control+Tab", "Meta+Shift+H", "Meta+BracketLeft", "Meta+BracketRight", "Control+Meta+S", "Meta+K"]) {
+  for (const key of ["ControlOrMeta+2", "Control+Tab", "ControlOrMeta+Shift+H", "ControlOrMeta+BracketLeft", "ControlOrMeta+BracketRight", sidebarShortcut, "ControlOrMeta+K"]) {
     await page.keyboard.press(key);
   }
   await problem.getByRole("button", { name: "Try again" }).click();
@@ -1312,7 +1314,7 @@ for (const interruption of ["leaving", "disconnecting"] as const) {
     await pending.evaluate((open) => open.opened);
 
     if (interruption === "leaving") {
-      await page.keyboard.press("Meta+Shift+H");
+      await page.keyboard.press("ControlOrMeta+Shift+H");
       await card.click();
     } else {
       await withFake(app, (fake) => fake.setConnection({ state: "disconnected" }));
@@ -1348,12 +1350,12 @@ test("selects a Space again on every visit, so the service marks it seen", async
   await showSidebar(page);
   await row(page, "Lisbon trip").click();
   await expect(page.getByRole("main", { name: "Lisbon trip", exact: true }).getByRole("list", { name: "Messages" }).locator(":scope > li")).toHaveCount(2);
-  await page.keyboard.press("Meta+Shift+H");
+  await page.keyboard.press("ControlOrMeta+Shift+H");
   // The next selection fails; if the revisit didn't select, opening Garden plan would.
   await withFake(app, (fake) => fake.failNext("selectSpace", { code: "failed", message: "Refused." }));
   await row(page, "Lisbon trip").click();
   await expect(page.getByRole("main", { name: "Lisbon trip", exact: true }).getByRole("list", { name: "Messages" }).locator(":scope > li")).toHaveCount(2);
-  await page.keyboard.press("Meta+Shift+H");
+  await page.keyboard.press("ControlOrMeta+Shift+H");
   await row(page, "Garden plan, needs you, unread").click();
   await expect(page.getByRole("main", { name: "Garden plan" }).getByRole("list", { name: "Messages" })).toBeVisible();
 });
@@ -1413,7 +1415,7 @@ test("opens the bot's own menu from the rail's Main Space, its More button and t
   await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
 
   // The context-menu key on the rail's Main Space.
-  await page.keyboard.press("Meta+Shift+H");
+  await page.keyboard.press("ControlOrMeta+Shift+H");
   await expect(page.getByRole("main", { name: "Home" })).toBeFocused();
   await row(page, "Pip, Main Space").focus();
   await page.keyboard.press("ContextMenu");

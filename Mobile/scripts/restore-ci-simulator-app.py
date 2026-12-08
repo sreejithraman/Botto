@@ -1,4 +1,4 @@
-"""Restore a matching simulator app from a successful main iOS workflow."""
+"""Restore a matching simulator app from a successful mobile-ios job on main."""
 
 import hashlib
 import json
@@ -22,19 +22,24 @@ def latest_main_artifact(actions, repository_id, name):
     response = github_json(f"{actions}/artifacts", "--method", "GET", "-f", f"name={name}")
     if response["artifacts"]:
         runs = github_json(f"{actions}/workflows/ios.yml/runs", "--method", "GET",
-                           "-f", "branch=main", "-f", "event=push", "-f", "status=success")
-        successful = {
+                           "-f", "branch=main", "-f", "event=push", "-f", "per_page=100")
+        main_pushes = {
             run["id"] for run in runs["workflow_runs"]
             if run["path"] == ".github/workflows/ios.yml" and run["event"] == "push"
-            and run["head_branch"] == "main" and run["conclusion"] == "success"
+            and run["head_branch"] == "main"
         }
         artifacts = sorted(response["artifacts"], key=lambda artifact: artifact["created_at"], reverse=True)
         for artifact in artifacts:
             producer = artifact.get("workflow_run") or {}
-            if (not artifact["expired"] and artifact["name"] == name and producer.get("id") in successful
-                    and producer.get("head_branch") == "main" and producer.get("head_repository_id") == repository_id):
+            if (artifact["expired"] or artifact["name"] != name or producer.get("id") not in main_pushes
+                    or producer.get("head_branch") != "main" or producer.get("head_repository_id") != repository_id):
+                continue
+            jobs = github_json(f"{actions}/runs/{producer['id']}/jobs?filter=all&per_page=100")["jobs"]
+            # A later rerun may have executed only the jobs that failed.
+            if any(job["name"] == "mobile-ios" and job["conclusion"] == "success"
+                   and job["started_at"] <= artifact["created_at"] <= job["completed_at"] for job in jobs):
                 return artifact
-    raise ValueError(f"No successful main simulator app matches {name}.")
+    raise ValueError(f"No successful main mobile-ios job produced a simulator app matching {name}.")
 
 
 def restore(actions, artifact, destination):

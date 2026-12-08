@@ -9,11 +9,12 @@ import type { FakeBottoService } from "@botto/core/fake";
 import { expect, test, withFake } from "./fixtures.ts";
 
 async function shoot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
+  const reducedMotion = await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches ? "reduce" : "no-preference");
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.screenshot({ path: testInfo.outputPath(`${name}-${colorScheme}.png`), animations: "disabled" });
   }
-  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion });
 }
 
 /** Presses Tab until `target` has the keyboard, as someone would. */
@@ -32,7 +33,7 @@ const messages = (page: Page, title: string) => room(page, title).getByRole("lis
 
 /** Home, then a Space's card, by keyboard. */
 async function openFromHome(page: Page, title: string): Promise<void> {
-  await page.keyboard.press("Meta+Shift+H");
+  await page.keyboard.press("ControlOrMeta+Shift+H");
   await expect(home(page)).toBeVisible();
   await tabTo(page, home(page).getByRole("region", { name: "Spaces" }).getByRole("button", { name: title, exact: true }));
   await page.keyboard.press("Enter");
@@ -102,7 +103,7 @@ test.describe("while nothing on this Mac can answer", () => {
     // The guide's button went with it: the keyboard stays in the room, and the bot says so.
     await expect(field(page, "Packing list")).toBeFocused();
     await expect(page.getByRole("status").getByText("Pip can think now.")).toBeVisible();
-    await page.keyboard.press("Meta+Shift+H");
+    await page.keyboard.press("ControlOrMeta+Shift+H");
     await expect(home(page)).toBeVisible();
     await expect(banner(home(page))).toBeHidden();
     await shoot(page, testInfo, "05-home-provider-working");
@@ -328,7 +329,7 @@ test("the engine problem opens Settings, where its fix is", async ({ app, page }
   await expect(settings).toContainText("The t3 path in Botto Settings must point to an executable file.");
   await shoot(page, testInfo, "11-settings-from-engine-problem");
   // Leaving Settings shows the problem again, with the same way back.
-  await page.keyboard.press("Meta+Shift+H");
+  await page.keyboard.press("ControlOrMeta+Shift+H");
   await expect(problem).toBeVisible();
 
   // An engine that stopped just starts: no Settings detour.

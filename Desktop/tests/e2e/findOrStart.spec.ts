@@ -86,7 +86,7 @@ test("finds a Space by what was said in it, and a file by its name", async ({ pa
   await expect(last).toHaveText("Previewed Kyoto itinerary.md. Started here: 0.");
 
   // Arrow keys wrap; Escape clears; archived Spaces are found and say so.
-  await page.keyboard.press("Meta+A");
+  await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.type("errands");
   await page.keyboard.press("ArrowUp");
   await expect(results.getByRole("option", { selected: true })).toContainText("Old errands");

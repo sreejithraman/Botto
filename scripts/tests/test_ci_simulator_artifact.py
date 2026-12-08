@@ -16,7 +16,7 @@ SPEC.loader.exec_module(RESTORE)
 
 
 class SimulatorArtifactTests(unittest.TestCase):
-    def test_selects_the_latest_matching_successful_main_push(self):
+    def test_selects_the_latest_matching_successful_mobile_job_on_main(self):
         def artifact(identity, **overrides):
             return {
                 "id": identity, "name": "mobile-ios-app-key", "expired": False,
@@ -31,15 +31,30 @@ class SimulatorArtifactTests(unittest.TestCase):
 
         artifacts = [artifact(1), artifact(2), artifact(3, expired=True), artifact(4),
                      artifact(5, name="mobile-ios-app-other-key"), artifact(6),
-                     artifact(7, workflow_run={"id": 7, "head_branch": "main", "head_repository_id": 99})]
+                     artifact(7, workflow_run={"id": 7, "head_branch": "main", "head_repository_id": 99}),
+                     artifact(8), artifact(9)]
         runs = [workflow(1), workflow(2), workflow(3), workflow(4, event="pull_request"),
-                workflow(5), workflow(6, conclusion="failure"), workflow(7)]
-        with patch.object(RESTORE, "github_json", side_effect=[{"artifacts": artifacts}, {"workflow_runs": runs}]):
-            self.assertEqual(RESTORE.latest_main_artifact("actions", 7, "mobile-ios-app-key")["id"], 2)
+                workflow(5), workflow(6, conclusion="failure"), workflow(7), workflow(8),
+                workflow(9, path=".github/workflows/other.yml")]
+        failed_mobile = {"jobs": [
+            {"name": "native", "conclusion": "success"},
+            {"name": "mobile-ios", "conclusion": "failure"},
+            # A successful retry does not validate an artifact from a different attempt.
+            {"name": "mobile-ios", "conclusion": "success",
+             "started_at": "2026-12-02T10:10:00Z", "completed_at": "2026-12-02T10:20:00Z"},
+        ]}
+        passed_mobile = {"jobs": [
+            {"name": "mobile-ios", "conclusion": "success",
+             "started_at": "2026-12-02T09:50:00Z", "completed_at": "2026-12-02T10:00:10Z"},
+        ]}
+        with patch.object(RESTORE, "github_json", side_effect=[
+            {"artifacts": artifacts}, {"workflow_runs": runs}, failed_mobile, passed_mobile,
+        ]):
+            self.assertEqual(RESTORE.latest_main_artifact("actions", 7, "mobile-ios-app-key")["id"], 6)
 
     def test_absent_key_reports_the_reason_for_full_build(self):
         with patch.object(RESTORE, "github_json", return_value={"artifacts": []}) as github:
-            with self.assertRaisesRegex(ValueError, "No successful main simulator app matches mobile-ios-app-missing"):
+            with self.assertRaisesRegex(ValueError, "No successful main mobile-ios job.*mobile-ios-app-missing"):
                 RESTORE.latest_main_artifact("actions", 7, "mobile-ios-app-missing")
         github.assert_called_once_with("actions/artifacts", "--method", "GET", "-f", "name=mobile-ios-app-missing")
 

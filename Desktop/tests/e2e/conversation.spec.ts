@@ -114,7 +114,7 @@ test("a failed send keeps the draft, and sending again is the person's choice", 
   expect(await sends(app)).toHaveLength(1);
 
   // The draft survives leaving the Space and coming back.
-  await page.keyboard.press("Meta+Shift+H");
+  await page.keyboard.press("ControlOrMeta+Shift+H");
   await open(page, "Tax documents");
   await expect(field).toHaveValue("Any refunds this year?");
 
@@ -810,7 +810,7 @@ test("new replies are read in the focused visible Space and stay unread elsewher
   }
 
   // After leaving, news is news again.
-  await page.keyboard.press("Meta+Shift+H");
+  await page.keyboard.press("ControlOrMeta+Shift+H");
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
   await withFake(app, (fake) => fake.receiveReply("thread-lisbon", "The hotel confirmed."));
   await expect(page.getByRole("main", { name: "Home" }).getByRole("button", { name: "Lisbon trip, unread" }).first()).toBeVisible();

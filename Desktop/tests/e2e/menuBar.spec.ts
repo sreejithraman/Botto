@@ -15,7 +15,7 @@ const awake = (app: ElectronApplication) =>
 
 const home = (page: Page) => page.getByRole("main", { name: "Home" });
 
-test("says how the bot is, and offers the window's fix when the engine is down", async ({ app }) => {
+test("says how the bot is, and offers the window's fix when the engine is down", { tag: "@macos" }, async ({ app }) => {
   await expect.poll(() => menuBarLabels(app)).toEqual(["Pip is running", "—", "Open Botto", "Pair a Phone…", "—", "Quit Botto"]);
   expect(await awake(app)).toBe(true);
   // The status is a line to read, not an item to choose.
@@ -33,7 +33,7 @@ test("says how the bot is, and offers the window's fix when the engine is down",
   await expect.poll(() => menuBarLabels(app)).toEqual(["Pip couldn’t start", "—", "Open Botto", "Pair a Phone…", "—", "Quit Botto"]);
 });
 
-test("Open Botto opens the window again after it was closed", async ({ app, page }) => {
+test("Open Botto opens the window again after it was closed", { tag: "@macos" }, async ({ app, page }) => {
   await expect(home(page)).toBeVisible();
   await expect.poll(() => menuBarLabels(app)).toContain("Open Botto");
   const [opened] = await Promise.all([
@@ -57,7 +57,7 @@ test("Open Botto opens the window again after it was closed", async ({ app, page
   await expect(home(opened)).toBeVisible();
 });
 
-test("Pair a Phone… opens pairing, and offers another phone once one is paired", async ({ app, page }) => {
+test("Pair a Phone… opens pairing, and offers another phone once one is paired", { tag: "@macos" }, async ({ app, page }) => {
   await expect(home(page)).toBeVisible();
   await expect.poll(() => menuBarLabels(app)).toContain("Pair a Phone…");
   await chooseFromMenuBar(app, "pair-phone");
@@ -72,7 +72,7 @@ test("Pair a Phone… opens pairing, and offers another phone once one is paired
   expect(await withFake(app, (fake) => fake.phoneScans())).toBe(true);
 });
 
-test("Pair a Phone… over an expired code brings a fresh one, and leaves a working one alone", async ({ app, page }) => {
+test("Pair a Phone… over an expired code brings a fresh one, and leaves a working one alone", { tag: "@macos" }, async ({ app, page }) => {
   await expect(home(page)).toBeVisible();
   await withFake(app, (fake) => fake.setPairingLifetime(1_500));
   await chooseFromMenuBar(app, "pair-phone");
@@ -95,7 +95,7 @@ test("Pair a Phone… over an expired code brings a fresh one, and leaves a work
 test.describe("Pair a Phone… during first run", () => {
   test.use({ fakeSeed: "fresh" });
 
-  test("waits for first run to end, then opens pairing", async ({ app, page }) => {
+  test("waits for first run to end, then opens pairing", { tag: "@macos" }, async ({ app, page }) => {
     const name = page.getByRole("textbox", { name: "Your bot’s name" });
     await expect(name).toBeFocused();
     await expect.poll(() => menuBarLabels(app)).toContain("Pair a Phone…");
@@ -110,7 +110,7 @@ test.describe("Pair a Phone… during first run", () => {
     await expect(page.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
   });
 
-  test("gives way to a newer Settings…", async ({ app, page }) => {
+  test("gives way to a newer Settings…", { tag: "@macos" }, async ({ app, page }) => {
     await expect(page.getByRole("textbox", { name: "Your bot’s name" })).toBeFocused();
     await expect.poll(() => menuBarLabels(app)).toContain("Pair a Phone…");
     await chooseFromMenuBar(app, "pair-phone");
@@ -133,7 +133,7 @@ test.describe("Pair a Phone… during first run", () => {
 test.describe("Quit Botto", () => {
   test.use({ fakeSeed: "bot" });
 
-  test("saves waiting prose first, then quits", async ({ app, page }, testInfo) => {
+  test("saves waiting prose first, then quits", { tag: "@macos" }, async ({ app, page }, testInfo) => {
     await page.evaluate(() => (window.location.hash = "/bot"));
     const memory = page.getByRole("textbox", { name: "What Pip remembers" });
     await expect(memory).toBeVisible();
