@@ -90,6 +90,23 @@ export const test = base.extend<BottoFixtures>({
 export { expect } from "@playwright/test";
 export { closeBotto };
 
+/** Capture the rendered page for the test report. */
+export async function captureEvidence(page: Page, options: Parameters<Page["screenshot"]>[0]): Promise<Buffer> {
+  try {
+    return await page.screenshot(options);
+  } catch (error) {
+    // Chromium can return an empty surface on Xvfb. Wait for a paint before trying once more.
+    if (process.env["BOTTO_E2E_CI_SUITE"] !== "linux" || !(error instanceof Error)
+        || !error.message.includes("Protocol error (Page.captureScreenshot): Unable to capture screenshot")) {
+      throw error;
+    }
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    }));
+    return page.screenshot(options);
+  }
+}
+
 /** Launches the built app as the `app` fixture does; a test that quits mid-way launches it again with this. */
 export async function launchBotto(options: {
   readonly service: ServiceKind;

@@ -6,13 +6,13 @@ import type { Locator, Page, TestInfo } from "@playwright/test";
 
 import type { RunFailure } from "@botto/core/contract";
 import type { FakeBottoService } from "@botto/core/fake";
-import { expect, test, withFake } from "./fixtures.ts";
+import { captureEvidence, expect, test, withFake } from "./fixtures.ts";
 
 async function shoot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
   const reducedMotion = await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches ? "reduce" : "no-preference");
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-    await page.screenshot({ path: testInfo.outputPath(`${name}-${colorScheme}.png`), animations: "disabled" });
+    await captureEvidence(page, { path: testInfo.outputPath(`${name}-${colorScheme}.png`), animations: "disabled" });
   }
   await page.emulateMedia({ colorScheme: "light", reducedMotion });
 }
