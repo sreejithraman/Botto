@@ -24,6 +24,10 @@ const row = (page: Page, name: string) => sidebar(page).getByRole("button", { na
 const homeRow = (page: Page) => sidebar(page).getByRole("button", { name: /^Home/u });
 // W9's find-or-start field, in the sidebar's foot.
 const find = (page: Page) => page.getByRole("complementary", { name: "Sidebar" }).getByRole("combobox", { name: "Find or start a Space" });
+const mac = process.platform === "darwin";
+const command = mac ? "Meta" : "Control";
+const commandLabel = mac ? "⌘" : "Ctrl+";
+const sidebarShortcut = mac ? "Control+Meta+S" : "Control+Shift+S";
 // The sidebar's own announcement of a pinned Space's move.
 const moveStatus = (page: Page) => page.locator(".b-sidebar > [role='status']");
 
@@ -101,13 +105,13 @@ test("moves between Home and Spaces with the keyboard alone", async ({ page }, t
   await page.keyboard.press("Tab");
   await expect(row(page, "Pip, Main Space")).toBeFocused();
   // A focused pin says its name beside the rail; the Main Space goes by the bot's name.
-  await expect(page.locator(".b-rail-tip")).toHaveText("Pip⌘1");
+  await expect(page.locator(".b-rail-tip")).toHaveText(`Pip${commandLabel}1`);
   await page.keyboard.press("End");
   await expect(row(page, "Lisbon trip")).toBeFocused();
-  await expect(page.locator(".b-rail-tip")).toHaveText("Lisbon trip⌘2");
+  await expect(page.locator(".b-rail-tip")).toHaveText(`Lisbon trip${commandLabel}2`);
 
   // ⌃⌘S opens the sidebar: Home, every Space, and "Create a space" join the list.
-  await page.keyboard.press("Control+Meta+S");
+  await page.keyboard.press(sidebarShortcut);
   await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
   await expect(page.locator(".b-rail-tip")).toHaveCount(0);
   await page.keyboard.press("End");
@@ -139,19 +143,19 @@ test("moves between Home and Spaces with the keyboard alone", async ({ page }, t
   await page.keyboard.press("Shift+Tab");
   await expect(row(page, "Lisbon trip")).toBeFocused();
   // Open, Shift-Tab reaches the sidebar's foot, the control just before the place.
-  await page.keyboard.press("Control+Meta+S");
+  await page.keyboard.press(sidebarShortcut);
   await expect(homeRow(page)).toHaveAccessibleName("Home, 1 Space needs you");
   await expect(homeRow(page)).not.toHaveAttribute("aria-current");
   await page.getByRole("main", { name: "Lisbon trip" }).focus();
   await page.keyboard.press("Shift+Tab");
   await expect(aside(page).getByRole("button", { name: "New Space" })).toBeFocused();
-  await page.keyboard.press("Control+Meta+S");
+  await page.keyboard.press(sidebarShortcut);
   await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
 
   // ⌘1 opens the Main Space, ⌘2 the first pinned Space; ⌃Tab walks every Space.
-  await page.keyboard.press("Meta+1");
+  await page.keyboard.press(`${command}+1`);
   await expect(page.getByRole("main", { name: "Pip" })).toBeVisible();
-  await page.keyboard.press("Meta+2");
+  await page.keyboard.press(`${command}+2`);
   await expect(page.getByRole("main", { name: "Lisbon trip" })).toBeVisible();
   await page.keyboard.press("Control+Tab");
   await expect(page.getByRole("main", { name: "Garden plan" })).toBeVisible();
@@ -159,16 +163,16 @@ test("moves between Home and Spaces with the keyboard alone", async ({ page }, t
   await expect(page.getByRole("main", { name: "Lisbon trip" })).toBeVisible();
 
   // ⇧⌘H goes Home; ⌘[ and ⌘] go back and forward.
-  await page.keyboard.press("Meta+Shift+H");
+  await page.keyboard.press(`${command}+Shift+H`);
   await expect(page.getByRole("main", { name: "Home" })).toBeFocused();
-  await page.keyboard.press("Meta+BracketLeft");
+  await page.keyboard.press(`${command}+BracketLeft`);
   await expect(page.getByRole("main", { name: "Lisbon trip" })).toBeVisible();
-  await page.keyboard.press("Meta+BracketRight");
+  await page.keyboard.press(`${command}+BracketRight`);
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
 
   // ⌘K opens the sidebar and focuses find; its results open upward, inside the window; Return opens the
   // picked Space and the sidebar closes again; Escape clears, then closes.
-  await page.keyboard.press("Meta+K");
+  await page.keyboard.press(`${command}+K`);
   await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
   await expect(find(page)).toBeFocused();
   await page.keyboard.type("tax");
@@ -184,7 +188,7 @@ test("moves between Home and Spaces with the keyboard alone", async ({ page }, t
   await page.keyboard.press("Enter");
   await expect(page.getByRole("main", { name: "Tax documents" })).toBeVisible();
   await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
-  await page.keyboard.press("Meta+K");
+  await page.keyboard.press(`${command}+K`);
   await expect(find(page)).toBeFocused();
   await page.keyboard.type("x");
   await page.keyboard.press("Escape");
@@ -195,10 +199,35 @@ test("moves between Home and Spaces with the keyboard alone", async ({ page }, t
   await expect(toggle(page)).toBeFocused();
 
   // A Space's card on Home opens it with Enter.
-  await page.keyboard.press("Meta+Shift+H");
+  await page.keyboard.press(`${command}+Shift+H`);
   await page.getByRole("main", { name: "Home" }).getByRole("button", { name: /^Garden plan/u }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { level: 1, name: "Garden plan" })).toBeVisible();
+});
+
+test("refocuses sidebar search when reopened before the navigation blur frame", async ({ page }) => {
+  await page.clock.install();
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  await page.keyboard.press(`${command}+K`);
+  await expect(find(page)).toBeFocused();
+  await page.keyboard.type("tax");
+  await expect(page.getByRole("option", { name: /Tax documents/u })).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("option", { selected: true })).toContainText("Tax documents");
+  // The blur check only closes a sidebar while the window itself has focus.
+  expect(await page.evaluate(() => document.hasFocus())).toBe(true);
+
+  // Hold the navigation's blur frame until the second keyboard shortcut has reopened the sidebar.
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("main", { name: "Tax documents" })).toBeFocused();
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press(`${command}+K`);
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
+  await page.clock.resume();
+
+  await expect(find(page)).toBeFocused();
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
 });
 
 test("enters the open sidebar at the open place, and reaches the bot's menu from its row", async ({ page }) => {

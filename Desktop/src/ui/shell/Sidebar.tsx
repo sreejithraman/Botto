@@ -23,6 +23,7 @@ import {
   type ReactNode,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -147,6 +148,15 @@ export function Sidebar(props: SidebarProps): ReactNode {
   const ids = useId();
   const surface = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
+  const leaveFrame = useRef<number>(undefined);
+
+  // A route pick can close the transient sidebar before its blur check runs.
+  // Cancel that check at close so it can't dismiss the next opening.
+  useLayoutEffect(() => () => {
+    if (leaveFrame.current === undefined) return;
+    cancelAnimationFrame(leaveFrame.current);
+    leaveFrame.current = undefined;
+  }, [onLeave]);
 
   const query = search || !open ? "" : filter.trim().toLocaleLowerCase();
   const shows = (space: Space) => !query || rowTitle(space, botName).toLocaleLowerCase().includes(query);
@@ -508,9 +518,11 @@ export function Sidebar(props: SidebarProps): ReactNode {
         tabIndex={-1}
         onBlur={(event) => {
           if (!onLeave || (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) return;
+          if (leaveFrame.current !== undefined) return;
           // Wait for focus to land: a click on content that takes no focus leaves it on the page's body, and
           // switching to another app takes it from the window, which isn't leaving the sidebar.
-          requestAnimationFrame(() => {
+          leaveFrame.current = requestAnimationFrame(() => {
+            leaveFrame.current = undefined;
             if (document.hasFocus() && !surface.current?.contains(document.activeElement)) onLeave();
           });
         }}
