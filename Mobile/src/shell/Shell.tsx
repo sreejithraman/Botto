@@ -38,6 +38,7 @@ const emptyWorkspace: Workspace = { spaces: [] };
 
 function useShellState(service: BottoService, workspaceScope: string, cacheDirectory = false) {
   const fresh = useFreshDraft(service, workspaceScope);
+  const freshLock = fresh.lock;
   const iconChanges = useMemo(() => createSpaceIconChanges(service), [service, workspaceScope]);
   const [liveWorkspace, setWorkspace] = useState(emptyWorkspace);
   const [cached, setCached] = useState<{ service: BottoService; directory: Workspace }>();
@@ -79,9 +80,18 @@ function useShellState(service: BottoService, workspaceScope: string, cacheDirec
 
   const openSpace = useCallback((id: string | null, options?: Parameters<typeof commitSpace>[1]) => {
     launchPending.current = false;
+    const previousRevision = navigationVersion();
     navigationRevision.current += 1;
+    const operation = freshLock.operation;
+    // The repeat tap supersedes earlier navigation and keeps this start current.
+    if (id === null && selection.id === null &&
+        operation?.kind === "start" && operation.navigationVersion === previousRevision) {
+      operation.navigationVersion = navigationRevision.current;
+      if (!options?.preservePanel) setPanelOpen(false);
+      return;
+    }
     commitSpace(id, options);
-  }, [commitSpace]);
+  }, [commitSpace, freshLock, navigationVersion, selection.id]);
 
   // Completing a send is not a new navigation intent. A notification queued
   // behind that send may still open its destination after the receipt.
