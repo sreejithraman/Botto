@@ -13,5 +13,4 @@ mac:
   entitlementsInherit: src/main/updates/packaging/entitlements.plist
   notarize: false # The afterSign hook uses BottoMac's notary credentials.
   extendInfo:
-    SUPublicEDKey: zbTM0ULfizspD3tHs18HlVImI3PlS6wKDGbzBZuLaao=
     NSLocalNetworkUsageDescription: Botto uses the local network to connect to its T3 server and pair phones.

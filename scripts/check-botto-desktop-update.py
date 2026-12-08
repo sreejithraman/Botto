@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stage a real Squirrel.Mac update on loopback and verify normal Quit installs it.
 
-Run on an Apple Silicon Mac with Botto's Developer ID identity via
+Set BOTTO_DEVELOPER_ID_IDENTITY and run on an Apple Silicon Mac via
 `cd Desktop && npm run test:update`. The two signed fixture apps use a unique
 bundle identifier, a disposable home and no notarization or publishing hook.
 """

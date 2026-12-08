@@ -79,7 +79,7 @@ directory on this Mac.
 rehearsal="$(mktemp -d)"
 python3 scripts/desktop-release.py --ad-hoc --output-dir "$rehearsal/desktop"
 npm run package:smoke -w botto-desktop -- "$rehearsal/desktop/mac-arm64/Botto.app"
-python3 scripts/desktop-release.py --dry-run --verify-dir "$rehearsal/desktop"
+python3 scripts/desktop-release.py --dry-run --verify-rehearsal --verify-dir "$rehearsal/desktop"
 ```
 
 This creates rehearsal-only drafts. The bundle launches on the fake service
@@ -106,16 +106,19 @@ keychain. With no notarytool profile set, the script uses the authenticated
 the shipped SwiftUI bundle.
 
 ```sh
-python3 scripts/desktop-release.py --package
-python3 scripts/desktop-release.py --dry-run --verify-dir .artifacts/desktop-v0.2.0-beta.2
+python3 scripts/desktop-release.py --package --release-notes-file path/to/release-notes.txt
 ```
 
 The packaging hook verifies the bundle and embedded engine, notarizes the
 app and staples it before electron-builder makes the ZIP and updater metadata.
-The script stages a checksum, a copy of `appcast.xml`, and `botto@beta.rb`
-alongside the release assets. The dry run checks the Sparkle signature, the
-archive sizes and hashes, and the generated cask. It prints the proposed
-GitHub release and feed destinations.
+The script stages a checksum, a copy of `appcast.xml` with the notes embedded,
+and `botto@beta.rb` alongside the release assets. Packaging verifies the staged
+drafts and prints their proposed destinations. Recheck the saved release drafts
+before publication with the same verification and the shipped Sparkle key.
+
+```sh
+python3 scripts/desktop-release.py --dry-run --verify-dir .artifacts/desktop-v0.2.0-beta.2
+```
 
 Before a separate publication decision, repeat the upgrade with the shipped
 SwiftUI beta.1 ZIP and the finished, notarized Electron ZIP. Keep the SwiftUI

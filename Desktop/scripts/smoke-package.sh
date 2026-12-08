@@ -1,13 +1,8 @@
 #!/usr/bin/env bash
 # Launches the packaged app on the fake and checks it is still running after a few seconds.
 set -euo pipefail
-app="${1:-}"
-if [[ -z "$app" ]]; then
-  for bundle in dist/mac*/Botto.app; do
-    app="$bundle"
-    break
-  done
-fi
+apps=(dist/mac*/Botto.app)
+app="${1:-${apps[0]}}"
 codesign --verify --deep --strict "$app"
 data="$(mktemp -d)"
 trap 'rm -rf "$data"' EXIT

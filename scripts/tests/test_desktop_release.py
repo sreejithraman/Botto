@@ -1,11 +1,14 @@
+import hashlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from zipfile import ZipFile
 
 SCRIPT = Path(__file__).resolve().parents[1] / "desktop-release.py"
 
@@ -98,3 +101,26 @@ class DesktopReleaseTests(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("BOTTO_DEVELOPER_ID_IDENTITY", result.stderr)
+
+    def test_publication_verification_rejects_a_rehearsal_bundle(self):
+        output = self.root / "release"
+        output.mkdir()
+        archive = output / "Botto-0.2.0-beta.3.zip"
+        with ZipFile(archive, "w") as bundle:
+            bundle.writestr("Botto.app/Contents/Info.plist", plistlib.dumps({
+                "CFBundleIdentifier": "com.sree.botto.mac",
+                "CFBundleVersion": "3",
+                "CFBundleShortVersionString": "0.2.0",
+                "BottoUpdateChannel": "beta",
+                "LSMinimumSystemVersion": "15.0",
+                "SUPublicEDKey": "rehearsal-key",
+                "LSEnvironment": {"BOTTO_DESKTOP_SERVICE": "fake"},
+            }))
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        (output / f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n")
+        result = subprocess.run(
+            [*self.command, "--dry-run", "--verify-dir", str(output)],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Rehearsal bundle cannot pass publication verification", result.stderr)

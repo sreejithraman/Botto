@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 DESKTOP = ROOT / "Desktop"
 BUNDLE_ID = "com.sree.botto.mac"
 SHIPPED_TEAM_ID = "K6239Y94G5"
+# The public key in the published SwiftUI beta.1 bundle.
+SHIPPED_SPARKLE_KEY = "zbTM0ULfizspD3tHs18HlVImI3PlS6wKDGbzBZuLaao="
 SPARKLE = f"{{{mac.SPARKLE_NS}}}"
 
 
@@ -74,7 +76,8 @@ def package(args, plan):
     output = (args.output_dir or ROOT / ".artifacts" / f"desktop-{tag}{suffix}").resolve()
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
         raise mac.ReleaseError(f"Use an empty release output directory: {output}")
-    identity = "-" if args.ad_hoc else signing_identity()
+    release_notes = args.release_notes_file.read_text(encoding="utf-8") if args.release_notes_file else None
+    identity = None if args.ad_hoc else signing_identity()
     if not args.ad_hoc and not os.environ.get("BOTTO_NOTARY_PROFILE") and not shutil.which("asc"):
         raise mac.ReleaseError("Set BOTTO_NOTARY_PROFILE or provide the authenticated asc CLI")
     tool_path = os.environ.get("BOTTO_GENERATE_APPCAST")
@@ -90,7 +93,7 @@ def package(args, plan):
         "mac": {
             "identity": identity,
             "bundleShortVersion": args.version, "bundleVersion": args.build,
-            "extendInfo": {"BottoUpdateChannel": channel},
+            "extendInfo": {"BottoUpdateChannel": channel, "SUPublicEDKey": SHIPPED_SPARKLE_KEY},
         },
         "publish": {
             "provider": "github", "owner": owner, "repo": repo,
@@ -102,7 +105,8 @@ def package(args, plan):
         temp = Path(directory)
         if args.ad_hoc:
             key_path = temp / "sparkle-seed"
-            config.update(afterSign=None, forceCodeSigning=False)
+            # Reset the ad-hoc signature as fuses are flipped, without a Keychain identity lookup.
+            config.update(afterSign=None, forceCodeSigning=False, electronFuses={"resetAdHocDarwinSignature": True})
             config["mac"]["hardenedRuntime"] = False
             config["mac"]["extendInfo"].update(
                 SUPublicEDKey=rehearsal_key(key_path),
@@ -121,12 +125,12 @@ def package(args, plan):
         mac.run_cmd(["npm", "run", "build"], cwd=DESKTOP, env=build_env)
         mac.run_cmd([str(DESKTOP.parent / "node_modules/.bin/electron-builder"), "--config", str(config_path),
                      "--mac", "zip", "--arm64", "--publish", "never"], cwd=DESKTOP, env=build_env)
-        stage_drafts(args, plan, tag, output, generator, Path(key_path) if key_path else None)
+        stage_drafts(args, plan, tag, output, generator, Path(key_path) if key_path else None, release_notes)
     label = "Rehearsal-only" if args.ad_hoc else "Local release"
     print(f"{label} assets: {output}", flush=True)
 
 
-def stage_drafts(args, plan, tag, output, generator, key_path):
+def stage_drafts(args, plan, tag, output, generator, key_path, release_notes):
     archive = output / plan["assets"][0]
     app = output / "mac-arm64/Botto.app"
     mac.verify_app_bundle(app, expected_version=args.version, expected_build=args.build, expected_channel=args.channel)
@@ -140,7 +144,7 @@ def stage_drafts(args, plan, tag, output, generator, key_path):
     mac.generate_updated_appcast(
         zip_path=archive, channel=args.channel, tag=tag, repo=mac.DEFAULT_REPO, appcast_path=appcast,
         generate_appcast_bin=generator, sparkle_account=mac.DEFAULT_SPARKLE_ACCOUNT,
-        ed_key_file=key_path,
+        ed_key_file=key_path, release_notes=release_notes,
     )
     (output / mac.cask_filename(args.channel)).write_text(mac.render_cask(
         channel=args.channel, version=args.version, build=args.build, sha256=digest,
@@ -159,6 +163,16 @@ def verify_drafts(args, plan, tag, output):
         raise mac.ReleaseError("Release ZIP has the wrong app identity, build, version or channel")
     if info.get("LSMinimumSystemVersion") != "15.0":
         raise mac.ReleaseError("Release ZIP must declare macOS 15.0 as its minimum version")
+    rehearsal = args.ad_hoc or args.verify_rehearsal
+    bundle_key = info.get("SUPublicEDKey")
+    launch_env = info.get("LSEnvironment", {})
+    if rehearsal:
+        if not bundle_key or bundle_key == SHIPPED_SPARKLE_KEY or launch_env.get("BOTTO_DESKTOP_SERVICE") != "fake":
+            raise mac.ReleaseError("Expected a rehearsal bundle with its own Sparkle key and fake service")
+    elif launch_env:
+        raise mac.ReleaseError("Rehearsal bundle cannot pass publication verification")
+    elif bundle_key != SHIPPED_SPARKLE_KEY:
+        raise mac.ReleaseError("Release ZIP must use the shipped Sparkle public key")
 
     appcast = output / "appcast.xml"
     mac.verify_appcast_xml(appcast, expected_zip_name=zip_name, expected_channel=args.channel)
@@ -186,7 +200,7 @@ def verify_drafts(args, plan, tag, output):
         raise mac.ReleaseError("Empty Electron update blockmap")
     # The release also needs to be consumable by Electron's updater after Sparkle is gone.
     mac.run_cmd(["node", str(DESKTOP / "scripts/verify-release-metadata.mjs"), str(archive), str(output / metadata),
-                 tag[1:], info["SUPublicEDKey"], enclosure.get(SPARKLE + "edSignature")])
+                 tag[1:], bundle_key, enclosure.get(SPARKLE + "edSignature")])
 
 
 def main():
@@ -200,14 +214,22 @@ def main():
     parser.add_argument("--build")
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--verify-dir", type=Path, help="with --dry-run, verify drafts already staged in this directory")
+    parser.add_argument("--verify-rehearsal", action="store_true", help="verify ad-hoc artifacts instead of publication drafts")
+    parser.add_argument("--release-notes-file", type=Path, help="embed plain-text release notes in the staged appcast")
     args = parser.parse_args()
     if args.verify_dir and not args.dry_run:
         parser.error("--verify-dir requires --dry-run")
+    if args.verify_rehearsal and not args.verify_dir:
+        parser.error("--verify-rehearsal requires --verify-dir")
+    if args.release_notes_file and args.dry_run:
+        parser.error("--release-notes-file requires --package or --ad-hoc")
     package_version = json.loads((DESKTOP / "package.json").read_text())["version"]
     version, _, beta_build = package_version.partition("-beta.")
     args.version = args.version or version
     args.build = mac.validate_build(args.build or beta_build)
     plan = release_plan(args.channel, args.version, args.build)
+    if args.ad_hoc or args.verify_rehearsal:
+        plan["rehearsalOnly"] = True
     if args.package or args.ad_hoc:
         package(args, plan)
     if args.verify_dir:
