@@ -230,6 +230,27 @@ test("refocuses sidebar search when reopened before the navigation blur frame", 
   await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
 });
 
+test("refocuses sidebar search when the shortcut follows focus leaving the sidebar", async ({ page }) => {
+  await page.clock.install();
+  await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
+  await page.keyboard.press(`${command}+K`);
+  await expect(find(page)).toBeFocused();
+  expect(await page.evaluate(() => document.hasFocus())).toBe(true);
+
+  // Leave the sidebar with Tab, then invoke search again while the blur check is still pending.
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+  await page.keyboard.press("Tab");
+  await expect(aside(page).getByRole("button", { name: "New Space" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("main", { name: "Home" }).getByRole("button").first()).toBeFocused();
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press(`${command}+K`);
+  await page.clock.resume();
+
+  await expect(find(page)).toBeFocused();
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
+});
+
 test("enters the open sidebar at the open place, and reaches the bot's menu from its row", async ({ page }) => {
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
   await row(page, "Lisbon trip").click();

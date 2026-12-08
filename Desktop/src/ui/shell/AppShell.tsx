@@ -307,10 +307,10 @@ function ShellFrame(props: AppShellProps): ReactNode {
   }, []);
   const closeSide = useCallback(() => setSide({ open: false, transient: false, botMenu: false }), []);
   const toggleSide = useCallback(() => (side.open ? closeSide() : openSide()), [side.open, closeSide, openSide]);
+  const [searchRequest, setSearchRequest] = useState(0);
   const findSpace = useCallback(() => {
     openSide({ transient: true });
-    // Once the foot has unfolded, its field can take focus.
-    requestAnimationFrame(() => document.querySelector<HTMLElement>(".b-sidebar__search input, .b-sidebar__search textarea")?.focus());
+    setSearchRequest((request) => request + 1);
   }, [openSide]);
   useEffect(() => {
     if (side.transient) closeSide();
@@ -527,6 +527,7 @@ function ShellFrame(props: AppShellProps): ReactNode {
             activity={activity}
             os={os}
             search={sidebarSearch}
+            searchRequest={searchRequest}
             onCreateSpace={createSpace}
             creating={creating}
             {...(settings

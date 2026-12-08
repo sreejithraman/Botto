@@ -69,6 +69,8 @@ export interface SidebarProps {
   readonly onBotMenuShown?: () => void;
   /** The find-or-start field (W9). Without one, a plain filter of the list stands in. */
   readonly search?: ReactNode;
+  /** A new value requests keyboard focus in search, including while already open. */
+  readonly searchRequest?: number;
   /** "Create a space" and the compose button. */
   readonly onCreateSpace: () => void;
   readonly creating?: boolean;
@@ -132,7 +134,7 @@ interface PinChange {
 
 export function Sidebar(props: SidebarProps): ReactNode {
   const { spaces, atHome, go, botName, look, activity, os, open, onToggle, onOpen, onClose, search, onCreateSpace, creating } = props;
-  const { onSettings, atSettings, onMovePinned, onPinAt, hidden, botMenu, botMenuRequested, onBotMenuShown, onLeave } = props;
+  const { onSettings, atSettings, onMovePinned, onPinAt, hidden, botMenu, botMenuRequested, onBotMenuShown, onLeave, searchRequest } = props;
   const [filter, setFilter] = useState("");
   const [moved, setMoved] = useState("");
   // A Space dragged from this sidebar, or one coming from elsewhere in the window, such as Home's cards.
@@ -149,14 +151,21 @@ export function Sidebar(props: SidebarProps): ReactNode {
   const surface = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const leaveFrame = useRef<number>(undefined);
+  const handledSearch = useRef(searchRequest);
+  const tracksLeave = open && !hidden && onLeave !== undefined;
 
-  // A route pick can close the transient sidebar before its blur check runs.
-  // Cancel that check at close so it can't dismiss the next opening.
+  // Closing or asking for search again supersedes a pending focus-leave check.
   useLayoutEffect(() => () => {
     if (leaveFrame.current === undefined) return;
     cancelAnimationFrame(leaveFrame.current);
     leaveFrame.current = undefined;
-  }, [onLeave]);
+  }, [tracksLeave, searchRequest]);
+
+  useLayoutEffect(() => {
+    if (searchRequest === handledSearch.current) return;
+    handledSearch.current = searchRequest;
+    if (open && !hidden) surface.current?.querySelector<HTMLElement>(".b-sidebar__search input, .b-sidebar__search textarea")?.focus();
+  }, [open, hidden, searchRequest]);
 
   const query = search || !open ? "" : filter.trim().toLocaleLowerCase();
   const shows = (space: Space) => !query || rowTitle(space, botName).toLocaleLowerCase().includes(query);
@@ -517,7 +526,7 @@ export function Sidebar(props: SidebarProps): ReactNode {
         // A click on the surface between controls keeps focus inside, so only leaving the sidebar counts.
         tabIndex={-1}
         onBlur={(event) => {
-          if (!onLeave || (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) return;
+          if (!tracksLeave || (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) return;
           if (leaveFrame.current !== undefined) return;
           // Wait for focus to land: a click on content that takes no focus leaves it on the page's body, and
           // switching to another app takes it from the window, which isn't leaving the sidebar.
