@@ -47,7 +47,7 @@ function expectClear(measured: Awaited<ReturnType<typeof atTop>>, where: string)
   expect(measured.firstTop - measured.drawn, `${where}: the first message clears the face and pill`).toBeGreaterThanOrEqual(clearance);
 }
 
-// The narrowest window, and a wide one that fits any Mac's screen.
+// The narrowest window, and a wide one that fits a MacBook's screen.
 for (const [width, height] of [[720, 480], [1280, 820]] as const) {
   for (const title of ["Pip", "Lisbon trip", "Kitchen redo"]) {
     test(`at the top of ${title}, the first message clears the header (${width}×${height})`, async ({ app, page }) => {
