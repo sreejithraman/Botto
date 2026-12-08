@@ -1,4 +1,5 @@
 import type { DesktopOS } from "./bridge.ts";
+import type { ArtifactTextPreview } from "@botto/core/presentation";
 
 /**
  * The isolated preview window (ADR 0004, ADR 0016). Each window has its own
@@ -27,5 +28,6 @@ export interface PreviewMeta {
   readonly mimeType: string;
   readonly byteCount: number;
   readonly kind: PreviewDocumentKind;
+  readonly textPreview?: ArtifactTextPreview;
   readonly os: DesktopOS;
 }

@@ -27,6 +27,6 @@ export const PreviewSwipeEdge = requireNativeView<ViewProps & { step: -1 | 1; on
 export const ZoomableImage = requireNativeView<PreviewProps & { filename: string; onDecodeFailed: () => void }>(
   "BottoFiles", "ArtifactImageView",
 );
-export const TextReader = requireNativeView<ViewProps & { text: string; appearance: "light" | "dark" }>(
+export const TextReader = requireNativeView<ViewProps & { text: string; appearance: "light" | "dark"; monospaced?: boolean }>(
   "BottoFiles", "ArtifactTextView",
 );

@@ -103,7 +103,7 @@ test("a file sent in a message opens in its preview, and saves", async ({ app, p
   // The sent file is a card, not just its name: one press previews it.
   const sent = room.getByRole("list", { name: "Messages" }).getByRole("list", { name: "Attached files" }).last();
   const card = sent.getByRole("button", { name: "Preview receipts.csv" });
-  await expect(card).toContainText("Text · 34 bytes");
+  await expect(card).toContainText("Table · 34 bytes");
   await tabTo(page, card);
   const sentMessage = room.getByRole("list", { name: "Messages" }).locator(":scope > li").filter({ hasText: "Here are today's receipts." });
   await expect(sentMessage.getByRole("button", { name: "Preview receipts.csv" })).toBeVisible();
@@ -114,9 +114,11 @@ test("a file sent in a message opens in its preview, and saves", async ({ app, p
   await shootPreview(preview, testInfo, "message-attachment-preview");
   await Promise.all([preview.waitForEvent("close"), preview.keyboard.press("Escape").catch(() => undefined)]);
 
-  // Its menu saves it, and shares it; a message's file isn't in the bot's folder, so Finder isn't offered.
+  // The menu saves the file and offers Share on macOS. Finder is only for the bot's outputs.
   const menu = await openMenu(page, "receipts.csv");
-  await expect(menu.getByRole("menuitem")).toHaveText(["Preview", "Share…", "Save…"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(process.platform === "darwin"
+    ? ["Preview", "Share…", "Save…"]
+    : ["Preview", "Save…"]);
   await shoot(page, testInfo, "message-attachment-menu");
   const target = testInfo.outputPath("saved-receipts.csv");
   await app.evaluate(({ dialog }, path) => {

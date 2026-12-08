@@ -29,10 +29,14 @@
   --kind-hue: #a86a1c;
 }
 .kind-glyph--text,
+.kind-glyph--table,
+.file-card--table,
 .file-card--text {
   --kind-hue: #3b67a0;
 }
 .kind-glyph--code,
+.kind-glyph--json,
+.file-card--json,
 .file-card--code {
   --kind-hue: #5a5fa8;
 }

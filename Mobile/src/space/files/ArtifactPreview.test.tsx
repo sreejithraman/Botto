@@ -41,7 +41,8 @@ jest.mock("../../../modules/botto-files", () => {
     PreviewSwipeEdge: "PreviewSwipeEdge",
     QuickLook: "QuickLook",
     ZoomableImage: "ZoomableImage",
-    TextReader: ({ text }: { text: string }) => <Text testID="artifact-text">{text}</Text>,
+    TextReader: ({ text, monospaced }: { text: string; monospaced?: boolean }) =>
+      <Text testID="artifact-text" style={monospaced ? { fontFamily: "monospace" } : undefined}>{text}</Text>,
   };
 });
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
@@ -208,6 +209,27 @@ test("opens the selected occurrence, decodes it and exports its unchanged privat
   await fireEvent.press(screen.getByRole("button", { name: "Actions" }));
   await fireEvent.press(await screen.findByRole("button", { name: "Save to Files" }));
   expect(BottoFiles.save).toHaveBeenCalledWith("file:///test/notes.txt");
+});
+
+test.each([
+  ["activity.log", "text/plain", "Water the basil.\n", "Water the basil.\n"],
+  ["plants.csv", "text/csv", "Plant,Quantity\nBasil,2\n", "Plant,Quantity\nBasil,2\n"],
+  ["plan.json", "application/json", '{"basil":2}\n', '{\n  "basil": 2\n}'],
+  ["broken.json", "application/json", '{"basil":\n', '{"basil":\n'],
+  ["water.ts", "text/x-typescript", "export const liters = 2;\n", "export const liters = 2;\n"],
+])("opens %s in monospace and saves the unchanged staged file", async (name, mimeType, sourceText, previewText) => {
+  const file = { path: "/demo/" + name, name, mimeType };
+  const message = { ...reply, attachments: [file] };
+  const context = await source(message);
+  const data = new TextEncoder().encode(sourceText);
+  jest.spyOn(context.service, "downloadAttachment").mockResolvedValue({ name, mimeType, data });
+  await render(transcript(message, context));
+  await fireEvent.press(screen.getByRole("button", { name: "Open " + name }));
+  expect(await screen.findByText(previewText)).toHaveStyle({ fontFamily: "monospace" });
+  await fireEvent.press(screen.getByRole("button", { name: "Actions" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Save to Files" }));
+  expect(BottoFiles.stage).toHaveBeenCalledWith(name, new TextEncoder().encode(sourceText));
+  expect(BottoFiles.save).toHaveBeenCalledWith("file:///test/" + name);
 });
 
 test("the same occurrence reopens offline, with no service retry", async () => {
@@ -383,7 +405,7 @@ test("changing the same Space's opening rejects a delayed older read", async () 
   expect(await screen.findByRole("button", { name: "Try Again" })).toBeVisible();
 });
 
-test("stages a large adjacent text original quietly and reads it only on selection", async () => {
+test("a large adjacent log previews a bounded prefix and saves the staged original", async () => {
   const large = { name: "large.log", path: "/demo/large.log", mimeType: notes.mimeType };
   const deck = { ...reply, attachments: [notes, large] };
   const context = await source(deck);
@@ -398,8 +420,12 @@ test("stages a large adjacent text original quietly and reads it only on selecti
   await fireEvent(screen.getByRole("adjustable", { name: "Attachment 1 of 2" }), "accessibilityAction",
     { nativeEvent: { actionName: "increment" } });
   const reader = await screen.findByTestId("artifact-text");
-  expect(reader.props.children).toHaveLength(data.length);
-  expect(BottoFiles.stagedBytes).toHaveBeenLastCalledWith("file:///test/large.log");
+  expect(reader.props.children).toHaveLength(64 * 1024);
+  expect(screen.getByText("Preview truncated. Save to keep the full file.")).toBeVisible();
+  expect(BottoFiles.stagedBytes).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole("button", { name: "Actions" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Save to Files" }));
+  expect(BottoFiles.save).toHaveBeenCalledWith("file:///test/large.log");
 });
 
 test("a small adjacent text original is ready when paging reaches it", async () => {
@@ -420,14 +446,16 @@ test("a small adjacent text original is ready when paging reaches it", async () 
   expect(download).toHaveBeenCalledTimes(2);
 });
 
-test("a staged text read failure keeps original-file actions and identifies a load error", async () => {
-  const context = await source();
+test("a staged Markdown read failure keeps original-file actions and identifies a load error", async () => {
+  const markdown = { path: "/demo/notes.md", name: "notes.md", mimeType: "text/markdown" };
+  const message = { ...reply, attachments: [markdown] };
+  const context = await source(message);
   jest.spyOn(context.service, "downloadAttachment").mockResolvedValue({
-    ...original, data: new Uint8Array(128 * 1024).fill(65),
+    ...markdown, data: new Uint8Array(128 * 1024).fill(65),
   });
   jest.mocked(BottoFiles.stagedBytes).mockRejectedValueOnce(new Error("Read failed"));
-  await render(transcript(reply, context));
-  await fireEvent.press(screen.getByRole("button", { name: "Open notes.txt" }));
+  await render(transcript(message, context));
+  await fireEvent.press(screen.getByRole("button", { name: "Open notes.md" }));
   expect(await screen.findByText("Could Not Load File")).toBeVisible();
   expect(screen.queryByText("Could Not Read Text")).toBeNull();
   await fireEvent.press(screen.getByRole("button", { name: "Actions" }));
