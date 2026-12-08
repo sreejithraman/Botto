@@ -4,6 +4,23 @@
         <title>Botto</title>
         <item>
             <title>0.2.0</title>
+            <pubDate>Tue, 08 Dec 2026 14:43:20 -0500</pubDate>
+            <link>https://github.com/sreejithraman/Botto/releases/tag/v0.2.0-beta.2</link>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>2</sparkle:version>
+            <sparkle:shortVersionString>0.2.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="plain-text"><![CDATA[Botto Desktop is the new Mac app, with a home for your bot, a sidebar for Spaces, and a redesigned conversation and Settings.
+
+If you use Botto beta, Check for Updates installs this build in place. It keeps your Botto workspace and local T3 data folder. Once you’re on Botto Desktop, downloaded updates install when you quit the app.
+
+Requires an Apple Silicon Mac running macOS 15 or later.
+]]></description>
+            <enclosure url="https://github.com/sreejithraman/Botto/releases/download/v0.2.0-beta.2/Botto-0.2.0-beta.2.zip" length="266364611" type="application/octet-stream" sparkle:edSignature="NFoqMpVdhEB6kC6tXnN/YLDMuB6aqSxPzS2HaV9Xg2nBxXr1KyMGGe/SY8FCQvnFUbb+yNe907NknHegfJA4CQ=="/>
+        </item>
+        <item>
+            <title>0.2.0</title>
             <pubDate>Sat, 28 Nov 2026 11:55:15 +0900</pubDate>
             <link>https://github.com/sreejithraman/Botto/releases/tag/v0.2.0-beta.1</link>
             <sparkle:channel>beta</sparkle:channel>
