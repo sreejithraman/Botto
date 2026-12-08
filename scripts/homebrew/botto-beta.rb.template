@@ -4,7 +4,7 @@ cask "botto@beta" do
 
   url "https://github.com/@REPO@/releases/download/@TAG@/Botto-@VERSION@-beta.@BUILD@.zip"
   name "Botto Beta"
-  desc "Native Mac companion and local T3 engine host for Botto (beta channel)"
+  desc "Mac companion and local T3 engine host for Botto (beta channel)"
   homepage "https://github.com/@REPO@"
 
   auto_updates true

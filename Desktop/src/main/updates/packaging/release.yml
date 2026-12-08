@@ -5,8 +5,7 @@ forceCodeSigning: true
 afterSign: src/main/updates/packaging/notarize.mjs
 mac:
   target: zip
-  # Developer ID team of the shipped BottoMac application.
-  identity: K6239Y94G5
+  # scripts/desktop-release.py supplies the explicitly selected Keychain identity.
   type: distribution
   minimumSystemVersion: "15.0"
   hardenedRuntime: true

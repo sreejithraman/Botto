@@ -17,6 +17,7 @@ extraResources:
 afterPack: scripts/embed-engine.mjs
 mac:
   target: dir
+  icon: build/icon.png
   # Ad-hoc signature: Apple Silicon refuses to run an app whose signature broke during packaging.
   identity: "-"
   hardenedRuntime: false

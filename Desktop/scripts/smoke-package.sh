@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
 # Launches the packaged app on the fake and checks it is still running after a few seconds.
 set -euo pipefail
-app="$(ls -d dist/mac*/Botto.app | head -n 1)"
+app="${1:-}"
+if [[ -z "$app" ]]; then
+  for bundle in dist/mac*/Botto.app; do
+    app="$bundle"
+    break
+  done
+fi
 codesign --verify --deep --strict "$app"
 data="$(mktemp -d)"
 trap 'rm -rf "$data"' EXIT
 # On the fake: the engine service would reach for ~/.botto and port 3774.
-BOTTO_DESKTOP_SERVICE=fake BOTTO_DESKTOP_USER_DATA="$data" "$app/Contents/MacOS/Botto" &
+BOTTO_DESKTOP_SERVICE=fake BOTTO_DESKTOP_USER_DATA="$data" BOTTO_DISABLE_UPDATES=1 "$app/Contents/MacOS/Botto" &
 pid=$!
 sleep 8
 if ! kill -0 "$pid" 2>/dev/null; then

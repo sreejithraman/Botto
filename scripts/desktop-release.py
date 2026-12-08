@@ -6,26 +6,30 @@ import importlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
+import zipfile
 
 mac = importlib.import_module("mac-release")
 ROOT = Path(__file__).resolve().parents[1]
 DESKTOP = ROOT / "Desktop"
+BUNDLE_ID = "com.sree.botto.mac"
+SHIPPED_TEAM_ID = "K6239Y94G5"
+SPARKLE = f"{{{mac.SPARKLE_NS}}}"
 
 
 def release_plan(channel, version, build):
-    ns = f"{{{mac.SPARKLE_NS}}}"
     release_version = tuple(map(int, mac.validate_version(version).split(".")))
     for item in ET.parse(ROOT / "appcast.xml").findall("./channel/item"):
-        shipped_build = int(item.findtext(ns + "version"))
+        shipped_build = int(item.findtext(SPARKLE + "version"))
         if int(build) <= shipped_build:
             raise mac.ReleaseError(f"--build must be greater than the shipped Sparkle build ({shipped_build})")
-        shipped_version = item.findtext(ns + "shortVersionString")
+        shipped_version = item.findtext(SPARKLE + "shortVersionString")
         shipped_numbers = tuple(map(int, mac.validate_version(shipped_version).split(".")))
-        shipped_stable = not item.findtext(ns + "channel")
+        shipped_stable = not item.findtext(SPARKLE + "channel")
         if release_version < shipped_numbers or (release_version == shipped_numbers and shipped_stable):
             raise mac.ReleaseError(f"Expected a newer release than the shipped version {shipped_version}")
     tag = mac.release_tag(version, channel, build)
@@ -42,16 +46,40 @@ def release_plan(channel, version, build):
     }
 
 
+def signing_identity():
+    selector = os.environ.get("BOTTO_DEVELOPER_ID_IDENTITY", "").strip()
+    if not selector:
+        raise mac.ReleaseError("Set BOTTO_DEVELOPER_ID_IDENTITY to the Developer ID Application name or Team ID in Keychain")
+    identity, team = mac.detect_developer_id_team(selector)
+    if team != SHIPPED_TEAM_ID:
+        raise mac.ReleaseError(f"Botto updates must use the shipped Developer ID team {SHIPPED_TEAM_ID}")
+    return identity.removeprefix("Developer ID Application: ")
+
+
+def rehearsal_key(path):
+    # Sparkle accepts a base64 Ed25519 seed file. Keep the ephemeral key out of Keychain and the output.
+    return mac.run_cmd(["node", "--input-type=module", "-e", """
+        import { generateKeyPairSync } from 'node:crypto';
+        import { writeFileSync } from 'node:fs';
+        const { d, x } = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' });
+        writeFileSync(process.argv[1], Buffer.from(d, 'base64url').toString('base64'), { mode: 0o600 });
+        console.log(Buffer.from(x, 'base64url').toString('base64'));
+    """, str(path)], capture=True).strip()
+
+
 def package(args, plan):
     channel = args.channel
     tag = mac.release_tag(args.version, channel, args.build)
-    output = (args.output_dir or ROOT / ".artifacts" / f"desktop-{tag}").resolve()
-    output.mkdir(parents=True, exist_ok=True)
-    if any(output.iterdir()):
+    suffix = "-rehearsal" if args.ad_hoc else ""
+    output = (args.output_dir or ROOT / ".artifacts" / f"desktop-{tag}{suffix}").resolve()
+    if output.exists() and (not output.is_dir() or any(output.iterdir())):
         raise mac.ReleaseError(f"Use an empty release output directory: {output}")
+    identity = "-" if args.ad_hoc else signing_identity()
+    if not args.ad_hoc and not os.environ.get("BOTTO_NOTARY_PROFILE") and not shutil.which("asc"):
+        raise mac.ReleaseError("Set BOTTO_NOTARY_PROFILE or provide the authenticated asc CLI")
     tool_path = os.environ.get("BOTTO_GENERATE_APPCAST")
     generator = mac.find_generate_appcast(Path(tool_path) if tool_path else None)
-    key_path = os.environ.get("BOTTO_SPARKLE_KEY_FILE")
+    key_path = None if args.ad_hoc else os.environ.get("BOTTO_SPARKLE_KEY_FILE")
     if key_path and not Path(key_path).is_file():
         raise mac.ReleaseError("Missing Sparkle private key file at BOTTO_SPARKLE_KEY_FILE")
     owner, repo = mac.DEFAULT_REPO.split("/")
@@ -60,6 +88,7 @@ def package(args, plan):
         "directories": {"output": str(output)},
         "extraMetadata": {"version": tag[1:]},
         "mac": {
+            "identity": identity,
             "bundleShortVersion": args.version, "bundleVersion": args.build,
             "extendInfo": {"BottoUpdateChannel": channel},
         },
@@ -68,16 +97,39 @@ def package(args, plan):
             "channel": plan["updaterChannel"],
         },
     }
-    with tempfile.TemporaryDirectory(prefix="botto-desktop-build-") as temp:
-        config_path = Path(temp) / "release.json"
+    build_env = os.environ.copy()
+    with tempfile.TemporaryDirectory(prefix="botto-desktop-build-") as directory:
+        temp = Path(directory)
+        if args.ad_hoc:
+            key_path = temp / "sparkle-seed"
+            config.update(afterSign=None, forceCodeSigning=False)
+            config["mac"]["hardenedRuntime"] = False
+            config["mac"]["extendInfo"].update(
+                SUPublicEDKey=rehearsal_key(key_path),
+                LSEnvironment={
+                    "BOTTO_DESKTOP_SERVICE": "fake",
+                    "BOTTO_DESKTOP_USER_DATA": str(output / "rehearsal-user-data"),
+                    "BOTTO_DISABLE_UPDATES": "1",
+                },
+            )
+            # Never import or auto-select a Developer ID in a credential-free run.
+            build_env = {key: value for key, value in build_env.items()
+                         if not key.startswith(("CSC_", "APPLE_", "BOTTO_NOTARY_"))}
+            build_env["CSC_IDENTITY_AUTO_DISCOVERY"] = "false"
+        config_path = temp / "release.json"
         config_path.write_text(json.dumps(config))
-        mac.run_cmd(["npm", "run", "build"], cwd=DESKTOP)
+        mac.run_cmd(["npm", "run", "build"], cwd=DESKTOP, env=build_env)
         mac.run_cmd([str(DESKTOP.parent / "node_modules/.bin/electron-builder"), "--config", str(config_path),
-                     "--mac", "zip", "--arm64", "--publish", "never"], cwd=DESKTOP)
+                     "--mac", "zip", "--arm64", "--publish", "never"], cwd=DESKTOP, env=build_env)
+        stage_drafts(args, plan, tag, output, generator, Path(key_path) if key_path else None)
+    label = "Rehearsal-only" if args.ad_hoc else "Local release"
+    print(f"{label} assets: {output}", flush=True)
 
+
+def stage_drafts(args, plan, tag, output, generator, key_path):
     archive = output / plan["assets"][0]
     app = output / "mac-arm64/Botto.app"
-    mac.verify_app_bundle(app, expected_version=args.version, expected_build=args.build, expected_channel=channel)
+    mac.verify_app_bundle(app, expected_version=args.version, expected_build=args.build, expected_channel=args.channel)
     digest = mac.sha256_file(archive)
     (output / f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n")
     for name in plan["assets"]:
@@ -86,14 +138,55 @@ def package(args, plan):
     appcast = output / "appcast.xml"
     shutil.copyfile(ROOT / "appcast.xml", appcast)
     mac.generate_updated_appcast(
-        zip_path=archive, channel=channel, tag=tag, repo=mac.DEFAULT_REPO, appcast_path=appcast,
+        zip_path=archive, channel=args.channel, tag=tag, repo=mac.DEFAULT_REPO, appcast_path=appcast,
         generate_appcast_bin=generator, sparkle_account=mac.DEFAULT_SPARKLE_ACCOUNT,
-        ed_key_file=Path(key_path) if key_path else None,
+        ed_key_file=key_path,
     )
-    (output / mac.cask_filename(channel)).write_text(mac.render_cask(
-        channel=channel, version=args.version, build=args.build, sha256=digest,
+    (output / mac.cask_filename(args.channel)).write_text(mac.render_cask(
+        channel=args.channel, version=args.version, build=args.build, sha256=digest,
     ))
-    print(f"Local release assets: {output}", flush=True)
+    verify_drafts(args, plan, tag, output)
+
+
+def verify_drafts(args, plan, tag, output):
+    zip_name, checksum, blockmap, metadata = plan["assets"]
+    archive = output / zip_name
+    digest = mac.verify_checksum_file(archive, output / checksum)
+    with zipfile.ZipFile(archive) as bundle:
+        info = plistlib.loads(bundle.read("Botto.app/Contents/Info.plist"))
+    if (info.get("CFBundleIdentifier"), info.get("CFBundleVersion"), info.get("CFBundleShortVersionString"),
+            info.get("BottoUpdateChannel")) != (BUNDLE_ID, args.build, args.version, args.channel):
+        raise mac.ReleaseError("Release ZIP has the wrong app identity, build, version or channel")
+    if info.get("LSMinimumSystemVersion") != "15.0":
+        raise mac.ReleaseError("Release ZIP must declare macOS 15.0 as its minimum version")
+
+    appcast = output / "appcast.xml"
+    mac.verify_appcast_xml(appcast, expected_zip_name=zip_name, expected_channel=args.channel)
+    url = f"https://github.com/{mac.DEFAULT_REPO}/releases/download/{tag}/{zip_name}"
+    draft = ET.parse(appcast)
+    item = draft.find(f"./channel/item/enclosure[@url='{url}']/..")
+    if item is None or (item.findtext(SPARKLE + "version"), item.findtext(SPARKLE + "shortVersionString"),
+                        item.findtext(SPARKLE + "minimumSystemVersion"),
+                        item.findtext(SPARKLE + "hardwareRequirements")) != (args.build, args.version, "15.0", "arm64"):
+        raise mac.ReleaseError("Sparkle entry has the wrong URL, build, version, macOS minimum or architecture")
+    enclosure = item.find("enclosure")
+    if enclosure.get("length") != str(archive.stat().st_size):
+        raise mac.ReleaseError("Sparkle enclosure length differs from the release ZIP")
+    published = ET.parse(ROOT / "appcast.xml")
+    for old in published.findall("./channel/item/enclosure"):
+        retained = draft.find(f"./channel/item/enclosure[@url='{old.get('url')}']")
+        if retained is not None and retained.attrib != old.attrib:
+            raise mac.ReleaseError("Sparkle draft changed a published enclosure")
+
+    cask = output / mac.cask_filename(args.channel)
+    if cask.read_text() != mac.render_cask(channel=args.channel, version=args.version, build=args.build, sha256=digest):
+        raise mac.ReleaseError("Homebrew cask differs from the rendered cask for this release ZIP")
+    mac.run_cmd(["/usr/bin/ruby", "-c", str(cask)], capture=True)
+    if not (output / blockmap).stat().st_size:
+        raise mac.ReleaseError("Empty Electron update blockmap")
+    # The release also needs to be consumable by Electron's updater after Sparkle is gone.
+    mac.run_cmd(["node", str(DESKTOP / "scripts/verify-release-metadata.mjs"), str(archive), str(output / metadata),
+                 tag[1:], info["SUPublicEDKey"], enclosure.get(SPARKLE + "edSignature")])
 
 
 def main():
@@ -101,20 +194,29 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true", help="print the publication plan without writing files")
     mode.add_argument("--package", action="store_true", help="sign, notarize and stage assets locally")
+    mode.add_argument("--ad-hoc", action="store_true", help="stage local rehearsal assets with disposable signing")
     parser.add_argument("--channel", choices=("stable", "beta"), default="beta")
-    parser.add_argument("--version", default="0.2.0")
-    parser.add_argument("--build", default="2")
+    parser.add_argument("--version")
+    parser.add_argument("--build")
     parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--verify-dir", type=Path, help="with --dry-run, verify drafts already staged in this directory")
     args = parser.parse_args()
-    args.build = mac.validate_build(args.build)
+    if args.verify_dir and not args.dry_run:
+        parser.error("--verify-dir requires --dry-run")
+    package_version = json.loads((DESKTOP / "package.json").read_text())["version"]
+    version, _, beta_build = package_version.partition("-beta.")
+    args.version = args.version or version
+    args.build = mac.validate_build(args.build or beta_build)
     plan = release_plan(args.channel, args.version, args.build)
-    if args.package:
+    if args.package or args.ad_hoc:
         package(args, plan)
+    if args.verify_dir:
+        verify_drafts(args, plan, mac.release_tag(args.version, args.channel, args.build), args.verify_dir.resolve())
     print(json.dumps(plan, indent=2))
 
 
 if __name__ == "__main__":
     try:
         main()
-    except mac.ReleaseError as error:
+    except (mac.ReleaseError, OSError, zipfile.BadZipFile, ET.ParseError) as error:
         sys.exit(str(error))
