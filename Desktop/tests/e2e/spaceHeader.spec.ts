@@ -22,7 +22,7 @@ async function resize(app: ElectronApplication, page: Page, width: number, heigh
 }
 
 async function open(page: Page, title: string): Promise<void> {
-  await page.getByRole("button", { name: new RegExp(`^${title}`, "u") }).first().click();
+  await page.getByRole("main", { name: "Home" }).getByRole("button", { name: new RegExp(`^${title}`, "u") }).first().click();
   await expect(page.getByRole("main", { name: title }).getByRole("list", { name: "Messages" })).toBeVisible();
 }
 
@@ -47,7 +47,8 @@ function expectClear(measured: Awaited<ReturnType<typeof atTop>>, where: string)
   expect(measured.firstTop - measured.drawn, `${where}: the first message clears the face and pill`).toBeGreaterThanOrEqual(clearance);
 }
 
-for (const [width, height] of [[720, 480], [1600, 1000]] as const) {
+// The narrowest window, and a wide one that fits any Mac's screen.
+for (const [width, height] of [[720, 480], [1280, 820]] as const) {
   for (const title of ["Pip", "Lisbon trip", "Kitchen redo"]) {
     test(`at the top of ${title}, the first message clears the header (${width}×${height})`, async ({ app, page }) => {
       await resize(app, page, width, height);
@@ -56,6 +57,7 @@ for (const [width, height] of [[720, 480], [1600, 1000]] as const) {
         await page.evaluate((value) => (document.documentElement.dataset["theme"] = value), theme);
         expectClear(await atTop(page), theme);
       }
+      await page.evaluate(() => delete document.documentElement.dataset["theme"]);
     });
   }
 }
@@ -74,7 +76,7 @@ test("the header stays clear while the bot works, and the conversation still scr
   expectClear(idle, "idle");
   expectClear(working, "working");
 
-  // Scrolled down, the first message passes under the floating header.
+  // Scrolled down, the first message passes under the header, which stays put.
   const under = await page.evaluate(async () => {
     document.querySelector<HTMLElement>(".b-shell__main--space")!.scrollTop = 120;
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
@@ -82,6 +84,7 @@ test("the header stays clear while the bot works, and the conversation still scr
     const first = document.querySelector(".room__column > :first-child")!.getBoundingClientRect();
     return { headerTop: header.top, headerBottom: header.bottom, firstTop: first.top };
   });
-  expect(under.firstTop).toBeLessThan(under.headerBottom);
-  expect(under.firstTop).toBeLessThan(working.firstTop);
+  expect(under.headerTop).toBeCloseTo(working.headerTop, 0);
+  expect(under.firstTop).toBeCloseTo(working.firstTop - 120, 0);
+  expect(under.firstTop).toBeLessThan(working.drawn);
 });
