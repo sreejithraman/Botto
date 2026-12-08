@@ -1035,7 +1035,7 @@ export class EngineBottoService implements BottoService {
         return;
       }
       case "question": {
-        const answers = requestAnswers(input.response, objects(projection.requestItem(request.id)?.["questions"]));
+        const answers = requestAnswers(input.response, request);
         if (!answers) throw failure("invalid", "Those answers don't fit the questions.");
         await this.dispatch(session, input.spaceId, {
           type: "runtime-request.respond",

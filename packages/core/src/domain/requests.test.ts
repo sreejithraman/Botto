@@ -66,4 +66,23 @@ describe("hasSameWireRevision", () => {
     expect(hasSameWireRevision(question, { ...question, allowsTextAnswer: false })).toBe(true);
     expect(hasSameWireRevision(question, { ...question, allowsTextAnswer: true })).toBe(false);
   });
+
+  test("a group is revised when the question order or an individual control changes", () => {
+    const color = {
+      id: "color", prompt: "Which color?", allowsTextAnswer: false, multiSelect: false, required: true,
+      choices: [{ id: "green", label: "Green" }],
+    };
+    const note = { id: "note", prompt: "Anything else?", allowsTextAnswer: true, multiSelect: false, required: false, choices: [] };
+    const group: PendingRequest = { ...request, kind: "question", choices: [], questions: [color, note] };
+    expect(hasSameWireRevision(group, { ...group, questions: [{ ...color }, { ...note }] })).toBe(true);
+    for (const questions of [
+      [note, color],
+      [{ ...color, multiSelect: true }, note],
+      [{ ...color, choices: [{ id: "green", label: "Dark green" }] }, note],
+      [color, { ...note, required: true }],
+      [color, { ...note, allowsTextAnswer: false }],
+    ]) {
+      expect(hasSameWireRevision(group, { ...group, questions })).toBe(false);
+    }
+  });
 });

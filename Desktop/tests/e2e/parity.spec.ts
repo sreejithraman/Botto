@@ -600,6 +600,51 @@ test.describe("W39 real model turns", { tag: "@real-model" }, () => {
     await expect(replies(room).filter({ hasText: /Sample selected:\s*Green/i })).toBeVisible({ timeout: 60_000 });
   });
 
+  test("W130: answer grouped Codex questions in one submission", async ({ page }, testInfo) => {
+    const room = await openMain(page);
+    await send(room, "Call request_user_input exactly once with two questions in the same call. First question: id color, header Sample color, prompt Which sample color?, options Blue and Green. Second question: id shape, header Sample shape, prompt Which sample shape?, options Circle and Square. Use the exact option labels and make both questions choice-only. Wait for both answers, then reply with the exact line Sample selected: [color] / [shape], substituting the selected labels. Do not run commands.");
+    const card = room.getByRole("article", { name: "Questions", exact: true });
+    await expect(card).toBeVisible({ timeout: 60_000 });
+    await expect(card.getByRole("textbox")).toHaveCount(0);
+    const color = card.getByRole("group", { name: "Which sample color?" });
+    const shape = card.getByRole("group", { name: "Which sample shape?" });
+    await expect(color.getByRole("button")).toHaveText(["Blue", "Green"]);
+    await expect(shape.getByRole("button")).toHaveText(["Circle", "Square"]);
+    await card.scrollIntoViewIfNeeded();
+    await shoot(page, testInfo, "desktop-after");
+
+    const composer = room.getByRole("textbox", { name: "Message Botto" });
+    await expect(composer).toBeEditable();
+    await expect(room.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+    const draft = "A separate composer draft";
+    const conversationState = () => page.evaluate(async () => {
+      const snapshot = await window.botto.call("snapshot", []);
+      if (!snapshot.ok || !snapshot.value.conversation) throw new Error("No open conversation");
+      const { messages, pendingRequests, queuedMessages } = snapshot.value.conversation;
+      return {
+        messages: messages.map((message) => message.id),
+        requests: pendingRequests.map((request) => request.id),
+        queued: queuedMessages.map((message) => message.id),
+      };
+    });
+    const waiting = await conversationState();
+    await composer.fill(draft);
+    await composer.press("Enter");
+    await composer.press(process.platform === "darwin" ? "Meta+Enter" : "Control+Enter");
+    await expect(composer).toHaveValue(draft);
+    expect(await conversationState()).toEqual(waiting);
+
+    const submit = card.getByRole("button", { name: "Send answers" });
+    await expect(submit).toBeDisabled();
+    await color.getByRole("button", { name: "Green", exact: true }).click();
+    await expect(submit).toBeDisabled();
+    await shape.getByRole("button", { name: "Square", exact: true }).click();
+    await submit.click();
+    await expect(card).toBeHidden();
+    await expect(replies(room).filter({ hasText: /Sample selected:\s*Green\s*\/\s*Square/i })).toBeVisible({ timeout: 60_000 });
+    await expect(composer).toHaveValue(draft);
+  });
+
   test("desktop.spaces.a8: a real question appears and can be answered in Needs you", async ({ page, engine }, testInfo) => {
     await connected(page);
     const phone = await otherClient(engine!);

@@ -18,6 +18,7 @@ import type {
   PendingRequestSummary,
   QueuedMessage,
   RequestChoice,
+  RequestQuestion,
   RunFailure,
   RunFailureReason,
   Space,
@@ -277,89 +278,51 @@ export function pendingRequest(request: JsonObject, item: JsonObject | undefined
             ],
     };
   }
-  const questions = objects(item?.["questions"]);
+  if (kind !== "user_input") return unsupported(id, "Request requires T3 Code");
+  const wireQuestions = objects(item?.["questions"]);
+  // The pinned Claude adapter omits the flag for AskUserQuestion, whose SDK accepts custom text.
+  const claudeQuestion = asObject(request["nativeRequestRef"])?.["driver"] === "claudeAgent";
+  const questions = wireQuestions.map((question) => projectQuestion(question, claudeQuestion));
   const first = questions[0];
-  if (kind === "user_input" && first) {
-    if (questions.length === 1 && first["multiSelect"] !== true) {
-      const options = objects(first["options"]);
-      const choices = options.flatMap((option): RequestChoice[] => {
-        const label = nonempty(option["label"]);
-        return label ? [{ id: nonempty(option["value"]) ?? label, label }] : [];
-      });
-      const allowsTextAnswer = allowsCustomAnswer(first, options);
-      if (!allowsTextAnswer && choices.length === 0) return unsupported(id, "Request requires T3 Code");
-      return {
-        id,
-        kind: "question",
-        title: nonempty(first["header"]) ?? "Question",
-        detail: text(first["question"]) ?? "",
-        choices,
-        allowsTextAnswer,
-      };
-    }
-    const prompts = questions.map((question, index) => {
-      const labels = list(question["options"]).flatMap((value) => {
-        const label = text(asObject(value)?.["label"]);
-        return label === undefined ? [] : [label];
-      });
-      return `${index + 1}. ${text(question["question"]) ?? ""}${labels.length > 0 ? ` (${labels.join(", ")})` : ""}`;
-    });
+  if (!first || questions.some((question) => !question.id || (question.required && !question.allowsTextAnswer && question.choices.length === 0)) ||
+      new Set(questions.map((question) => question.id)).size !== questions.length) {
+    return unsupported(id, "Request requires T3 Code");
+  }
+  const title = nonempty(wireQuestions[0]?.["header"]) ?? "Question";
+  if (questions.length === 1 && !first.multiSelect) {
+    if (!first.allowsTextAnswer && first.choices.length === 0) return unsupported(id, "Request requires T3 Code");
     return {
       id,
       kind: "question",
-      title: nonempty(first["header"]) ?? "Questions",
-      detail: [...prompts, "Enter one answer per line. Separate multiple choices with commas."].join("\n"),
-      choices: [],
+      title,
+      detail: text(wireQuestions[0]?.["question"]) ?? "",
+      choices: first.choices,
+      allowsTextAnswer: first.allowsTextAnswer,
+      questionId: first.id,
     };
   }
-  return unsupported(id, "Request requires T3 Code");
+  return { id, kind: "question", title: questions.length > 1 ? "Questions" : title, detail: "", choices: [], questions };
 }
 
 function unsupported(id: string, title: string, detail = ""): PendingRequest {
   return { id, kind: "unsupported", title, detail, choices: [] };
 }
 
-function allowsCustomAnswer(question: JsonObject, options: readonly JsonObject[]): boolean {
+function projectQuestion(question: JsonObject, claudeQuestion: boolean): RequestQuestion {
+  const options = objects(question["options"]);
+  const choices = options.flatMap((option): RequestChoice[] => {
+    const label = nonempty(option["label"]);
+    return label ? [{ id: nonempty(option["value"]) ?? label, label }] : [];
+  });
   const custom = question["allowCustomAnswer"];
-  // Pinned T3 can omit this flag even when it supplies choices. In that case Botto
-  // accepts only the offered choices, as it did before this capability reached the UI.
-  return custom === true || (custom !== false && options.length === 0);
-}
-
-/** T3's answers for a question request, from the person's choice or typed lines. Undefined when they don't fit. */
-export function requestAnswers(
-  response: { readonly kind: "choice"; readonly choiceId: string } | { readonly kind: "text"; readonly text: string },
-  questions: readonly JsonObject[],
-): Record<string, string | string[]> | undefined {
-  let lines: string[];
-  if (response.kind === "choice") {
-    if (questions.length !== 1) return undefined;
-    lines = [response.choiceId];
-  } else {
-    lines = questions.length === 1 ? [response.text] : response.text.split(/\r\n|\r|\n/u);
-  }
-  if (questions.length === 0 || lines.length !== questions.length) return undefined;
-  const result: Record<string, string | string[]> = {};
-  for (const [index, question] of questions.entries()) {
-    const id = nonempty(question["id"]);
-    if (!id) return undefined;
-    const options = objects(question["options"]);
-    const multi = question["multiSelect"] === true;
-    const values = multi ? (lines[index] ?? "").split(",") : [lines[index] ?? ""];
-    const answers: string[] = [];
-    for (const raw of values) {
-      const value = raw.trim();
-      if (!value && question["required"] === false) continue;
-      if (!value) return undefined;
-      const choice = options.find((option) => option["value"] === value || option["label"] === value);
-      if (choice) answers.push(nonempty(choice["value"]) ?? value);
-      else if (allowsCustomAnswer(question, options)) answers.push(value);
-      else return undefined;
-    }
-    if (multi) result[id] = answers;
-    else if (answers[0] !== undefined) result[id] = answers[0];
-  }
-  return result;
+  return {
+    id: nonempty(question["id"]) ?? "",
+    prompt: nonempty(question["question"]) ?? nonempty(question["header"]) ?? "Question",
+    choices,
+    allowsTextAnswer: custom === true || (custom !== false && (claudeQuestion || options.length === 0)),
+    multiSelect: question["multiSelect"] === true,
+    required: question["required"] !== false,
+  };
 }
 
 // Thread projection

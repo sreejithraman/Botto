@@ -2243,6 +2243,64 @@ describe("the engine service", () => {
     expect(engine.commands.at(-1)).toMatchObject({ type: "run.interrupt", threadId: "lisbon", runId: "run" });
   });
 
+  test("answers a Codex group in one engine command after checking every question's revision", async () => {
+    const engine = new ScriptedEngine();
+    engine.projections.set("lisbon", {
+      runs: [{ id: "run", status: "waiting", ordinal: 1 }],
+      runtimeRequests: [{ id: "group", kind: "user_input", status: "pending" }],
+      turnItems: [{
+        id: "q", type: "user_input_request", requestId: "group",
+        questions: [
+          { id: "color", question: "Which color?", options: [{ label: "Green", value: "green" }] },
+          { id: "shape", question: "Which shape?", options: [{ label: "Square", value: "square" }] },
+        ],
+      }],
+    });
+    const { service } = await connected(engine);
+    const opened = (await service.selectSpace("lisbon"))!;
+    const request = opened.pendingRequests[0]!;
+    const target = { spaceId: "lisbon", selection: opened.selection, requestId: request.id };
+    const reply = { kind: "answers", answers: { color: ["green"], shape: ["square"] } } as const;
+    const oldRevision = { ...request, questions: request.questions!.map((question) => ({ ...question, prompt: "An old prompt" })) };
+    const responses = () => engine.commands.filter((command) => command["type"] === "runtime-request.respond");
+
+    await expect(service.respondToRequest({ ...target, revision: oldRevision, response: reply })).rejects.toMatchObject({ code: "conflict" });
+    await expect(service.respondToRequest({
+      ...target, revision: request, response: { kind: "answers", answers: { color: ["green"] } },
+    })).rejects.toMatchObject({ code: "invalid" });
+    expect(responses()).toEqual([]);
+    await service.respondToRequest({ ...target, revision: request, response: reply });
+    expect(responses()).toMatchObject([{ threadId: "lisbon", requestId: "group", answers: { color: "green", shape: "square" } }]);
+  });
+
+  test("sends Claude a custom answer to AskUserQuestion with offered options", async () => {
+    const engine = new ScriptedEngine();
+    const question = "Which sample color?";
+    engine.projections.set("lisbon", {
+      runs: [{ id: "run", status: "waiting", ordinal: 1 }],
+      runtimeRequests: [{
+        id: "claude-question", kind: "user_input", status: "pending",
+        nativeRequestRef: { driver: "claudeAgent", nativeId: "native-question", strength: "strong" },
+        responseCapability: { type: "live", providerSessionId: "claude-session" },
+      }],
+      turnItems: [{
+        id: "q", type: "user_input_request", requestId: "claude-question",
+        questions: [{ id: question, question, options: [{ label: "Blue" }, { label: "Green" }], multiSelect: false }],
+      }],
+    });
+    const { service } = await connected(engine);
+    const opened = (await service.selectSpace("lisbon"))!;
+    const request = opened.pendingRequests[0]!;
+    expect(request).toMatchObject({ allowsTextAnswer: true, choices: [{ label: "Blue" }, { label: "Green" }] });
+    await service.respondToRequest({
+      spaceId: "lisbon", selection: opened.selection, requestId: request.id, revision: request,
+      response: { kind: "text", text: "Violet" },
+    });
+    expect(engine.commands.at(-1)).toMatchObject({
+      type: "runtime-request.respond", requestId: request.id, answers: { [question]: "Violet" },
+    });
+  });
+
   test("refuses an answer to a request that changed since the person read it, and sends nothing", async () => {
     const engine = new ScriptedEngine();
     engine.projections.set("lisbon", {

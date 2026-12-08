@@ -172,6 +172,15 @@ export interface RequestChoice {
   readonly label: string;
 }
 
+export interface RequestQuestion {
+  readonly id: string;
+  readonly prompt: string;
+  readonly choices: readonly RequestChoice[];
+  readonly allowsTextAnswer: boolean;
+  readonly multiSelect: boolean;
+  readonly required: boolean;
+}
+
 /** `PendingRequest`: an approval or question the bot is waiting on. */
 export interface PendingRequest {
   readonly id: string;
@@ -179,8 +188,11 @@ export interface PendingRequest {
   readonly title: string;
   readonly detail: string;
   readonly choices: readonly RequestChoice[];
-  /** Whether a question offers a text field. Defaults to true for questions without choices. */
+  /** Whether a standalone question offers text. Defaults to true without choices. */
   readonly allowsTextAnswer?: boolean;
+  readonly questionId?: string;
+  /** Questions answered together in one submission. */
+  readonly questions?: readonly RequestQuestion[];
 }
 
 /** A request a Space is waiting on, as the Space list knows it without opening the Space. */
@@ -193,10 +205,14 @@ export interface PendingRequestSummary {
   readonly createdAt?: IsoDate;
 }
 
+/** Each entry contains a written answer or the IDs of the chosen options. */
+export type QuestionAnswers = Readonly<Record<string, string | readonly string[]>>;
+
 /** `RequestResponse`. */
 export type RequestResponse =
   | { readonly kind: "choice"; readonly choiceId: string }
-  | { readonly kind: "text"; readonly text: string };
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "answers"; readonly answers: QuestionAnswers };
 
 /** `QueuedMessage`: a message waiting for the current turn to finish. */
 export interface QueuedMessage {
