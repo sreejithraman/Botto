@@ -400,6 +400,14 @@ export class ThreadProjection {
     return nonempty(this.thread["id"]);
   }
 
+  get projectID(): string | undefined {
+    return nonempty(this.thread["projectId"]);
+  }
+
+  get worktreePath(): string | undefined {
+    return nonempty(this.thread["worktreePath"]);
+  }
+
   private get activeRun(): JsonObject | undefined {
     let best: JsonObject | undefined;
     for (const run of this.runs) {
