@@ -174,6 +174,7 @@ export interface RequestChoice {
 
 export interface RequestQuestion {
   readonly id: string;
+  readonly header?: string;
   readonly prompt: string;
   readonly choices: readonly RequestChoice[];
   readonly allowsTextAnswer: boolean;

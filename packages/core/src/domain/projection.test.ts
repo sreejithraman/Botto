@@ -492,18 +492,24 @@ describe("answers to a question request", () => {
   });
 
   const questions = JSON.parse(`[
-    {"id":"language","question":"Which language?","options":[{"label":"Swift","value":"swift"},{"label":"Rust","value":"rust"}]},
+    {"id":"language","header":"Language","question":"Which language?","options":[{"label":"Swift","value":"swift"},{"label":"Rust","value":"rust"}]},
     {"id":"tools","question":"Which tools?","multiSelect":true,"options":[{"label":"Git and grep","value":"git,grep"},{"label":"Make","value":"make"}]},
     {"id":"note","question":"Anything else?","required":false}
   ]`) as JsonObject[];
   const runtime = { id: "ask", kind: "user_input", status: "pending" };
+
+  test("hands off a group with a question that provides no answer controls", () => {
+    const optional = { id: "note", question: "Anything else?", required: false, allowCustomAnswer: false, options: [] };
+    const request = pendingRequest(runtime, { questions: [questions[0], optional] });
+    expect(request).toMatchObject({ kind: "unsupported" });
+  });
 
   test("exposes each question and submits selections and free text by question ID", () => {
     const request = pendingRequest(runtime, { questions })!;
     expect(request).toMatchObject({
       kind: "question",
       questions: [
-        { id: "language", prompt: "Which language?", choices: [{ id: "swift", label: "Swift" }, { id: "rust", label: "Rust" }], allowsTextAnswer: false },
+        { id: "language", header: "Language", prompt: "Which language?", choices: [{ id: "swift", label: "Swift" }, { id: "rust", label: "Rust" }], allowsTextAnswer: false },
         { id: "tools", prompt: "Which tools?", multiSelect: true, allowsTextAnswer: false },
         { id: "note", prompt: "Anything else?", required: false, allowsTextAnswer: true },
       ],
@@ -513,6 +519,16 @@ describe("answers to a question request", () => {
     });
     expect(requestAnswers({ kind: "answers", answers: { language: ["rust"], tools: ["make"] } }, request)).toEqual({
       language: "rust", tools: ["make"],
+    });
+  });
+
+  test("only offers custom answers to the Claude questions that permit them", () => {
+    const claude = { ...runtime, nativeRequestRef: { driver: "claudeAgent" } };
+    const group = [{ ...questions[0], allowCustomAnswer: false }, questions[1]];
+    const request = pendingRequest(claude, { questions: group })!;
+    expect(request.questions?.map(({ allowsTextAnswer }) => allowsTextAnswer)).toEqual([false, true]);
+    expect(requestAnswers({ kind: "answers", answers: { language: ["swift"], tools: "An editor" } }, request)).toEqual({
+      language: "swift", tools: "An editor",
     });
   });
 

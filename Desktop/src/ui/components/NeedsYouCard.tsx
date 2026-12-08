@@ -15,6 +15,8 @@ import { cx } from "./cx.ts";
 import { RequestQuestions } from "./RequestQuestions.tsx";
 import { Dialog } from "./Sheet.tsx";
 
+export const requestAnswerControlSelector = ".b-needs__answers :is(button, input, textarea):enabled";
+
 export interface NeedsYouCardProps {
   readonly request: PendingRequest;
   /** Where it was asked, such as the Space's name, for a card shown outside that Space; in the kicker. */

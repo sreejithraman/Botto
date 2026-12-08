@@ -63,14 +63,14 @@ test("keeps grouped draft answers across Space visits and retries the whole grou
   const group: PendingRequest = {
     id: "sample-questions", kind: "question", title: "Questions", detail: "", choices: [],
     questions: [
-      { id: "color", prompt: "Which color?", choices: [{ id: "blue", label: "Blue" }, { id: "green", label: "Green" }], allowsTextAnswer: false, multiSelect: false, required: true },
+      { id: "color", header: "Sample color", prompt: "Which color?", choices: [{ id: "blue", label: "Blue" }, { id: "green", label: "Green" }], allowsTextAnswer: false, multiSelect: false, required: true },
       { id: "note", prompt: "Anything else?", choices: [], allowsTextAnswer: true, multiSelect: false, required: true },
     ],
   };
   service.ask(garden.id, group);
   service.failNext("respondToRequest", { code: "invalid", message: "Try again." });
   const view = await render(page(service));
-  await screen.findByText("Which color?");
+  await screen.findByText("Sample color");
   const green = () => screen.getByRole("button", { name: /^Green$/ });
   const send = () => screen.getByRole("button", { name: "Send answers" });
   const note = () => screen.getByLabelText("Your answer to Anything else?");
@@ -97,6 +97,29 @@ test("keeps grouped draft answers across Space visits and retries the whole grou
     requestId: group.id,
     response: { kind: "answers", answers: { color: ["green"], note: "Early train, please." } },
   });
+});
+
+test("an uncertain grouped answer keeps the selected choices visible and disables them", async () => {
+  const service = new FakeBottoService();
+  const choices = [{ id: "blue", label: "Blue" }, { id: "green", label: "Green" }];
+  service.ask(garden.id, {
+    id: "uncertain-group", kind: "question", title: "Questions", detail: "", choices: [],
+    questions: [
+      { id: "color", prompt: "Which color?", choices, allowsTextAnswer: false, multiSelect: false, required: true },
+      { id: "note", prompt: "Anything else?", choices: [], allowsTextAnswer: true, multiSelect: false, required: true },
+    ],
+  });
+  service.failNext("respondToRequest", { code: "uncertain", message: "Receipt lost." });
+  await render(page(service));
+  await fireEvent.press(await screen.findByRole("button", { name: "Green" }));
+  await fireEvent.changeText(screen.getByLabelText("Your answer to Anything else?"), "Early train, please.");
+  const send = () => screen.getByRole("button", { name: "Send answers" });
+  await fireEvent.press(send());
+  await screen.findByText(/Your answer may have arrived/);
+  expect(screen.getByRole("button", { name: "Green" })).toBeSelected();
+  expect(screen.getByRole("button", { name: "Blue" })).toBeDisabled();
+  expect(send()).toBeDisabled();
+  expect(answerCalls(service)).toHaveLength(1);
 });
 
 test("keeps the exact draft after validation rejection and dispatches a deliberate correction once", async () => {

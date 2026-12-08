@@ -11,7 +11,7 @@ export { ListRow, Tile, type ListRowProps, type TileProps } from "./ListRow.tsx"
 export { Count, Dot, Kbd, Segmented, Switch, Tag, type SegmentOption, type TagTone } from "./Marks.tsx";
 export { describeLook, LookPicker, type LookPickerProps } from "./LookPicker.tsx";
 export { MenuButton, type MenuEntry, type MenuItem } from "./Menu.tsx";
-export { NeedsYouCard, type NeedsYouCardProps } from "./NeedsYouCard.tsx";
+export { NeedsYouCard, requestAnswerControlSelector, type NeedsYouCardProps } from "./NeedsYouCard.tsx";
 export { Dialog, Sheet, type DialogProps, type SheetProps } from "./Sheet.tsx";
 export { derivedTileColor, spaceTileColors } from "@botto/core/domain";
 export { SpaceIcon, SpaceIconMark, SpaceIconTile, spaceGlyphs } from "./SpaceIcon.tsx";

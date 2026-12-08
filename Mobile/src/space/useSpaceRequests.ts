@@ -212,8 +212,11 @@ export function useSpaceRequests({ service, scope, spaceId, active, covered, arc
     update: (answer: QuestionAnswers[string] | undefined) => QuestionAnswers[string],
   ) {
     const latest = editable(row);
-    if (latest?.request.questions?.some((question) => question.id === questionId)) {
-      store.update(latest, { answers: { ...latest.answers, [questionId]: update(latest.answers[questionId]) } });
+    const question = latest?.request.questions?.find((candidate) => candidate.id === questionId);
+    if (!latest || !question) return;
+    const answer = update(latest.answers[questionId]);
+    if (typeof answer === "string" ? question.allowsTextAnswer : latest.status === "ready") {
+      store.update(latest, { answers: { ...latest.answers, [questionId]: answer } });
     }
   }
 

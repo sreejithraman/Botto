@@ -26,12 +26,16 @@ test.describe.configure({ timeout: 120_000 });
 const expect = baseExpect.configure({ timeout: 15_000 });
 
 /** The whole window in light and dark, with `mask` covered (pairing codes and this Mac's addresses stay out of proof). */
-async function shoot(page: Page, testInfo: TestInfo, name: string, mask: Locator[] = []): Promise<void> {
+async function shoot(
+  page: Page, testInfo: TestInfo, name: string, mask: Locator[] = [],
+  inspect?: (theme: "light" | "dark") => Promise<void>,
+): Promise<void> {
   const folder = process.env["BOTTO_PARITY_SHOTS"];
   if (folder) mkdirSync(folder, { recursive: true });
   for (const theme of ["light", "dark"] as const) {
     await page.evaluate((value) => (document.documentElement.dataset["theme"] = value), theme);
     await page.waitForTimeout(150);
+    await inspect?.(theme);
     const file = `${name}-${theme}.png`;
     await page.screenshot({ path: folder ? join(folder, file) : testInfo.outputPath(file), animations: "disabled", mask });
   }
@@ -608,10 +612,43 @@ test.describe("W39 real model turns", { tag: "@real-model" }, () => {
     await expect(card.getByRole("textbox")).toHaveCount(0);
     const color = card.getByRole("group", { name: "Which sample color?" });
     const shape = card.getByRole("group", { name: "Which sample shape?" });
+    await expect(color.getByText("Sample color", { exact: true })).toBeVisible();
+    await expect(shape.getByText("Sample shape", { exact: true })).toBeVisible();
     await expect(color.getByRole("button")).toHaveText(["Blue", "Green"]);
     await expect(shape.getByRole("button")).toHaveText(["Circle", "Square"]);
+
+    const submit = card.getByRole("button", { name: "Send answers" });
+    const capture = (state: "unanswered" | "selected") => shoot(page, testInfo, `desktop-after-${state}`, [], async (theme) => {
+      const appearance = await submit.evaluate((button) => {
+        const style = getComputedStyle(button);
+        const luminance = (rgb: string) => {
+          const [red, green, blue] = rgb.slice(4, -1).split(", ").map((number) => {
+            const channel = Number(number) / 255;
+            return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * red! + 0.7152 * green! + 0.0722 * blue!;
+        };
+        const ink = luminance(style.color);
+        const ground = luminance(style.backgroundColor);
+        return {
+          opacity: style.opacity,
+          ratio: (Math.max(ink, ground) + 0.05) / (Math.min(ink, ground) + 0.05),
+        };
+      });
+      expect(appearance.opacity).toBe("1");
+      expect(appearance.ratio).toBeGreaterThanOrEqual(4.5);
+      console.log(`Send answers contrast (${state}, ${theme}): ${appearance.ratio.toFixed(2)}:1`);
+    });
     await card.scrollIntoViewIfNeeded();
-    await shoot(page, testInfo, "desktop-after");
+    await expect(submit).toBeDisabled();
+    await capture("unanswered");
+    await color.getByRole("button", { name: "Green", exact: true }).click();
+    await expect(submit).toBeDisabled();
+    await shape.getByRole("button", { name: "Square", exact: true }).click();
+    await expect(card.getByRole("button", { pressed: true })).toHaveText(["Green", "Square"]);
+    await expect(submit).toBeEnabled();
+    await page.mouse.move(4, 4);
+    await capture("selected");
 
     const composer = room.getByRole("textbox", { name: "Message Botto" });
     await expect(composer).toBeEditable();
@@ -634,11 +671,6 @@ test.describe("W39 real model turns", { tag: "@real-model" }, () => {
     await expect(composer).toHaveValue(draft);
     expect(await conversationState()).toEqual(waiting);
 
-    const submit = card.getByRole("button", { name: "Send answers" });
-    await expect(submit).toBeDisabled();
-    await color.getByRole("button", { name: "Green", exact: true }).click();
-    await expect(submit).toBeDisabled();
-    await shape.getByRole("button", { name: "Square", exact: true }).click();
     await submit.click();
     await expect(card).toBeHidden();
     await expect(replies(room).filter({ hasText: /Sample selected:\s*Green\s*\/\s*Square/i })).toBeVisible({ timeout: 60_000 });

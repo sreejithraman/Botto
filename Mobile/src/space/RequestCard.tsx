@@ -84,7 +84,7 @@ function RequestCard({ row, items, tone }: { row: SpaceRequest; items: SpaceRequ
 function GroupedQuestions({ questions, row, items, tone, enabled }: {
   questions: readonly RequestQuestion[]; row: SpaceRequest; items: SpaceRequests; tone: SpaceTone; enabled: boolean;
 }) {
-  const editable = items.enabled && (row.status === "ready" || row.status === "blocked");
+  const canEditText = items.enabled && (row.status === "ready" || row.status === "blocked");
   const canSubmit = enabled && resolveQuestionAnswers(questions, row.answers) !== undefined;
   const control = { backgroundColor: color.paper[tone] };
   const ink = { color: color.ink[tone] };
@@ -92,29 +92,39 @@ function GroupedQuestions({ questions, row, items, tone, enabled }: {
   return (
     <View style={styles.questions}>
       {questions.map((question) => {
+        const { header, prompt } = question;
         const answer = row.answers[question.id];
+        const selectedChoices = new Set<string>(Array.isArray(answer) ? answer : []);
         return (
           <View key={question.id} style={[styles.question, { borderColor: color.selectionLine[tone] }]}>
+            {header && header !== prompt && header !== row.request.title && (
+              <Text style={[styles.caption, { color: color.inkSecondary[tone] }]}>{header}</Text>
+            )}
             <Text accessibilityRole="header" style={[styles.choiceText, ink]}>
-              {question.prompt}{!question.required && " (optional)"}
+              {prompt}{!question.required && " (optional)"}
             </Text>
             {question.choices.map((choice) => {
-              const selected = Array.isArray(answer) && answer.includes(choice.id);
-              const tint = editable ? color.action[tone] : color.inkSecondary[tone];
+              const selected = selectedChoices.has(choice.id);
+              const tint = enabled ? color.action[tone] : color.inkSecondary[tone];
               return (
                 <Pressable key={choice.id} accessibilityRole="button" accessibilityState={{ selected }}
-                  disabled={!editable}
+                  disabled={!enabled}
                   onPress={() => items.editQuestion(row, question.id, (value) => selectQuestionChoice(question, value, choice.id))}
-                  style={[styles.choice, styles.groupChoice, control, { borderColor: selected ? tint : "transparent" }]}>
+                  style={[styles.choice, styles.groupChoice, {
+                    backgroundColor: selected ? color.selection[tone] : color.paper[tone],
+                    borderColor: selected ? tint : "transparent",
+                  }]}>
+                  <SymbolView
+                    name={question.multiSelect ? (selected ? "checkmark.square.fill" : "square") : (selected ? "smallcircle.filled.circle" : "circle")}
+                    size={16} tintColor={selected ? tint : color.inkSecondary[tone]} accessible={false} />
                   <Text style={[styles.choiceText, { color: tint }]}>{choice.label}</Text>
-                  {selected && <SymbolView name="checkmark" size={14} tintColor={tint} accessible={false} />}
                 </Pressable>
               );
             })}
             {question.allowsTextAnswer && (
               <TextInput accessibilityLabel={`Your answer to ${question.prompt}`}
                 placeholder="Write your answer" placeholderTextColor={color.inkTertiary[tone]}
-                value={typeof answer === "string" ? answer : ""} editable={editable} multiline
+                value={typeof answer === "string" ? answer : ""} editable={canEditText} multiline
                 onChangeText={(text) => items.editQuestion(row, question.id, () => text)}
                 style={[styles.field, styles.questionField, styles.body, control, ink]} />
             )}
@@ -176,7 +186,7 @@ const styles = StyleSheet.create({
   questions: { gap: space[3] },
   question: { borderTopWidth: 1, paddingTop: space[3], gap: space[2] },
   questionField: { flex: 0 },
-  groupChoice: { borderWidth: 1 },
+  groupChoice: { borderWidth: 1, justifyContent: "flex-start", gap: space[2] },
   groupSubmit: { alignSelf: "flex-end", paddingHorizontal: space[3] },
   scrim: { flex: 1 },
   dialogLayout: { flexGrow: 1, justifyContent: "center", alignItems: "center", padding: space[5] },

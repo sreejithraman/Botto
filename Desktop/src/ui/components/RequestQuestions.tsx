@@ -21,23 +21,29 @@ export function RequestQuestions({ request, questions, pending, paused, answered
   const canSend = !answered && !paused && resolveQuestionAnswers(questions, answers) !== undefined;
 
   return (
-    <form className="b-needs__questions" onSubmit={(event) => {
+    <form className="b-needs__answers b-needs__questions" onSubmit={(event) => {
       event.preventDefault();
       if (canSend && !pending) onRespond({ kind: "answers", answers });
     }}>
       {questions.map((question) => {
+        const { header, prompt } = question;
         const answer = answers[question.id];
+        const selectedChoices = new Set<string>(Array.isArray(answer) ? answer : []);
         return (
           <fieldset className="b-needs__question" key={question.id} disabled={disabled}>
-            <legend>{question.prompt}{!question.required && " (optional)"}</legend>
+            <legend>
+              {header && header !== prompt && header !== request.title && <span className="b-needs__question-header">{header}</span>}
+              {prompt}{!question.required && " (optional)"}
+            </legend>
             {question.choices.map((choice) => {
-              const selected = Array.isArray(answer) && answer.includes(choice.id);
+              const selected = selectedChoices.has(choice.id);
               return (
-                <Button key={choice.id} variant="answer" aria-pressed={selected} {...(selected && { trailingIcon: "check" as const })}
+                <Button key={choice.id} variant="answer" aria-pressed={selected}
                   onClick={() => setDraft(({ answers }) => ({
                     request,
                     answers: { ...answers, [question.id]: selectQuestionChoice(question, answers[question.id], choice.id) },
                   }))}>
+                  <span aria-hidden="true" className="b-needs__choice-mark" data-multiple={question.multiSelect} />
                   {choice.label}
                 </Button>
               );

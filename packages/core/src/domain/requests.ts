@@ -18,12 +18,10 @@ export function offersTextAnswer(request: PendingRequest): boolean {
     (request.allowsTextAnswer ?? request.choices.length === 0);
 }
 
-type Answers = Record<string, string | string[]>;
-
 /** Validate the answers against the current offered choices and preserve the question IDs. */
-export function resolveQuestionAnswers(questions: readonly RequestQuestion[], answers: QuestionAnswers): Answers | undefined {
+export function resolveQuestionAnswers(questions: readonly RequestQuestion[], answers: QuestionAnswers): QuestionAnswers | undefined {
   if (questions.length === 0 || Object.keys(answers).some((id) => !questions.some((question) => question.id === id))) return undefined;
-  const entries: [string, string | string[]][] = [];
+  const entries: [string, QuestionAnswers[string]][] = [];
   for (const question of questions) {
     const answer = Object.hasOwn(answers, question.id) ? answers[question.id] : undefined;
     if (typeof answer === "string") {
@@ -31,6 +29,7 @@ export function resolveQuestionAnswers(questions: readonly RequestQuestion[], an
       if (!question.allowsTextAnswer) return undefined;
       if (value) entries.push([question.id, value]);
       else if (question.required) return undefined;
+      else if (question.multiSelect) entries.push([question.id, []]);
     } else if (answer === undefined || Array.isArray(answer)) {
       const selected = [...new Set(answer)];
       if ((!question.multiSelect && selected.length > 1) ||
@@ -42,19 +41,21 @@ export function resolveQuestionAnswers(questions: readonly RequestQuestion[], an
       return undefined;
     }
   }
-  return Object.fromEntries(entries);
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
 export function selectQuestionChoice(
   question: RequestQuestion, answer: QuestionAnswers[string] | undefined, choiceId: string,
 ): readonly string[] {
-  if (!question.multiSelect) return [choiceId];
   const selected = Array.isArray(answer) ? answer : [];
-  return selected.includes(choiceId) ? selected.filter((id) => id !== choiceId) : [...selected, choiceId];
+  if ((question.multiSelect || !question.required) && selected.includes(choiceId)) {
+    return selected.filter((id) => id !== choiceId);
+  }
+  return question.multiSelect ? [...selected, choiceId] : [choiceId];
 }
 
 /** The released engine's answer map for the rendered request. */
-export function requestAnswers(response: RequestResponse, request: PendingRequest): Answers | undefined {
+export function requestAnswers(response: RequestResponse, request: PendingRequest): QuestionAnswers | undefined {
   if (request.kind !== "question") return undefined;
   if (request.questions !== undefined) {
     return response.kind === "answers" ? resolveQuestionAnswers(request.questions, response.answers) : undefined;
@@ -76,10 +77,11 @@ function sameChoices(first: readonly RequestChoice[], second: readonly RequestCh
     first.every((choice, index) => choice.id === second[index]?.id && choice.label === second[index]?.label);
 }
 
-function sameQuestions(first: readonly RequestQuestion[] = [], second: readonly RequestQuestion[] = []): boolean {
+function sameQuestions(first?: readonly RequestQuestion[], second?: readonly RequestQuestion[]): boolean {
+  if (first === undefined || second === undefined) return first === second;
   return first.length === second.length && first.every((question, index) => {
     const other = second[index];
-    return other !== undefined && question.id === other.id && question.prompt === other.prompt &&
+    return other !== undefined && question.id === other.id && question.header === other.header && question.prompt === other.prompt &&
       question.allowsTextAnswer === other.allowsTextAnswer && question.multiSelect === other.multiSelect &&
       question.required === other.required && sameChoices(question.choices, other.choices);
   });

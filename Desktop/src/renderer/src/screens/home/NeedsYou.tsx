@@ -8,7 +8,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import type { Space } from "@botto/core/contract";
-import { Button, NeedsYouCard, Section, useToast } from "../../../../ui/components/index.ts";
+import { Button, NeedsYouCard, Section, requestAnswerControlSelector, useToast } from "../../../../ui/components/index.ts";
 import { displayTitle } from "@botto/core/domain";
 import { spacePlace, useShell } from "../../../../ui/shell/index.ts";
 import { type NeedsYouItem, repeatedIds, shortTime } from "@botto/core/presentation";
@@ -37,12 +37,12 @@ export function NeedsYou(props: { readonly items: readonly NeedsYouItem[]; reado
     const cards = list.current?.querySelectorAll<HTMLElement>(":scope > div") ?? [];
     const next = cards[Math.min(card.index, cards.length - 1)];
     // A card that can't be answered here, such as a withdrawn one, takes focus itself.
-    (next?.querySelector<HTMLElement>("button:not([disabled]), input") ?? focusable(next?.querySelector("article")) ?? quiet.current)?.focus();
+    (next?.querySelector<HTMLElement>(":is(button, input, textarea):enabled") ?? focusable(next?.querySelector("article")) ?? quiet.current)?.focus();
   }, [items]);
   useEffect(() => {
     if (!focusing) return;
     const card = list.current?.querySelector(`[data-card="${CSS.escape(focusing)}"][data-full]`);
-    const first = card?.querySelector<HTMLElement>(".b-needs__answers button:not([disabled]), .b-needs__answers input");
+    const first = card?.querySelector<HTMLElement>(requestAnswerControlSelector);
     if (card && !first) {
       // Opened, but it can't be answered here, such as a request whose ID shows twice: focus goes to the card that says why.
       if (focusIsFree()) focusable(card.querySelector("article"))?.focus();

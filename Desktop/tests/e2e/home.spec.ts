@@ -89,6 +89,22 @@ test("Needs you shows every Space's requests, answered in place, and never reord
   await expectCards(page, ["Pip", "Lisbon trip", "Garden plan", "Tax documents, unread"]);
 });
 
+test("Needs you moves focus to the first answer in a grouped question", async ({ app, page }) => {
+  await withFake(app, (fake) => fake.ask("thread-lisbon", {
+    id: "question-group", kind: "question", title: "Questions", detail: "", choices: [],
+    questions: [
+      { id: "note", header: "Travel notes", prompt: "Any notes?", choices: [], allowsTextAnswer: true, multiSelect: false, required: true },
+      { id: "day", header: "Travel day", prompt: "Which day?", choices: [{ id: "friday", label: "Friday" }], allowsTextAnswer: false, multiSelect: false, required: true },
+    ],
+  }));
+  const needs = home(page).getByRole("region", { name: "Needs you" });
+  await tabTo(page, needs.getByRole("button", { name: "Answer here: Questions, in Lisbon trip" }));
+  await page.keyboard.press("Enter");
+  const card = needs.getByRole("article", { name: "Questions" });
+  await expect(card.getByText("Travel notes", { exact: true })).toBeVisible();
+  await expect(card.getByRole("textbox", { name: "Your answer to: Any notes?" })).toBeFocused();
+});
+
 test("unread Spaces say so, and reading one clears it", async ({ app, page }, testInfo) => {
   await withFake(app, (fake) => fake.receiveReply("thread-lisbon", "Porto has great tiles too."));
   await expectCards(page, ["Pip", "Lisbon trip, unread", "Garden plan, unread", "Tax documents"]);

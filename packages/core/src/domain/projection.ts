@@ -284,13 +284,12 @@ export function pendingRequest(request: JsonObject, item: JsonObject | undefined
   const claudeQuestion = asObject(request["nativeRequestRef"])?.["driver"] === "claudeAgent";
   const questions = wireQuestions.map((question) => projectQuestion(question, claudeQuestion));
   const first = questions[0];
-  if (!first || questions.some((question) => !question.id || (question.required && !question.allowsTextAnswer && question.choices.length === 0)) ||
+  if (!first || questions.some((question) => !question.id || (!question.allowsTextAnswer && question.choices.length === 0)) ||
       new Set(questions.map((question) => question.id)).size !== questions.length) {
     return unsupported(id, "Request requires T3 Code");
   }
-  const title = nonempty(wireQuestions[0]?.["header"]) ?? "Question";
+  const title = first.header ?? "Question";
   if (questions.length === 1 && !first.multiSelect) {
-    if (!first.allowsTextAnswer && first.choices.length === 0) return unsupported(id, "Request requires T3 Code");
     return {
       id,
       kind: "question",
@@ -315,9 +314,11 @@ function projectQuestion(question: JsonObject, claudeQuestion: boolean): Request
     return label ? [{ id: nonempty(option["value"]) ?? label, label }] : [];
   });
   const custom = question["allowCustomAnswer"];
+  const header = nonempty(question["header"]);
   return {
     id: nonempty(question["id"]) ?? "",
-    prompt: nonempty(question["question"]) ?? nonempty(question["header"]) ?? "Question",
+    ...(header && { header }),
+    prompt: nonempty(question["question"]) ?? header ?? "Question",
     choices,
     allowsTextAnswer: custom === true || (custom !== false && (claudeQuestion || options.length === 0)),
     multiSelect: question["multiSelect"] === true,
@@ -428,7 +429,7 @@ export class ThreadProjection {
   }
 
   /** The turn item a runtime request belongs to, which holds its options and questions. */
-  requestItem(id: string | undefined): JsonObject | undefined {
+  private requestItem(id: string | undefined): JsonObject | undefined {
     if (!id) return undefined;
     return (
       this.turnItems.findLast((item) => item["requestId"] === id) ??
