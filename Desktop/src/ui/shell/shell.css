@@ -647,6 +647,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  /* Its full height even when a long conversation fills the column, so the content's matching top pad clears it. */
+  flex: none;
   height: var(--layout-space-header);
   /* It takes no room of its own: the content pads its top by --layout-space-header. */
   margin-bottom: calc(-1 * var(--layout-space-header));
