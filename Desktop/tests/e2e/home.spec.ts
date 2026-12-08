@@ -3,14 +3,14 @@
 // Space recovery error (ADR 0014). The find-or-start field: findOrStart.spec.ts.
 import type { Locator, Page, TestInfo } from "@playwright/test";
 
-import { expect, test, withFake } from "./fixtures.ts";
+import { captureEvidence, expect, test, withFake } from "./fixtures.ts";
 
 /** Screenshots in light and dark. */
 async function shoot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
   for (const theme of ["light", "dark"] as const) {
     await page.evaluate((value) => (document.documentElement.dataset["theme"] = value), theme);
     await page.waitForTimeout(150);
-    await page.screenshot({ path: testInfo.outputPath(`${name}-${theme}.png`), animations: "disabled" });
+    await captureEvidence(page, { path: testInfo.outputPath(`${name}-${theme}.png`), animations: "disabled" });
   }
   await page.evaluate(() => delete document.documentElement.dataset["theme"]);
 }
