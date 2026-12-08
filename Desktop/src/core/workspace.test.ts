@@ -383,6 +383,46 @@ test("creates a scheduled routine in its own Space, disables it, enables it, and
   expect(await service.listRoutines()).toEqual([]);
 });
 
+test("schedules a routine to continue an existing Space without creating a Space", async () => {
+  const { service, requests, pushShell } = await connected({
+    respond(method, payload) {
+      if (method === "scheduledTasks.upsert") return { task: { ...payload, id: "garden-brief" } };
+    },
+  });
+  pushShell({ kind: "thread.updated", thread: { ...main, id: "garden", title: "Garden" } });
+  await expect.poll(async () => (await service.snapshot()).spaces.map((space) => space.id)).toContain("garden");
+  const spaces = (await service.snapshot()).spaces;
+
+  const routine = await service.createRoutine({
+    name: "Garden brief", prompt: "Check the plants", schedule: { hour: 8, minute: 0, days: [1] }, spaceId: "garden",
+  });
+
+  expect(routine.spaceId).toBe("garden");
+  expect(requests).toContainEqual({
+    method: "scheduledTasks.upsert",
+    payload: expect.objectContaining({ projectId, threadId: "garden", threadMode: "continue" }),
+  });
+  expect((await service.snapshot()).spaces).toEqual(spaces);
+});
+
+test("rejects an unavailable routine Space before making any mutations", async () => {
+  const { service, requests, pushShell } = await connected({
+    respond(method, payload) {
+      if (method === "scheduledTasks.upsert") return { task: { ...payload, id: "garden-brief" } };
+    },
+  });
+  const garden = { ...main, id: "garden", title: "Garden" };
+  const readGarden = async () => (await service.snapshot()).spaces.find((space) => space.id === garden.id);
+  pushShell({ kind: "thread.updated", thread: garden });
+  await expect.poll(readGarden).toMatchObject({ isArchived: false });
+  pushShell({ kind: "thread.updated", thread: { ...garden, archivedAt: "2026-12-01T08:00:00.000Z" } });
+  await expect.poll(readGarden).toMatchObject({ isArchived: true });
+  await expect(service.createRoutine({
+    name: "Garden brief", prompt: "Check the plants", schedule: { hour: 8, minute: 0, days: [1] }, spaceId: "garden",
+  })).rejects.toMatchObject({ code: "notFound" });
+  expect(requests.some(({ method }) => method === "scheduledTasks.upsert" || method === "orchestration.dispatchCommand")).toBe(false);
+});
+
 const workflowInput = {
   name: "Read the plan",
   prompt: "Read the garden notes.",

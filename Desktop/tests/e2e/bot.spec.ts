@@ -654,6 +654,44 @@ test("a routine is created, paused and deleted, and a workflow routine asks in p
   expect((await withFake(app, (fake) => fake.listWorkflowRoutines())).map((routine) => routine.proposal.name)).toContain("Plan dinner");
 });
 
+test("a scheduled routine can run in an existing Space", async ({ app, page }, testInfo) => {
+  await openBotPage(page);
+  const routines = section(page, "Routines");
+  await routines.getByRole("button", { name: "Add a routine" }).click();
+  const form = routines.getByRole("form", { name: "New routine" });
+  await form.getByRole("textbox", { name: "Name" }).fill("Morning brief");
+  await form.getByRole("textbox", { name: "What should Pip do?" }).fill("Summarize the news and my calendar.");
+  await form.getByRole("radio", { name: "Weekdays" }).click();
+  await form.getByLabel("Time").fill("07:45");
+
+  const runLocation = form.getByRole("group", { name: "Runs in" });
+  const destination = runLocation.getByRole("button", { name: "Its own Space", exact: true });
+  await destination.press("Enter");
+  const menu = form.getByRole("menu", { name: "Space" });
+  const ownSpace = menu.getByRole("menuitemradio", { name: "Its own Space" });
+  const garden = menu.getByRole("menuitemradio", { name: "Garden plan" });
+  const existing = runLocation.getByRole("button", { name: "Garden plan", exact: true });
+  await expect(ownSpace).toBeChecked();
+  await garden.press("Enter");
+  await expect(existing).toBeFocused();
+  await existing.press("Enter");
+  await ownSpace.press("Enter");
+  await expect(destination).toBeFocused();
+  await shoot(page, testInfo, "routine-own-space", form);
+  await shoot(page, testInfo, "routine-destination-focus");
+  await destination.press("Enter");
+  await menu.scrollIntoViewIfNeeded();
+  await expect(garden).toBeInViewport();
+  await shoot(page, testInfo, "routine-open-spaces");
+  await garden.press("Enter");
+  await shoot(page, testInfo, "routine-existing-space", form);
+
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(routines).toContainText("Weekdays · 7:45 AM · in Garden plan");
+  expect((await withFake(app, (fake) => fake.listRoutines())).find((routine) => routine.name === "Morning brief"))
+    .toMatchObject({ spaceId: "thread-garden" });
+});
+
 test("the default model is chosen from a menu", async ({ app, page }, testInfo) => {
   await openBotPage(page);
   const model = section(page, "Default model");

@@ -1,6 +1,10 @@
 import type { BottoService, Space, WorkflowRoutineProposal } from "@botto/core/contract";
 import { dayName, everyDay, scheduleWords, weekdays, weekends } from "@botto/core/presentation";
 import { radius, space } from "@botto/core/tokens";
+import { Button, Host, HStack, Image, Menu, Spacer, Text as MenuText } from "@expo/ui/swift-ui";
+import {
+  accessibilityLabel, buttonStyle, contentShape, disabled, font, foregroundColor, frame, menuIndicator, menuStyle, padding, shapes,
+} from "@expo/ui/swift-ui/modifiers";
 import { useRef, useState } from "react";
 import { StyleSheet, Switch, Text, View } from "react-native";
 import { textStyle } from "../design/fonts";
@@ -36,12 +40,16 @@ export function RoutineForm({ service, spaces, connected, onCreated, onCancel }:
   const submitting = useRef(false);
 
   const liveSpaces = spaces.filter((item) => !item.isArchived);
-  const target = liveSpaces.find((item) => item.id === spaceId) ?? liveSpaces.find((item) => item.isMain) ?? liveSpaces[0];
+  const target = spaceId === undefined && asks
+    ? liveSpaces.find((item) => item.isMain) ?? liveSpaces[0]
+    : liveSpaces.find((item) => item.id === spaceId);
+  const destination = target ? routineSpaceTitle(target) : spaceId === undefined ? "Its own Space" : "Choose a Space";
   const proposalSpace = liveSpaces.find((item) => item.id === proposal?.spaceId);
   const clock = /^([01]\d|2[0-3]):([0-5]\d)$/u.exec(time.trim());
   const days = repeat.days ?? customDays;
   const schedule = clock && days.length > 0 ? { hour: Number(clock[1]), minute: Number(clock[2]), days } : undefined;
-  const ready = !!name.trim() && !!prompt.trim() && schedule !== undefined && (!asks || target !== undefined);
+  const destinationReady = target !== undefined || (!asks && spaceId === undefined);
+  const ready = !!name.trim() && !!prompt.trim() && schedule !== undefined && destinationReady;
 
   async function submit() {
     if (submitting.current) return;
@@ -61,7 +69,7 @@ export function RoutineForm({ service, spaces, connected, onCreated, onCancel }:
         const input = { name: name.trim(), prompt: prompt.trim(), schedule };
         if (asks && target) setProposal(await service.proposeWorkflowRoutine({ ...input, spaceId: target.id }));
         else if (!asks) {
-          await service.createRoutine(input);
+          await service.createRoutine(spaceId === undefined ? input : { ...input, spaceId });
           onCreated();
         }
       }
@@ -114,7 +122,7 @@ export function RoutineForm({ service, spaces, connected, onCreated, onCancel }:
             <Text style={[textStyle("headline"), { color: colors.ink }]}>Ask before each run</Text>
             <Switch accessibilityLabel="Ask before each run" value={asks} onValueChange={setAsks} disabled={saving} />
           </View>
-          {asks && (
+          {asks ? (
             <>
               <Detail>Ask in</Detail>
               <View style={row}>
@@ -123,6 +131,31 @@ export function RoutineForm({ service, spaces, connected, onCreated, onCancel }:
                 ))}
               </View>
             </>
+          ) : (
+            <View style={styles.spaceField}>
+              <Detail>Runs in</Detail>
+              <Host matchContents={{ vertical: true }} style={[styles.spaceOutline, { borderColor: colors.line }]}>
+                <Menu
+                  label={(
+                    <HStack modifiers={[frame({ minHeight: 44 }), padding({ horizontal: space[3] }), contentShape(shapes.rectangle())]}>
+                      <MenuText modifiers={[font({ textStyle: "body" }), foregroundColor(colors.ink)]}>{destination}</MenuText>
+                      <Spacer />
+                      <Image systemName="chevron.down" size={13} color={colors.secondary} />
+                    </HStack>
+                  )}
+                  modifiers={[
+                    menuStyle("button"), buttonStyle("plain"), menuIndicator("hidden"),
+                    accessibilityLabel(`Runs in, ${destination}`), disabled(saving),
+                  ]}
+                >
+                  <Button label="Its own Space" systemImage={spaceId === undefined ? "checkmark" : undefined} onPress={() => setSpaceId(undefined)} />
+                  {liveSpaces.map((item) => (
+                    <Button key={item.id} label={routineSpaceTitle(item)}
+                      systemImage={item.id === spaceId ? "checkmark" : undefined} onPress={() => setSpaceId(item.id)} />
+                  ))}
+                </Menu>
+              </Host>
+            </View>
           )}
         </>
       )}
@@ -146,4 +179,6 @@ export function RoutineForm({ service, spaces, connected, onCreated, onCancel }:
 
 const styles = StyleSheet.create({
   form: { borderRadius: radius.large, gap: space[3], padding: space[4] },
+  spaceField: { gap: space[2] },
+  spaceOutline: { borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.medium },
 });

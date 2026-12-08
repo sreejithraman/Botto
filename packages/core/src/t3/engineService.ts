@@ -43,7 +43,6 @@ import {
   type ProviderStatus,
   type RequestResponse,
   type Routine,
-  type RoutineSchedule,
   type ServiceSnapshot,
   type Space,
   type SpaceIcon,
@@ -1130,7 +1129,7 @@ export class EngineBottoService implements BottoService {
   async listRoutines(): Promise<readonly Routine[]> {
     return this.workspaceFor().listRoutines();
   }
-  async createRoutine(input: { readonly name: string; readonly prompt: string; readonly schedule: RoutineSchedule }): Promise<Routine> {
+  async createRoutine(input: Parameters<BottoService["createRoutine"]>[0]): Promise<Routine> {
     const session = this.requireSession();
     const model = modelSelection(session);
     if (!model) throw failure("unavailable", "Set up a model before creating a routine.");

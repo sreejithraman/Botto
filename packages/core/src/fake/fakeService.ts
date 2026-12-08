@@ -1155,23 +1155,23 @@ export class FakeBottoService implements BottoService, FakeControls {
     return clone(this.routines);
   }
 
-  async createRoutine(input: {
-    readonly name: string;
-    readonly prompt: string;
-    readonly schedule: RoutineSchedule;
-  }): Promise<Routine> {
+  async createRoutine(input: Parameters<BottoService["createRoutine"]>[0]): Promise<Routine> {
     this.begin("createRoutine");
     if (!input.prompt.trim()) throw invalid("A routine needs a prompt.");
     const name = input.name.trim() || "Routine";
-    // A routine without a Space gets its own, named after it.
-    const space = this.addSpace(name);
+    const { spaceId } = input;
+    if (spaceId !== undefined) {
+      this.listed(spaceId);
+      if (this.space(spaceId).isArchived) throw notFound("This Space is no longer available.");
+    }
+    const destination = spaceId ?? this.addSpace(name).id;
     const routine: Routine = {
       id: this.makeID("routine"),
       name,
       prompt: input.prompt.trim(),
       schedule: input.schedule,
       enabled: true,
-      spaceId: space.id,
+      spaceId: destination,
     };
     this.routines = [...this.routines, routine];
     return clone(routine);

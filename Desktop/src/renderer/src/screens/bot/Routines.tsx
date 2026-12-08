@@ -31,6 +31,7 @@ import { asRequest } from "../space/RoutineRuns.tsx";
 import { dayName, everyDay, scheduleWords, weekdays, weekends } from "@botto/core/presentation";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const routineSpaceTitle = (space: Space) => space.isMain ? "Main Space" : displayTitle(space);
 
 type Deletion = { readonly kind: "scheduled"; readonly routine: Routine } | { readonly kind: "workflow"; readonly routine: WorkflowRoutine };
 
@@ -92,7 +93,7 @@ export function Routines(props: { readonly connected: boolean }): ReactNode {
 
   const spaceName = (spaceId: string | undefined) => {
     const space = snapshot.spaces.find((candidate) => candidate.id === spaceId);
-    return space && (space.isMain ? "Main Space" : displayTitle(space));
+    return space && routineSpaceTitle(space);
   };
   const nothing = routines !== undefined && routines.length === 0 && workflows.length === 0;
 
@@ -272,21 +273,26 @@ function RoutineForm(props: { readonly spaces: readonly Space[]; readonly botNam
   const [asks, setAsks] = useState(false);
   const [chosenDays, setChosenDays] = useState<ReadonlySet<number>>(new Set([1, 3, 5]));
   const live = spaces.filter((space) => !space.isArchived);
-  const [spaceId, setSpaceId] = useState<string | undefined>(live.find((space) => space.isMain)?.id ?? live[0]?.id);
+  const [spaceId, setSpaceId] = useState<string>();
   const [proposal, setProposal] = useState<WorkflowRoutineProposal>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
 
-  const titleOf = (id: string | undefined) => {
-    const space = spaces.find((candidate) => candidate.id === id);
-    return space ? (space.isMain ? "Main Space" : displayTitle(space)) : "Choose a Space";
-  };
+  const target = spaceId === undefined && asks
+    ? live.find((space) => space.isMain) ?? live[0]
+    : live.find((space) => space.id === spaceId);
+  const proposalSpace = spaces.find((space) => space.id === proposal?.spaceId);
+  const destination = target ? routineSpaceTitle(target)
+    : !asks && spaceId === undefined ? "Its own Space" : "Choose a Space";
+  const destinationHeading = `${heading}-destination`;
   const schedule = (): RoutineSchedule | undefined => {
     const [hour, minute] = time.split(":").map(Number);
     if (hour === undefined || minute === undefined || Number.isNaN(hour) || Number.isNaN(minute)) return undefined;
     return { hour, minute, days: asks ? weekOrder.filter((day) => chosenDays.has(day)) : dayPresets[days] };
   };
-  const ready = name.trim() !== "" && prompt.trim() !== "" && schedule() !== undefined && (!asks || (spaceId !== undefined && chosenDays.size > 0));
+  const destinationReady = target !== undefined || (!asks && spaceId === undefined);
+  const ready = name.trim() !== "" && prompt.trim() !== "" && schedule() !== undefined
+    && destinationReady && (!asks || chosenDays.size > 0);
 
   const run = (action: () => Promise<void>) => {
     if (saving) return;
@@ -300,12 +306,13 @@ function RoutineForm(props: { readonly spaces: readonly Space[]; readonly botNam
     run(async () => {
       const chosen = schedule();
       if (!chosen) return;
+      const input = { name, prompt, schedule: chosen };
       if (asks) {
-        if (!spaceId) return;
-        setProposal(await service.proposeWorkflowRoutine({ name, prompt, schedule: chosen, spaceId }));
+        if (!target) return;
+        setProposal(await service.proposeWorkflowRoutine({ ...input, spaceId: target.id }));
         return;
       }
-      await service.createRoutine({ name, prompt, schedule: chosen });
+      await service.createRoutine(spaceId === undefined ? input : { ...input, spaceId });
       onDone();
     });
 
@@ -329,7 +336,7 @@ function RoutineForm(props: { readonly spaces: readonly Space[]; readonly botNam
         {proposal ? (
           <div className="bot-routine-form__review">
             <p>{scheduleWords(proposal.schedule, { chosenDays: true })}</p>
-            <p>Asks in {titleOf(proposal.spaceId)}</p>
+            <p>Asks in {proposalSpace ? routineSpaceTitle(proposalSpace) : "the selected Space"}</p>
             <p className="bot-routine-form__prompt">{proposal.prompt}</p>
             <p className="bot-section__quiet">
               This routine uses this computer’s clock. {botName} will ask in this Space before each run.
@@ -382,19 +389,32 @@ function RoutineForm(props: { readonly spaces: readonly Space[]; readonly botNam
               )}
               <TextField label="Time" labelHidden type="time" className="bot-routine-form__time" value={time} onChange={(event) => setTime(event.target.value)} />
             </div>
-            {asks && (
+            <div
+              className={asks ? "b-field" : "b-field bot-routine-form__destination"}
+              role={asks ? undefined : "group"}
+              aria-labelledby={asks ? undefined : destinationHeading}
+            >
+              {!asks && <span className="b-field__label" id={destinationHeading}>Runs in</span>}
               <MenuButton
                 label="Space"
-                text={`Asks in ${titleOf(spaceId)}`}
+                text={asks && target ? `Asks in ${destination}` : destination}
                 icon="chevronDown"
-                items={live.map((space) => ({
-                  id: space.id,
-                  label: space.isMain ? "Main Space" : displayTitle(space),
-                  checked: space.id === spaceId,
-                  onSelect: () => setSpaceId(space.id),
-                }))}
+                items={[
+                  ...(asks ? [] : [{
+                    id: "own-space",
+                    label: "Its own Space",
+                    checked: spaceId === undefined,
+                    onSelect: () => setSpaceId(undefined),
+                  }]),
+                  ...live.map((space) => ({
+                    id: `space:${space.id}`,
+                    label: routineSpaceTitle(space),
+                    checked: space.id === target?.id,
+                    onSelect: () => setSpaceId(space.id),
+                  })),
+                ]}
               />
-            )}
+            </div>
           </>
         )}
         {error && (

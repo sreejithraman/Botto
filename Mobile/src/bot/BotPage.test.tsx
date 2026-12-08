@@ -2,6 +2,25 @@ import { FakeBottoService, fakeSeeds } from "@botto/core/fake";
 import { act, fireEvent, renderRouter, screen, waitFor } from "expo-router/testing-library";
 import { BotPage } from "./BotPage";
 
+jest.mock("@expo/ui/swift-ui", () => {
+  const { Pressable, View } = jest.requireActual("react-native");
+  return {
+    Host: View,
+    HStack: View,
+    Image: View,
+    Spacer: View,
+    Text: jest.requireActual("react-native").Text,
+    Menu: ({ children, modifiers }: {
+      children: React.ReactNode; modifiers: { $type: string; label?: string }[];
+    }) => <View accessibilityLabel={modifiers.find(({ $type }) => $type === "accessibilityLabel")?.label}>
+      {children}
+    </View>,
+    Button: ({ label, onPress }: { label: string; onPress: () => void }) => (
+      <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} />
+    ),
+  };
+});
+
 async function openPage(service: FakeBottoService) {
   await renderRouter({ bot: () => <BotPage service={service} /> }, { initialUrl: "/bot" });
 }
@@ -108,6 +127,35 @@ test("creates scheduled routines, pauses one and deletes another", async () => {
   expect(await screen.findByText("Delete “Digest”?")).toBeVisible();
   await fireEvent.press(screen.getByRole("button", { name: "Delete routine" }));
   expect(await service.listRoutines()).toEqual([{ ...standup, enabled: false }]);
+});
+
+test("chooses a Space for a scheduled routine and can switch back to its own Space", async () => {
+  const service = new FakeBottoService();
+  await service.setSpaceArchived("thread-garden", true);
+  await openPage(service);
+  await fireEvent.press(await screen.findByRole("button", { name: "Add a routine" }));
+  await fireEvent.changeText(screen.getByLabelText("Routine name"), "Weekly plan");
+  await fireEvent.changeText(screen.getByLabelText("Routine prompt"), "Make a plan.");
+
+  expect(screen.getByText("Runs in")).toBeVisible();
+  expect(screen.getByLabelText("Runs in, Its own Space")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Garden plan" })).toBeNull();
+  await fireEvent.press(screen.getByRole("button", { name: "Lisbon trip" }));
+  expect(screen.getByLabelText("Runs in, Lisbon trip")).toBeVisible();
+  await act(() => service.setSpaceArchived("thread-lisbon", true));
+  expect(screen.getByRole("button", { name: "Add routine" })).toBeDisabled();
+  expect(screen.getByLabelText("Runs in, Choose a Space")).toBeVisible();
+  await fireEvent.press(screen.getByRole("button", { name: "Its own Space" }));
+  expect(screen.getByLabelText("Runs in, Its own Space")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Add routine" })).toBeEnabled();
+
+  await act(() => service.setSpaceArchived("thread-lisbon", false));
+  await fireEvent.press(screen.getByRole("button", { name: "Lisbon trip" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Add routine" }));
+
+  expect(await screen.findByRole("switch", { name: "Weekly plan active" })).toBeVisible();
+  expect((await service.listRoutines()).find(({ name }) => name === "Weekly plan"))
+    .toMatchObject({ spaceId: "thread-lisbon" });
 });
 
 test("reviews a workflow routine and answers its ask in the linked Space", async () => {

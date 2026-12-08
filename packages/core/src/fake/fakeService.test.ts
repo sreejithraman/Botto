@@ -648,6 +648,20 @@ describe("FakeBottoService", () => {
     expect(new TextDecoder().decode((await service.downloadOutput(html?.relativePath ?? "")).data)).toContain("Rainfall");
   });
 
+  it("schedules a routine in the chosen existing Space and rejects it once archived", async () => {
+    const service = new FakeBottoService({ now });
+    const spaces = (await service.snapshot()).spaces;
+    const input = { name: "Plants", prompt: "Water reminder", schedule: { hour: 8, minute: 0, days: [1] }, spaceId: "thread-lisbon" };
+
+    const routine = await service.createRoutine(input);
+    expect(routine.spaceId).toBe("thread-lisbon");
+    expect((await service.snapshot()).spaces).toEqual(spaces);
+
+    await service.setSpaceArchived(input.spaceId, true);
+    await expect(service.createRoutine(input)).rejects.toMatchObject({ code: "notFound" });
+    expect((await service.listRoutines()).filter(({ name }) => name === "Plants")).toEqual([routine]);
+  });
+
   it("manages routines and workflow routines", async () => {
     const service = new FakeBottoService({ now });
     const routine = await service.createRoutine({ name: "Plants", prompt: "Water reminder", schedule: { hour: 8, minute: 0, days: [1] } });
