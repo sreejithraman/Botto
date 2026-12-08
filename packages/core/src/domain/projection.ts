@@ -280,13 +280,22 @@ export function pendingRequest(request: JsonObject, item: JsonObject | undefined
   const questions = objects(item?.["questions"]);
   const first = questions[0];
   if (kind === "user_input" && first) {
-    const choices = list(first["options"]).flatMap((value): RequestChoice[] => {
-      const option = asObject(value);
-      const label = nonempty(option?.["label"]);
-      return label ? [{ id: nonempty(option?.["value"]) ?? label, label }] : [];
-    });
     if (questions.length === 1 && first["multiSelect"] !== true) {
-      return { id, kind: "question", title: nonempty(first["header"]) ?? "Question", detail: text(first["question"]) ?? "", choices };
+      const options = objects(first["options"]);
+      const choices = options.flatMap((option): RequestChoice[] => {
+        const label = nonempty(option["label"]);
+        return label ? [{ id: nonempty(option["value"]) ?? label, label }] : [];
+      });
+      const allowsTextAnswer = allowsCustomAnswer(first, options);
+      if (!allowsTextAnswer && choices.length === 0) return unsupported(id, "Request requires T3 Code");
+      return {
+        id,
+        kind: "question",
+        title: nonempty(first["header"]) ?? "Question",
+        detail: text(first["question"]) ?? "",
+        choices,
+        allowsTextAnswer,
+      };
     }
     const prompts = questions.map((question, index) => {
       const labels = list(question["options"]).flatMap((value) => {
@@ -308,6 +317,12 @@ export function pendingRequest(request: JsonObject, item: JsonObject | undefined
 
 function unsupported(id: string, title: string, detail = ""): PendingRequest {
   return { id, kind: "unsupported", title, detail, choices: [] };
+}
+
+function allowsCustomAnswer(question: JsonObject, options: readonly JsonObject[]): boolean {
+  const custom = question["allowCustomAnswer"];
+  // T3 0.1.12 omits this flag for Codex. Offered choices are the default in that case.
+  return custom === true || (custom !== false && options.length === 0);
 }
 
 /** T3's answers for a question request, from the person's choice or typed lines. Undefined when they don't fit. */
@@ -337,7 +352,7 @@ export function requestAnswers(
       if (!value) return undefined;
       const choice = options.find((option) => option["value"] === value || option["label"] === value);
       if (choice) answers.push(nonempty(choice["value"]) ?? value);
-      else if (options.length === 0 || question["allowCustomAnswer"] === true) answers.push(value);
+      else if (allowsCustomAnswer(question, options)) answers.push(value);
       else return undefined;
     }
     if (multi) result[id] = answers;

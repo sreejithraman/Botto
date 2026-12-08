@@ -1,7 +1,7 @@
 // Ports BottoCore's T3ProjectionMapperTests, with the same wire JSON.
 import { describe, expect, test } from "vitest";
 
-import { compareSpaces, requestAnswers, space, ThreadProjection, titleSeed } from "./projection.ts";
+import { compareSpaces, pendingRequest, requestAnswers, space, ThreadProjection, titleSeed } from "./projection.ts";
 import { displayTitle, needsYou } from "./shelf.ts";
 import type { JsonObject } from "../t3/wire.ts";
 
@@ -467,6 +467,20 @@ describe("a failed run says why (W34)", () => {
 });
 
 describe("answers to a question request", () => {
+  test.each([
+    ["Codex's choices with no custom-answer flag", { options: [{ label: "Swift" }] }, false],
+    ["explicitly choice-only", { options: [{ label: "Swift" }], allowCustomAnswer: false }, false],
+    ["choices and a custom answer", { options: [{ label: "Swift" }], allowCustomAnswer: true }, true],
+    ["free text without choices", { options: [] }, true],
+  ])("projects text entry for %s", (_name, fields, allowsTextAnswer) => {
+    const request = { id: "question", kind: "user_input", status: "pending" };
+    const item = { questions: [{ id: "language", header: "Language", question: "Which language?", ...fields }] };
+    expect(pendingRequest(request, item)).toMatchObject({ kind: "question", allowsTextAnswer });
+    expect(requestAnswers({ kind: "text", text: "Kotlin" }, item.questions)).toEqual(
+      allowsTextAnswer ? { language: "Kotlin" } : undefined,
+    );
+  });
+
   const questions = JSON.parse(`[
     {"id":"language","options":[{"label":"Swift","value":"swift"},{"label":"Rust","value":"rust"}]},
     {"id":"tools","multiSelect":true,"options":[{"label":"Git","value":"git"},{"label":"Make","value":"make"}]},

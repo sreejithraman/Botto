@@ -60,4 +60,10 @@ describe("hasSameWireRevision", () => {
     expect(hasSameWireRevision(composed, decomposed)).toBe(false);
     expect(hasSameWireRevision(composed, { ...composed })).toBe(true);
   });
+
+  test("a change in how a question can be answered is a new revision", () => {
+    const question = { ...request, kind: "question" } as const;
+    expect(hasSameWireRevision(question, { ...question, allowsTextAnswer: false })).toBe(true);
+    expect(hasSameWireRevision(question, { ...question, allowsTextAnswer: true })).toBe(false);
+  });
 });

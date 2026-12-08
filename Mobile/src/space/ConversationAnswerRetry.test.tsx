@@ -22,6 +22,7 @@ const lisbon = fakeSeeds.default.spaces.find(({ id }) => id === "thread-lisbon")
 const question: PendingRequest = {
   id: "scope", kind: "question", title: "Which scope?", detail: "",
   choices: [{ id: "small", label: "Small scope" }],
+  allowsTextAnswer: true,
 };
 const approval: PendingRequest = {
   id: "new-approval", kind: "approval", title: "Run the check?", detail: "Check the test file",
@@ -38,6 +39,24 @@ function page(service: FakeBottoService, { scope = "setup", space = garden, focu
 function answerCalls(service: FakeBottoService) {
   return service.mutationLog().filter(({ method }) => method === "respondToRequest").map(({ args }) => args[0]);
 }
+
+test("shows only the offered choices and answers with the selected choice", async () => {
+  const service = new FakeBottoService();
+  service.ask(garden.id, {
+    id: "color", kind: "question", title: "Sample color", detail: "Which sample color?",
+    choices: [{ id: "blue", label: "Blue" }, { id: "green", label: "Green" }],
+  });
+  await render(page(service));
+  await screen.findByText("Sample color");
+  expect(screen.getByRole("button", { name: "Blue" })).toBeVisible();
+  expect(screen.queryByPlaceholderText("Write your answer")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Submit answer" })).toBeNull();
+  await fireEvent.press(screen.getByRole("button", { name: "Green" }));
+  await waitFor(() => expect(screen.queryByText("Sample color")).toBeNull());
+  expect(answerCalls(service)).toEqual([expect.objectContaining({
+    requestId: "color", response: { kind: "choice", choiceId: "green" },
+  })]);
+});
 
 test("keeps the exact draft after validation rejection and dispatches a deliberate correction once", async () => {
   const service = new FakeBottoService();

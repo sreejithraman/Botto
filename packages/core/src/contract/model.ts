@@ -179,6 +179,8 @@ export interface PendingRequest {
   readonly title: string;
   readonly detail: string;
   readonly choices: readonly RequestChoice[];
+  /** Whether a question offers a text field. Defaults to true for questions without choices. */
+  readonly allowsTextAnswer?: boolean;
 }
 
 /** A request a Space is waiting on, as the Space list knows it without opening the Space. */

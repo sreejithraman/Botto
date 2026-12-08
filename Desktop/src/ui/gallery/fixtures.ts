@@ -52,6 +52,7 @@ export const question: PendingRequest = {
   kind: "question",
   title: "Which budget should I plan around?",
   detail: "",
+  allowsTextAnswer: true,
   choices: [
     { id: "low", label: "Under $18k" },
     { id: "mid", label: "$18–22k" },
