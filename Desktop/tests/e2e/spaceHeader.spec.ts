@@ -2,7 +2,7 @@
 // first line clears the face and name pill in short and long conversations,
 // narrow and wide windows, idle or working; scrolled down, the conversation
 // still passes under the header.
-import type { ElectronApplication, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { expect, shootThemes, test } from "./fixtures.ts";
 
@@ -15,11 +15,6 @@ test.use({ fakeSeed: "rich", fakeReplyMs: 60_000 });
  * first line: the pill's status line, while the bot works, takes most of it.
  */
 const clearance = 8;
-
-async function resize(app: ElectronApplication, page: Page, width: number, height: number): Promise<void> {
-  await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]!.setContentSize(w!, h!), [width, height]);
-  await page.waitForFunction(([w, h]) => window.innerWidth === w && window.innerHeight === h, [width, height]);
-}
 
 async function open(page: Page, title: string): Promise<void> {
   await page.getByRole("main", { name: "Home" }).getByRole("button", { name: new RegExp(`^${title}`, "u") }).first().click();
@@ -47,11 +42,11 @@ function expectClear(measured: Awaited<ReturnType<typeof atTop>>, where: string)
   expect(measured.firstTop - measured.drawn, `${where}: the first message clears the face and pill`).toBeGreaterThanOrEqual(clearance);
 }
 
-// The narrowest window, and a wide one that fits a MacBook's screen.
+// The narrowest window, and a wide one. The viewport sets the size, so no screen or window manager limits it.
 for (const [width, height] of [[720, 480], [1280, 820]] as const) {
   for (const title of ["Pip", "Lisbon trip", "Kitchen redo"]) {
-    test(`at the top of ${title}, the first message clears the header (${width}×${height})`, async ({ app, page }) => {
-      await resize(app, page, width, height);
+    test(`at the top of ${title}, the first message clears the header (${width}×${height})`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
       await open(page, title);
       for (const theme of ["light", "dark"] as const) {
         await page.evaluate((value) => (document.documentElement.dataset["theme"] = value), theme);
