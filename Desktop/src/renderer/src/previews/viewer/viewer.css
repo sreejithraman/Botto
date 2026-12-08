@@ -39,6 +39,9 @@
   color: var(--color-ink-tertiary);
   font: var(--type-subheadline);
 }
+.viewer--text .viewer__head .kind-glyph {
+  color: color-mix(in oklab, var(--kind-hue) 45%, var(--color-ink));
+}
 .viewer__note {
   display: flex;
   align-items: center;
@@ -127,6 +130,13 @@
 .viewer__text > .b-segmented {
   flex: none;
 }
+.viewer__preview-limit {
+  flex: none;
+  align-self: stretch;
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font: var(--type-callout);
+}
 .viewer__page {
   width: min(720px, 100%);
   padding: 36px 44px 44px;
@@ -152,7 +162,7 @@
   display: flex;
   width: 100%;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
   border-radius: var(--radius-large);
   background: var(--color-raised);
   box-shadow: var(--elevation-1);
@@ -160,7 +170,13 @@
   font-size: 13px;
   line-height: 1.6;
 }
-.viewer__source:focus-visible,
+.viewer__source-scroll {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  overflow: auto;
+}
+.viewer__source:has(.viewer__source-scroll:focus-visible),
 .viewer__table:focus-visible {
   outline: 2.5px solid var(--color-action);
   outline-offset: 2px;
@@ -196,13 +212,14 @@
   white-space: pre;
 }
 .viewer__table {
-  max-width: 100%;
+  width: 100%;
   overflow: auto;
   border-radius: var(--radius-large);
   background: var(--color-raised);
   box-shadow: var(--elevation-1);
 }
 .viewer__table table {
+  width: 100%;
   border-collapse: collapse;
   font: var(--type-callout);
   font-variant-numeric: tabular-nums;
@@ -220,6 +237,9 @@
   background: var(--color-surface);
   color: var(--color-ink-secondary);
   font: var(--type-footnote);
+}
+.viewer__table [data-numeric="true"] {
+  text-align: right;
 }
 .viewer__table tbody tr:last-child td {
   border-bottom: 0;

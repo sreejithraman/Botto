@@ -4,20 +4,17 @@
  * HTML and SVG run in a sandboxed frame with an opaque origin; pictures and
  * PDFs draw as themselves; text, code, Markdown and tables read as text.
  */
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { type PreviewMeta, previewPaths } from "../../../../contract/preview.ts";
-import { Segmented } from "../../../../ui/components/Marks.tsx";
-import { highlighted, languageLabel } from "../../replies/CodeBlock.tsx";
+import { isTextPreview, kindLabels, type ArtifactTextPreview, type PreviewKind, previewKind, sizeLabel } from "@botto/core/presentation";
 import { KindGlyph } from "../../replies/KindGlyph.tsx";
-import { codeLanguageOf, extensionOf, kindLabels, type PreviewKind, previewKind, sizeLabel } from "@botto/core/presentation";
-import { Markdown } from "../../replies/Markdown.tsx";
-import { csvRows } from "@botto/core/presentation";
+import { TextPreview } from "./TextPreview.tsx";
 
 type Loaded =
   | { readonly state: "loading" }
   | { readonly state: "failed"; readonly message: string }
-  | { readonly state: "ready"; readonly meta: PreviewMeta; readonly text?: string };
+  | { readonly state: "ready"; readonly meta: PreviewMeta; readonly text?: ArtifactTextPreview };
 
 const fileURL = previewPaths.file.slice(1);
 /** The file under its own name, for viewers that show the URL's last part. */
@@ -46,11 +43,11 @@ export function PreviewViewer(): ReactNode {
         const meta = (await (await fetchOK(previewPaths.meta.slice(1))).json()) as PreviewMeta;
         document.title = meta.title;
         document.documentElement.dataset["os"] = meta.os;
-        let text: string | undefined;
-        if (meta.kind === "text") {
+        let text = meta.textPreview;
+        if (meta.kind === "text" && !text) {
           const bytes = await (await fetchOK(fileURL)).arrayBuffer();
           try {
-            text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+            text = { text: new TextDecoder("utf-8", { fatal: true }).decode(bytes), truncated: false };
           } catch {
             throw new Error("This file isn’t text Botto can read. Save it from the conversation to open it.");
           }
@@ -110,7 +107,7 @@ function Header(props: { readonly meta: PreviewMeta; readonly kind: PreviewKind 
   );
 }
 
-function Body(props: { readonly meta: PreviewMeta; readonly kind: PreviewKind; readonly text: string | undefined }): ReactNode {
+function Body(props: { readonly meta: PreviewMeta; readonly kind: PreviewKind; readonly text: ArtifactTextPreview | undefined }): ReactNode {
   const { meta, kind, text } = props;
   switch (meta.kind) {
     case "html":
@@ -130,7 +127,10 @@ function Body(props: { readonly meta: PreviewMeta; readonly kind: PreviewKind; r
     case "image":
       return <Picture meta={meta} />;
     case "text":
-      return <TextBody name={meta.name} kind={kind} text={text ?? ""} />;
+      return (
+        <TextPreview name={meta.name} mimeType={meta.mimeType} byteCount={meta.byteCount}
+          kind={isTextPreview(kind) ? kind : "text"} preview={text ?? { text: "", truncated: false }} />
+      );
   }
 }
 
@@ -145,87 +145,5 @@ function Picture(props: { readonly meta: PreviewMeta }): ReactNode {
     >
       <img src={fileURL} alt={props.meta.name} />
     </button>
-  );
-}
-
-function TextBody(props: { readonly name: string; readonly kind: PreviewKind; readonly text: string }): ReactNode {
-  const { name, kind, text } = props;
-  const table = ["csv", "tsv"].includes(extensionOf(name));
-  const rendered = kind === "markdown" || table;
-  const [view, setView] = useState<"rendered" | "source">("rendered");
-  const language = kind === "markdown" ? "markdown" : codeLanguageOf(name);
-  return (
-    <div className="viewer__text">
-      {rendered && (
-        <Segmented
-          label="View"
-          value={view}
-          onChange={(next) => setView(next as "rendered" | "source")}
-          options={[
-            { value: "rendered", label: table ? "Table" : "Page" },
-            { value: "source", label: "Source" },
-          ]}
-        />
-      )}
-      {rendered && view === "rendered" ? (
-        kind === "markdown" ? (
-          <article className="viewer__page">
-            <Markdown source={text} className="viewer__markdown" copyCode={false} />
-          </article>
-        ) : (
-          <Table text={text} separator={extensionOf(name) === "tsv" ? "\t" : ","} />
-        )
-      ) : (
-        <Source text={text} language={language} />
-      )}
-    </div>
-  );
-}
-
-const lineLimit = 20_000;
-
-function Source(props: { readonly text: string; readonly language: string | undefined }): ReactNode {
-  const { text, language } = props;
-  const lines = useMemo(() => text.split(/\r\n|\r|\n/u), [text]);
-  const body = useMemo(() => highlighted(text, language), [text, language]);
-  return (
-    <div className="viewer__source" role="region" aria-label={`${languageLabel(language ?? "text")} source`} tabIndex={0}>
-      <pre className="viewer__gutter" aria-hidden="true">
-        {lines.slice(0, lineLimit).map((_, index) => `${index + 1}\n`)}
-      </pre>
-      <pre className="viewer__code">
-        <code className="hljs">{body}</code>
-      </pre>
-    </div>
-  );
-}
-
-function Table(props: { readonly text: string; readonly separator: string }): ReactNode {
-  const rows = useMemo(() => csvRows(props.text, props.separator).slice(0, 2_001), [props.text, props.separator]);
-  const [head, ...body] = rows;
-  if (!head) return <p className="viewer__problem">This table is empty.</p>;
-  return (
-    <div className="viewer__table" role="region" aria-label="Table" tabIndex={0}>
-      <table>
-        <thead>
-          <tr>
-            {head.map((cell, index) => (
-              <th key={index} scope="col">
-                {cell}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {body.map((row, rowIndex) => (
-            <tr key={rowIndex}>
-              {row.map((cell, index) => (
-                <td key={index}>{cell}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   );
 }

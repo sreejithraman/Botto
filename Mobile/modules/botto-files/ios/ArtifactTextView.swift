@@ -27,6 +27,15 @@ final class ArtifactTextView: ExpoView {
         addSubview(reader)
     }
 
+    func setMonospaced(_ enabled: Bool) {
+        let preferred = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traitCollection)
+        if enabled, let descriptor = preferred.fontDescriptor.withDesign(.monospaced) {
+            reader.font = UIFont(descriptor: descriptor, size: 0)
+        } else {
+            reader.font = preferred
+        }
+    }
+
     func show(_ text: String) {
         // UIKit creates a separate accessibility element for each paragraph.
         // For long documents expose the viewport instead of enumerating the file.

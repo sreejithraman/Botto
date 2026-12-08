@@ -102,6 +102,7 @@ import {
   uploadedAttachmentPrefix,
 } from "../domain/index.ts";
 import { hasPhoneSession, PhonePairingWatch } from "../pairing/phonePairing.ts";
+import { namedTextPreviewKind } from "../presentation/fileKinds.ts";
 import { agentsMarkdown, failure, providerStatuses, requireName as name, Workspace, workspaceDownloadPath } from "./workspace.ts";
 import {
   asObject,
@@ -966,7 +967,7 @@ export class EngineBottoService implements BottoService {
     const checkOrigin = () => {
       if (origin !== undefined) requireAttachmentOrigin(this.conversationOf(open), origin);
     };
-    const markdownWorkspace = () => {
+    const replyWorkspace = () => {
       const { projection } = open;
       if (projection?.projectID !== session.projectID) throw stale();
       return projection.worktreePath ?? session.workspace;
@@ -984,10 +985,10 @@ export class EngineBottoService implements BottoService {
     let resource: Payload<"assets.createUrl">["resource"];
     if (upload !== undefined) {
       resource = { _tag: "attachment", attachmentId: upload, fileName: attachment.name, mimeType: attachment.mimeType };
-    } else if (/\.(md|markdown)$/iu.test(attachment.path)) {
-      // T3's workspace preview excludes Markdown. Its attachment route preserves the original bytes.
+    } else if (namedTextPreviewKind(attachment.path) !== undefined) {
+      // T3's workspace preview excludes these formats. Its attachment route preserves the original bytes.
       this.requireSelection(open.spaceId, open);
-      const cwd = markdownWorkspace();
+      const cwd = replyWorkspace();
       resource = { _tag: "draft-workspace-file", cwd, path: workspaceDownloadPath(cwd, attachment.path), disposition: "attachment" };
     } else {
       resource = { _tag: "workspace-file", threadId: open.spaceId, path: attachment.path };
@@ -995,7 +996,7 @@ export class EngineBottoService implements BottoService {
     const checkAccess = () => {
       this.requireSelection(open.spaceId, open);
       checkOrigin();
-      if (resource._tag === "draft-workspace-file" && markdownWorkspace() !== resource.cwd) throw stale();
+      if (resource._tag === "draft-workspace-file" && replyWorkspace() !== resource.cwd) throw stale();
     };
     const signed = await this.call(session, "assets.createUrl", { resource }, signal);
     checkAccess();

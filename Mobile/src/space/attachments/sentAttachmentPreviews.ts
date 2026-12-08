@@ -1,5 +1,5 @@
 import type { BottoService } from "@botto/core/contract";
-import { decodeArtifactText, previewKind } from "@botto/core/presentation";
+import { decodeArtifactText, isTextPreview, previewKind } from "@botto/core/presentation";
 import type { StagedAttachment } from "./AttachmentImports";
 
 export interface SentAttachmentPreview {
@@ -12,7 +12,7 @@ const previewLimit = 64;
 
 export function attachmentExcerpt(data: Uint8Array, name: string, mimeType: string): string | undefined {
   const kind = previewKind(name, mimeType);
-  if (kind !== "text" && kind !== "code" && kind !== "markdown") return;
+  if (!isTextPreview(kind)) return;
   const limit = Math.min(data.byteLength, excerptBytes);
   const minimum = limit === excerptBytes ? limit - 3 : limit;
   for (let length = limit; length >= minimum; length--) {

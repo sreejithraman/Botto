@@ -91,6 +91,31 @@ test("a reply's files show as cards that preview each kind", async ({ app, page 
   }
 });
 
+test("a wide text preview scrolls inside the rounded card", async ({ app, page }, testInfo) => {
+  const room = await openKitchen(page);
+  await withFake(app, async (fake) => {
+    const { selectedSpaceId } = await fake.snapshot();
+    if (!selectedSpaceId) throw new Error("The test Space did not open.");
+    const file = await fake.uploadAttachment({
+      spaceId: selectedSpaceId,
+      name: "wide.log",
+      mimeType: "text/plain",
+      data: new TextEncoder().encode("Start of the log\n" + "Garden note ".repeat(8_000)),
+    });
+    fake.receiveReply(selectedSpaceId, `@file:${file.path}`);
+  });
+  const preview = await previewFrom(app, () => room.getByRole("button", { name: "Preview wide.log" }).click());
+  const card = preview.locator(".viewer__source");
+  const scroll = card.getByRole("region");
+  await expect(card).toHaveCSS("overflow", "hidden");
+  await expect(scroll).toHaveCSS("overflow", "auto");
+  await scroll.hover();
+  await preview.mouse.wheel(300, 0);
+  await expect.poll(() => scroll.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  await preview.screenshot({ path: testInfo.outputPath("wide-text-scrollbar.png"), animations: "disabled" });
+  await preview.close();
+});
+
 test("HTML runs in the isolated preview, from a file and from a fence", { tag: "@packaged-preview" }, async ({ app, page }, testInfo) => {
   const room = await openKitchen(page);
   const reply = message(room, 3);
