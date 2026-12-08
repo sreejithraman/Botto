@@ -14,7 +14,7 @@ function render(name: string, kind: Exclude<TextPreviewKind, "markdown">, source
 test("a code preview uses a monospace source block and excludes the truncated tail", () => {
   const markup = render("notes.txt", "text", "a".repeat(64 * 1024) + "TAIL");
   expect(markup).toContain('<pre class="viewer__code">');
-  expect(markup).toContain("Close this preview and choose Save… in the reply to keep the full file.");
+  expect(markup).toContain("To keep the full file, choose Save… from its file card.");
   expect(markup).not.toContain("TAIL");
 });
 
@@ -32,7 +32,7 @@ test("a wide CSV uses source without hiding any of its cells", () => {
   const source = "start," + "cell,".repeat(100) + "end";
   const markup = render("wide.csv", "table", source);
   expect(markup).not.toContain("<table>");
-  expect(markup).not.toContain("Choose Save");
+  expect(markup).not.toContain("keep the full file");
   expect(markup).toContain(source);
 });
 

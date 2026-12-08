@@ -32,7 +32,7 @@ export function TextPreview({ name, mimeType, byteCount, kind, preview }: {
       {truncated && (
         <p className="viewer__preview-limit" role="status">
           Showing {fullSize && fullSize !== shownSize ? `about ${shownSize} of ${fullSize}` : "the first 64 KiB"}.
-          {" "}Close this preview and choose Save… in the reply to keep the full file.
+          {" "}To keep the full file, choose Save… from its file card.
         </p>
       )}
       {format && (

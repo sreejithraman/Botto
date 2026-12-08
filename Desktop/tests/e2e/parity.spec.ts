@@ -824,7 +824,7 @@ test.describe("W39 real model turns", { tag: "@real-model" }, () => {
       try {
         const preview = await previewFrom(app, () => cards.getByRole("button", { name: `Preview ${notes.name}`, exact: true }).click());
         await expect(preview.getByRole("status")).toHaveText(
-          "Showing about 66 KB of 131 KB. Close this preview and choose Save… in the reply to keep the full file.",
+          "Showing about 66 KB of 131 KB. To keep the full file, choose Save… from its file card.",
         );
         await expect(preview.locator("code")).not.toContainText("TAIL");
         await shoot(preview, testInfo, "after-truncated-text");
