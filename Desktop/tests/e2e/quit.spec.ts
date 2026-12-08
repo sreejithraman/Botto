@@ -4,7 +4,7 @@ import { closeBotto, expect, test } from "./fixtures.ts";
 
 test.skip(process.platform !== "darwin", "The quit deadline covers macOS Chromium shutdown stalls.");
 
-test("quits within the post-quit deadline when the Network Service stalls", async ({ app, page }, testInfo) => {
+test("quits within the post-quit deadline when the Network Service stalls", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   await page.waitForLoadState();
   const helpers = await app.evaluate(({ app: electronApp }) => electronApp.getAppMetrics()
     .filter(({ type }) => ["GPU", "Utility", "Tab"].includes(type))

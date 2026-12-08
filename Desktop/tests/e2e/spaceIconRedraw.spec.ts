@@ -80,7 +80,7 @@ function gateRedraws(app: ElectronApplication): Promise<JSHandle<RedrawGate>> {
 
 /** Opens Change icon from the Space's card menu on Home. */
 async function openPicker(page: Page, title: string): Promise<void> {
-  await page.keyboard.press("Meta+Shift+H");
+  await page.keyboard.press("ControlOrMeta+Shift+H");
   await page.getByRole("button", { name: `Actions for ${title}` }).click();
   await page.getByRole("menuitem", { name: "Change icon…" }).click();
   await expect(picker(page)).toBeVisible();

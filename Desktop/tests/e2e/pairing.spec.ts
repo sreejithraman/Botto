@@ -29,6 +29,7 @@ async function openPairing(page: Page) {
 }
 
 const routes = (page: Page) => page.getByRole("list", { name: "Routes" }).getByRole("listitem");
+const device = process.platform === "darwin" ? "Mac" : "computer";
 
 test("pairs over every route: local network, Tailscale and a tunnel added here", async ({ app, page }, testInfo) => {
   const main = await openPairing(page);
@@ -75,7 +76,7 @@ test("names a route that failed, with its fix", async ({ app, page }, testInfo) 
   await withFake(app, (fake) => fake.setPairingRoutes({ lan: "http://192.168.1.20:3774" }));
   const main = await openPairing(page);
   await expect(main.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
-  await expect(routes(page).nth(1)).toHaveText("TailscaleNot on. Turn on Tailscale on this Mac to reach Pip away from home.");
+  await expect(routes(page).nth(1)).toHaveText(`TailscaleNot on. Turn on Tailscale on this ${device} to reach Pip away from home.`);
   await shootBoth(page, testInfo, "pairing-route-failed");
 
   // Turning Tailscale on, then a fresh link, puts it in the code.
@@ -89,7 +90,7 @@ test("without any route, mints nothing and says how to make one", async ({ app, 
   const main = await openPairing(page);
   await expect(main.getByText("No way in yet")).toBeVisible();
   await expect(main.getByRole("img", { name: "Phone pairing code" })).toHaveCount(0);
-  await expect(routes(page).nth(0)).toHaveText("Local networkThis Mac’s address isn’t on a home or office network. Join your Wi‑Fi, then look again.");
+  await expect(routes(page).nth(0)).toHaveText(`Local networkThis ${device}’s address isn’t on a home or office network. Join your Wi‑Fi, then look again.`);
   await expect(main.getByRole("button", { name: "Copy link" })).toHaveCount(0);
   await withFake(app, (fake) => fake.setPairingRoutes({ lan: "http://192.168.1.20:3774" }));
   await main.getByRole("button", { name: "Look again" }).click();
@@ -198,6 +199,6 @@ test("is reached and used with the keyboard alone", async ({ page }) => {
   await expect(fresh).toBeEnabled();
   await expect(fresh).toBeFocused();
   // ⌘[ goes back to where Phone was pressed.
-  await page.keyboard.press("Meta+[");
+  await page.keyboard.press("ControlOrMeta+[");
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
 });

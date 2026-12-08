@@ -79,6 +79,10 @@ export const test = base.extend<BottoFixtures>({
   page: async ({ app }, use) => {
     const page = await app.firstWindow();
     await page.waitForLoadState("domcontentloaded");
+    if (process.env["BOTTO_E2E_CI_SUITE"] === "linux") {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await expect.poll(() => page.evaluate(() => document.visibilityState === "visible" && document.hasFocus())).toBe(true);
+    }
     await use(page);
   },
 });

@@ -98,7 +98,7 @@ test("every section of the bot's page, reached by keyboard", async ({ page }, te
   await shoot(page, testInfo, "06-default-model", model);
 });
 
-test("a rename and a look change survive a reload", async ({ app, page }, testInfo) => {
+test("a rename and a look change survive a reload", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   await openBotPage(page);
   const hero = page.getByRole("complementary", { name: /’s name and look$/u });
   const name = hero.getByRole("textbox", { name: "Name" });
@@ -336,7 +336,7 @@ test("a reload while the question is open keeps Botto open, and the next Quit as
   await closed;
 });
 
-test("closing the window asks the same question", async ({ app, page }) => {
+test("closing the window asks the same question", { tag: "@macos" }, async ({ app, page }) => {
   await openBotPage(page);
   await withFake(app, (fake) => fake.failNext("saveSoul", { code: "failed", message: "The disk is full." }));
   await retype(page, personality(page), "Unsaved.");

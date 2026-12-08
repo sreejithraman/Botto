@@ -141,7 +141,7 @@ test("shows each Space's icon or letter, and changes it with a colour and a glyp
   await expect(header(page).locator(".b-space-header__badge")).toHaveCount(0);
 
   // Home: a Space card's menu offers Change icon… too, but not the Main Space's.
-  await page.keyboard.press("Meta+Shift+H");
+  await page.keyboard.press("ControlOrMeta+Shift+H");
   await page.getByRole("button", { name: "Actions for Pip" }).click();
   await expect(page.getByRole("menuitem", { name: "Change icon…" })).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -211,7 +211,7 @@ test("a pending save in one Space does not carry into another Space's picker", a
     await picker(page).getByRole("button", { name: "House" }).click();
     await pending.evaluate(({ started }) => started);
     await picker(page).getByRole("button", { name: "Done" }).click();
-    await page.keyboard.press("Meta+Shift+H");
+    await page.keyboard.press("ControlOrMeta+Shift+H");
     await page.getByRole("button", { name: "Actions for Tax documents" }).click();
     await page.getByRole("menuitem", { name: "Change icon…" }).click();
 
