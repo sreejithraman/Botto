@@ -127,6 +127,13 @@
 .viewer__text > .b-segmented {
   flex: none;
 }
+.viewer__preview-limit {
+  flex: none;
+  align-self: stretch;
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font: var(--type-callout);
+}
 .viewer__page {
   width: min(720px, 100%);
   padding: 36px 44px 44px;

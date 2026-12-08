@@ -4,7 +4,7 @@ import type { ViewProps } from "react-native";
 interface BottoFilesModule {
   stage(name: string, bytes: Uint8Array): Promise<string>;
   release(uri: string): Promise<void>;
-  stagedBytes(uri: string): Promise<ArrayBuffer>;
+  stagedBytes(uri: string, limit?: number): Promise<ArrayBuffer>;
   canPreview(uri: string): Promise<boolean>;
   save(uri: string): Promise<boolean>;
   cancelSave(uri: string): Promise<void>;
@@ -27,6 +27,6 @@ export const PreviewSwipeEdge = requireNativeView<ViewProps & { step: -1 | 1; on
 export const ZoomableImage = requireNativeView<PreviewProps & { filename: string; onDecodeFailed: () => void }>(
   "BottoFiles", "ArtifactImageView",
 );
-export const TextReader = requireNativeView<ViewProps & { text: string; appearance: "light" | "dark" }>(
+export const TextReader = requireNativeView<ViewProps & { text: string; appearance: "light" | "dark"; monospaced?: boolean }>(
   "BottoFiles", "ArtifactTextView",
 );

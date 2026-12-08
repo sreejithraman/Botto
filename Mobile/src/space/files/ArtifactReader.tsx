@@ -1,5 +1,7 @@
 import type { Attachment, Message } from "@botto/core/contract";
-import { decodeArtifactTextAsync, safeArtifactFilename } from "@botto/core/presentation";
+import {
+  artifactTextPreview, artifactTextPreviewBytes, artifactTextPreviewNotice, decodeArtifactTextAsync, safeArtifactFilename,
+} from "@botto/core/presentation";
 import { color, space } from "@botto/core/tokens";
 import { Button, Host, Menu } from "@expo/ui/swift-ui";
 import {
@@ -18,7 +20,7 @@ import BottoFiles, { PreviewSwipeEdge, QuickLook, TextReader, ZoomableImage } fr
 import { textStyle } from "../../design/fonts";
 import type { SpaceTone } from "../ReplyText";
 import { currentFileOrigin, type ArtifactSource } from "./artifactSource";
-import { type PreparedArtifact, useArtifactReader } from "./useArtifactReader";
+import { type ArtifactPreviewText, type PreparedArtifact, useArtifactReader } from "./useArtifactReader";
 
 export interface ArtifactSelection {
   readonly producer: Message;
@@ -276,17 +278,23 @@ function ArtifactPage({ file, tone, paged, quickLookShown, zoomChanged, onQuickL
 }
 
 function ArtifactTextPage({ file, tone }: { file: Extract<PreparedArtifact, { kind: "text" }>; tone: SpaceTone }) {
-  const { uri, mimeType, decoded: prepared } = file;
-  const [result, setResult] = useState<Awaited<ReturnType<typeof decodeArtifactTextAsync>> | { error: "stagingRead" }>();
+  const { uri, mimeType, textKind, decoded: prepared } = file;
+  const monospaced = textKind !== "markdown";
+  const [result, setResult] = useState<ArtifactPreviewText | { error: "stagingRead" }>();
   useEffect(() => {
     if (prepared) return;
     const attempt = new AbortController();
-    void BottoFiles.stagedBytes(uri)
-      .then((bytes) => decodeArtifactTextAsync(new Uint8Array(bytes), mimeType, attempt.signal))
+    void BottoFiles.stagedBytes(uri, monospaced ? artifactTextPreviewBytes + 1 : undefined)
+      .then(async (bytes) => {
+        const data = new Uint8Array(bytes);
+        return textKind === "markdown"
+          ? decodeArtifactTextAsync(data, mimeType, attempt.signal)
+          : artifactTextPreview(data, mimeType, textKind);
+      })
       .then((decoded) => { if (!attempt.signal.aborted) setResult(decoded); })
       .catch(() => { if (!attempt.signal.aborted) setResult({ error: "stagingRead" }); });
     return () => attempt.abort();
-  }, [mimeType, prepared, uri]);
+  }, [mimeType, monospaced, prepared, textKind, uri]);
 
   const decoded = prepared ?? result;
   if (!decoded) {
@@ -298,7 +306,16 @@ function ArtifactTextPage({ file, tone }: { file: Extract<PreparedArtifact, { ki
     );
   }
   if ("text" in decoded) {
-    return <TextReader style={styles.reader} text={decoded.text} appearance={tone} />;
+    return (
+      <View style={styles.reader}>
+        {"truncated" in decoded && decoded.truncated === true && (
+          <Text accessibilityLiveRegion="polite" style={[styles.status, { color: color.inkSecondary[tone] }]}>
+            {artifactTextPreviewNotice}
+          </Text>
+        )}
+        <TextReader style={styles.reader} text={decoded.text} appearance={tone} monospaced={monospaced} />
+      </View>
+    );
   }
   const title = {
     unsupportedEncoding: "Text Encoding Not Supported",

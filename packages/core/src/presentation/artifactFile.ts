@@ -1,4 +1,5 @@
 import { runtime } from "../runtime.ts";
+import type { TextPreviewKind } from "./fileKinds.ts";
 
 type Encoding = "utf8" | "ascii" | "utf16le" | "utf16be" | "utf32le" | "utf32be";
 type TextError = "invalidText" | "unsupportedEncoding";
@@ -33,7 +34,9 @@ function declaredEncoding(mimeType: string): Encoding | undefined {
 }
 
 /** A block ends on a complete Unicode scalar, so both readers share the same strict decoder. */
-function* artifactTextParts(bytes: Uint8Array, mimeType: string): Generator<string, TextError | undefined> {
+function* artifactTextParts(
+  bytes: Uint8Array, mimeType: string, byteLimit = bytes.byteLength,
+): Generator<string, TextError | undefined> {
   const signature = signatures.find(([prefix]) => prefix.every((byte, index) => byte === bytes[index]));
   const encoding = signature?.[1] ?? declaredEncoding(mimeType);
   if (!encoding) return "unsupportedEncoding";
@@ -41,10 +44,12 @@ function* artifactTextParts(bytes: Uint8Array, mimeType: string): Generator<stri
   const data = new DataView(bytes.buffer, bytes.byteOffset + offset, bytes.byteLength - offset);
   const littleEndian = encoding.endsWith("le");
   const width = encoding.startsWith("utf32") ? 4 : encoding.startsWith("utf16") ? 2 : 1;
-  if (data.byteLength % width !== 0) return "invalidText";
+  const truncated = bytes.byteLength > byteLimit;
+  if (!truncated && data.byteLength % width !== 0) return "invalidText";
+  const end = Math.floor((Math.min(bytes.byteLength, byteLimit) - offset) / width) * width;
 
   const codePoints: number[] = [];
-  for (let index = 0; index < data.byteLength; index += width) {
+  for (let index = 0; index < end; index += width) {
     let point: number;
     if (width === 4) {
       point = data.getUint32(index, littleEndian);
@@ -52,6 +57,7 @@ function* artifactTextParts(bytes: Uint8Array, mimeType: string): Generator<stri
       point = data.getUint16(index, littleEndian);
       if (point >= 0xd800 && point <= 0xdbff) {
         index += width;
+        if (truncated && index >= end) break;
         if (index >= data.byteLength) return "invalidText";
         const low = data.getUint16(index, littleEndian);
         if (low < 0xdc00 || low > 0xdfff) return "invalidText";
@@ -62,6 +68,7 @@ function* artifactTextParts(bytes: Uint8Array, mimeType: string): Generator<stri
       if (point >= 0x80) {
         if (encoding === "ascii" || point < 0xc2 || point > 0xf4) return "invalidText";
         const length = point < 0xe0 ? 2 : point < 0xf0 ? 3 : 4;
+        if (truncated && index + length > end) break;
         if (index + length > data.byteLength) return "invalidText";
         point &= 0x7f >> length;
         for (let tail = 1; tail < length; tail++) {
@@ -85,12 +92,57 @@ function* artifactTextParts(bytes: Uint8Array, mimeType: string): Generator<stri
 }
 
 export function decodeArtifactText(bytes: Uint8Array, mimeType: string): DecodedText {
-  const decoder = artifactTextParts(bytes, mimeType);
+  return decodeArtifactTextWithin(bytes, mimeType, bytes.byteLength);
+}
+
+function decodeArtifactTextWithin(bytes: Uint8Array, mimeType: string, byteLimit: number): DecodedText {
+  const decoder = artifactTextParts(bytes, mimeType, byteLimit);
   const parts: string[] = [];
   for (let part = decoder.next(); ; part = decoder.next()) {
     if (part.done) return part.value ? { error: part.value } : { text: parts.join("") };
     parts.push(part.value);
   }
+}
+
+export const artifactTextPreviewBytes = 64 * 1024;
+export const artifactTextPreviewNotice = "Preview truncated. Save to keep the full file.";
+
+/** Preview text is derived from the original; the download and staged file keep all their bytes. */
+export function artifactTextPreview(
+  bytes: Uint8Array, mimeType: string, kind: Exclude<TextPreviewKind, "markdown">,
+): { readonly text: string; readonly truncated: boolean } | { readonly error: TextError } {
+  const decoded = decodeArtifactTextWithin(bytes, mimeType, artifactTextPreviewBytes);
+  if ("error" in decoded) return decoded;
+  const truncated = bytes.byteLength > artifactTextPreviewBytes;
+  const text = kind === "json" && !truncated ? prettyJSON(decoded.text) : decoded.text;
+  return { text, truncated };
+}
+
+function prettyJSON(text: string): string {
+  try {
+    JSON.parse(text);
+  } catch {
+    return text;
+  }
+  // Format the validated tokens to retain repeated keys, escapes and large numbers.
+  const tokens = text.matchAll(/"(?:\\[\s\S]|[^"\\])*"|[{}\[\],:]|[^\s{}\[\],:]+/gu);
+  let previous = "";
+  let depth = 0;
+  let formatted = "";
+  for (const [token] of tokens) {
+    const opening = token === "{" || token === "[";
+    const closing = token === "}" || token === "]";
+    const afterOpening = previous === "{" || previous === "[";
+    if (closing) depth -= 1;
+    const newLine = previous === "," || (afterOpening && !closing) || (closing && !afterOpening);
+    const separatorLength = newLine ? 1 + depth * 2 : previous === ":" ? 1 : 0;
+    if (formatted.length + separatorLength + token.length > artifactTextPreviewBytes) return text;
+    const separator = newLine ? "\n" + "  ".repeat(depth) : separatorLength === 1 ? " " : "";
+    formatted += separator + token;
+    if (opening) depth += 1;
+    previous = token;
+  }
+  return formatted;
 }
 
 /** Decode an active reader's original in bounded turns so gestures and cancellation can run. */

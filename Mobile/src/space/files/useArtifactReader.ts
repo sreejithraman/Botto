@@ -1,5 +1,8 @@
 import { attachmentLimits, type Attachment, type Message } from "@botto/core/contract";
-import { decodeArtifactText, previewKind, safeArtifactFilename } from "@botto/core/presentation";
+import {
+  artifactTextPreview, artifactTextPreviewBytes, decodeArtifactText, isTextPreview, previewKind,
+  safeArtifactFilename, type TextPreviewKind,
+} from "@botto/core/presentation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import BottoFiles from "../../../modules/botto-files";
@@ -10,9 +13,16 @@ export type PreparedArtifact = {
   readonly name: string;
   readonly uri: string;
 } & (
-  | { readonly kind: "text"; readonly mimeType: string; readonly decoded?: ReturnType<typeof decodeArtifactText> }
+  | {
+    readonly kind: "text";
+    readonly textKind: TextPreviewKind;
+    readonly mimeType: string;
+    readonly decoded?: ArtifactPreviewText;
+  }
   | { readonly kind: "image" | "pdf" | "quickLook" | "empty" | "unsupported" }
 );
+
+export type ArtifactPreviewText = ReturnType<typeof decodeArtifactText> | ReturnType<typeof artifactTextPreview>;
 
 interface ReadRequest {
   readonly index: number;
@@ -27,7 +37,6 @@ interface ReadStatus {
 
 const reconnect = "Reconnect to open this file, then try again.";
 const changed = "This message changed. Reopen the file from its Space.";
-const eagerTextBytes = 64 * 1024;
 
 function release(file: PreparedArtifact) {
   void BottoFiles.release(file.uri).catch(() => {});
@@ -113,13 +122,16 @@ export function useArtifactReader(
         let prepared: PreparedArtifact;
         if (result.data.byteLength === 0) {
           prepared = { ...identity, kind: "empty" };
-        } else if (type === "text" || type === "code" || type === "markdown") {
+        } else if (isTextPreview(type)) {
           // Small neighboring files can be ready before the user's swipe.
           // Large text stays on disk until selected.
-          const decoded = result.data.byteLength <= eagerTextBytes
-            ? decodeArtifactText(result.data, result.mimeType)
-            : undefined;
-          prepared = { ...identity, kind: "text", mimeType: result.mimeType, decoded };
+          let decoded: ArtifactPreviewText | undefined;
+          if (result.data.byteLength <= artifactTextPreviewBytes) {
+            decoded = type === "markdown"
+              ? decodeArtifactText(result.data, result.mimeType)
+              : artifactTextPreview(result.data, result.mimeType, type);
+          }
+          prepared = { ...identity, kind: "text", textKind: type, mimeType: result.mimeType, decoded };
         } else if (type === "image" &&
           result.mimeType.split(";", 1)[0]?.trim().toLowerCase() !== "image/gif" && !/\.gif$/i.test(name)) {
           prepared = { ...identity, kind: "image" };

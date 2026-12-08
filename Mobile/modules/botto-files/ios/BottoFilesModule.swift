@@ -44,8 +44,13 @@ public final class BottoFilesModule: Module {
             }
         }
 
-        AsyncFunction("stagedBytes") { (uri: URL) -> ExpoModulesCore.ArrayBuffer in
+        AsyncFunction("stagedBytes") { (uri: URL, limit: Int?) -> ExpoModulesCore.ArrayBuffer in
             guard let file = self.stagedFile(uri) else { throw FilePresentationError.missingFile }
+            if let limit {
+                let handle = try FileHandle(forReadingFrom: file)
+                defer { try? handle.close() }
+                return try .copy(data: handle.read(upToCount: max(0, limit)) ?? Data())
+            }
             return try .copy(data: Data(contentsOf: file, options: .mappedIfSafe))
         }
 
@@ -84,6 +89,7 @@ public final class BottoFilesModule: Module {
         }
         View(ArtifactTextView.self) {
             Prop("text") { (view, text: String) in view.show(text) }
+            Prop("monospaced") { (view, monospaced: Bool) in view.setMonospaced(monospaced) }
             Prop("appearance") { (view, appearance: String) in
                 view.overrideUserInterfaceStyle = appearance == "dark" ? .dark : .light
             }

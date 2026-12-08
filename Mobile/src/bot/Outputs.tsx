@@ -1,5 +1,5 @@
 import type { BottoService, DownloadedFile, OutputFile } from "@botto/core/contract";
-import { previewKind } from "@botto/core/presentation";
+import { isTextPreview, previewKind } from "@botto/core/presentation";
 import { space } from "@botto/core/tokens";
 import { randomUUID } from "expo-crypto";
 import { Directory, File, Paths } from "expo-file-system";
@@ -125,7 +125,7 @@ export function OutputPreview({ service, output, connected }: {
   if (!file) return <Detail>{connected ? "Opening file…" : "Connect to open this file."}</Detail>;
 
   const kind = previewKind(file.name, file.mimeType);
-  const text = kind === "text" || kind === "markdown" || kind === "code" ? new TextDecoder().decode(file.data) : undefined;
+  const text = isTextPreview(kind) ? new TextDecoder().decode(file.data) : undefined;
   return (
     <>
       {text === "" && <Detail>This file is empty.</Detail>}

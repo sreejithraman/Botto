@@ -22,6 +22,8 @@ const glyphPaths: Readonly<Record<PreviewKind, string>> = {
   svg: "M3 12.5 7 3.5l2 4 1.5-2 2.5 7zM3 12.5h10",
   markdown: `${page}M6 8.2h4.2M6 10.2h4.2M6 12.2h2.6`,
   code: "M5.6 4.6 2.4 8l3.2 3.4M10.4 4.6 13.6 8l-3.2 3.4M8.9 3.4 7.1 12.6",
+  json: "M5.6 4.6 2.4 8l3.2 3.4M10.4 4.6 13.6 8l-3.2 3.4M8.9 3.4 7.1 12.6",
+  table: `${page}M6 8.2h4.2M6 10.2h4.2M6 12.2h4.2`,
   text: `${page}M6 8.2h4.2M6 10.2h4.2M6 12.2h4.2`,
   none: page,
 };

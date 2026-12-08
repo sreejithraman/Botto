@@ -248,7 +248,7 @@ class ScriptedEngine {
       case "assets.createUrl": {
         const resource = payload["resource"] as JsonObject;
         this.assetRequests.push(resource);
-        if (resource["_tag"] === "workspace-file" && /\.(md|markdown)$/iu.test(String(resource["path"]))) {
+        if (resource["_tag"] === "workspace-file" && /\.(md|markdown|txt|log|csv|tsv|json|ts|py)$/iu.test(String(resource["path"]))) {
           return socket.push({ _tag: "Exit", requestId: id, exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: { _tag: "AssetPreviewTypeValidationError", message: "Unsupported workspace preview type." } }] } });
         }
         return success({ relativeUrl: "/api/assets/signed" });
@@ -1544,30 +1544,38 @@ describe("the engine service", () => {
     await expect(service.downloadAttachment(shown!)).resolves.toMatchObject({ name: "shown.txt", data: new TextEncoder().encode("file bytes") });
   });
 
-  test("Markdown reply files download the original bytes inside the open Space's workspace", async () => {
+  test.each([
+    ["note.MD", "text/markdown", "\uFEFF# Café\r\n"],
+    ["notes.txt", "text/plain", "\uFEFFCafé\r\n"],
+    ["activity.log", "text/plain", "INFO Café\r\n"],
+    ["plants.csv", "text/csv", "Plant,Quantity\r\nBasil,2\r\n"],
+    ["plan.json", "application/json", '{"amount":2}\r\n'],
+    ["water.ts", "text/x-typescript", "export const liters = 2;\r\n"],
+  ])("%s downloads the original bytes inside the open Space's workspace", async (name, mimeType, source) => {
     const engine = new ScriptedEngine();
     const worktree = "/tmp/botto-test/lisbon-worktree";
     engine.projections.set("lisbon", { thread: { id: "lisbon", projectId, worktreePath: worktree } });
-    engine.assetBody = "\uFEFF# Café\r\n\r\n**Garden notes**\r\n";
+    engine.assetBody = source;
     const { service } = await connected(engine);
     await service.selectSpace("lisbon");
-    const markdown = { name: "note.MD", path: "./outputs/note.MD", mimeType: "text/markdown" };
-    await expect(service.downloadAttachment(markdown, { spaceId: "lisbon" })).resolves.toEqual({
-      name: markdown.name, mimeType: markdown.mimeType, data: new TextEncoder().encode(engine.assetBody),
+    const path = `./outputs/${name}`;
+    const attachment = { name, path, mimeType };
+    await expect(service.downloadAttachment(attachment, { spaceId: "lisbon" })).resolves.toEqual({
+      name, mimeType, data: new TextEncoder().encode(source),
     });
     expect(engine.assetRequests.at(-1)).toEqual({
-      _tag: "draft-workspace-file", cwd: worktree, path: "./outputs/note.MD", disposition: "attachment",
+      _tag: "draft-workspace-file", cwd: worktree, path, disposition: "attachment",
     });
-    await expect(service.downloadAttachment({ ...markdown, path: `${worktree}/outputs/note.MD` })).resolves.toMatchObject({
-      name: markdown.name,
+    await expect(service.downloadAttachment({ ...attachment, path: `${worktree}/outputs/${name}` })).resolves.toMatchObject({
+      name,
     });
     expect(engine.assetRequests.at(-1)).toEqual({
-      _tag: "draft-workspace-file", cwd: worktree, path: "./outputs/note.MD", disposition: "attachment",
+      _tag: "draft-workspace-file", cwd: worktree, path, disposition: "attachment",
     });
 
     const requests = engine.assetRequests.length;
-    await expect(service.downloadAttachment({ ...markdown, path: `${worktree}-other/note.MD` })).rejects.toMatchObject({ code: "invalid" });
-    await expect(service.downloadAttachment({ ...markdown, path: "~/note.MD" })).rejects.toMatchObject({ code: "invalid" });
+    await expect(service.downloadAttachment({ ...attachment, path: `${worktree}-other/${name}` })).rejects.toMatchObject({ code: "invalid" });
+    await expect(service.downloadAttachment({ ...attachment, path: `~/${name}` })).rejects.toMatchObject({ code: "invalid" });
     expect(engine.assetRequests).toHaveLength(requests);
   });
 
@@ -1580,7 +1588,7 @@ describe("the engine service", () => {
     const { socket, id } = engine.request("orchestration.subscribeThread", thread.id);
     const move = () => socket.push({ _tag: "Chunk", requestId: id, values: [{
       kind: "event", sequence: 2,
-      event: { threadId: thread.id, type: "thread.updated", payload: { ...thread, projectId: "another-project", worktreePath: null } },
+      event: { threadId: thread.id, type: "thread.metadata-updated", payload: { ...thread, projectId: "another-project", worktreePath: null } },
     }] });
     // The detail stream can deliver the move before the Space list removes the thread.
     if (when === "before") {
