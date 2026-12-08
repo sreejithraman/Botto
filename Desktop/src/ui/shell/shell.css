@@ -626,6 +626,8 @@
 .b-shell__main--space {
   display: flex;
   flex-direction: column;
+  /* What the keyboard brings into view lands below the header and its fade. */
+  scroll-padding-top: var(--layout-space-header);
 }
 .b-shell__main--space > :not(.b-space-header) {
   flex: 1 0 auto;
@@ -655,7 +657,7 @@
   padding-top: var(--space-2);
   /*
    * What scrolls up under the face and pill fades into the page rather than
-   * being cut at the window's edge. The box ends where the first message
+   * being cut at the Space's top edge. The box ends where the first message
    * starts, so at the top of a Space the fade lies over nothing.
    */
   background: linear-gradient(
