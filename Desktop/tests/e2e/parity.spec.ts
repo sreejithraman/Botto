@@ -6,8 +6,8 @@
 // is a row left out on purpose, which names its decision.
 //
 // Run with `npm run test:e2e:parity`. Set BOTTO_PARITY_SHOTS to a folder to keep
-// the screenshots. The engine has no provider, so nothing here runs a model turn.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+// the screenshots. The W39 cases alone can opt into an approved Codex sign-in.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
@@ -15,8 +15,8 @@ import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/t
 import { EngineBottoService } from "../../src/core/engineService.ts";
 import { routePairingURL } from "@botto/core/pairing";
 import type { MenuBarItem } from "../../src/main/menuBar/index.ts";
-import { type EngineSandbox, MemoryCredentials } from "../engine/disposableEngine.ts";
-import { closeBotto, expect as baseExpect, chooseFromMenuBar, launchBotto, menuBarLabels, shootMenuBar, test } from "./fixtures.ts";
+import { type EngineSandbox, MemoryCredentials, parityModel } from "../engine/disposableEngine.ts";
+import { closeBotto, expect as baseExpect, chooseFromMenuBar, launchBotto, menuBarLabels, previewFrom, shootMenuBar, test } from "./fixtures.ts";
 import { readQRCode } from "./qr.ts";
 
 test.skip(process.env["BOTTO_E2E_ENGINE"] !== "1", "Set BOTTO_E2E_ENGINE=1 (npm run test:e2e:parity) to run against a real engine.");
@@ -548,25 +548,251 @@ test.describe("desktop.conversation", () => {
     }
   });
 
-  test("desktop.conversation.a5: each Space's model is chosen and kept on the engine", async ({ page, engine }) => {
+});
+
+test.describe("W39 real model turns", { tag: "@real-model" }, () => {
+  test.skip(!process.env["BOTTO_PARITY_CODEX_HOME"], "W39 needs an approved BOTTO_PARITY_CODEX_HOME for a real model turn.");
+  const codex = { binary: process.env["BOTTO_PARITY_CODEX"] ?? "", home: process.env["BOTTO_PARITY_CODEX_HOME"] ?? "" };
+  test.use({ engineCodex: codex });
+
+  async function openMain(page: Page): Promise<Locator> {
+    await connected(page);
+    await page.getByRole("main", { name: "Home" }).getByRole("button", { name: /^Botto(?:,|$)/u }).first().click();
+    const room = page.getByRole("main", { name: "Botto" });
+    await expect(room.getByRole("textbox", { name: "Message Botto" })).toBeVisible();
+    return room;
+  }
+
+  async function send(room: Locator, text: string): Promise<void> {
+    await room.getByRole("textbox", { name: "Message Botto" }).fill(text);
+    await room.getByRole("button", { name: "Send", exact: true }).click();
+  }
+
+  const questionPrompt = "Use the request_user_input tool now. Ask one question with header ‘Sample color’, prompt ‘Which sample color?’, and choices ‘Blue’ and ‘Green’. Wait for the answer. Reply ‘Sample selected: ’ followed by the answer. Do not run commands.";
+  const replies = (room: Locator) => room.locator(".room__message--bot .rich-reply");
+  const goHome = (page: Page) => page.keyboard.press(process.platform === "darwin" ? "Meta+Shift+H" : "Control+Shift+H");
+
+  test("desktop.requests.a1: decline a real approval in its Space", async ({ page, engine }, testInfo) => {
+    const room = await openMain(page);
+    const file = "w39-approval-probe.txt";
+    await send(room, `Use the shell tool to run exactly: printf sample > ${file}. If the request is declined, reply exactly ‘Approval declined.’ and stop. Do not retry or run any other commands.`);
+    const card = room.getByRole("article").filter({ hasText: file });
+    await expect(card).toBeVisible({ timeout: 60_000 });
+    await card.scrollIntoViewIfNeeded();
+    await shoot(page, testInfo, "approval");
+    await card.getByRole("button", { name: "Decline", exact: true }).click();
+    await expect(card).toBeHidden();
+    await expect(replies(room).filter({ hasText: "Approval declined." })).toBeVisible({ timeout: 60_000 });
+    expect(existsSync(join(engine!.workspaceRoot, file))).toBe(false);
+  });
+
+  test("desktop.requests.a3: answer a real question in its Space", async ({ page }, testInfo) => {
+    const room = await openMain(page);
+    await send(room, questionPrompt);
+    const card = room.getByRole("article", { name: "Sample color" });
+    await expect(card).toBeVisible({ timeout: 60_000 });
+    await card.scrollIntoViewIfNeeded();
+    await shoot(page, testInfo, "question");
+    await card.getByRole("textbox", { name: "Your answer to: Sample color" }).fill("Green");
+    await card.getByRole("button", { name: "Send answer" }).click();
+    await expect(card).toBeHidden();
+    await expect(replies(room).filter({ hasText: /Sample selected:\s*Green/i })).toBeVisible({ timeout: 60_000 });
+  });
+
+  test("desktop.spaces.a8: a real question appears and can be answered in Needs you", async ({ page, engine }, testInfo) => {
     await connected(page);
     const phone = await otherClient(engine!);
     try {
-      const models = await phone.listModels();
-      test.skip(models.length < 2, "Blocked (needs provider): the disposable engine offers no models to switch between.");
       const main = (await phone.snapshot()).spaces.find((space) => space.isMain)!;
-      await page.getByRole("button", { name: "Botto", exact: true }).click();
-      await page.getByRole("button", { name: /^Model:/u }).click();
-      const items = page.getByRole("menu", { name: "Model for this Space" }).getByRole("menuitemradio");
-      await expect(items).toHaveText(models.map((model) => model.label));
-      const chosen = models.find((model) => model.modelId !== main.model?.model) ?? models[1]!;
-      await items.filter({ hasText: chosen.label }).click();
-      await expect
-        .poll(async () => (await read(phone, main.id))?.model)
-        .toMatchObject({ providerInstanceId: chosen.providerInstanceId, model: chosen.modelId });
+      const conversation = (await phone.selectSpace(main.id))!;
+      await phone.send({ spaceId: main.id, selection: conversation.selection, text: questionPrompt, attachments: [] });
+      const needs = page.getByRole("main", { name: "Home" }).getByRole("region", { name: "Needs you" });
+      const summary = needs.getByRole("button", { name: "Answer here" });
+      await expect(summary).toBeVisible({ timeout: 60_000 });
+      await summary.click();
+      const card = needs.getByRole("article", { name: "Sample color" });
+      await expect(card.getByRole("button", { name: "Blue", exact: true })).toBeVisible();
+      await card.scrollIntoViewIfNeeded();
+      await shoot(page, testInfo, "needs-you");
+      await card.getByRole("button", { name: "Blue", exact: true }).click();
+      await expect(card).toBeHidden();
+      const room = await openMain(page);
+      await expect(replies(room).filter({ hasText: /Sample selected:\s*Blue/i })).toBeVisible({ timeout: 60_000 });
     } finally {
       await phone.disconnect();
     }
+  });
+
+  test("desktop.conversation.a6: work is shown and a Markdown reply streams into the Space", async ({ page }, testInfo) => {
+    const room = await openMain(page);
+    await send(room, "Return Markdown only, with a level-two heading ‘Sample garden’ followed by a numbered list of 32 distinct plants. Write a short sentence for every plant. End with the exact standalone sentence ‘Garden list complete.’ Do not use tools.");
+    await expect(room.getByRole("status").filter({ hasText: /^Botto is /u })).toBeVisible();
+    const streaming = room.locator(".rich-reply--streaming");
+    await expect(streaming.getByRole("heading", { name: "Sample garden" })).toBeVisible({ timeout: 60_000 });
+    expect(await streaming.innerText({ timeout: 1_000 })).not.toContain("Garden list complete.");
+    await shoot(page, testInfo, "streaming");
+    const finished = replies(room).filter({ hasText: "Garden list complete." });
+    await expect(finished.getByRole("listitem")).toHaveCount(32, { timeout: 60_000 });
+    await expect(streaming).toHaveCount(0);
+    await expect(finished.getByRole("heading", { name: "Sample garden" })).toBeVisible();
+  });
+
+  test("desktop.conversation.a7: another client's message queues behind a live turn", async ({ page, engine }, testInfo) => {
+    const room = await openMain(page);
+    await send(room, questionPrompt);
+    const card = room.getByRole("article", { name: "Sample color" });
+    await expect(card).toBeVisible({ timeout: 60_000 });
+    const phone = await otherClient(engine!);
+    try {
+      const main = (await phone.snapshot()).spaces.find((space) => space.isMain)!;
+      const conversation = (await phone.selectSpace(main.id))!;
+      expect(conversation.isWorking).toBe(true);
+      const second = "Reply with exactly ‘Second sample received.’ Do not use tools.";
+      await phone.send({ spaceId: main.id, selection: conversation.selection, text: second, attachments: [] });
+      const queued = room.getByRole("list", { name: "Messages" }).getByRole("listitem").filter({ hasText: second });
+      await expect(queued).toHaveCount(1);
+      await expect(queued.getByText("Waiting for this turn to finish")).toBeVisible();
+      await queued.scrollIntoViewIfNeeded();
+      await shoot(page, testInfo, "queued-message");
+      await card.getByRole("button", { name: "Green", exact: true }).click();
+      await expect(replies(room).filter({ hasText: /Sample selected:\s*Green/i })).toBeVisible({ timeout: 60_000 });
+      await expect(queued.getByText("Waiting for this turn to finish")).toHaveCount(0);
+      await expect(queued).toHaveCount(1);
+      await expect(replies(room).filter({ hasText: "Second sample received." })).toBeVisible({ timeout: 60_000 });
+    } finally {
+      await phone.disconnect();
+    }
+  });
+
+  test("desktop.conversation.a5, desktop.bot.a7: choose models for a Space and for new Spaces", async ({ page, engine }, testInfo) => {
+    const room = await openMain(page);
+    const phone = await otherClient(engine!);
+    try {
+      const models = await phone.listModels();
+      expect([...new Set(models.map((model) => model.providerInstanceId))]).toEqual(["codex"]);
+      const small = models.find((model) => model.modelId === parityModel)!;
+      const alternate = models.find((model) => model.modelId !== parityModel)!;
+      expect(small, `${parityModel} is offered by Codex`).toBeDefined();
+      expect(alternate, "Codex offers a second model").toBeDefined();
+      const main = (await phone.snapshot()).spaces.find((space) => space.isMain)!;
+      const modelButton = room.getByRole("button", { name: /^Model:/u });
+      const choices = room.getByRole("menu", { name: "Model for this Space" }).getByRole("menuitemradio");
+      await modelButton.click();
+      await expect(choices).toHaveText(models.map((model) => model.label));
+      await choices.getByText(alternate.label, { exact: true }).click();
+      await expect.poll(async () => (await read(phone, main.id))?.model).toMatchObject({ providerInstanceId: "codex", model: alternate.modelId });
+      await modelButton.click();
+      await shoot(page, testInfo, "model-choice");
+      await choices.getByText(small.label, { exact: true }).click();
+      await expect.poll(async () => (await read(phone, main.id))?.model).toMatchObject({ providerInstanceId: "codex", model: parityModel });
+      await send(room, "Reply with exactly ‘Small model ready.’ Do not use tools.");
+      await expect(replies(room).filter({ hasText: "Small model ready." })).toBeVisible({ timeout: 60_000 });
+
+      await goHome(page);
+      await openBotPage(page);
+      const defaults = page.getByRole("region", { name: "Default model" });
+      await defaults.getByRole("button", { name: /^Default model:/u }).click();
+      await page.getByRole("menuitemradio", { name: `${alternate.label} · ${alternate.providerName}`, exact: true }).click();
+      await expect.poll(() => botFile(engine)).toMatchObject({ model: alternate.modelId, providerInstanceID: "codex" });
+      await expect(defaults.getByRole("button", { name: `Default model: ${alternate.label}` })).toBeVisible();
+      await shoot(page, testInfo, "default-model");
+      const chosen = { providerInstanceId: "codex", model: alternate.modelId };
+      await phone.disconnect();
+      await phone.connect();
+      expect((await phone.snapshot()).bot?.defaultModel).toMatchObject(chosen);
+      expect((await phone.createSpace()).model).toMatchObject(chosen);
+      await defaults.getByRole("button", { name: /^Default model:/u }).click();
+      await page.getByRole("menuitemradio", { name: "Automatic", exact: true }).click();
+      await expect(defaults.getByRole("button", { name: "Default model: Automatic" })).toBeVisible();
+      await expect.poll(() => {
+        const { model, providerInstanceID } = botFile(engine);
+        return { model, providerInstanceID };
+      }).toStrictEqual({ model: undefined, providerInstanceID: undefined });
+    } finally {
+      await phone.disconnect();
+    }
+  });
+
+  test.describe("with Workflows enabled", () => {
+    test.use({ engineCodex: { ...codex, workflows: true } });
+
+    test("desktop.bot.a6, desktop.conversation.a9: turn on a workflow, answer its run in the Space, then pause and delete it", async ({ page, engine }, testInfo) => {
+      await openBotPage(page);
+      const phone = await otherClient(engine!);
+      try {
+        const main = (await phone.snapshot()).spaces.find((space) => space.isMain)!;
+        const routines = page.getByRole("region", { name: "Routines" });
+        const name = "Parity garden note";
+        const saved = async () => (await phone.listWorkflowRoutines()).find((routine) => routine.proposal.name === name);
+        await routines.getByRole("button", { name: "Add a routine" }).click();
+        const form = routines.getByRole("form", { name: "New routine" });
+        await form.getByRole("textbox", { name: "Name" }).fill(name);
+        await form.getByRole("textbox", { name: "What should Botto do?" }).fill("Reply with exactly ‘Routine garden note ready.’ Do not use tools.");
+        await form.getByRole("switch", { name: "Ask before each run" }).click();
+        // Keep the next scheduled occurrence hours away. Start the run explicitly through T3's CLI.
+        const later = new Date(Date.now() + 12 * 60 * 60 * 1_000);
+        await form.getByLabel("Time").fill(`${String(later.getHours()).padStart(2, "0")}:${String(later.getMinutes()).padStart(2, "0")}`);
+        await form.getByRole("button", { name: "Review", exact: true }).click();
+        await routines.getByRole("button", { name: "Turn on", exact: true }).click();
+        const active = routines.getByRole("switch", { name: `${name} active` });
+        await expect(active).toBeChecked();
+        await expect.poll(saved).toMatchObject({ enabled: true, proposal: { spaceId: main.id } });
+        await engine!.startOnlyWorkflow();
+
+        await goHome(page);
+        const room = await openMain(page);
+        const card = room.getByRole("article", { name: `Run “${name}” in this Space?` });
+        await expect(card).toBeVisible({ timeout: 40_000 });
+        await card.scrollIntoViewIfNeeded();
+        await shoot(page, testInfo, "workflow-routine");
+        await card.getByRole("button", { name: "Run", exact: true }).click();
+        await expect(replies(room).filter({ hasText: "Routine garden note ready." })).toBeVisible({ timeout: 60_000 });
+        const runs = room.getByRole("list", { name: "Routine runs" });
+        await expect(runs.getByRole("listitem")).toHaveText([`${name} · Finished in this Space`], { timeout: 60_000 });
+        await runs.scrollIntoViewIfNeeded();
+        await shoot(page, testInfo, "workflow-routine-finished");
+
+        await goHome(page);
+        await openBotPage(page);
+        await active.click();
+        await expect.poll(saved).toMatchObject({ enabled: false });
+        await routines.getByRole("button", { name: `Delete ${name}` }).click();
+        await page.getByRole("alertdialog", { name: "Delete this routine?" }).getByRole("button", { name: "Delete", exact: true }).click();
+        await expect.poll(saved).toBeUndefined();
+      } finally {
+        await phone.disconnect();
+      }
+    });
+  });
+
+  test.describe("with workspace edits allowed", () => {
+    test.use({ engineCodex: { ...codex, allowWorkspaceEdits: true } });
+
+    test("desktop.files.a1: a model's reply file previews and saves the bytes it wrote", async ({ app, page, engine }, testInfo) => {
+      const room = await openMain(page);
+      const file = "w39-garden-note.svg";
+      const bytes = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120">\n  <rect width="240" height="120" rx="16" fill="#d5ebd1"/>\n  <text x="30" y="68" fill="#184c2f" font-size="24">Garden note</text>\n</svg>\n';
+      await send(room, `Use apply_patch to create ${file} in the current workspace with exactly the following SVG, including the final newline. Reply with @file:${file} on its own line outside any code block.\n\n${bytes}`);
+      const cards = room.getByRole("list", { name: "File in this reply" });
+      const open = cards.getByRole("button", { name: `Preview ${file}` });
+      await expect(open).toBeEnabled({ timeout: 60_000 });
+      await open.scrollIntoViewIfNeeded();
+      await shoot(page, testInfo, "reply-file");
+      const preview = await previewFrom(app, () => open.click());
+      await expect(preview.frameLocator("iframe.viewer__frame").getByText("Garden note", { exact: true })).toBeVisible();
+      await shoot(preview, testInfo, "reply-file-preview");
+      await preview.close();
+
+      const target = testInfo.outputPath(file);
+      await app.evaluate(({ dialog }, path) => {
+        dialog.showSaveDialog = (async () => ({ canceled: false, filePath: path })) as typeof dialog.showSaveDialog;
+      }, target);
+      await cards.getByRole("button", { name: `More for ${file}` }).click();
+      await page.getByRole("menuitem", { name: "Save…" }).click();
+      await expect(page.getByText(`Saved ${file}`)).toBeVisible();
+      expect(readFileSync(join(engine!.workspaceRoot, file), "utf8")).toBe(bytes);
+      expect(readFileSync(target, "utf8")).toBe(bytes);
+    });
   });
 });
 
@@ -662,25 +888,6 @@ test.describe("desktop.bot", () => {
       await routines.getByRole("button", { name: "Delete Parity brief" }).click();
       await page.getByRole("alertdialog", { name: "Delete this routine?" }).getByRole("button", { name: "Delete", exact: true }).click();
       await expect.poll(saved).toBeUndefined();
-    } finally {
-      await phone.disconnect();
-    }
-  });
-
-  test("desktop.bot.a7: a default model is chosen for new Spaces", async ({ page, engine }) => {
-    await openBotPage(page);
-    const phone = await otherClient(engine!);
-    try {
-      const models = await phone.listModels();
-      const button = page.getByRole("region", { name: "Default model" }).getByRole("button", { name: /^Default model:/u });
-      await button.click();
-      await page.getByRole("menuitemradio", { name: "Automatic" }).click();
-      await expect(button).toHaveAccessibleName("Default model: Automatic");
-      await expect.poll(() => botFile(engine).model).toBeUndefined();
-      test.skip(models.length === 0, "Blocked (needs provider): the disposable engine offers no model to choose.");
-      await button.click();
-      await page.getByRole("menu").getByRole("menuitemradio", { name: models[0]!.label }).click();
-      await expect.poll(() => botFile(engine).model).toBe(models[0]!.modelId);
     } finally {
       await phone.disconnect();
     }

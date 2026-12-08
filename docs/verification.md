@@ -239,7 +239,7 @@ purpose, and **untested**. A fake pass covers the screen, not the engine path.
 | `desktop.spaces.a5` pin, not Main | passed (engine) | |
 | `desktop.spaces.a6` archive, archived state | passed (engine) | Archive and Restore pass on the engine. An open archived Space says "This Space is archived." with Unarchive, which restores it in place with the composer focused (W36). |
 | `desktop.spaces.a7` unread | passed (engine, fake) | Opening a Space clears unread on the engine. Settled news in a visible, focused Space reads as seen through the conversation shown. The fake covers visible background and hidden windows, where new replies stay unread. |
-| `desktop.spaces.a8` needs you | blocked (needs provider); passed (fake) | No real engine request without a model turn |
+| `desktop.spaces.a8` Needs you | passed (engine, fake) | A question sent from another client appeared on Home. Answer here opened the choices, and Blue reached Codex (W39). |
 | `desktop.spaces.a9` search | passed (engine, fake) | The sidebar's find field finds a Space and a file the bot made on the engine. `findOrStart.spec` covers what was said, on the fake. |
 | `desktop.spaces.a10` while you were away | passed (fake) | `home.spec` |
 | `desktop.spaces.a11` didn't open, retry | passed (fake) | `shell.spec` |
@@ -252,20 +252,20 @@ purpose, and **untested**. A fake pass covers the screen, not the engine path.
 | `desktop.conversation.a2` send, stop, failed run | failed (W16-F18) | Send passes on the engine, and a failed run says why in the conversation, with Show me how and Show details (W34). Stopping a live run passes on the fake only, because no run starts without a provider, and Stop has no ⌘. shortcut. |
 | `desktop.conversation.a3` drafts per Space | passed (engine) | Like BottoMac, drafts don't survive a relaunch. |
 | `desktop.conversation.a4` attachments | passed (engine) | Picker, drop, remove and send, and the sent file previews from the message (W35, `fileActionsEngine.spec`). |
-| `desktop.conversation.a5` model per Space | blocked (needs provider); passed (fake) | The engine lists no models. |
-| `desktop.conversation.a6` streaming, work, Markdown | blocked (needs provider); passed (fake) | `conversation.spec`, `replies.spec` |
-| `desktop.conversation.a7` queued messages | blocked (needs provider); untested (fake) | They render, but no test covers them (W16-F16, routed to W38). |
+| `desktop.conversation.a5` model per Space | passed (engine, fake) | Desktop switched between two Codex models. A second client read back both selections, and GPT-6 Luna replied after it was selected again (W39). |
+| `desktop.conversation.a6` streaming, work, Markdown | passed (engine, fake) | Desktop showed work before the reply, rendered a partial Markdown list while it streamed, then showed all 32 items (W39). |
+| `desktop.conversation.a7` queued messages | passed (engine, fake) | A second client's message showed as waiting while Codex held the first turn for a question. It stayed once in the history and received its own reply after the first turn finished (W39, `conversation.spec`). |
 | `desktop.conversation.a8` unknown outcome, no replay | passed (fake) | `conversation.spec` (ADR 0005) |
-| `desktop.conversation.a9` routine runs in their Space | blocked (needs provider); passed (fake) | `conversation.spec`: a routine's question shows in its Space and is answered there once, its last run shows as a line, and the bot's page still lists it (W36). Runs on the engine need a model turn. |
-| `desktop.requests.a1` approval | blocked (needs provider); passed (fake) | |
-| `desktop.requests.a2` confirm "always" | passed (fake); blocked (needs provider) on the engine | `requests.spec`: Cancel sends nothing, confirming sends once, and Needs you asks too (W33). |
-| `desktop.requests.a3` question | blocked (needs provider); passed (fake) | |
+| `desktop.conversation.a9` routine runs in their Space | passed (engine, fake) | A workflow asked for permission in its chosen Space, replied there after Run, and showed the settled run in that Space (W39, W36). |
+| `desktop.requests.a1` approval | passed (engine, fake) | A real command request reached the Space. Decline cleared the card, Codex acknowledged it, and the requested file was absent (W39). |
+| `desktop.requests.a2` confirm “always” | passed (fake) | `requests.spec` covers Cancel, confirm, and Needs you. The released Codex command approval offers Allow and Decline (W39-F1). |
+| `desktop.requests.a3` question | passed (engine, fake) | Typing an offered answer in the Space and selecting a choice on Home both reached Codex. An unoffered typed answer to the choice-only question was rejected (W39-F3). |
 
 ### Files, bot's page, phone, Settings, Quit
 
 | Assertion | Verdict | Evidence |
 | --- | --- | --- |
-| `desktop.files.a1` previews | blocked (needs provider); passed (fake) | Reply files need a model turn. A sent file previews on the engine (W35). |
+| `desktop.files.a1` previews | passed (engine: SVG reply, sent file; fake: other previews); failed (engine: Markdown reply) | A model-generated SVG opened from the reply and Save wrote the same bytes. The released engine refused the Markdown workspace-file request (W39-F2). Sent file preview passed in W35. |
 | `desktop.files.a2` isolated HTML | passed (fake) | `replies.spec`. The packaged preview window isn't driven (W16-F15, routed to W38). |
 | `desktop.files.a3` Show in Finder, Share, Open | passed (engine, shell stubbed); passed (fake) | `fileActionsEngine.spec`: Show in Finder and Open with Default App get the output's real path. `fileActions.spec`: Share gets a private copy, and Open is offered only for documents, pictures and media (W35). |
 | `desktop.files.a4` failed file, Try Again | passed (fake) | `replies.spec` |
@@ -274,8 +274,8 @@ purpose, and **untested**. A fake pass covers the screen, not the engine path.
 | `desktop.bot.a3` prose and conflict | passed (engine) | |
 | `desktop.bot.a4` skills | passed (engine) | |
 | `desktop.bot.a5` routines | passed (engine) | Created, paused and deleted, each read back from the engine |
-| `desktop.bot.a6` workflow routines | blocked (needs provider); passed (fake) | Proposals come from a model turn. |
-| `desktop.bot.a7` default model | blocked (needs provider); passed (fake) | Automatic saves on the engine. |
+| `desktop.bot.a6` workflow routines | passed (engine, fake) | Turn on, answer Run in the Space, pause, and delete all matched the engine's readback (W39). |
+| `desktop.bot.a7` default model | passed (engine, fake) | Automatic clears the override. Desktop saved a Codex default, and a fresh client opened a new Space with that model (W39). |
 | `desktop.bot.a8` Made by Botto, folder | passed (engine) | The list, See all and the folder's Show in Finder (W35; `fileActions.spec` on the fake, `fileActionsEngine.spec`) |
 | `desktop.bot.a9` pairing and log links | passed (moved) | Pair a Phone… is in the bot's menu and the app menu, and the log is in Settings. |
 | `desktop.pairing.a1` codes per route | passed (engine) | A second client pairs with the code on screen. |
@@ -329,14 +329,27 @@ one. `avatar.spec.ts` checks the rim on White Ghost, Egg and Mug at 22, 28 and
 glass) and the Spaces list were checked before and after, light and dark
 ([#149](https://github.com/sreejithraman/Botto/pull/149)).
 
+### Real model turns (W39)
+
+The eight model-turn cases in `parity.spec.ts` passed together on
+7 December 2026. The run used the `28da2b3e` Desktop build on omarsree
+(Linux x64, Xvfb, Electron 45.3.2), released T3 v0.1.12 (`ca81b7b97a1c`),
+and Codex CLI 0.174.0 with GPT-6 Luna. The engine used disposable data and
+loopback, and the harness masked the approved Codex home's settings and
+instructions in a private mount namespace. The program's W39 proof index
+has the run details and captures for both appearances.
+The [Desktop verification recipe](agents/verification/features/desktop.md#run-it)
+describes the opt-in run.
+
 ### Still open
 
-- Rows marked "needs provider" need a disposable macOS account with a test
-  provider ([shared setup](agents/verification/index.md#shared-setup-and-readiness)).
-  They are approvals, questions, Needs you, streaming, queued messages, model
-  choice, workflow routines, and reply files. W39 waits on that account.
-- The engine checks run only on a developer's Apple Silicon Mac. CI runs the
-  fake (W16-F12, routed to W38).
+- The released Codex command approval offers Allow and Decline. Lasting
+  approval confirmation is covered on the fake (W39-F1).
+- The engine refused previewing a Markdown reply file (W39-F2). The real
+  reply-file run covered SVG preview and export.
+- The typed answer field accepts offered choices on a choice-only Codex
+  question. The rejected unoffered answer is tracked as W39-F3.
+- CI runs the fake (W16-F12, routed to W38).
 
 ## Expo parity follow-ups (W121)
 
