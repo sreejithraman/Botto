@@ -9,7 +9,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import type { PendingRequest, RequestChoice, RequestResponse } from "@botto/core/contract";
-import { allowsFutureActions, hasSameWireRevision } from "@botto/core/domain";
+import { allowsFutureActions, hasSameWireRevision, offersTextAnswer } from "@botto/core/domain";
 import { Button, IconButton } from "./Button.tsx";
 import { cx } from "./cx.ts";
 import { Dialog } from "./Sheet.tsx";
@@ -188,7 +188,7 @@ export function NeedsYouCard(props: NeedsYouCardProps): ReactNode {
               {choice.label}
             </Button>
           ))}
-          {request.kind === "question" && (
+          {offersTextAnswer(request) && (
             <form
               className="b-needs__write"
               onSubmit={(event) => {

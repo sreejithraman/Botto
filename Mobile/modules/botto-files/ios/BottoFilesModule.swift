@@ -84,6 +84,7 @@ public final class BottoFilesModule: Module {
         }
         View(ArtifactTextView.self) {
             Prop("text") { (view, text: String) in view.show(text) }
+            Prop("monospaced") { (view, monospaced: Bool) in view.setMonospaced(monospaced) }
             Prop("appearance") { (view, appearance: String) in
                 view.overrideUserInterfaceStyle = appearance == "dark" ? .dark : .light
             }

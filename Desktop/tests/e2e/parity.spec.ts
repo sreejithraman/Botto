@@ -7,7 +7,7 @@
 //
 // Run with `npm run test:e2e:parity`. Set BOTTO_PARITY_SHOTS to a folder to keep
 // the screenshots. The W39 cases alone can opt into an approved Codex sign-in.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
@@ -591,10 +591,11 @@ test.describe("W39 real model turns", { tag: "@real-model" }, () => {
     await send(room, questionPrompt);
     const card = room.getByRole("article", { name: "Sample color" });
     await expect(card).toBeVisible({ timeout: 60_000 });
+    await expect(card.getByRole("textbox")).toHaveCount(0);
+    await expect(card.getByRole("button")).toHaveText(["Blue", "Green"]);
     await card.scrollIntoViewIfNeeded();
     await shoot(page, testInfo, "question");
-    await card.getByRole("textbox", { name: "Your answer to: Sample color" }).fill("Green");
-    await card.getByRole("button", { name: "Send answer" }).click();
+    await card.getByRole("button", { name: "Green", exact: true }).click();
     await expect(card).toBeHidden();
     await expect(replies(room).filter({ hasText: /Sample selected:\s*Green/i })).toBeVisible({ timeout: 60_000 });
   });
@@ -767,6 +768,152 @@ test.describe("W39 real model turns", { tag: "@real-model" }, () => {
 
   test.describe("with workspace edits allowed", () => {
     test.use({ engineCodex: { ...codex, allowWorkspaceEdits: true } });
+
+    test("W133 desktop.files.a1: text-classified configuration and data reply files preview and save", async ({ app, page, engine }, testInfo) => {
+      const room = await openMain(page);
+      const files = [
+        { name: "w133-garden.ini", source: "[watering]\nplant=basil\ninterval_minutes=30\n" },
+        { name: "w133-schedule.conf", source: "# Garden schedule\nstart = 08:00\nzone = greenhouse\n" },
+        { name: "w133-readings.ndjson", source: '{"plant":"basil","watered":true}\n{"plant":"mint","watered":false}\n' },
+        { name: "w133-garden.env", source: "GARDEN_MODE=demo\nGARDEN_ZONE=greenhouse\n" },
+      ];
+      const inputs = files.map(({ name, source }) => `${name}\n\`\`\`\n${source}\`\`\``).join("\n\n");
+      const links = files.map(({ name }) => `@file:${name}`).join("\n");
+      await send(room, `Use apply_patch to write these four garden fixtures to the current workspace with exactly the bytes between the fences, including each final newline. Reply with these @file lines outside any fence:\n${links}\n\n${inputs}`);
+      const cards = room.getByRole("list", { name: "Files in this reply" });
+      await expect(cards.getByRole("button", { name: /^Preview /u })).toHaveCount(files.length, { timeout: 60_000 });
+
+      async function previewAndSave(name: string, bytes: Buffer, previewText: string, truncated = false) {
+        const preview = await previewFrom(app, () => cards.getByRole("button", { name: `Preview ${name}`, exact: true }).click());
+        await expect.poll(() => preview.locator("code").textContent()).toBe(previewText);
+        if (truncated) await expect(preview.getByRole("status")).toContainText("To keep the full file, choose Save…");
+        if (!truncated && (name.endsWith(".ini") || name.endsWith(".ndjson"))) await shoot(preview, testInfo, `after-${name}`);
+        await preview.close();
+
+        const target = testInfo.outputPath(truncated ? `full-${name}` : name);
+        await app.evaluate(({ dialog }, path) => {
+          dialog.showSaveDialog = (async () => ({ canceled: false, filePath: path })) as typeof dialog.showSaveDialog;
+        }, target);
+        await cards.getByRole("button", { name: `More for ${name}` }).click();
+        await page.getByRole("menuitem", { name: "Save…", exact: true }).click();
+        await expect.poll(() => existsSync(target) && readFileSync(target).equals(bytes)).toBe(true);
+      }
+
+      for (const { name, source } of files) {
+        const original = readFileSync(join(engine!.workspaceRoot, name));
+        expect(original).toEqual(Buffer.from(source));
+        await previewAndSave(name, original, source);
+      }
+
+      const config = files[0]!;
+      const configPath = join(engine!.workspaceRoot, config.name);
+      const large = Buffer.from(config.source + "# Water the basil\n".repeat(4_000) + "TAIL");
+      writeFileSync(configPath, large);
+      await previewAndSave(config.name, large, large.subarray(0, 64 * 1024).toString("utf8"), true);
+
+      const other = await otherClient(engine!);
+      try {
+        const main = (await other.snapshot()).spaces.find((space) => space.isMain)!;
+        await other.selectSpace(main.id);
+        const outside = join(engine!.workspaceRoot, "..", "outside.ini");
+        writeFileSync(outside, "[outside]\n");
+        symlinkSync(outside, join(engine!.workspaceRoot, "outside-link.ini"));
+        const download = (path: string) => other.downloadAttachment({
+          name: config.name, path, mimeType: "application/octet-stream",
+        }, { spaceId: main.id });
+        await expect(download(configPath)).resolves.toMatchObject({ data: new Uint8Array(large) });
+        for (const path of [outside, "../outside.ini", "./outside-link.ini"]) {
+          await expect(download(path)).rejects.toThrow();
+        }
+      } finally {
+        await other.disconnect();
+      }
+    });
+
+    test("W131 desktop.files.a1: text, CSV, JSON and code reply files preview and save their original bytes", async ({ app, page, engine }, testInfo) => {
+      const room = await openMain(page);
+      const files = [
+        { name: "w131-notes.txt", source: "Garden notes\nWater the basil and mint.\n" },
+        { name: "w131-plants.csv", source: 'Plant,Quantity\n"Basil, Genovese",2\nMint,3\n' },
+        { name: "w131-plan.json", source: '{"garden":{"plants":["basil","mint"],"water":true}}\n' },
+        { name: "w131-water.ts", source: 'export function water(plant: string): string {\n  return "Water " + plant;\n}\n' },
+      ];
+      const inputs = files.map(({ name, source }) => `${name}\n\`\`\`\n${source}\`\`\``).join("\n\n");
+      const links = files.map(({ name }) => `@file:${name}`).join("\n");
+      await send(room, `Use apply_patch to write these four files in the current workspace. Each file must have the exact bytes between its fences, including the final newline. Reply with only these @file lines, outside fences:\n${links}\n\n${inputs}`);
+      const cards = room.getByRole("list", { name: "Files in this reply" });
+      await expect(cards.getByRole("button", { name: /^Preview /u })).toHaveCount(4, { timeout: 60_000 });
+      await cards.scrollIntoViewIfNeeded();
+      await shoot(page, testInfo, "after-text-reply");
+
+      async function save(name: string, target: string, bytes: Buffer) {
+        await app.evaluate(({ dialog }, path) => {
+          dialog.showSaveDialog = (async () => ({ canceled: false, filePath: path })) as typeof dialog.showSaveDialog;
+        }, target);
+        await cards.getByRole("button", { name: `More for ${name}` }).click();
+        await page.getByRole("menuitem", { name: "Save…", exact: true }).click();
+        await expect.poll(() => existsSync(target) && readFileSync(target).equals(bytes)).toBe(true);
+      }
+
+      for (const { name, source } of files) {
+        const open = cards.getByRole("button", { name: `Preview ${name}`, exact: true });
+        await expect(open).toBeEnabled({ timeout: 60_000 });
+        const bytes = Buffer.from(source);
+        expect(readFileSync(join(engine!.workspaceRoot, name))).toEqual(bytes);
+        const preview = await previewFrom(app, () => open.click());
+        if (name.endsWith(".csv")) {
+          await expect(preview.getByRole("cell", { name: "Basil, Genovese" })).toBeVisible();
+          await expect(preview.getByRole("row")).toHaveCount(3);
+        } else if (name.endsWith(".json")) {
+          const formatted = '{\n  "garden": {\n    "plants": [\n      "basil",\n      "mint"\n    ],\n    "water": true\n  }\n}';
+          await expect.poll(() => preview.locator("code").textContent()).toBe(formatted);
+          await expect(preview.locator(".viewer__gutter")).toHaveCount(0);
+          await preview.getByRole("radio", { name: "Source" }).click();
+          await expect.poll(() => preview.locator("code").textContent()).toBe(source);
+          await preview.getByRole("radio", { name: "Formatted" }).click();
+        } else {
+          await expect.poll(() => preview.locator("code").textContent()).toBe(source);
+        }
+        await shoot(preview, testInfo, `after-${name}`);
+        await preview.close();
+        await save(name, testInfo.outputPath(name), bytes);
+      }
+
+      const notes = files[0]!;
+      const notesPath = join(engine!.workspaceRoot, notes.name);
+      const large = Buffer.from(notes.source + "A".repeat(128 * 1024) + "TAIL");
+      writeFileSync(notesPath, large);
+      try {
+        const preview = await previewFrom(app, () => cards.getByRole("button", { name: `Preview ${notes.name}`, exact: true }).click());
+        await expect(preview.getByRole("status")).toHaveText(
+          "Showing about 66 KB of 131 KB. To keep the full file, choose Save… from its file card.",
+        );
+        await expect(preview.locator("code")).not.toContainText("TAIL");
+        await shoot(preview, testInfo, "after-truncated-text");
+        await preview.close();
+        await save(notes.name, testInfo.outputPath("full-text.txt"), large);
+      } finally {
+        writeFileSync(notesPath, notes.source);
+      }
+
+      const other = await otherClient(engine!);
+      try {
+        const main = (await other.snapshot()).spaces.find((space) => space.isMain)!;
+        await other.selectSpace(main.id);
+        const outside = join(engine!.workspaceRoot, "..", "outside.txt");
+        writeFileSync(outside, "outside the workspace\n");
+        symlinkSync(outside, join(engine!.workspaceRoot, "outside-link.txt"));
+        const download = (path: string) => other.downloadAttachment({
+          name: notes.name, path, mimeType: "text/plain",
+        }, { spaceId: main.id });
+        expect((await download(notesPath)).data).toEqual(new Uint8Array(Buffer.from(notes.source)));
+        for (const path of [outside, "../outside.txt", "./outside-link.txt"]) {
+          await expect(download(path)).rejects.toThrow();
+        }
+      } finally {
+        await other.disconnect();
+      }
+    });
 
     test("desktop.files.a1: a model's reply file previews and saves the bytes it wrote", async ({ app, page, engine }, testInfo) => {
       const room = await openMain(page);

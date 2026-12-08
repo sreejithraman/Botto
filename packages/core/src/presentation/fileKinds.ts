@@ -5,7 +5,8 @@
  * else is a file to save.
  */
 
-export type PreviewKind = "image" | "pdf" | "html" | "svg" | "markdown" | "code" | "text" | "none";
+export type TextPreviewKind = "markdown" | "code" | "text" | "table" | "json";
+export type PreviewKind = "image" | "pdf" | "html" | "svg" | TextPreviewKind | "none";
 
 const extensionTypes: Readonly<Record<string, string>> = {
   png: "image/png",
@@ -35,8 +36,11 @@ const extensionTypes: Readonly<Record<string, string>> = {
   yml: "application/yaml",
   toml: "application/toml",
   js: "text/javascript",
+  cjs: "text/javascript",
   mjs: "text/javascript",
   ts: "text/x-typescript",
+  cts: "text/x-typescript",
+  mts: "text/x-typescript",
   tsx: "text/x-typescript",
   jsx: "text/javascript",
   css: "text/css",
@@ -64,9 +68,12 @@ const extensionTypes: Readonly<Record<string, string>> = {
 /** Code, by extension, with the highlighter's language name. */
 const codeLanguages: Readonly<Record<string, string>> = {
   js: "javascript",
+  cjs: "javascript",
   mjs: "javascript",
   jsx: "javascript",
   ts: "typescript",
+  cts: "typescript",
+  mts: "typescript",
   tsx: "typescript",
   py: "python",
   rb: "ruby",
@@ -89,7 +96,7 @@ const codeLanguages: Readonly<Record<string, string>> = {
   toml: "ini",
 };
 
-const plainTextExtensions = new Set(["txt", "text", "log", "csv", "tsv", "ini", "conf", "ndjson", "env"]);
+const plainTextExtensions = new Set(["ini", "conf", "ndjson", "env"]);
 const pictures = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp"]);
 
 export function extensionOf(name: string): string {
@@ -98,11 +105,21 @@ export function extensionOf(name: string): string {
 }
 
 export function mimeTypeOf(name: string): string {
-  return extensionTypes[extensionOf(name)] ?? "application/octet-stream";
+  const extension = extensionOf(name);
+  return Object.hasOwn(extensionTypes, extension) ? extensionTypes[extension]! : "application/octet-stream";
 }
 
 function baseType(mimeType: string): string {
   return (mimeType.split(";", 1)[0] ?? "").trim().toLowerCase();
+}
+
+export function isTextPreview(kind: PreviewKind): kind is TextPreviewKind {
+  return kind === "text" || kind === "code" || kind === "markdown" || kind === "table" || kind === "json";
+}
+
+export function tableSeparator(name: string, mimeType: string): "," | "\t" {
+  const extension = extensionOf(name);
+  return extension === "tsv" || (extension !== "csv" && baseType(mimeType) === "text/tab-separated-values") ? "\t" : ",";
 }
 
 export function previewKind(name: string, mimeType: string): PreviewKind {
@@ -114,14 +131,18 @@ export function previewKind(name: string, mimeType: string): PreviewKind {
   if (pictures.has(type) || pictures.has(mimeTypeOf(name))) return "image";
   // Rich text needs a viewer that renders it; its source isn't the document.
   if (["rtf", "rtfd"].includes(extension) || ["text/rtf", "application/rtf", "text/richtext", "text/enriched"].includes(type)) return "none";
-  if (["md", "markdown"].includes(extension) || type === "text/markdown") return "markdown";
-  if (codeLanguages[extension] !== undefined) return "code";
+  if (type === "text/markdown" || /\.(md|markdown)$/iu.test(name)) return "markdown";
+  if (extension === "csv" || extension === "tsv") return "table";
+  if (extension === "json") return "json";
+  if (extension === "txt" || extension === "text" || extension === "log") return "text";
+  if (Object.hasOwn(codeLanguages, extension)) return "code";
+  if (type === "text/csv" || type === "text/tab-separated-values") return "table";
+  if (type === "application/json" || type.endsWith("+json")) return "json";
   if (
     plainTextExtensions.has(extension) ||
     type.startsWith("text/") ||
-    type.endsWith("+json") ||
     type.endsWith("+xml") ||
-    ["application/json", "application/xml", "application/yaml", "application/x-yaml"].includes(type)
+    ["application/xml", "application/yaml", "application/x-yaml"].includes(type)
   ) {
     return "text";
   }
@@ -129,7 +150,8 @@ export function previewKind(name: string, mimeType: string): PreviewKind {
 }
 
 export function codeLanguageOf(name: string): string | undefined {
-  return codeLanguages[extensionOf(name)];
+  const extension = extensionOf(name);
+  return Object.hasOwn(codeLanguages, extension) ? codeLanguages[extension] : undefined;
 }
 
 export const kindLabels: Readonly<Record<PreviewKind, string>> = {
@@ -140,6 +162,8 @@ export const kindLabels: Readonly<Record<PreviewKind, string>> = {
   markdown: "Document",
   code: "Code",
   text: "Text",
+  table: "Table",
+  json: "JSON",
   none: "File",
 };
 
