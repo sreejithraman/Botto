@@ -315,14 +315,16 @@ function projectQuestion(question: JsonObject, claudeQuestion: boolean): Request
   });
   const custom = question["allowCustomAnswer"];
   const header = nonempty(question["header"]);
+  const multiSelect = question["multiSelect"] === true;
+  const required = question["required"];
   return {
     id: nonempty(question["id"]) ?? "",
     ...(header && { header }),
     prompt: nonempty(question["question"]) ?? header ?? "Question",
     choices,
     allowsTextAnswer: custom === true || (custom !== false && (claudeQuestion || options.length === 0)),
-    multiSelect: question["multiSelect"] === true,
-    required: question["required"] !== false,
+    multiSelect,
+    required: multiSelect ? required === true : required !== false,
   };
 }
 

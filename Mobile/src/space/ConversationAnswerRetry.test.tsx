@@ -1,4 +1,5 @@
 import type { PendingRequest } from "@botto/core/contract";
+import { pendingRequest } from "@botto/core/domain";
 import { FakeBottoService, fakeSeeds } from "@botto/core/fake";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { AppState } from "react-native";
@@ -56,6 +57,41 @@ test("shows only the offered choices and answers with the selected choice", asyn
   expect(answerCalls(service)).toEqual([expect.objectContaining({
     requestId: "color", response: { kind: "choice", choiceId: "green" },
   })]);
+});
+
+test.each([
+  ["sends an empty answer when required is omitted", undefined],
+  ["blocks an empty required answer", true],
+] as const)("multi-select %s", async (_name, required) => {
+  const service = new FakeBottoService();
+  const request = pendingRequest({ id: "ask-supplies", kind: "user_input", status: "pending" }, {
+    questions: [{
+      id: "supplies", header: "Packing list", question: "Which supplies should we bring?",
+      multiSelect: true, allowCustomAnswer: false, options: [{ label: "Water" }, { label: "Snacks" }],
+      ...(required === undefined ? {} : { required }),
+    }],
+  })!;
+  service.ask(garden.id, request);
+  await render(page(service));
+  await screen.findByText("Packing list");
+  const send = () => screen.getByRole("button", { name: "Send answers" });
+  const water = () => screen.getByRole("button", { name: "Water" });
+  if (required) {
+    expect(send()).toBeDisabled();
+    await fireEvent.press(water());
+    expect(send()).toBeEnabled();
+    await fireEvent.press(water());
+    expect(send()).toBeDisabled();
+  } else {
+    expect(screen.getByText("Which supplies should we bring? (optional)")).toBeVisible();
+    expect(water()).not.toBeSelected();
+    expect(send()).toBeEnabled();
+    await fireEvent.press(send());
+    await waitFor(() => expect(screen.queryByText("Packing list")).toBeNull());
+    expect(answerCalls(service)).toEqual([expect.objectContaining({
+      requestId: "ask-supplies", response: { kind: "answers", answers: {} },
+    })]);
+  }
 });
 
 test("keeps grouped draft answers across Space visits and retries the whole group", async () => {
