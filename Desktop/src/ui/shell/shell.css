@@ -653,6 +653,19 @@
   /* It takes no room of its own: the content pads its top by --layout-space-header. */
   margin-bottom: calc(-1 * var(--layout-space-header));
   padding-top: var(--space-2);
+  /*
+   * What scrolls up under the face and pill fades into the page rather than
+   * being cut at the window's edge. The box ends where the first message
+   * starts, so at the top of a Space the fade lies over nothing.
+   */
+  background: linear-gradient(
+    to bottom,
+    var(--color-paper) 30%,
+    color-mix(in srgb, var(--color-paper) 85%, transparent) 45%,
+    color-mix(in srgb, var(--color-paper) 50%, transparent) 65%,
+    color-mix(in srgb, var(--color-paper) 18%, transparent) 85%,
+    transparent
+  );
   pointer-events: none;
 }
 /* The face, with the Space's icon as a badge at its lower right: it opens Change icon. */
