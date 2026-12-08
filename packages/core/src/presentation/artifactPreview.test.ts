@@ -11,6 +11,7 @@ test("formats valid JSON while preserving source values and repeated keys", () =
   expect(artifactTextPreview(bytes, "application/json", "json")).toEqual({
     text: '{\n  "plants": [\n    "basil",\n    {},\n    []\n  ],\n  "amount": 9007199254740993,\n  "amount": 2,\n  "escaped": "a\\\"}"\n}',
     truncated: false,
+    source: new TextDecoder().decode(original),
   });
   expect(bytes).toEqual(original);
 });

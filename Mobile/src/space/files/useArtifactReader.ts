@@ -123,14 +123,10 @@ export function useArtifactReader(
         if (result.data.byteLength === 0) {
           prepared = { ...identity, kind: "empty" };
         } else if (isTextPreview(type)) {
-          // Small neighboring files can be ready before the user's swipe.
-          // Large text stays on disk until selected.
-          let decoded: ArtifactPreviewText | undefined;
-          if (result.data.byteLength <= artifactTextPreviewBytes) {
-            decoded = type === "markdown"
-              ? decodeArtifactText(result.data, result.mimeType)
-              : artifactTextPreview(result.data, result.mimeType, type);
-          }
+          // Large Markdown stays on disk until selected. Other text previews are bounded.
+          const decoded = type !== "markdown"
+            ? artifactTextPreview(result.data, result.mimeType, type)
+            : result.data.byteLength <= artifactTextPreviewBytes ? decodeArtifactText(result.data, result.mimeType) : undefined;
           prepared = { ...identity, kind: "text", textKind: type, mimeType: result.mimeType, decoded };
         } else if (type === "image" &&
           result.mimeType.split(";", 1)[0]?.trim().toLowerCase() !== "image/gif" && !/\.gif$/i.test(name)) {

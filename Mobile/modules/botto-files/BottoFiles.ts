@@ -4,7 +4,7 @@ import type { ViewProps } from "react-native";
 interface BottoFilesModule {
   stage(name: string, bytes: Uint8Array): Promise<string>;
   release(uri: string): Promise<void>;
-  stagedBytes(uri: string, limit?: number): Promise<ArrayBuffer>;
+  stagedBytes(uri: string): Promise<ArrayBuffer>;
   canPreview(uri: string): Promise<boolean>;
   save(uri: string): Promise<boolean>;
   cancelSave(uri: string): Promise<void>;

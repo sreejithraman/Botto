@@ -44,13 +44,8 @@ public final class BottoFilesModule: Module {
             }
         }
 
-        AsyncFunction("stagedBytes") { (uri: URL, limit: Int?) -> ExpoModulesCore.ArrayBuffer in
+        AsyncFunction("stagedBytes") { (uri: URL) -> ExpoModulesCore.ArrayBuffer in
             guard let file = self.stagedFile(uri) else { throw FilePresentationError.missingFile }
-            if let limit {
-                let handle = try FileHandle(forReadingFrom: file)
-                defer { try? handle.close() }
-                return try .copy(data: handle.read(upToCount: max(0, limit)) ?? Data())
-            }
             return try .copy(data: Data(contentsOf: file, options: .mappedIfSafe))
         }
 

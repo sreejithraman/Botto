@@ -8,6 +8,9 @@ test.each([
   ["measurements.tsv", "text/tab-separated-values", "table"],
   ["plan.json", "application/json", "json"],
   ["water.ts", "text/x-typescript", "code"],
+  ["water.cts", "text/x-typescript", "code"],
+  ["water.mts", "text/x-typescript", "code"],
+  ["common.cjs", "text/javascript", "code"],
   ["garden.py", "text/x-python", "code"],
   ["script.sh", "application/x-sh", "code"],
 ] as const)("classifies %s for its reply preview", (name, mime, kind) => {

@@ -36,8 +36,11 @@ const extensionTypes: Readonly<Record<string, string>> = {
   yml: "application/yaml",
   toml: "application/toml",
   js: "text/javascript",
+  cjs: "text/javascript",
   mjs: "text/javascript",
   ts: "text/x-typescript",
+  cts: "text/x-typescript",
+  mts: "text/x-typescript",
   tsx: "text/x-typescript",
   jsx: "text/javascript",
   css: "text/css",
@@ -65,9 +68,12 @@ const extensionTypes: Readonly<Record<string, string>> = {
 /** Code, by extension, with the highlighter's language name. */
 const codeLanguages: Readonly<Record<string, string>> = {
   js: "javascript",
+  cjs: "javascript",
   mjs: "javascript",
   jsx: "javascript",
   ts: "typescript",
+  cts: "typescript",
+  mts: "typescript",
   tsx: "typescript",
   py: "python",
   rb: "ruby",
@@ -119,6 +125,11 @@ export function namedTextPreviewKind(name: string): TextPreviewKind | undefined 
 
 export function isTextPreview(kind: PreviewKind): kind is TextPreviewKind {
   return kind === "text" || kind === "code" || kind === "markdown" || kind === "table" || kind === "json";
+}
+
+export function tableSeparator(name: string, mimeType: string): "," | "\t" {
+  const extension = extensionOf(name);
+  return extension === "tsv" || (extension !== "csv" && baseType(mimeType) === "text/tab-separated-values") ? "\t" : ",";
 }
 
 export function previewKind(name: string, mimeType: string): PreviewKind {

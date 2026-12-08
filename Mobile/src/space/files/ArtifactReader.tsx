@@ -1,7 +1,5 @@
 import type { Attachment, Message } from "@botto/core/contract";
-import {
-  artifactTextPreview, artifactTextPreviewBytes, artifactTextPreviewNotice, decodeArtifactTextAsync, safeArtifactFilename,
-} from "@botto/core/presentation";
+import { artifactTextPreviewNotice, decodeArtifactTextAsync, safeArtifactFilename } from "@botto/core/presentation";
 import { color, space } from "@botto/core/tokens";
 import { Button, Host, Menu } from "@expo/ui/swift-ui";
 import {
@@ -12,7 +10,7 @@ import { shareAsync } from "expo-sharing";
 import { SymbolView } from "expo-symbols";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from "react";
 import {
-  ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View,
+  AccessibilityInfo, ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View,
   type NativeScrollEvent, type NativeSyntheticEvent,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -188,7 +186,7 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
               return (
                 <View key={file.path} style={[styles.page, { width }]} accessibilityElementsHidden={!activePage}>
                   {staged && (activePage || staged.kind !== "text" || staged.decoded) ? (
-                    <ArtifactPage key={staged.uri} file={staged} tone={tone} paged={paged}
+                    <ArtifactPage key={staged.uri} file={staged} tone={tone} paged={paged} active={activePage}
                       quickLookShown={quickLookPages.get(page) === staged.uri}
                       zoomChanged={activePage ? setZoomed : undefined}
                       onQuickLookAttached={() => quickLookAttached(page, staged.uri)} />
@@ -236,10 +234,11 @@ export function ArtifactReader({ selection, source, tone, onClose }: {
   );
 }
 
-function ArtifactPage({ file, tone, paged, quickLookShown, zoomChanged, onQuickLookAttached }: {
+function ArtifactPage({ file, tone, paged, active, quickLookShown, zoomChanged, onQuickLookAttached }: {
   file: PreparedArtifact;
   tone: SpaceTone;
   paged: boolean;
+  active: boolean;
   quickLookShown: boolean;
   zoomChanged?: (zoomed: boolean) => void;
   onQuickLookAttached: () => void;
@@ -255,7 +254,7 @@ function ArtifactPage({ file, tone, paged, quickLookShown, zoomChanged, onQuickL
     return () => { live = false; };
   }, [file.uri, imagePreview]);
 
-  if (file.kind === "text") return <ArtifactTextPage file={file} tone={tone} />;
+  if (file.kind === "text") return <ArtifactTextPage file={file} tone={tone} active={active} />;
   if (file.kind === "image" && imagePreview === "image") {
     return (
       <ZoomableImage uri={file.uri} filename={file.name} style={styles.reader} testID="artifact-image"
@@ -277,26 +276,27 @@ function ArtifactPage({ file, tone, paged, quickLookShown, zoomChanged, onQuickL
   return <ArtifactUnavailable title={file.kind === "empty" ? "Empty File" : "Preview Unavailable"} tone={tone} />;
 }
 
-function ArtifactTextPage({ file, tone }: { file: Extract<PreparedArtifact, { kind: "text" }>; tone: SpaceTone }) {
+function ArtifactTextPage({ file, tone, active }: {
+  file: Extract<PreparedArtifact, { kind: "text" }>; tone: SpaceTone; active: boolean;
+}) {
   const { uri, mimeType, textKind, decoded: prepared } = file;
   const monospaced = textKind !== "markdown";
   const [result, setResult] = useState<ArtifactPreviewText | { error: "stagingRead" }>();
   useEffect(() => {
     if (prepared) return;
     const attempt = new AbortController();
-    void BottoFiles.stagedBytes(uri, monospaced ? artifactTextPreviewBytes + 1 : undefined)
-      .then(async (bytes) => {
-        const data = new Uint8Array(bytes);
-        return textKind === "markdown"
-          ? decodeArtifactTextAsync(data, mimeType, attempt.signal)
-          : artifactTextPreview(data, mimeType, textKind);
-      })
+    void BottoFiles.stagedBytes(uri)
+      .then((bytes) => decodeArtifactTextAsync(new Uint8Array(bytes), mimeType, attempt.signal))
       .then((decoded) => { if (!attempt.signal.aborted) setResult(decoded); })
       .catch(() => { if (!attempt.signal.aborted) setResult({ error: "stagingRead" }); });
     return () => attempt.abort();
-  }, [mimeType, monospaced, prepared, textKind, uri]);
+  }, [mimeType, prepared, uri]);
 
   const decoded = prepared ?? result;
+  const truncated = decoded !== undefined && "truncated" in decoded && decoded.truncated === true;
+  useEffect(() => {
+    if (active && truncated) AccessibilityInfo.announceForAccessibility(artifactTextPreviewNotice);
+  }, [active, truncated]);
   if (!decoded) {
     return (
       <View style={styles.message}>
@@ -308,8 +308,8 @@ function ArtifactTextPage({ file, tone }: { file: Extract<PreparedArtifact, { ki
   if ("text" in decoded) {
     return (
       <View style={styles.reader}>
-        {"truncated" in decoded && decoded.truncated === true && (
-          <Text accessibilityLiveRegion="polite" style={[styles.status, { color: color.inkSecondary[tone] }]}>
+        {truncated && (
+          <Text style={[styles.status, { color: color.inkSecondary[tone] }]}>
             {artifactTextPreviewNotice}
           </Text>
         )}

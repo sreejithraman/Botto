@@ -780,6 +780,9 @@ test.describe("W39 real model turns", { tag: "@real-model" }, () => {
       const links = files.map(({ name }) => `@file:${name}`).join("\n");
       await send(room, `Use apply_patch to write these four files in the current workspace. Each file must have the exact bytes between its fences, including the final newline. Reply with only these @file lines, outside fences:\n${links}\n\n${inputs}`);
       const cards = room.getByRole("list", { name: "Files in this reply" });
+      await expect(cards.getByRole("button", { name: /^Preview /u })).toHaveCount(4, { timeout: 60_000 });
+      await cards.scrollIntoViewIfNeeded();
+      await shoot(page, testInfo, "after-text-reply");
 
       async function save(name: string, target: string, bytes: Buffer) {
         await app.evaluate(({ dialog }, path) => {
@@ -802,6 +805,10 @@ test.describe("W39 real model turns", { tag: "@real-model" }, () => {
         } else if (name.endsWith(".json")) {
           const formatted = '{\n  "garden": {\n    "plants": [\n      "basil",\n      "mint"\n    ],\n    "water": true\n  }\n}';
           await expect.poll(() => preview.locator("code").textContent()).toBe(formatted);
+          await expect(preview.locator(".viewer__gutter")).toHaveCount(0);
+          await preview.getByRole("radio", { name: "Source" }).click();
+          await expect.poll(() => preview.locator("code").textContent()).toBe(source);
+          await preview.getByRole("radio", { name: "Formatted" }).click();
         } else {
           await expect.poll(() => preview.locator("code").textContent()).toBe(source);
         }
@@ -816,7 +823,9 @@ test.describe("W39 real model turns", { tag: "@real-model" }, () => {
       writeFileSync(notesPath, large);
       try {
         const preview = await previewFrom(app, () => cards.getByRole("button", { name: `Preview ${notes.name}`, exact: true }).click());
-        await expect(preview.getByRole("status")).toHaveText("Preview truncated. Save to keep the full file.");
+        await expect(preview.getByRole("status")).toHaveText(
+          "Showing about 66 KB of 131 KB. Close this preview and choose Save… in the reply to keep the full file.",
+        );
         await expect(preview.locator("code")).not.toContainText("TAIL");
         await shoot(preview, testInfo, "after-truncated-text");
         await preview.close();

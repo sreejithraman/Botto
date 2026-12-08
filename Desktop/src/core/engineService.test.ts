@@ -248,7 +248,7 @@ class ScriptedEngine {
       case "assets.createUrl": {
         const resource = payload["resource"] as JsonObject;
         this.assetRequests.push(resource);
-        if (resource["_tag"] === "workspace-file" && /\.(md|markdown|txt|log|csv|tsv|json|ts|py)$/iu.test(String(resource["path"]))) {
+        if (resource["_tag"] === "workspace-file" && /\.(md|markdown|txt|log|csv|tsv|json|ts|py|cjs)$/iu.test(String(resource["path"]))) {
           return socket.push({ _tag: "Exit", requestId: id, exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: { _tag: "AssetPreviewTypeValidationError", message: "Unsupported workspace preview type." } }] } });
         }
         return success({ relativeUrl: "/api/assets/signed" });
@@ -1551,6 +1551,7 @@ describe("the engine service", () => {
     ["plants.csv", "text/csv", "Plant,Quantity\r\nBasil,2\r\n"],
     ["plan.json", "application/json", '{"amount":2}\r\n'],
     ["water.ts", "text/x-typescript", "export const liters = 2;\r\n"],
+    ["water.cjs", "text/javascript", "module.exports = { liters: 2 };\r\n"],
   ])("%s downloads the original bytes inside the open Space's workspace", async (name, mimeType, source) => {
     const engine = new ScriptedEngine();
     const worktree = "/tmp/botto-test/lisbon-worktree";

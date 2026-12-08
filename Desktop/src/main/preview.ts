@@ -13,6 +13,7 @@ import {
   previewScheme,
 } from "../contract/preview.ts";
 import { BottoServiceError } from "@botto/core/contract";
+import { artifactTextPreview, isTextPreview, previewKind, type ArtifactTextPreview } from "@botto/core/presentation";
 import { rendererWebPreferences } from "./window.ts";
 
 /** Shows a file in an isolated preview window (ADR 0004). */
@@ -75,9 +76,13 @@ function invalid(message: string): BottoServiceError {
 /**
  * How the window shows a file, and the type it is served as. This is the
  * security decision: only HTML and SVG ever run, and only in the sandbox;
- * anything that isn't a picture, a PDF or UTF-8 text is refused.
+ * anything that isn't a picture, a PDF or readable text is refused.
  */
-export function previewDocument(file: DownloadedFile): { readonly kind: PreviewDocumentKind; readonly contentType: string } {
+export function previewDocument(file: DownloadedFile): {
+  readonly kind: PreviewDocumentKind;
+  readonly contentType: string;
+  readonly textPreview?: ArtifactTextPreview;
+} {
   if (file.data.byteLength === 0) throw invalid(`${file.name} is empty.`);
   if (file.data.byteLength > previewByteLimit) throw invalid(`${file.name} is too large to preview. Save it to open it.`);
   const extension = extname(file.name).toLowerCase();
@@ -89,7 +94,14 @@ export function previewDocument(file: DownloadedFile): { readonly kind: PreviewD
   if (extension === ".pdf" || type === "application/pdf") return { kind: "pdf", contentType: "application/pdf" };
   const picture = Object.values(pictureTypes).includes(type) ? type : pictureTypes[extension];
   if (picture) return { kind: "image", contentType: picture };
-  if (isText(file.data)) return { kind: "text", contentType: "text/plain; charset=utf-8" };
+  const textType = "text/plain; charset=utf-8";
+  const kind = previewKind(file.name, file.mimeType);
+  if (isTextPreview(kind) && kind !== "markdown") {
+    const textPreview = artifactTextPreview(file.data, file.mimeType, kind);
+    if ("text" in textPreview) return { kind: "text", contentType: textType, textPreview };
+  } else if (isText(file.data)) {
+    return { kind: "text", contentType: textType };
+  }
   throw invalid(`Botto can’t preview ${file.name}. Save it to open it in another app.`);
 }
 
@@ -185,7 +197,7 @@ export function createPreviewHost(options: PreviewHostOptions): PreviewHost {
     });
   };
 
-  const isolate = async (preview: Session, meta: PreviewMeta, file: DownloadedFile, contentType: string) => {
+  const isolate = async (preview: Session, meta: PreviewMeta, data: Uint8Array | undefined, contentType: string) => {
     preview.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     preview.setPermissionCheckHandler(() => false);
     preview.setDevicePermissionHandler(() => false);
@@ -216,8 +228,9 @@ export function createPreviewHost(options: PreviewHostOptions): PreviewHost {
         });
       }
       // The file's own name ends its path, so the PDF viewer and Save dialogs show it.
-      if (pathname === previewPaths.file || pathname === `${previewPaths.file}/${file.name}`) {
-        return new Response(file.data.slice(), {
+      if (pathname === previewPaths.file || pathname === `${previewPaths.file}/${meta.name}`) {
+        if (!data) return notFound();
+        return new Response(data.slice(), {
           headers: {
             "Content-Type": contentType,
             "Content-Security-Policy": previewContentPolicy(meta.kind),
@@ -233,7 +246,7 @@ export function createPreviewHost(options: PreviewHostOptions): PreviewHost {
 
   return {
     async open(request) {
-      const { kind, contentType } = previewDocument(request.file);
+      const { kind, contentType, textPreview } = previewDocument(request.file);
       const title = request.title.trim() || request.file.name;
       const meta: PreviewMeta = {
         title,
@@ -241,12 +254,13 @@ export function createPreviewHost(options: PreviewHostOptions): PreviewHost {
         mimeType: request.file.mimeType,
         byteCount: request.file.data.byteLength,
         kind,
+        ...(textPreview && { textPreview }),
         os: options.os,
       };
       // No "persist:" prefix: the session lives in memory only.
       const partition = `botto-preview-${randomUUID()}`;
       const preview = session.fromPartition(partition, { cache: false });
-      await isolate(preview, meta, request.file, contentType);
+      await isolate(preview, meta, textPreview ? undefined : request.file.data, contentType);
 
       const window = new BrowserWindow({
         title,

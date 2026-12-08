@@ -33,7 +33,7 @@ jest.mock("../../../modules/botto-files", () => {
         return uri;
       }),
       release: jest.fn(async (uri: string) => { files.delete(uri); }),
-      stagedBytes: jest.fn(async (uri: string, limit?: number) => Uint8Array.from(files.get(uri)!.subarray(0, limit)).buffer),
+      stagedBytes: jest.fn(async (uri: string) => Uint8Array.from(files.get(uri)!).buffer),
       canPreview: jest.fn(async () => true),
       save: jest.fn(async () => true),
       cancelSave: jest.fn(async () => {}),
@@ -405,7 +405,7 @@ test("changing the same Space's opening rejects a delayed older read", async () 
   expect(await screen.findByRole("button", { name: "Try Again" })).toBeVisible();
 });
 
-test("stages a large adjacent text original quietly and reads it only on selection", async () => {
+test("a large adjacent log previews a bounded prefix and saves the staged original", async () => {
   const large = { name: "large.log", path: "/demo/large.log", mimeType: notes.mimeType };
   const deck = { ...reply, attachments: [notes, large] };
   const context = await source(deck);
@@ -422,7 +422,7 @@ test("stages a large adjacent text original quietly and reads it only on selecti
   const reader = await screen.findByTestId("artifact-text");
   expect(reader.props.children).toHaveLength(64 * 1024);
   expect(screen.getByText("Preview truncated. Save to keep the full file.")).toBeVisible();
-  expect(BottoFiles.stagedBytes).toHaveBeenLastCalledWith("file:///test/large.log", 64 * 1024 + 1);
+  expect(BottoFiles.stagedBytes).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole("button", { name: "Actions" }));
   await fireEvent.press(await screen.findByRole("button", { name: "Save to Files" }));
   expect(BottoFiles.save).toHaveBeenCalledWith("file:///test/large.log");
@@ -446,14 +446,16 @@ test("a small adjacent text original is ready when paging reaches it", async () 
   expect(download).toHaveBeenCalledTimes(2);
 });
 
-test("a staged text read failure keeps original-file actions and identifies a load error", async () => {
-  const context = await source();
+test("a staged Markdown read failure keeps original-file actions and identifies a load error", async () => {
+  const markdown = { path: "/demo/notes.md", name: "notes.md", mimeType: "text/markdown" };
+  const message = { ...reply, attachments: [markdown] };
+  const context = await source(message);
   jest.spyOn(context.service, "downloadAttachment").mockResolvedValue({
-    ...original, data: new Uint8Array(128 * 1024).fill(65),
+    ...markdown, data: new Uint8Array(128 * 1024).fill(65),
   });
   jest.mocked(BottoFiles.stagedBytes).mockRejectedValueOnce(new Error("Read failed"));
-  await render(transcript(reply, context));
-  await fireEvent.press(screen.getByRole("button", { name: "Open notes.txt" }));
+  await render(transcript(message, context));
+  await fireEvent.press(screen.getByRole("button", { name: "Open notes.md" }));
   expect(await screen.findByText("Could Not Load File")).toBeVisible();
   expect(screen.queryByText("Could Not Read Text")).toBeNull();
   await fireEvent.press(screen.getByRole("button", { name: "Actions" }));

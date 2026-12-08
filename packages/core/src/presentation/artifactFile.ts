@@ -107,15 +107,21 @@ function decodeArtifactTextWithin(bytes: Uint8Array, mimeType: string, byteLimit
 export const artifactTextPreviewBytes = 64 * 1024;
 export const artifactTextPreviewNotice = "Preview truncated. Save to keep the full file.";
 
+export interface ArtifactTextPreview {
+  readonly text: string;
+  readonly truncated: boolean;
+  readonly source?: string;
+}
+
 /** Preview text is derived from the original; the download and staged file keep all their bytes. */
 export function artifactTextPreview(
   bytes: Uint8Array, mimeType: string, kind: Exclude<TextPreviewKind, "markdown">,
-): { readonly text: string; readonly truncated: boolean } | { readonly error: TextError } {
+): ArtifactTextPreview | { readonly error: TextError } {
   const decoded = decodeArtifactTextWithin(bytes, mimeType, artifactTextPreviewBytes);
   if ("error" in decoded) return decoded;
   const truncated = bytes.byteLength > artifactTextPreviewBytes;
   const text = kind === "json" && !truncated ? prettyJSON(decoded.text) : decoded.text;
-  return { text, truncated };
+  return text === decoded.text ? { text, truncated } : { text, truncated, source: decoded.text };
 }
 
 function prettyJSON(text: string): string {

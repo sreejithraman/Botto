@@ -7,19 +7,14 @@
 import { type ReactNode, useEffect, useState } from "react";
 
 import { type PreviewMeta, previewPaths } from "../../../../contract/preview.ts";
-import { artifactTextPreview, isTextPreview, kindLabels, type PreviewKind, previewKind, sizeLabel } from "@botto/core/presentation";
+import { isTextPreview, kindLabels, type ArtifactTextPreview, type PreviewKind, previewKind, sizeLabel } from "@botto/core/presentation";
 import { KindGlyph } from "../../replies/KindGlyph.tsx";
 import { TextPreview } from "./TextPreview.tsx";
-
-interface TextContent {
-  readonly text: string;
-  readonly truncated: boolean;
-}
 
 type Loaded =
   | { readonly state: "loading" }
   | { readonly state: "failed"; readonly message: string }
-  | { readonly state: "ready"; readonly meta: PreviewMeta; readonly text?: TextContent };
+  | { readonly state: "ready"; readonly meta: PreviewMeta; readonly text?: ArtifactTextPreview };
 
 const fileURL = previewPaths.file.slice(1);
 /** The file under its own name, for viewers that show the URL's last part. */
@@ -48,18 +43,11 @@ export function PreviewViewer(): ReactNode {
         const meta = (await (await fetchOK(previewPaths.meta.slice(1))).json()) as PreviewMeta;
         document.title = meta.title;
         document.documentElement.dataset["os"] = meta.os;
-        let text: TextContent | undefined;
-        if (meta.kind === "text") {
-          const bytes = new Uint8Array(await (await fetchOK(fileURL)).arrayBuffer());
-          const kind = previewKind(meta.name, meta.mimeType);
+        let text = meta.textPreview;
+        if (meta.kind === "text" && !text) {
+          const bytes = await (await fetchOK(fileURL)).arrayBuffer();
           try {
-            if (kind === "markdown") {
-              text = { text: new TextDecoder("utf-8", { fatal: true }).decode(bytes), truncated: false };
-            } else {
-              const preview = artifactTextPreview(bytes, meta.mimeType, isTextPreview(kind) ? kind : "text");
-              if ("error" in preview) throw new Error(preview.error);
-              text = preview;
-            }
+            text = { text: new TextDecoder("utf-8", { fatal: true }).decode(bytes), truncated: false };
           } catch {
             throw new Error("This file isn’t text Botto can read. Save it from the conversation to open it.");
           }
@@ -119,7 +107,7 @@ function Header(props: { readonly meta: PreviewMeta; readonly kind: PreviewKind 
   );
 }
 
-function Body(props: { readonly meta: PreviewMeta; readonly kind: PreviewKind; readonly text: TextContent | undefined }): ReactNode {
+function Body(props: { readonly meta: PreviewMeta; readonly kind: PreviewKind; readonly text: ArtifactTextPreview | undefined }): ReactNode {
   const { meta, kind, text } = props;
   switch (meta.kind) {
     case "html":
@@ -139,7 +127,10 @@ function Body(props: { readonly meta: PreviewMeta; readonly kind: PreviewKind; r
     case "image":
       return <Picture meta={meta} />;
     case "text":
-      return <TextPreview name={meta.name} kind={isTextPreview(kind) ? kind : "text"} text={text?.text ?? ""} truncated={text?.truncated ?? false} />;
+      return (
+        <TextPreview name={meta.name} mimeType={meta.mimeType} byteCount={meta.byteCount}
+          kind={isTextPreview(kind) ? kind : "text"} preview={text ?? { text: "", truncated: false }} />
+      );
   }
 }
 
