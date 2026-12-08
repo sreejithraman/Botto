@@ -400,6 +400,10 @@ export class ThreadProjection {
     return nonempty(this.thread["id"]);
   }
 
+  get projectID(): string | undefined {
+    return nonempty(this.thread["projectId"]);
+  }
+
   get worktreePath(): string | undefined {
     return nonempty(this.thread["worktreePath"]);
   }

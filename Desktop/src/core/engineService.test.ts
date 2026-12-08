@@ -1547,7 +1547,7 @@ describe("the engine service", () => {
   test("Markdown reply files download the original bytes inside the open Space's workspace", async () => {
     const engine = new ScriptedEngine();
     const worktree = "/tmp/botto-test/lisbon-worktree";
-    engine.projections.set("lisbon", { thread: { id: "lisbon", worktreePath: worktree } });
+    engine.projections.set("lisbon", { thread: { id: "lisbon", projectId, worktreePath: worktree } });
     engine.assetBody = "\uFEFF# Café\r\n\r\n**Garden notes**\r\n";
     const { service } = await connected(engine);
     await service.selectSpace("lisbon");
@@ -1569,6 +1569,29 @@ describe("the engine service", () => {
     await expect(service.downloadAttachment({ ...markdown, path: `${worktree}-other/note.MD` })).rejects.toMatchObject({ code: "invalid" });
     await expect(service.downloadAttachment({ ...markdown, path: "~/note.MD" })).rejects.toMatchObject({ code: "invalid" });
     expect(engine.assetRequests).toHaveLength(requests);
+  });
+
+  test.each(["before", "during"])("a Markdown download stops if the Space changes projects %s URL signing", async (when) => {
+    const engine = new ScriptedEngine();
+    const thread = { id: "lisbon", projectId, worktreePath: "/tmp/botto-test/lisbon-worktree" };
+    engine.projections.set(thread.id, { thread });
+    const { service } = await connected(engine);
+    await service.selectSpace(thread.id);
+    const { socket, id } = engine.request("orchestration.subscribeThread", thread.id);
+    const move = () => socket.push({ _tag: "Chunk", requestId: id, values: [{
+      kind: "event", sequence: 2,
+      event: { threadId: thread.id, type: "thread.updated", payload: { ...thread, projectId: "another-project", worktreePath: null } },
+    }] });
+    // The detail stream can deliver the move before the Space list removes the thread.
+    if (when === "before") {
+      move();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    } else {
+      engine.onRequest = (tag) => { if (tag === "assets.createUrl") move(); };
+    }
+    const markdown = { name: "note.md", path: "./note.md", mimeType: "text/markdown" };
+    await expect(service.downloadAttachment(markdown, { spaceId: thread.id })).rejects.toMatchObject({ code: "invalid" });
+    expect(engine.assetRequests).toHaveLength(when === "before" ? 0 : 1);
   });
 
   test("a window told to close a Space gets its conversation again when it reopens", async () => {
