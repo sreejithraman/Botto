@@ -12,6 +12,7 @@ import { type CredentialStore, EngineBottoService, type EngineHost, type EngineS
 import { chooseLook, mirrorV1, rollLook } from "@botto/core/domain";
 import { stableID } from "@botto/core/domain";
 import { OneOffModelCallError } from "@botto/core/contract";
+import { mimeTypeOf } from "@botto/core/presentation";
 import { Http, type JsonObject, type Socket, WireError } from "@botto/core/t3";
 
 const origin = "http://127.0.0.1:4100";
@@ -248,7 +249,7 @@ class ScriptedEngine {
       case "assets.createUrl": {
         const resource = payload["resource"] as JsonObject;
         this.assetRequests.push(resource);
-        if (resource["_tag"] === "workspace-file" && /\.(md|markdown|txt|log|csv|tsv|json|ts|py|cjs)$/iu.test(String(resource["path"]))) {
+        if (resource["_tag"] === "workspace-file" && /\.(md|markdown|txt|log|csv|tsv|json|ts|py|cjs|ini|conf|ndjson|env)$/iu.test(String(resource["path"]))) {
           return socket.push({ _tag: "Exit", requestId: id, exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: { _tag: "AssetPreviewTypeValidationError", message: "Unsupported workspace preview type." } }] } });
         }
         return success({ relativeUrl: "/api/assets/signed" });
@@ -1578,6 +1579,43 @@ describe("the engine service", () => {
     await expect(service.downloadAttachment({ ...attachment, path: `${worktree}-other/${name}` })).rejects.toMatchObject({ code: "invalid" });
     await expect(service.downloadAttachment({ ...attachment, path: `~/${name}` })).rejects.toMatchObject({ code: "invalid" });
     expect(engine.assetRequests).toHaveLength(requests);
+  });
+
+  test.each([
+    "md", "markdown", "txt", "text", "log", "csv", "tsv", "json", "jsonl", "xml", "yaml", "yml", "toml",
+    "js", "cjs", "mjs", "jsx", "ts", "cts", "mts", "tsx", "py", "rb", "go", "rs", "swift", "java", "kt",
+    "c", "h", "cpp", "css", "sh", "sql", "ini", "conf", "ndjson", "env",
+  ])("a .%s reply file downloads through the attachment route", async (extension) => {
+    const engine = new ScriptedEngine();
+    engine.projections.set("lisbon", { thread: { id: "lisbon", projectId, worktreePath: null } });
+    const { service } = await connected(engine);
+    await service.selectSpace("lisbon");
+    const name = `example.${extension}`;
+    const path = `./outputs/${name}`;
+    const mimeType = mimeTypeOf(name);
+    await expect(service.downloadAttachment({ name, path, mimeType }, { spaceId: "lisbon" })).resolves.toEqual({
+      name, mimeType, data: new TextEncoder().encode("file bytes"),
+    });
+    expect(engine.assetRequests.at(-1)).toEqual({
+      _tag: "draft-workspace-file", cwd: workspace, path, disposition: "attachment",
+    });
+  });
+
+  test.each([
+    ["notes", "text/plain; charset=utf-8", "draft-workspace-file"],
+    ["result", "application/problem+json", "draft-workspace-file"],
+    ["page.html", "text/html", "workspace-file"],
+    ["diagram.svg", "image/svg+xml", "workspace-file"],
+    ["formatted.rtf", "text/rtf", "workspace-file"],
+    ["archive.zip", "application/zip", "workspace-file"],
+    ["example", "application/octet-stream", "workspace-file"],
+  ])("a reply file %s with type %s uses %s", async (name, mimeType, expectedRoute) => {
+    const engine = new ScriptedEngine();
+    engine.projections.set("lisbon", { thread: { id: "lisbon", projectId, worktreePath: null } });
+    const { service } = await connected(engine);
+    await service.selectSpace("lisbon");
+    await service.downloadAttachment({ name, path: `./${name}`, mimeType }, { spaceId: "lisbon" });
+    expect(engine.assetRequests.at(-1)).toMatchObject({ _tag: expectedRoute });
   });
 
   test.each(["before", "during"])("a Markdown download stops if the Space changes projects %s URL signing", async (when) => {

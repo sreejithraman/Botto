@@ -113,16 +113,6 @@ function baseType(mimeType: string): string {
   return (mimeType.split(";", 1)[0] ?? "").trim().toLowerCase();
 }
 
-/** Text file names Botto can preview even when the host only serves the bytes as a download. */
-export function namedTextPreviewKind(name: string): TextPreviewKind | undefined {
-  if (/\.(md|markdown)$/iu.test(name)) return "markdown";
-  const extension = extensionOf(name);
-  if (extension === "csv" || extension === "tsv") return "table";
-  if (extension === "json") return "json";
-  if (extension === "txt" || extension === "text" || extension === "log") return "text";
-  return Object.hasOwn(codeLanguages, extension) ? "code" : undefined;
-}
-
 export function isTextPreview(kind: PreviewKind): kind is TextPreviewKind {
   return kind === "text" || kind === "code" || kind === "markdown" || kind === "table" || kind === "json";
 }
@@ -141,9 +131,11 @@ export function previewKind(name: string, mimeType: string): PreviewKind {
   if (pictures.has(type) || pictures.has(mimeTypeOf(name))) return "image";
   // Rich text needs a viewer that renders it; its source isn't the document.
   if (["rtf", "rtfd"].includes(extension) || ["text/rtf", "application/rtf", "text/richtext", "text/enriched"].includes(type)) return "none";
-  if (type === "text/markdown") return "markdown";
-  const named = namedTextPreviewKind(name);
-  if (named !== undefined) return named;
+  if (type === "text/markdown" || /\.(md|markdown)$/iu.test(name)) return "markdown";
+  if (extension === "csv" || extension === "tsv") return "table";
+  if (extension === "json") return "json";
+  if (extension === "txt" || extension === "text" || extension === "log") return "text";
+  if (Object.hasOwn(codeLanguages, extension)) return "code";
   if (type === "text/csv" || type === "text/tab-separated-values") return "table";
   if (type === "application/json" || type.endsWith("+json")) return "json";
   if (

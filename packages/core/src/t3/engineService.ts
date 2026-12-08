@@ -102,7 +102,7 @@ import {
   uploadedAttachmentPrefix,
 } from "../domain/index.ts";
 import { hasPhoneSession, PhonePairingWatch } from "../pairing/phonePairing.ts";
-import { namedTextPreviewKind } from "../presentation/fileKinds.ts";
+import { isTextPreview, previewKind } from "../presentation/fileKinds.ts";
 import { agentsMarkdown, failure, providerStatuses, requireName as name, Workspace, workspaceDownloadPath } from "./workspace.ts";
 import {
   asObject,
@@ -985,8 +985,8 @@ export class EngineBottoService implements BottoService {
     let resource: Payload<"assets.createUrl">["resource"];
     if (upload !== undefined) {
       resource = { _tag: "attachment", attachmentId: upload, fileName: attachment.name, mimeType: attachment.mimeType };
-    } else if (namedTextPreviewKind(attachment.path) !== undefined) {
-      // T3's workspace preview excludes these formats. Its attachment route preserves the original bytes.
+    } else if (isTextPreview(previewKind(attachment.name, attachment.mimeType))) {
+      // T3's workspace preview excludes text. Its attachment route preserves the original bytes.
       this.requireSelection(open.spaceId, open);
       const cwd = replyWorkspace();
       resource = { _tag: "draft-workspace-file", cwd, path: workspaceDownloadPath(cwd, attachment.path), disposition: "attachment" };
