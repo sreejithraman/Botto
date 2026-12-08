@@ -20,6 +20,7 @@ import {
   Tag,
   TurnFailureNotice,
   UncertainSendNotice,
+  requestAnswerControlSelector,
   useToast,
 } from "../../../../ui/components/index.ts";
 import { Icon } from "../../../../ui/icons.tsx";
@@ -601,7 +602,7 @@ function useFocusAfterCardLeaves(container: RefObject<HTMLDivElement | null>, fa
       if (!focusIsFree()) return;
       const left = cards();
       const next = left[Math.min(index, left.length - 1)];
-      const answer = next?.querySelector<HTMLElement>(".b-needs__answers button:not([disabled]), .b-needs__answers input:not([disabled])");
+      const answer = next?.querySelector<HTMLElement>(requestAnswerControlSelector);
       if (next && !answer) next.tabIndex = -1;
       (answer ?? next ?? latestFallback.current())?.focus();
     });

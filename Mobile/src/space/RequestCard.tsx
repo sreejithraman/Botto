@@ -1,4 +1,5 @@
-import { offersTextAnswer } from "@botto/core/domain";
+import type { RequestQuestion } from "@botto/core/contract";
+import { offersTextAnswer, resolveQuestionAnswers, selectQuestionChoice } from "@botto/core/domain";
 import { color, radius, space } from "@botto/core/tokens";
 import { SymbolView } from "expo-symbols";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
@@ -42,6 +43,7 @@ function RequestCard({ row, items, tone }: { row: SpaceRequest; items: SpaceRequ
       {unsupported && <Text style={[styles.body, secondary]}>Open T3 Code on your Mac to handle this request. Botto can’t safely complete it here.</Text>}
       {interactive && (
         <>
+          {request.questions && <GroupedQuestions questions={request.questions} row={row} items={items} tone={tone} enabled={enabled} />}
           {request.choices.map((choice, index) => (
             <Pressable key={index} accessibilityRole="button" disabled={!enabled}
               testID={`chat-request-choice-${request.id}-${choice.id}`}
@@ -75,6 +77,63 @@ function RequestCard({ row, items, tone }: { row: SpaceRequest; items: SpaceRequ
           {row.notice && <Text accessibilityRole="alert" style={[styles.caption, { color: color.error[tone] }]}>{row.notice}</Text>}
         </>
       )}
+    </View>
+  );
+}
+
+function GroupedQuestions({ questions, row, items, tone, enabled }: {
+  questions: readonly RequestQuestion[]; row: SpaceRequest; items: SpaceRequests; tone: SpaceTone; enabled: boolean;
+}) {
+  const canSubmit = enabled && resolveQuestionAnswers(questions, row.answers) !== undefined;
+  const control = { backgroundColor: color.paper[tone] };
+  const ink = { color: color.ink[tone] };
+
+  return (
+    <View style={styles.questions}>
+      {questions.map((question) => {
+        const { header, prompt } = question;
+        const answer = row.answers[question.id];
+        const selectedChoices = new Set<string>(Array.isArray(answer) ? answer : []);
+        return (
+          <View key={question.id} style={[styles.question, { borderColor: color.selectionLine[tone] }]}>
+            {header && header !== prompt && header !== row.request.title && (
+              <Text style={[styles.caption, { color: color.inkSecondary[tone] }]}>{header}</Text>
+            )}
+            <Text accessibilityRole="header" style={[styles.choiceText, ink]}>
+              {prompt}{!question.required && " (optional)"}
+            </Text>
+            {question.choices.map((choice) => {
+              const selected = selectedChoices.has(choice.id);
+              const tint = enabled ? color.action[tone] : color.inkSecondary[tone];
+              return (
+                <Pressable key={choice.id} accessibilityRole="button" accessibilityState={{ selected }}
+                  disabled={!enabled}
+                  onPress={() => items.editQuestion(row, question.id, (value) => selectQuestionChoice(question, value, choice.id))}
+                  style={[styles.choice, styles.groupChoice, {
+                    backgroundColor: selected ? color.selection[tone] : color.paper[tone],
+                    borderColor: selected ? tint : "transparent",
+                  }]}>
+                  <SymbolView
+                    name={question.multiSelect ? (selected ? "checkmark.square.fill" : "square") : (selected ? "smallcircle.filled.circle" : "circle")}
+                    size={16} tintColor={selected ? tint : color.inkSecondary[tone]} accessible={false} />
+                  <Text style={[styles.choiceText, { color: tint }]}>{choice.label}</Text>
+                </Pressable>
+              );
+            })}
+            {question.allowsTextAnswer && (
+              <TextInput accessibilityLabel={`Your answer to ${question.prompt}`}
+                placeholder="Write your answer" placeholderTextColor={color.inkTertiary[tone]}
+                value={typeof answer === "string" ? answer : ""} editable={enabled} multiline
+                onChangeText={(text) => items.editQuestion(row, question.id, () => text)}
+                style={[styles.field, styles.questionField, styles.body, control, ink]} />
+            )}
+          </View>
+        );
+      })}
+      <Pressable accessibilityRole="button" disabled={!canSubmit} onPress={() => items.submit(row)}
+        style={[styles.dialogButton, styles.groupSubmit, { backgroundColor: canSubmit ? color.action[tone] : color.surfaceStrong[tone] }]}>
+        <Text style={[styles.choiceText, { color: canSubmit ? color.onAction[tone] : color.inkSecondary[tone] }]}>Send answers</Text>
+      </Pressable>
     </View>
   );
 }
@@ -123,6 +182,11 @@ const styles = StyleSheet.create({
   editor: { flexDirection: "row", alignItems: "flex-end", gap: space[2] },
   field: { flex: 1, minHeight: 44, maxHeight: 160, borderRadius: radius.medium, padding: space[3] },
   submit: { width: 44, height: 44, borderRadius: radius.pill, alignItems: "center", justifyContent: "center" },
+  questions: { gap: space[3] },
+  question: { borderTopWidth: 1, paddingTop: space[3], gap: space[2] },
+  questionField: { flex: 0 },
+  groupChoice: { borderWidth: 1, justifyContent: "flex-start", gap: space[2] },
+  groupSubmit: { alignSelf: "flex-end", paddingHorizontal: space[3] },
   scrim: { flex: 1 },
   dialogLayout: { flexGrow: 1, justifyContent: "center", alignItems: "center", padding: space[5] },
   dialog: { width: "100%", maxWidth: 400, borderRadius: radius.card, padding: space[4], gap: space[3] },

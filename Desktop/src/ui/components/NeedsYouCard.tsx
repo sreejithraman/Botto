@@ -12,7 +12,10 @@ import type { PendingRequest, RequestChoice, RequestResponse } from "@botto/core
 import { allowsFutureActions, hasSameWireRevision, offersTextAnswer } from "@botto/core/domain";
 import { Button, IconButton } from "./Button.tsx";
 import { cx } from "./cx.ts";
+import { RequestQuestions } from "./RequestQuestions.tsx";
 import { Dialog } from "./Sheet.tsx";
+
+export const requestAnswerControlSelector = ".b-needs__answers :is(button, input, textarea):enabled";
 
 export interface NeedsYouCardProps {
   readonly request: PendingRequest;
@@ -174,6 +177,9 @@ export function NeedsYouCard(props: NeedsYouCardProps): ReactNode {
         ) : (
           <p className="b-needs__detail">Botto can’t answer this kind of request here yet.</p>
         )
+      ) : request.questions !== undefined ? (
+        <RequestQuestions request={request} questions={request.questions} pending={pending !== undefined}
+          paused={paused !== undefined} answered={answered} onRespond={(response) => void respond("answers", response)} />
       ) : (
         <div className="b-needs__answers" role="group" aria-label="Answers">
           {request.choices.map((choice) => (
