@@ -3,7 +3,7 @@
 // recovery (W2-F5), and quitting mid-flow. Each state is shot in light and dark.
 import type { Page, TestInfo } from "@playwright/test";
 
-import { closeBotto, expect, launchBotto, test, withFake } from "./fixtures.ts";
+import { captureEvidence, closeBotto, expect, launchBotto, test, withFake } from "./fixtures.ts";
 
 async function shoot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
   const reducedMotion = await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches ? "reduce" : "no-preference");
@@ -13,7 +13,7 @@ async function shoot(page: Page, testInfo: TestInfo, name: string): Promise<void
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     const tall = await scroller.evaluate((element) => element.scrollHeight > element.clientHeight).catch(() => false);
     const path = testInfo.outputPath(`${name}-${colorScheme}.png`);
-    if (!tall) await page.screenshot({ path, animations: "disabled" });
+    if (!tall) await captureEvidence(page, { path, animations: "disabled" });
     else {
       // Let the window's content grow for the shot, then put it back. CSSOM, as the CSP allows.
       const grow = (on: boolean) =>
@@ -27,7 +27,7 @@ async function shoot(page: Page, testInfo: TestInfo, name: string): Promise<void
           }
         }, on);
       await grow(true);
-      await page.screenshot({ path, animations: "disabled", fullPage: true });
+      await captureEvidence(page, { path, animations: "disabled", fullPage: true });
       await grow(false);
     }
   }
