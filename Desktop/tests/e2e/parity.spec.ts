@@ -591,10 +591,11 @@ test.describe("W39 real model turns", { tag: "@real-model" }, () => {
     await send(room, questionPrompt);
     const card = room.getByRole("article", { name: "Sample color" });
     await expect(card).toBeVisible({ timeout: 60_000 });
+    await expect(card.getByRole("textbox")).toHaveCount(0);
+    await expect(card.getByRole("button")).toHaveText(["Blue", "Green"]);
     await card.scrollIntoViewIfNeeded();
     await shoot(page, testInfo, "question");
-    await card.getByRole("textbox", { name: "Your answer to: Sample color" }).fill("Green");
-    await card.getByRole("button", { name: "Send answer" }).click();
+    await card.getByRole("button", { name: "Green", exact: true }).click();
     await expect(card).toBeHidden();
     await expect(replies(room).filter({ hasText: /Sample selected:\s*Green/i })).toBeVisible({ timeout: 60_000 });
   });

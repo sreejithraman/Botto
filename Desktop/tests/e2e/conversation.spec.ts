@@ -226,7 +226,29 @@ test("answers an approval in place", async ({ app, page }, testInfo) => {
   ]);
 });
 
-test("answers a question in place, and withdraws one whose ID shows twice", async ({ app, page }, testInfo) => {
+test("answers a choice-only question with an offered option", async ({ app, page }) => {
+  const room = await open(page, "Lisbon trip");
+  await withFake(app, (fake) =>
+    fake.ask("thread-lisbon", {
+      id: "ask-color",
+      kind: "question",
+      title: "Sample color",
+      detail: "Which sample color?",
+      choices: [{ id: "blue", label: "Blue" }, { id: "green", label: "Green" }],
+    }),
+  );
+  const card = room.getByRole("article", { name: "Sample color" });
+  await expect(card.getByRole("button")).toHaveText(["Blue", "Green"]);
+  await expect(card.getByRole("textbox")).toHaveCount(0);
+  await card.getByRole("button", { name: "Green", exact: true }).click();
+  await expect(card).toBeHidden();
+  const answers = await withFake(app, (fake) => fake.mutationLog().filter((call) => call.method === "respondToRequest"));
+  expect(answers).toEqual([
+    { method: "respondToRequest", args: [expect.objectContaining({ requestId: "ask-color", response: { kind: "choice", choiceId: "green" } })] },
+  ]);
+});
+
+test("answers a free-text question in place, and withdraws one whose ID shows twice", async ({ app, page }, testInfo) => {
   const room = await open(page, "Lisbon trip");
   await withFake(app, (fake) =>
     fake.ask("thread-lisbon", {
@@ -234,6 +256,7 @@ test("answers a question in place, and withdraws one whose ID shows twice", asyn
       kind: "question",
       title: "Which day should we start?",
       detail: "Trains to Sintra are quieter midweek.",
+      allowsTextAnswer: true,
       choices: [
         { id: "tue", label: "Tuesday" },
         { id: "sat", label: "Saturday" },

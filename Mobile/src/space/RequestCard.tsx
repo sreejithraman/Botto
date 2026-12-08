@@ -1,3 +1,4 @@
+import { offersTextAnswer } from "@botto/core/domain";
 import { color, radius, space } from "@botto/core/tokens";
 import { SymbolView } from "expo-symbols";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
@@ -20,7 +21,6 @@ export function RequestCards({ items, tone }: { items: SpaceRequests; tone: Spac
 function RequestCard({ row, items, tone }: { row: SpaceRequest; items: SpaceRequests; tone: SpaceTone }) {
   const { request, routine } = row;
   const unsupported = request.kind === "unsupported";
-  const question = request.kind === "question";
   const interactive = !row.ambiguous && !unsupported;
   const enabled = items.enabled && row.status === "ready" && (!routine || items.routineReady);
   const secondary = { color: color.inkSecondary[tone] };
@@ -50,7 +50,7 @@ function RequestCard({ row, items, tone }: { row: SpaceRequest; items: SpaceRequ
               <SymbolView name="arrow.up.right" size={13} tintColor={enabled ? color.action[tone] : color.inkSecondary[tone]} accessible={false} />
             </Pressable>
           ))}
-          {question && (
+          {offersTextAnswer(request) && (
             <View style={styles.editor}>
               <TextInput accessibilityLabel={`Your answer to ${request.title}`}
                 testID={`chat-request-answer-${request.id}`}
@@ -66,7 +66,7 @@ function RequestCard({ row, items, tone }: { row: SpaceRequest; items: SpaceRequ
               </Pressable>
             </View>
           )}
-          {!question && request.choices.length === 0 && (
+          {request.kind === "approval" && request.choices.length === 0 && (
             <Text style={[styles.body, secondary]}>This request has no supported mobile choices. Open T3 Code on your Mac to respond.</Text>
           )}
           {items.connectionNotice === row.key && <Text accessibilityRole="alert" style={[styles.caption, secondary]}>{items.connecting ? "Connecting…" : "Reconnect to answer."}</Text>}
