@@ -5,8 +5,9 @@
 // ADR 0005: a send whose acknowledgment is lost is never sent again on its
 // own; the fake's mutation log is the proof.
 import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
+import { pendingRequest } from "@botto/core/domain";
 
-import { expect, test, withFake } from "./fixtures.ts";
+import { expect, shootThemes, test, withFake } from "./fixtures.ts";
 
 async function shootBoth(page: Page, testInfo: TestInfo, name: string): Promise<void> {
   for (const colorScheme of ["light", "dark"] as const) {
@@ -288,6 +289,42 @@ test("answers grouped questions in one submission and keeps draft answers for re
     response: { kind: "answers", answers: { color: ["green"], note: "Early train, please." } },
   });
 });
+
+for (const required of [undefined, true] as const) {
+  test(`multi-select ${required ? "blocks an empty required answer" : "sends an empty answer when required is omitted"}`, async ({ app, page }, testInfo) => {
+    const room = await open(page, "Lisbon trip");
+    const request = pendingRequest({ id: "ask-supplies", kind: "user_input", status: "pending" }, {
+      questions: [{
+        id: "supplies", header: "Packing list", question: "Which supplies should we bring?",
+        multiSelect: true, allowCustomAnswer: false, options: [{ label: "Water" }, { label: "Snacks" }],
+        ...(required === undefined ? {} : { required }),
+      }],
+    });
+    await withFake(app, (fake, projected) => fake.ask("thread-lisbon", projected), request);
+    const card = room.getByRole("article", { name: "Packing list" });
+    await expect(card).toBeVisible();
+    const send = card.getByRole("button", { name: "Send answers" });
+    const water = card.getByRole("button", { name: "Water" });
+    if (required) {
+      await expect(send).toBeDisabled();
+      await water.click();
+      await expect(send).toBeEnabled();
+      await water.click();
+      await expect(send).toBeDisabled();
+    } else {
+      await shootThemes(page, testInfo, "packing-list-empty", card);
+      await expect(card.getByRole("group", { name: "Which supplies should we bring? (optional)" })).toBeVisible();
+      await expect(send).toBeEnabled();
+      await expect(card.getByRole("button", { pressed: true })).toHaveCount(0);
+      await send.click();
+      await expect(card).toBeHidden();
+      const calls = await withFake(app, (fake) => fake.mutationLog().filter((call) => call.method === "respondToRequest"));
+      expect(calls).toEqual([{ method: "respondToRequest", args: [expect.objectContaining({
+        requestId: "ask-supplies", response: { kind: "answers", answers: {} },
+      })] }]);
+    }
+  });
+}
 
 test("answers a free-text question in place, and withdraws one whose ID shows twice", async ({ app, page }, testInfo) => {
   const room = await open(page, "Lisbon trip");

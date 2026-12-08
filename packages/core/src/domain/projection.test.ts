@@ -493,10 +493,22 @@ describe("answers to a question request", () => {
 
   const questions = JSON.parse(`[
     {"id":"language","header":"Language","question":"Which language?","options":[{"label":"Swift","value":"swift"},{"label":"Rust","value":"rust"}]},
-    {"id":"tools","question":"Which tools?","multiSelect":true,"options":[{"label":"Git and grep","value":"git,grep"},{"label":"Make","value":"make"}]},
+    {"id":"tools","question":"Which tools?","multiSelect":true,"required":true,"options":[{"label":"Git and grep","value":"git,grep"},{"label":"Make","value":"make"}]},
     {"id":"note","question":"Anything else?","required":false}
   ]`) as JsonObject[];
   const runtime = { id: "ask", kind: "user_input", status: "pending" };
+
+  test.each([
+    ["omitted", {}, { tools: [] }],
+    ["optional", { required: false }, { tools: [] }],
+    ["required", { required: true }, undefined],
+  ] as const)("handles an empty multi-select whose required flag is %s", (_name, flag, expected) => {
+    const question = { id: "tools", question: "Which tools?", multiSelect: true, options: [{ label: "Make", value: "make" }] };
+    const request = pendingRequest(runtime, { questions: [{ ...question, ...flag }] })!;
+    expect(requestAnswers({ kind: "answers", answers: {} }, request)).toEqual(expected);
+    expect(requestAnswers({ kind: "answers", answers: { tools: [] } }, request)).toEqual(expected);
+    expect(requestAnswers({ kind: "answers", answers: { tools: ["make"] } }, request)).toEqual({ tools: ["make"] });
+  });
 
   test("hands off a group with a question that provides no answer controls", () => {
     const optional = { id: "note", question: "Anything else?", required: false, allowCustomAnswer: false, options: [] };
@@ -535,6 +547,7 @@ describe("answers to a question request", () => {
   test("refuses incomplete answers, unknown IDs and text for a choice-only question", () => {
     const request = pendingRequest(runtime, { questions })!;
     expect(requestAnswers({ kind: "answers", answers: { language: ["swift"] } }, request)).toBeUndefined();
+    expect(requestAnswers({ kind: "answers", answers: { tools: ["make"] } }, request)).toBeUndefined();
     expect(requestAnswers({ kind: "answers", answers: { language: "Kotlin", tools: ["make"] } }, request)).toBeUndefined();
     expect(requestAnswers({ kind: "answers", answers: { language: ["swift"], tools: ["make"], other: "Unexpected" } }, request)).toBeUndefined();
     expect(requestAnswers({ kind: "answers", answers: { language: ["swift", "rust"], tools: ["make"] } }, request)).toBeUndefined();
