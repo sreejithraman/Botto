@@ -40,6 +40,7 @@ class ScriptedEngine {
   /** How the next dispatched commands are answered, in order; the rest succeed. */
   readonly answers: Answer[] = [];
   readonly assetRequests: JsonObject[] = [];
+  assetBody = "file bytes";
   holdUpload: { started(): void; release: Promise<void> } | undefined;
   /** Pairing codes the engine refuses, as an expired or used one. */
   readonly refusedCodes = new Set<string>();
@@ -94,7 +95,7 @@ class ScriptedEngine {
         }
         return new Response(null, { status: 204 });
       }
-      if (path.startsWith("/api/assets/")) return new Response(init.method === "GET" ? "file bytes" : null, { status: 200 });
+      if (path.startsWith("/api/assets/")) return new Response(init.method === "GET" ? this.assetBody : null, { status: 200 });
       return new Response("{}", { status: 404 });
     });
   }
@@ -244,9 +245,14 @@ class ScriptedEngine {
         return;
       case "attachments.createUploadUrl":
         return success({ attachmentId: "upload-1", relativeUrl: "/api/attachments/upload/signed" });
-      case "assets.createUrl":
-        this.assetRequests.push(payload["resource"] as JsonObject);
+      case "assets.createUrl": {
+        const resource = payload["resource"] as JsonObject;
+        this.assetRequests.push(resource);
+        if (resource["_tag"] === "workspace-file" && /\.(md|markdown)$/iu.test(String(resource["path"]))) {
+          return socket.push({ _tag: "Exit", requestId: id, exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: { _tag: "AssetPreviewTypeValidationError", message: "Unsupported workspace preview type." } }] } });
+        }
         return success({ relativeUrl: "/api/assets/signed" });
+      }
       case "orchestration.dispatchCommand": {
         this.commands.push(payload);
         const answer = this.answers.shift();
@@ -1536,6 +1542,33 @@ describe("the engine service", () => {
     await expect(service.downloadAttachment(shown!)).rejects.toMatchObject({ code: "invalid" });
     await service.selectSpace("lisbon");
     await expect(service.downloadAttachment(shown!)).resolves.toMatchObject({ name: "shown.txt", data: new TextEncoder().encode("file bytes") });
+  });
+
+  test("Markdown reply files download the original bytes inside the open Space's workspace", async () => {
+    const engine = new ScriptedEngine();
+    const worktree = "/tmp/botto-test/lisbon-worktree";
+    engine.projections.set("lisbon", { thread: { id: "lisbon", worktreePath: worktree } });
+    engine.assetBody = "\uFEFF# Café\r\n\r\n**Garden notes**\r\n";
+    const { service } = await connected(engine);
+    await service.selectSpace("lisbon");
+    const markdown = { name: "note.MD", path: "./outputs/note.MD", mimeType: "text/markdown" };
+    await expect(service.downloadAttachment(markdown, { spaceId: "lisbon" })).resolves.toEqual({
+      name: markdown.name, mimeType: markdown.mimeType, data: new TextEncoder().encode(engine.assetBody),
+    });
+    expect(engine.assetRequests.at(-1)).toEqual({
+      _tag: "draft-workspace-file", cwd: worktree, path: "./outputs/note.MD", disposition: "attachment",
+    });
+    await expect(service.downloadAttachment({ ...markdown, path: `${worktree}/outputs/note.MD` })).resolves.toMatchObject({
+      name: markdown.name,
+    });
+    expect(engine.assetRequests.at(-1)).toEqual({
+      _tag: "draft-workspace-file", cwd: worktree, path: "./outputs/note.MD", disposition: "attachment",
+    });
+
+    const requests = engine.assetRequests.length;
+    await expect(service.downloadAttachment({ ...markdown, path: `${worktree}-other/note.MD` })).rejects.toMatchObject({ code: "invalid" });
+    await expect(service.downloadAttachment({ ...markdown, path: "~/note.MD" })).rejects.toMatchObject({ code: "invalid" });
+    expect(engine.assetRequests).toHaveLength(requests);
   });
 
   test("a window told to close a Space gets its conversation again when it reopens", async () => {

@@ -421,6 +421,19 @@ function validRelativePath(path: string): boolean {
   return !/[\\:\0]/.test(path) && path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 }
 
+/** Keep T3 on its relative-path route so it verifies workspace containment. */
+export function workspaceDownloadPath(cwd: string, path: string): string {
+  const windows = /^[a-z]:|^\\\\/iu.test(cwd);
+  const root = (windows ? cwd.replaceAll("\\", "/") : cwd).replace(/\/+$/u, "") + "/";
+  let relative = windows ? path.replaceAll("\\", "/") : path;
+  if (/^(?:\/|[a-z]:|~[/\\])/iu.test(relative)) {
+    const contained = windows ? relative.toLowerCase().startsWith(root.toLowerCase()) : relative.startsWith(root);
+    if (!contained) throw failure("invalid", "Choose a file inside this Space's workspace.");
+    relative = relative.slice(root.length);
+  }
+  return relative.startsWith("./") ? relative : `./${relative}`;
+}
+
 function compare(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }

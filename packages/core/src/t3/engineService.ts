@@ -102,7 +102,7 @@ import {
   uploadedAttachmentPrefix,
 } from "../domain/index.ts";
 import { hasPhoneSession, PhonePairingWatch } from "../pairing/phonePairing.ts";
-import { agentsMarkdown, failure, providerStatuses, requireName as name, Workspace } from "./workspace.ts";
+import { agentsMarkdown, failure, providerStatuses, requireName as name, Workspace, workspaceDownloadPath } from "./workspace.ts";
 import {
   asObject,
   type Command,
@@ -976,10 +976,16 @@ export class EngineBottoService implements BottoService {
       upload === undefined ||
       this.conversationOf(open)?.messages.some((message) => message.attachments.some((candidate) => candidate.path === attachment.path));
     if (!shown) throw failure("invalid", "That file isn't in the open Space.");
-    const resource: Payload<"assets.createUrl">["resource"] =
-      upload !== undefined
-        ? { _tag: "attachment", attachmentId: upload, fileName: attachment.name, mimeType: attachment.mimeType }
-        : { _tag: "workspace-file", threadId: open.spaceId, path: attachment.path };
+    let resource: Payload<"assets.createUrl">["resource"];
+    if (upload !== undefined) {
+      resource = { _tag: "attachment", attachmentId: upload, fileName: attachment.name, mimeType: attachment.mimeType };
+    } else if (/\.(md|markdown)$/iu.test(attachment.path)) {
+      // T3's workspace preview excludes Markdown. Its attachment route preserves the original bytes.
+      const cwd = open.projection?.worktreePath ?? session.workspace;
+      resource = { _tag: "draft-workspace-file", cwd, path: workspaceDownloadPath(cwd, attachment.path), disposition: "attachment" };
+    } else {
+      resource = { _tag: "workspace-file", threadId: open.spaceId, path: attachment.path };
+    }
     const signed = await this.call(session, "assets.createUrl", { resource }, signal);
     this.requireSelection(open.spaceId, open);
     checkOrigin();
