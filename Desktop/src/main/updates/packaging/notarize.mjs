@@ -8,15 +8,23 @@ import { join } from "node:path";
 export default async function notarize({ appOutDir }) {
   const app = join(appOutDir, "Botto.app");
   const run = (command, args) => execFileSync(command, args, { stdio: "inherit" });
+  const requirement = [
+    'identifier "com.sree.botto.mac"',
+    "anchor apple generic",
+    "certificate leaf[subject.OU] = K6239Y94G5",
+    "certificate leaf[field.1.2.840.113635.100.6.1.13] exists",
+  ].join(" and ");
   run("codesign", ["--verify", "--deep", "--strict", app]);
+  run("codesign", ["--verify", `-R=${requirement}`, app]);
   run("codesign", ["--verify", "--strict", join(app, "Contents/Resources/T3Engine/t3")]);
 
   const temp = mkdtempSync(join(tmpdir(), "botto-desktop-notary-"));
   try {
     const archive = join(temp, "Botto.zip");
     run("ditto", ["-c", "-k", "--keepParent", app, archive]);
-    if (process.env.BOTTO_NOTARY_PROFILE) {
-      const args = ["notarytool", "submit", archive, "--wait", "--keychain-profile", process.env.BOTTO_NOTARY_PROFILE];
+    const profile = process.env.BOTTO_NOTARY_PROFILE;
+    if (profile) {
+      const args = ["notarytool", "submit", archive, "--wait", "--keychain-profile", profile];
       if (process.env.BOTTO_NOTARY_KEYCHAIN) args.push("--keychain", process.env.BOTTO_NOTARY_KEYCHAIN);
       run("xcrun", args);
     } else {

@@ -471,6 +471,8 @@ def generate_updated_appcast(
             "--maximum-versions",
             "10",
         ]
+        if release_notes:
+            cmd.append("--embed-release-notes")
         if channel == "beta":
             cmd.extend(["--channel", "beta"])
         if ed_key_file is not None:
