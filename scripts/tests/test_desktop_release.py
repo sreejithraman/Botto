@@ -102,13 +102,18 @@ class DesktopReleaseTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("BOTTO_DEVELOPER_ID_IDENTITY", result.stderr)
 
-    def test_rehearsal_requires_an_explicit_appcast_generator(self):
+    def test_rehearsal_does_not_use_a_cached_appcast_generator(self):
         output = self.root / "release"
+        cached = self.root / "SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast"
+        cached.parent.mkdir(parents=True)
+        cached.write_text("#!/bin/sh\nexit 99\n")
+        cached.chmod(0o755)
         env = os.environ.copy()
         env.pop("BOTTO_GENERATE_APPCAST", None)
+        env.update(RUNNER_TEMP=str(self.root), PATH=str(self.root))
         result = subprocess.run(
             [*self.command, "--ad-hoc", "--output-dir", str(output)],
-            env=env, capture_output=True, text=True,
+            cwd=self.root, env=env, capture_output=True, text=True,
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Set BOTTO_GENERATE_APPCAST", result.stderr)
