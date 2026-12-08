@@ -116,7 +116,7 @@ test("at the top of a Space the fade lies over nothing, idle or working", async 
 
 test("a control focused under the header's fade scrolls out below it", async ({ page }) => {
   await open(page, "Kitchen redo");
-  // Scroll until the first message's file sits under the header's fade, in the scroll area but out of sight.
+  // Scroll the conversation's first control just past the Space's top edge, under the header's fade.
   const control = page.locator(".room__messages button").first();
   await control.evaluate((element) => {
     const scroller = document.querySelector<HTMLElement>(".b-shell__main--space")!;
