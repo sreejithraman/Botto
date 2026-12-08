@@ -4,13 +4,13 @@
 //
 // The engine runs under W2's EngineSupervisor, built as the app builds it,
 // through a wrapper that starts `t3` with a temporary HOME and a PATH without
-// provider CLIs, as scripts/check-t3-live.py does. So no model turn can run,
-// even when the supervisor's own search path would find `claude` or `codex`.
+// provider CLIs, as scripts/check-t3-live.py does. W39 can configure one Codex
+// executable and the approved Codex home explicitly.
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { CredentialStore } from "../../src/core/engineService.ts";
@@ -24,6 +24,7 @@ import { EngineSupervisor } from "../../src/main/engine/supervisor.ts";
 import type { EnginePlatform } from "../../src/platform/index.ts";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+export const parityModel = "gpt-6-luna";
 
 /** The engine's port, data folder and wrapper, before anything runs. */
 export interface EngineSandbox {
@@ -38,11 +39,7 @@ export interface EngineSandbox {
   reallocatePort(): Promise<void>;
   /** Mints a one-time pairing URL with `t3 pair`, for another client. */
   pair(): Promise<string>;
-  /**
-   * Points the engine's default model at a provider it can't start, through
-   * T3's own settings RPC. Spaces can then exist and sends are accepted; their
-   * runs fail, as a turn would without a working provider.
-   */
+  /** Sets the default model through T3 settings, even when the provider is hidden. */
   setDefaultModel(): Promise<void>;
   /** Deletes the data folder, saving diagnostics if enabled and requested. */
   remove(keepLogs?: boolean): void;
@@ -98,13 +95,29 @@ export function enginePin(): { readonly ref: string; readonly commit: string } {
   return JSON.parse(readFileSync(join(repositoryRoot, "scripts/t3-engine-pin.json"), "utf8"));
 }
 
-export async function engineSandbox(logLabel?: string): Promise<EngineSandbox> {
+export interface ParityCodex {
+  readonly binary: string;
+  readonly home: string;
+  readonly allowWorkspaceEdits?: boolean;
+  readonly workflows?: boolean;
+}
+
+export async function engineSandbox(logLabel?: string, codex?: ParityCodex): Promise<EngineSandbox> {
+  if (codex !== undefined) {
+    if (!isAbsolute(codex.binary) || !isAbsolute(codex.home)) {
+      throw new Error("Set BOTTO_PARITY_CODEX and BOTTO_PARITY_CODEX_HOME to absolute paths.");
+    }
+    accessSync(codex.binary, constants.X_OK);
+    accessSync(codex.home, constants.X_OK);
+  }
   const t3 = stagedEngine();
-  const baseDir = mkdtempSync(join(tmpdir(), "botto-desktop-t3-"));
   let port = await freePort();
+  const root = mkdtempSync(join(tmpdir(), "botto-desktop-t3-"));
+  const baseDir = codex === undefined ? root : join(root, "data");
+  const home = codex === undefined ? root : join(root, "home");
   // T3 reads PATH from a login shell. Keep provider CLIs out of it, as check-t3-live.py does.
   const path = "/usr/bin:/bin:/usr/sbin:/sbin";
-  const engineLogs = process.env["BOTTO_TEST_ENGINE_LOGS"];
+  const engineLogs = codex === undefined ? process.env["BOTTO_TEST_ENGINE_LOGS"] : undefined;
   const cliLogs = join(baseDir, "cli-logs");
   // Drain the engine's shutdown output even when its whole group receives SIGTERM.
   const capture = engineLogs
@@ -112,11 +125,26 @@ export async function engineSandbox(logLabel?: string): Promise<EngineSandbox> {
     : "";
   const streams = engineLogs ? ` > >(capture "$log.stdout.log") 2> >(capture "$log.stderr.log" >&2)` : "";
   if (engineLogs) mkdirSync(cliLogs);
-  writeFileSync(join(baseDir, ".bash_profile"), `export PATH=${path}\n`);
-  const wrapper = join(baseDir, "t3-clean");
+  if (codex !== undefined) {
+    mkdirSync(baseDir);
+    mkdirSync(home);
+  }
+  writeFileSync(join(home, ".bash_profile"), `export PATH=${path}\n`);
+  const wrapper = join(root, "t3-clean");
+  const cleanEnv = `HOME=${quote(home)} TMPDIR=${quote(root)} PATH=${path} SHELL=/bin/bash NO_COLOR=1`;
+  // The approved Codex home belongs to the provider process. Serve only on loopback.
+  const serveWithCodex = codex === undefined ? "" : `
+if [[ "$1" == serve ]]; then
+  args=()
+  for arg in "$@"; do
+    if [[ "$arg" == --lan ]]; then args+=(--host 127.0.0.1); else args+=("$arg"); fi
+  done
+  exec /usr/bin/env -i ${cleanEnv} CODEX_HOME=${quote(codex.home)} ${quote(t3)} "\${args[@]}"
+fi
+`;
   writeFileSync(
     wrapper,
-    `#!/bin/bash\n${capture}exec /usr/bin/env -i HOME=${quote(baseDir)} TMPDIR=${quote(baseDir)} PATH=${path} SHELL=/bin/bash NO_COLOR=1 ${quote(t3)} "$@"${streams}\n`,
+    `#!/bin/bash\n${serveWithCodex}${capture}exec /usr/bin/env -i ${cleanEnv} ${quote(t3)} "$@"${streams}\n`,
   );
   chmodSync(wrapper, 0o755);
   const pair = async () => {
@@ -151,8 +179,33 @@ export async function engineSandbox(logLabel?: string): Promise<EngineSandbox> {
       const rpc = new RpcClient(await openSocket(origin, await http.socketTicket(origin, token)));
       try {
         await rpc.call("server.updateSettings", {
-          patch: { defaultModelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" } },
+          patch: codex === undefined
+            ? { defaultModelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" } }
+            : {
+                defaultModelSelection: { instanceId: "codex", model: parityModel },
+                defaultRuntimeMode: codex.allowWorkspaceEdits ? "auto-accept-edits" : "approval-required",
+                ...(codex.workflows ? { workflowsEnabled: true } : {}),
+                providerInstances: {
+                  codex: {
+                    driver: "codex",
+                    enabled: true,
+                    config: {
+                      setupMode: "existing",
+                      binaryPath: codex.binary,
+                      homePath: codex.home,
+                      launchArgs: "-c model_reasoning_effort=low -c shell_environment_policy.inherit=none --enable default_mode_request_user_input --disable shell_snapshot --disable hooks --disable plugins --disable apps",
+                    },
+                  },
+                },
+              },
         } as never);
+        if (codex !== undefined) {
+          const { providers } = await rpc.call("server.refreshProviders", {});
+          const installed = providers.filter((provider) => provider.installed);
+          if (installed.length !== 1 || installed[0]?.instanceId !== "codex" || installed[0].auth.status !== "authenticated") {
+            throw new Error("Credentialed parity requires exactly one authenticated provider, Codex.");
+          }
+        }
       } finally {
         rpc.close();
       }
@@ -161,7 +214,7 @@ export async function engineSandbox(logLabel?: string): Promise<EngineSandbox> {
       try {
         if (engineLogs && keepLogs) saveLogs(baseDir, join(engineLogs, logLabel ?? "live", basename(baseDir)));
       } finally {
-        rmSync(baseDir, { recursive: true, force: true });
+        rmSync(root, { recursive: true, force: true });
       }
     },
   };

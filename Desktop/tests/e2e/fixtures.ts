@@ -10,7 +10,7 @@ import type { MenuBarItem } from "../../src/main/menuBar/index.ts";
 import { EngineBottoService } from "../../src/core/engineService.ts";
 import { rollLook } from "@botto/core/domain";
 import { supervisedAccess } from "../../src/main/engine/service.ts";
-import { type DisposableEngine, type EngineSandbox, engineSandbox, MemoryCredentials, startDisposableEngine } from "../engine/disposableEngine.ts";
+import { type DisposableEngine, type EngineSandbox, engineSandbox, MemoryCredentials, type ParityCodex, startDisposableEngine } from "../engine/disposableEngine.ts";
 import type { FakeSeedName } from "@botto/core/fake";
 import type { ServiceKind } from "../../src/main/serviceHost.ts";
 
@@ -30,6 +30,8 @@ export interface BottoFixtures {
   readonly engine: EngineSandbox | undefined;
   /** Give the disposable engine a default model before the app connects, so the bot gets its Main Space. */
   readonly engineModel: boolean;
+  /** The approved Codex installation for W39. Undefined keeps providers hidden. */
+  readonly engineCodex: ParityCodex | undefined;
   /** Set the disposable engine's bot up (name Botto, a face) before the app connects, so the app skips first run. */
   readonly engineBotSetUp: boolean;
   /** The built app (`npm run build`), with its own temporary settings folder. */
@@ -42,11 +44,12 @@ export const test = base.extend<BottoFixtures>({
   fakeSeed: ["default", { option: true }],
   fakeReplyMs: [50, { option: true }],
   engineModel: [true, { option: true }],
+  engineCodex: [undefined, { option: true }],
   engineBotSetUp: [true, { option: true }],
   // Seeding starts and stops a real engine before the test opens any windows.
-  engine: [async ({ service, engineModel, engineBotSetUp }, use, testInfo) => {
+  engine: [async ({ service, engineModel, engineCodex, engineBotSetUp }, use, testInfo) => {
     if (service !== "engine") return use(undefined);
-    const sandbox = await engineSandbox(basename(testInfo.outputDir));
+    const sandbox = await engineSandbox(basename(testInfo.outputDir), engineCodex);
     let completed = false;
     try {
       if (engineModel || engineBotSetUp) {

@@ -8,9 +8,10 @@ screenshots, are in the [verification record](../../../verification.md#botto-des
 
 ## Run it
 
-Run every command in `Desktop/` after `npm ci`, on an Apple Silicon Mac with
-Node 22.12 or later. The engine commands download the pinned engine
-(`scripts/t3-engine-pin.json`) the first time.
+Run commands in `Desktop/` after `npm ci`, with Node 22.12 or later. The Mac
+checks use Apple Silicon and stage the pinned engine (`scripts/t3-engine-pin.json`)
+on their first run. On Linux, set `BOTTO_TEST_T3` to the executable from the
+matching release for the host architecture.
 
 | Target | Command | What it proves |
 | --- | --- | --- |
@@ -30,13 +31,22 @@ which is the cue to update the record. A row that waits on unlanded work is
 skipped and names it. So is a row Botto Desktop leaves out on purpose, which
 names its decision.
 
-The engine runs on a free loopback port with a temporary data folder, through a
-wrapper that hides every provider CLI. It never touches `~/.botto`, port 3774
-or port 3775. So no model turn runs. An assertion that needs the bot to reply,
-ask or approve is `blocked` on the engine. It has to be proved on the fake,
-and with a real provider in a disposable macOS account
-([shared setup](../index.md#shared-setup-and-readiness)). Never borrow the
-maintainer's provider sign-in.
+The engine uses a free port and a temporary data folder. The wrapper hides
+provider CLIs by default. It never touches `~/.botto`, port 3774, or port 3775.
+
+On 2026-12-07 the maintainer approved using omarsree's existing Codex sign-in
+in place for W39. Set `BOTTO_PARITY_CODEX` to the absolute path of the Codex
+executable and `BOTTO_PARITY_CODEX_HOME` to that signed-in Codex home. Codex
+uses its credentials in place, and the test conversations may appear in its
+history. Run the cases with:
+
+```sh
+npm run test:e2e:parity -- --grep @real-model
+```
+
+These cases run the engine on loopback with a temporary `HOME` and engine data
+folder. They use `gpt-6-luna` for replies and skip when the approved Codex home
+is absent. Keep account details and credentials out of run artifacts.
 
 Record each assertion as `passed`, `failed`, `blocked` or `untested`, with the
 target (fake, engine or packaged), revision and evidence. `pending (W#)` means
