@@ -105,7 +105,7 @@ test("an uncertain grouped answer keeps the selected choices visible and disable
   service.ask(garden.id, {
     id: "uncertain-group", kind: "question", title: "Questions", detail: "", choices: [],
     questions: [
-      { id: "color", prompt: "Which color?", choices, allowsTextAnswer: false, multiSelect: false, required: true },
+      { id: "color", prompt: "Which color?", choices, allowsTextAnswer: true, multiSelect: false, required: true },
       { id: "note", prompt: "Anything else?", choices: [], allowsTextAnswer: true, multiSelect: false, required: true },
     ],
   });
@@ -118,6 +118,10 @@ test("an uncertain grouped answer keeps the selected choices visible and disable
   await screen.findByText(/Your answer may have arrived/);
   expect(screen.getByRole("button", { name: "Green" })).toBeSelected();
   expect(screen.getByRole("button", { name: "Blue" })).toBeDisabled();
+  expect(screen.getByLabelText("Your answer to Which color?")).toBeDisabled();
+  const note = screen.getByLabelText("Your answer to Anything else?");
+  expect(note).toHaveDisplayValue("Early train, please.");
+  expect(note).toBeDisabled();
   expect(send()).toBeDisabled();
   expect(answerCalls(service)).toHaveLength(1);
 });

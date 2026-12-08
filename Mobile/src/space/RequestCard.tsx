@@ -84,7 +84,6 @@ function RequestCard({ row, items, tone }: { row: SpaceRequest; items: SpaceRequ
 function GroupedQuestions({ questions, row, items, tone, enabled }: {
   questions: readonly RequestQuestion[]; row: SpaceRequest; items: SpaceRequests; tone: SpaceTone; enabled: boolean;
 }) {
-  const canEditText = items.enabled && (row.status === "ready" || row.status === "blocked");
   const canSubmit = enabled && resolveQuestionAnswers(questions, row.answers) !== undefined;
   const control = { backgroundColor: color.paper[tone] };
   const ink = { color: color.ink[tone] };
@@ -124,7 +123,7 @@ function GroupedQuestions({ questions, row, items, tone, enabled }: {
             {question.allowsTextAnswer && (
               <TextInput accessibilityLabel={`Your answer to ${question.prompt}`}
                 placeholder="Write your answer" placeholderTextColor={color.inkTertiary[tone]}
-                value={typeof answer === "string" ? answer : ""} editable={canEditText} multiline
+                value={typeof answer === "string" ? answer : ""} editable={enabled} multiline
                 onChangeText={(text) => items.editQuestion(row, question.id, () => text)}
                 style={[styles.field, styles.questionField, styles.body, control, ink]} />
             )}

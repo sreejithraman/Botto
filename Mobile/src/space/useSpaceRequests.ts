@@ -196,14 +196,11 @@ export function useSpaceRequests({ service, scope, spaceId, active, covered, arc
     if (latest && !latest.ambiguous && latest.request.kind !== "unsupported") return latest;
   }
 
-  function editable(row: SpaceRequest) {
-    const latest = current(row);
-    return latest?.status === "ready" || latest?.status === "blocked" ? latest : undefined;
-  }
-
   function edit(row: SpaceRequest, text: string) {
-    const latest = editable(row);
-    if (latest && offersTextAnswer(latest.request)) store.update(latest, { draft: text });
+    const latest = current(row);
+    if (latest && offersTextAnswer(latest.request) && (latest.status === "ready" || latest.status === "blocked")) {
+      store.update(latest, { draft: text });
+    }
   }
 
   function editQuestion(
@@ -211,13 +208,13 @@ export function useSpaceRequests({ service, scope, spaceId, active, covered, arc
     questionId: string,
     update: (answer: QuestionAnswers[string] | undefined) => QuestionAnswers[string],
   ) {
-    const latest = editable(row);
-    const question = latest?.request.questions?.find((candidate) => candidate.id === questionId);
-    if (!latest || !question) return;
+    const latest = current(row);
+    if (latest?.status !== "ready") return;
+    const question = latest.request.questions?.find((candidate) => candidate.id === questionId);
+    if (!question) return;
     const answer = update(latest.answers[questionId]);
-    if (typeof answer === "string" ? question.allowsTextAnswer : latest.status === "ready") {
-      store.update(latest, { answers: { ...latest.answers, [questionId]: answer } });
-    }
+    if (typeof answer === "string" && !question.allowsTextAnswer) return;
+    store.update(latest, { answers: { ...latest.answers, [questionId]: answer } });
   }
 
   function attempt(row: SpaceRequest) {
