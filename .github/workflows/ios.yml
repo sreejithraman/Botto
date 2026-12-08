@@ -101,6 +101,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.mobile == 'true'
     runs-on: xcode-27
+    # On main, Expo runs alongside one native or Desktop job at a time.
+    concurrency:
+      group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'ios-main-mac-expo' || format('ios-mobile-ios-{0}', github.run_id) }}
+      queue: max
     # Allow a setup retry while keeping six minutes for cleanup and evidence.
     timeout-minutes: 80
     permissions:
@@ -301,6 +305,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.native == 'true'
     runs-on: xcode-27
+    concurrency:
+      group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'ios-main-mac-native-desktop' || format('ios-native-{0}', github.run_id) }}
+      queue: max
     timeout-minutes: 55
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
@@ -436,6 +443,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.desktop == 'true'
     runs-on: xcode-27
+    concurrency:
+      group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'ios-main-mac-native-desktop' || format('ios-desktop-{0}', github.run_id) }}
+      queue: max
     timeout-minutes: 40
     defaults:
       run:
@@ -497,6 +507,11 @@ jobs:
     needs: changes
     if: needs.changes.outputs.desktop == 'true'
     runs-on: xcode-27
+    # Share main's second slot with native and Desktop. Queue arrival determines
+    # admission, so the advisory engine may run ahead of a required check.
+    concurrency:
+      group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'ios-main-mac-native-desktop' || format('ios-desktop-engine-{0}', github.run_id) }}
+      queue: max
     timeout-minutes: 20
     env:
       BOTTO_TEST_ENGINE_LOGS: ${{ github.workspace }}/.artifacts/desktop-engine-logs
