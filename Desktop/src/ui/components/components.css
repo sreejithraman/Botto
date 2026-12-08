@@ -761,6 +761,87 @@
   gap: var(--space-1-5);
   margin-top: var(--space-1);
 }
+.b-needs__questions,
+.b-needs__question {
+  display: flex;
+  flex-direction: column;
+}
+.b-needs__questions {
+  gap: var(--space-3);
+}
+.b-needs__question {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  gap: var(--space-1-5);
+}
+.b-needs__question legend {
+  margin-bottom: var(--space-1-5);
+  padding: 0;
+  font: var(--type-headline);
+}
+.b-needs__question-header {
+  display: block;
+  color: var(--color-ink-secondary);
+  font: var(--type-footnote);
+  margin-bottom: var(--space-1);
+}
+.b-needs__question .b-button__label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.b-needs__choice-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  color: var(--color-ink-secondary);
+}
+.b-needs__choice-mark[data-multiple="true"] {
+  border-radius: 4px;
+}
+.b-needs__question .b-button[aria-pressed="true"] {
+  background: var(--color-selection);
+  box-shadow: inset 0 0 0 1px var(--color-action);
+}
+.b-needs__question [aria-pressed="true"] .b-needs__choice-mark {
+  color: var(--color-action);
+}
+.b-needs__question [aria-pressed="true"] .b-needs__choice-mark::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: inherit;
+  border: 4px solid currentColor;
+}
+.b-needs__question [aria-pressed="true"] .b-needs__choice-mark[data-multiple="true"]::after {
+  width: 5px;
+  height: 8px;
+  transform: rotate(45deg) translate(-0.5px, -0.5px);
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  border-radius: 0;
+}
+.b-needs__question textarea.b-needs__input {
+  flex: none;
+  height: auto;
+  min-height: 40px;
+  padding-block: var(--space-2);
+  resize: vertical;
+}
+.b-needs__submit-answers {
+  align-self: flex-end;
+}
+.b-needs__submit-answers:disabled:not(.is-busy) {
+  opacity: 1;
+  color: var(--color-ink-secondary);
+  background: var(--color-surface-strong);
+}
 .b-needs__write {
   display: flex;
   align-items: center;

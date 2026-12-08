@@ -1,8 +1,8 @@
 import {
-  BottoServiceError, type BottoService, type ConnectionState, type Conversation, type PendingRequest, type RequestChoice,
+  BottoServiceError, type BottoService, type ConnectionState, type Conversation, type PendingRequest, type QuestionAnswers, type RequestChoice,
   type RequestResponse, type WorkflowRoutineActivity, type WorkflowRoutineQuestion,
 } from "@botto/core/contract";
-import { allowsFutureActions, hasSameWireRevision } from "@botto/core/domain";
+import { allowsFutureActions, hasSameWireRevision, offersTextAnswer, resolveQuestionAnswers } from "@botto/core/domain";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AccessibilityInfo } from "react-native";
 
@@ -17,6 +17,7 @@ export interface SpaceRequest extends RequestSource {
   readonly key: number;
   readonly attempt: number;
   readonly draft: string;
+  readonly answers: QuestionAnswers;
   readonly ambiguous: boolean;
   readonly status: Status;
   readonly notice?: string;
@@ -37,7 +38,7 @@ function reconcile(previous: readonly SpaceRequest[], sources: readonly RequestS
     const ambiguous = counts.get(source.request.id) !== 1;
     const existing = previous.find((row) => !row.ambiguous && !ambiguous && sameSource(row, source));
     if (existing) return existing.routine?.name === source.routine?.name ? existing : { ...existing, ...source };
-    return { ...source, key: ++nextRow, attempt: 0, draft: "", ambiguous, status: "ready" } as const;
+    return { ...source, key: ++nextRow, attempt: 0, draft: "", answers: {}, ambiguous, status: "ready" } as const;
   });
 }
 
@@ -197,9 +198,23 @@ export function useSpaceRequests({ service, scope, spaceId, active, covered, arc
 
   function edit(row: SpaceRequest, text: string) {
     const latest = current(row);
-    if (latest?.request.kind === "question" && (latest.status === "ready" || latest.status === "blocked")) {
+    if (latest && offersTextAnswer(latest.request) && (latest.status === "ready" || latest.status === "blocked")) {
       store.update(latest, { draft: text });
     }
+  }
+
+  function editQuestion(
+    row: SpaceRequest,
+    questionId: string,
+    update: (answer: QuestionAnswers[string] | undefined) => QuestionAnswers[string],
+  ) {
+    const latest = current(row);
+    if (latest?.status !== "ready") return;
+    const question = latest.request.questions?.find((candidate) => candidate.id === questionId);
+    if (!question) return;
+    const answer = update(latest.answers[questionId]);
+    if (typeof answer === "string" && !question.allowsTextAnswer) return;
+    store.update(latest, { answers: { ...latest.answers, [questionId]: answer } });
   }
 
   function attempt(row: SpaceRequest) {
@@ -227,7 +242,7 @@ export function useSpaceRequests({ service, scope, spaceId, active, covered, arc
         await service.respondToRequest({ spaceId, selection, requestId: latest.request.id, revision: latest.request, response });
       }
       const stillWaiting = store.current(reserved);
-      if (stillWaiting) store.update(stillWaiting, { status: "answered", draft: "" });
+      if (stillWaiting) store.update(stillWaiting, { status: "answered", draft: "", answers: {} });
       const group = reserved.routine ? store.read().routines : store.read().requests;
       const replaced = group.some((row) => row.request.id === reserved.request.id && row.key !== reserved.key);
       if (!replaced && admitted()) AccessibilityInfo.announceForAccessibility("Answer sent.");
@@ -256,8 +271,15 @@ export function useSpaceRequests({ service, scope, spaceId, active, covered, arc
   }
 
   function submit(row: SpaceRequest) {
-    const text = current(row)?.draft.trim();
-    if (text && !confirmationRef.current) void send(row, { kind: "text", text });
+    const latest = current(row);
+    if (!latest || confirmationRef.current) return;
+    const { request, answers } = latest;
+    if (request.questions !== undefined) {
+      if (resolveQuestionAnswers(request.questions, answers)) void send(row, { kind: "answers", answers });
+    } else {
+      const text = latest.draft.trim();
+      if (text && offersTextAnswer(request)) void send(row, { kind: "text", text });
+    }
   }
 
   function confirm(value: Confirmation) {
@@ -277,6 +299,7 @@ export function useSpaceRequests({ service, scope, spaceId, active, covered, arc
     confirmation,
     choose,
     edit,
+    editQuestion,
     submit,
     confirm,
     dismiss,

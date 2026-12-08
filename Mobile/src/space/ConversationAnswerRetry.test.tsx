@@ -58,6 +58,74 @@ test("shows only the offered choices and answers with the selected choice", asyn
   })]);
 });
 
+test("keeps grouped draft answers across Space visits and retries the whole group", async () => {
+  const service = new FakeBottoService();
+  const group: PendingRequest = {
+    id: "sample-questions", kind: "question", title: "Questions", detail: "", choices: [],
+    questions: [
+      { id: "color", header: "Sample color", prompt: "Which color?", choices: [{ id: "blue", label: "Blue" }, { id: "green", label: "Green" }], allowsTextAnswer: false, multiSelect: false, required: true },
+      { id: "note", prompt: "Anything else?", choices: [], allowsTextAnswer: true, multiSelect: false, required: true },
+    ],
+  };
+  service.ask(garden.id, group);
+  service.failNext("respondToRequest", { code: "invalid", message: "Try again." });
+  const view = await render(page(service));
+  await screen.findByText("Sample color");
+  const green = () => screen.getByRole("button", { name: /^Green$/ });
+  const send = () => screen.getByRole("button", { name: "Send answers" });
+  const note = () => screen.getByLabelText("Your answer to Anything else?");
+  expect(screen.queryByLabelText("Your answer to Which color?")).toBeNull();
+  await fireEvent.press(green());
+  expect(green()).toBeSelected();
+  expect(send()).toBeDisabled();
+  await fireEvent.changeText(note(), "Early train, please.");
+  await view.rerender(page(service, { space: lisbon }));
+  await screen.findByText("Plan three days in Lisbon.");
+  await view.rerender(page(service));
+  await screen.findByText("Which color?");
+  expect(green()).toBeSelected();
+  expect(note()).toHaveDisplayValue("Early train, please.");
+  await fireEvent.press(send());
+  expect(await screen.findByText("Try again.")).toBeVisible();
+  expect(green()).toBeSelected();
+  expect(note()).toHaveDisplayValue("Early train, please.");
+  await fireEvent.press(send());
+  await waitFor(() => expect(screen.queryByText("Which color?")).toBeNull());
+  const calls = answerCalls(service);
+  expect(calls).toHaveLength(2);
+  for (const call of calls) expect(call).toMatchObject({
+    requestId: group.id,
+    response: { kind: "answers", answers: { color: ["green"], note: "Early train, please." } },
+  });
+});
+
+test("an uncertain grouped answer keeps the selected choices visible and disables them", async () => {
+  const service = new FakeBottoService();
+  const choices = [{ id: "blue", label: "Blue" }, { id: "green", label: "Green" }];
+  service.ask(garden.id, {
+    id: "uncertain-group", kind: "question", title: "Questions", detail: "", choices: [],
+    questions: [
+      { id: "color", prompt: "Which color?", choices, allowsTextAnswer: true, multiSelect: false, required: true },
+      { id: "note", prompt: "Anything else?", choices: [], allowsTextAnswer: true, multiSelect: false, required: true },
+    ],
+  });
+  service.failNext("respondToRequest", { code: "uncertain", message: "Receipt lost." });
+  await render(page(service));
+  await fireEvent.press(await screen.findByRole("button", { name: "Green" }));
+  await fireEvent.changeText(screen.getByLabelText("Your answer to Anything else?"), "Early train, please.");
+  const send = () => screen.getByRole("button", { name: "Send answers" });
+  await fireEvent.press(send());
+  await screen.findByText(/Your answer may have arrived/);
+  expect(screen.getByRole("button", { name: "Green" })).toBeSelected();
+  expect(screen.getByRole("button", { name: "Blue" })).toBeDisabled();
+  expect(screen.getByLabelText("Your answer to Which color?")).toBeDisabled();
+  const note = screen.getByLabelText("Your answer to Anything else?");
+  expect(note).toHaveDisplayValue("Early train, please.");
+  expect(note).toBeDisabled();
+  expect(send()).toBeDisabled();
+  expect(answerCalls(service)).toHaveLength(1);
+});
+
 test("keeps the exact draft after validation rejection and dispatches a deliberate correction once", async () => {
   const service = new FakeBottoService();
   service.ask(garden.id, question);

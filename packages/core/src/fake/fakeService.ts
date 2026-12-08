@@ -51,7 +51,7 @@ import {
   type PinWrite,
 } from "../contract/service.ts";
 import { validateAvatar } from "open-bot-avatar";
-import { hasSameWireRevision } from "../domain/requests.ts";
+import { hasSameWireRevision, resolveQuestionAnswers } from "../domain/requests.ts";
 import { derivedTileColor, normalizeSpaceIconDescription, readSpaceIcon, tileColorMatching } from "../domain/spaceIcon.ts";
 import { type AvatarMirror, mergeLook, migrateLook, mirrorV1, prepareLook, readLook, rollLook } from "../domain/look.ts";
 import { pairingLinkCode, pairingOrigin, phonePairingLink, phonePairingRoutes } from "../pairing/routes.ts";
@@ -1013,7 +1013,10 @@ export class FakeBottoService implements BottoService, FakeControls {
     // ADR 0015: a repeated ID can't say which request it answers.
     if (matches.length > 1) throw invalid("This request shows up twice, so Botto can't tell which one to answer.");
     if (input.revision && !hasSameWireRevision(input.revision, request)) throw changedRequest();
-    if (input.response.kind === "choice") {
+    if (request.questions !== undefined || input.response.kind === "answers") {
+      if (request.questions === undefined || input.response.kind !== "answers" ||
+          !resolveQuestionAnswers(request.questions, input.response.answers)) throw invalid("Those answers aren't offered for this request.");
+    } else if (input.response.kind === "choice") {
       const { choiceId } = input.response;
       if (!request.choices.some((choice) => choice.id === choiceId)) throw invalid("That choice isn't offered.");
     }

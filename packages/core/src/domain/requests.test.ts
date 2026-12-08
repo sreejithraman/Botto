@@ -3,7 +3,7 @@
 import { describe, expect, test } from "vitest";
 
 import type { PendingRequest } from "../contract/model.ts";
-import { allowsFutureActions, hasSameWireRevision } from "./requests.ts";
+import { allowsFutureActions, hasSameWireRevision, resolveQuestionAnswers, selectQuestionChoice } from "./requests.ts";
 
 describe("allowsFutureActions", () => {
   test("finds “always” in the ID or the label, in any case", () => {
@@ -65,5 +65,62 @@ describe("hasSameWireRevision", () => {
     const question = { ...request, kind: "question" } as const;
     expect(hasSameWireRevision(question, { ...question, allowsTextAnswer: false })).toBe(true);
     expect(hasSameWireRevision(question, { ...question, allowsTextAnswer: true })).toBe(false);
+  });
+
+  test("a group is revised when the question order or an individual control changes", () => {
+    const color = {
+      id: "color", header: "Sample color", prompt: "Which color?", allowsTextAnswer: false, multiSelect: false, required: true,
+      choices: [{ id: "green", label: "Green" }],
+    };
+    const note = { id: "note", prompt: "Anything else?", allowsTextAnswer: true, multiSelect: false, required: false, choices: [] };
+    const group: PendingRequest = { ...request, kind: "question", choices: [], questions: [color, note] };
+    expect(hasSameWireRevision(group, { ...group, questions: [{ ...color }, { ...note }] })).toBe(true);
+    for (const questions of [
+      [note, color],
+      [{ ...color, header: "Favorite color" }, note],
+      [{ ...color, multiSelect: true }, note],
+      [{ ...color, choices: [{ id: "green", label: "Dark green" }] }, note],
+      [color, { ...note, required: true }],
+      [color, { ...note, allowsTextAnswer: false }],
+    ]) {
+      expect(hasSameWireRevision(group, { ...group, questions })).toBe(false);
+    }
+  });
+
+  test("distinguishes the standalone and grouped representations", () => {
+    const standalone = { ...request, kind: "question" as const };
+    expect(hasSameWireRevision(standalone, { ...standalone, questions: [] })).toBe(false);
+  });
+});
+
+describe("selectQuestionChoice", () => {
+  const color = {
+    id: "color", prompt: "Which color?", allowsTextAnswer: false, multiSelect: false, required: true,
+    choices: [{ id: "blue", label: "Blue" }, { id: "green", label: "Green" }],
+  };
+
+  test("clears an optional single choice without clearing a required one", () => {
+    const optional = { ...color, required: false };
+    const selected = selectQuestionChoice(optional, undefined, "blue");
+    const cleared = selectQuestionChoice(optional, selected, "blue");
+    expect(cleared).toEqual([]);
+    expect(resolveQuestionAnswers([optional], { color: cleared })).toBeUndefined();
+    const confirm = { ...color, id: "confirm" };
+    expect(resolveQuestionAnswers([optional, confirm], { color: cleared, confirm: ["green"] })).toEqual({ confirm: "green" });
+    expect(selectQuestionChoice(color, selected, "blue")).toEqual(["blue"]);
+  });
+
+  test("adds and removes distinct choices for a multi-select question", () => {
+    const multiple = { ...color, multiSelect: true };
+    const first = selectQuestionChoice(multiple, undefined, "blue");
+    const both = selectQuestionChoice(multiple, first, "green");
+    expect(both).toEqual(["blue", "green"]);
+    expect(selectQuestionChoice(multiple, both, "blue")).toEqual(["green"]);
+  });
+
+  test("uses the same empty multi-select answer whether or not custom text was cleared", () => {
+    const optional = { ...color, allowsTextAnswer: true, multiSelect: true, required: false };
+    expect(resolveQuestionAnswers([optional], {})).toEqual({ color: [] });
+    expect(resolveQuestionAnswers([optional], { color: " " })).toEqual({ color: [] });
   });
 });

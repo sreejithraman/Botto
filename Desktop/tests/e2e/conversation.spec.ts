@@ -248,6 +248,47 @@ test("answers a choice-only question with an offered option", async ({ app, page
   ]);
 });
 
+test("answers grouped questions in one submission and keeps draft answers for retry", async ({ app, page }) => {
+  const room = await open(page, "Lisbon trip");
+  await withFake(app, (fake) => {
+    fake.ask("thread-lisbon", {
+      id: "ask-samples",
+      kind: "question",
+      title: "Questions",
+      detail: "",
+      choices: [],
+      questions: [
+        { id: "color", prompt: "Which color?", choices: [{ id: "blue", label: "Blue" }, { id: "green", label: "Green" }], allowsTextAnswer: false, multiSelect: false, required: true },
+        { id: "note", prompt: "Any notes?", choices: [], allowsTextAnswer: true, multiSelect: false, required: true },
+      ],
+    });
+    fake.failNext("respondToRequest", { code: "invalid", message: "Try that again." });
+  });
+  const card = room.getByRole("article", { name: "Questions" });
+  const color = card.getByRole("group", { name: "Which color?" });
+  await expect(color.getByRole("textbox")).toHaveCount(0);
+  const answer = card.getByRole("textbox", { name: "Your answer to: Any notes?" });
+  const green = color.getByRole("button", { name: "Green", exact: true });
+  const submit = card.getByRole("button", { name: "Send answers" });
+  await expect(submit).toBeDisabled();
+  await green.click();
+  await expect(green).toHaveAttribute("aria-pressed", "true");
+  await expect(submit).toBeDisabled();
+  await answer.fill("Early train, please.");
+  await submit.click();
+  await expect(card.getByRole("alert")).toBeVisible();
+  await expect(green).toHaveAttribute("aria-pressed", "true");
+  await expect(answer).toHaveValue("Early train, please.");
+  await submit.click();
+  await expect(card).toBeHidden();
+  const calls = await withFake(app, (fake) => fake.mutationLog().filter((call) => call.method === "respondToRequest"));
+  expect(calls).toHaveLength(2);
+  for (const call of calls) expect(call.args[0]).toMatchObject({
+    requestId: "ask-samples",
+    response: { kind: "answers", answers: { color: ["green"], note: "Early train, please." } },
+  });
+});
+
 test("answers a free-text question in place, and withdraws one whose ID shows twice", async ({ app, page }, testInfo) => {
   const room = await open(page, "Lisbon trip");
   await withFake(app, (fake) =>

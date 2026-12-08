@@ -1,7 +1,8 @@
 // Ports BottoCore's T3ProjectionMapperTests, with the same wire JSON.
 import { describe, expect, test } from "vitest";
 
-import { compareSpaces, pendingRequest, requestAnswers, space, ThreadProjection, titleSeed } from "./projection.ts";
+import { compareSpaces, pendingRequest, space, ThreadProjection, titleSeed } from "./projection.ts";
+import { requestAnswers } from "./requests.ts";
 import { displayTitle, needsYou } from "./shelf.ts";
 import type { JsonObject } from "../t3/wire.ts";
 
@@ -475,8 +476,9 @@ describe("answers to a question request", () => {
   ])("projects text entry for %s", (_name, fields, allowsTextAnswer) => {
     const request = { id: "question", kind: "user_input", status: "pending" };
     const item = { questions: [{ id: "language", header: "Language", question: "Which language?", ...fields }] };
-    expect(pendingRequest(request, item)).toMatchObject({ kind: "question", allowsTextAnswer });
-    expect(requestAnswers({ kind: "text", text: "Kotlin" }, item.questions)).toEqual(
+    const projected = pendingRequest(request, item)!;
+    expect(projected).toMatchObject({ kind: "question", allowsTextAnswer });
+    expect(requestAnswers({ kind: "text", text: "Kotlin" }, projected)).toEqual(
       allowsTextAnswer ? { language: "Kotlin" } : undefined,
     );
   });
@@ -484,24 +486,59 @@ describe("answers to a question request", () => {
   test("hands off a question that disallows text and supplies no choices", () => {
     const request = { id: "question", kind: "user_input", status: "pending" };
     const questions = [{ id: "language", header: "Language", question: "Which language?", options: [], allowCustomAnswer: false }];
-    expect(pendingRequest(request, { questions })).toMatchObject({ kind: "unsupported" });
-    expect(requestAnswers({ kind: "text", text: "Kotlin" }, questions)).toBeUndefined();
+    const projected = pendingRequest(request, { questions })!;
+    expect(projected).toMatchObject({ kind: "unsupported" });
+    expect(requestAnswers({ kind: "text", text: "Kotlin" }, projected)).toBeUndefined();
   });
 
   const questions = JSON.parse(`[
-    {"id":"language","options":[{"label":"Swift","value":"swift"},{"label":"Rust","value":"rust"}]},
-    {"id":"tools","multiSelect":true,"options":[{"label":"Git","value":"git"},{"label":"Make","value":"make"}]},
-    {"id":"note","required":false}
+    {"id":"language","header":"Language","question":"Which language?","options":[{"label":"Swift","value":"swift"},{"label":"Rust","value":"rust"}]},
+    {"id":"tools","question":"Which tools?","multiSelect":true,"options":[{"label":"Git and grep","value":"git,grep"},{"label":"Make","value":"make"}]},
+    {"id":"note","question":"Anything else?","required":false}
   ]`) as JsonObject[];
+  const runtime = { id: "ask", kind: "user_input", status: "pending" };
 
-  test("one line per question, commas for many choices, labels or values", () => {
-    expect(requestAnswers({ kind: "text", text: "Swift\ngit, Make\n" }, questions)).toEqual({ language: "swift", tools: ["git", "make"] });
-    expect(requestAnswers({ kind: "choice", choiceId: "rust" }, questions.slice(0, 1))).toEqual({ language: "rust" });
+  test("hands off a group with a question that provides no answer controls", () => {
+    const optional = { id: "note", question: "Anything else?", required: false, allowCustomAnswer: false, options: [] };
+    const request = pendingRequest(runtime, { questions: [questions[0], optional] });
+    expect(request).toMatchObject({ kind: "unsupported" });
   });
 
-  test("answers that don't fit are refused", () => {
-    expect(requestAnswers({ kind: "text", text: "Kotlin\ngit\n" }, questions)).toBeUndefined();
-    expect(requestAnswers({ kind: "text", text: "Swift" }, questions)).toBeUndefined();
-    expect(requestAnswers({ kind: "choice", choiceId: "swift" }, questions)).toBeUndefined();
+  test("exposes each question and submits selections and free text by question ID", () => {
+    const request = pendingRequest(runtime, { questions })!;
+    expect(request).toMatchObject({
+      kind: "question",
+      questions: [
+        { id: "language", header: "Language", prompt: "Which language?", choices: [{ id: "swift", label: "Swift" }, { id: "rust", label: "Rust" }], allowsTextAnswer: false },
+        { id: "tools", prompt: "Which tools?", multiSelect: true, allowsTextAnswer: false },
+        { id: "note", prompt: "Anything else?", required: false, allowsTextAnswer: true },
+      ],
+    });
+    expect(requestAnswers({ kind: "answers", answers: { tools: ["git,grep", "make"], language: ["swift"], note: "Line one.\nLine two." } }, request)).toEqual({
+      language: "swift", tools: ["git,grep", "make"], note: "Line one.\nLine two.",
+    });
+    expect(requestAnswers({ kind: "answers", answers: { language: ["rust"], tools: ["make"] } }, request)).toEqual({
+      language: "rust", tools: ["make"],
+    });
+  });
+
+  test("only offers custom answers to the Claude questions that permit them", () => {
+    const claude = { ...runtime, nativeRequestRef: { driver: "claudeAgent" } };
+    const group = [{ ...questions[0], allowCustomAnswer: false }, questions[1]];
+    const request = pendingRequest(claude, { questions: group })!;
+    expect(request.questions?.map(({ allowsTextAnswer }) => allowsTextAnswer)).toEqual([false, true]);
+    expect(requestAnswers({ kind: "answers", answers: { language: ["swift"], tools: "An editor" } }, request)).toEqual({
+      language: "swift", tools: "An editor",
+    });
+  });
+
+  test("refuses incomplete answers, unknown IDs and text for a choice-only question", () => {
+    const request = pendingRequest(runtime, { questions })!;
+    expect(requestAnswers({ kind: "answers", answers: { language: ["swift"] } }, request)).toBeUndefined();
+    expect(requestAnswers({ kind: "answers", answers: { language: "Kotlin", tools: ["make"] } }, request)).toBeUndefined();
+    expect(requestAnswers({ kind: "answers", answers: { language: ["swift"], tools: ["make"], other: "Unexpected" } }, request)).toBeUndefined();
+    expect(requestAnswers({ kind: "answers", answers: { language: ["swift", "rust"], tools: ["make"] } }, request)).toBeUndefined();
+    expect(requestAnswers({ kind: "choice", choiceId: "swift" }, request)).toBeUndefined();
+    expect(requestAnswers({ kind: "choice", choiceId: "rust" }, pendingRequest(runtime, { questions: questions.slice(0, 1) })!)).toEqual({ language: "rust" });
   });
 });
