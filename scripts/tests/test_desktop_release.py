@@ -102,25 +102,33 @@ class DesktopReleaseTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("BOTTO_DEVELOPER_ID_IDENTITY", result.stderr)
 
-    def test_publication_verification_rejects_a_rehearsal_bundle(self):
+    def test_publication_verification_checks_the_electron_launch_environment(self):
         output = self.root / "release"
         output.mkdir()
         archive = output / "Botto-0.2.0-beta.3.zip"
-        with ZipFile(archive, "w") as bundle:
-            bundle.writestr("Botto.app/Contents/Info.plist", plistlib.dumps({
-                "CFBundleIdentifier": "com.sree.botto.mac",
-                "CFBundleVersion": "3",
-                "CFBundleShortVersionString": "0.2.0",
-                "BottoUpdateChannel": "beta",
-                "LSMinimumSystemVersion": "15.0",
-                "SUPublicEDKey": "rehearsal-key",
-                "LSEnvironment": {"BOTTO_DESKTOP_SERVICE": "fake"},
-            }))
-        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-        (output / f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n")
-        result = subprocess.run(
-            [*self.command, "--dry-run", "--verify-dir", str(output)],
-            capture_output=True, text=True,
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Rehearsal bundle cannot pass publication verification", result.stderr)
+        shipped_key = "zbTM0ULfizspD3tHs18HlVImI3PlS6wKDGbzBZuLaao="
+        for key, launch_env, error in [
+            (shipped_key, {"MallocNanoZone": "0"}, "appcast.xml"),
+            (shipped_key, {"MallocNanoZone": "0", "BOTTO_DESKTOP_SERVICE": "fake"},
+             "Rehearsal bundle cannot pass publication verification"),
+            ("rehearsal-key", {"MallocNanoZone": "0"}, "must use the shipped Sparkle public key"),
+        ]:
+            with self.subTest(key=key, launch_env=launch_env):
+                with ZipFile(archive, "w") as bundle:
+                    bundle.writestr("Botto.app/Contents/Info.plist", plistlib.dumps({
+                        "CFBundleIdentifier": "com.sree.botto.mac",
+                        "CFBundleVersion": "3",
+                        "CFBundleShortVersionString": "0.2.0",
+                        "BottoUpdateChannel": "beta",
+                        "LSMinimumSystemVersion": "15.0",
+                        "SUPublicEDKey": key,
+                        "LSEnvironment": launch_env,
+                    }))
+                digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+                (output / f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n")
+                result = subprocess.run(
+                    [*self.command, "--dry-run", "--verify-dir", str(output)],
+                    capture_output=True, text=True,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)

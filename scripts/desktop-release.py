@@ -169,7 +169,8 @@ def verify_drafts(args, plan, tag, output):
     if rehearsal:
         if not bundle_key or bundle_key == SHIPPED_SPARKLE_KEY or launch_env.get("BOTTO_DESKTOP_SERVICE") != "fake":
             raise mac.ReleaseError("Expected a rehearsal bundle with its own Sparkle key and fake service")
-    elif launch_env:
+    # Electron's template disables the nano allocator in the release bundle.
+    elif launch_env and launch_env != {"MallocNanoZone": "0"}:
         raise mac.ReleaseError("Rehearsal bundle cannot pass publication verification")
     elif bundle_key != SHIPPED_SPARKLE_KEY:
         raise mac.ReleaseError("Release ZIP must use the shipped Sparkle public key")
