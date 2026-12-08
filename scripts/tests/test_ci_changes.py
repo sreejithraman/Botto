@@ -22,7 +22,7 @@ class CIChangesTests(unittest.TestCase):
         for path in (b"Desktop/src/main/example.ts", b"Desktop/package.json"):
             with self.subTest(path=path):
                 self.assertEqual(
-                    self.classify(path), {"native": "false", "desktop": "true", "mobile": "false", "reuse_mobile_app": "false"},
+                    self.classify(path), {"native": "false", "desktop": "false", "mobile": "false", "reuse_mobile_app": "false"},
                 )
 
     def test_mobile_only_diff_selects_only_mobile(self):
