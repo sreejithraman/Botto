@@ -3,14 +3,12 @@
 ## T3 workspace checks
 
 Use the [verification map](agents/verification/index.md) for current setup and
-acceptance. The T3-only code has separate proof for the Swift package, hosted
-iOS workspace and Demo, and BottoMac. Run these command checks on the revision
-being reviewed.
+acceptance. Run these SwiftUI iPhone and iPad checks on the revision being
+reviewed. Botto Desktop results are recorded [below](#botto-desktop).
 
 - `swift test --filter T3` and `swift test --no-parallel`
 - iOS `build-for-testing` and hosted T3 workspace, Demo, and launch tests on an
   owned simulator
-- BottoMac tests on macOS
 
 Signed physical iPhone pairing over LAN, Tailscale, or a public HTTPS tunnel
 and background APNs delivery require their own evidence.

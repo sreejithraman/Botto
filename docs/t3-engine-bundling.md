@@ -1,15 +1,14 @@
-# Bundling the BottoMac T3 engine
+# Bundling the Botto Desktop T3 engine
 
-On Apple Silicon, **Wake Botto** starts the copy of `t3 serve` shipped with
-BottoMac. The upstream command-line release contains the Node.js runtime, so a
+On Apple Silicon, Botto Desktop starts the copy of `t3 serve` shipped with
+the app. The upstream command-line release contains the Node.js runtime, so a
 Mac running the app needs no separate T3, Node, or Bun installation.
 
 Botto checks the **T3 executable** field in Settings first. You can point it at
 an unreleased local build and restart the engine. Clear the field to use the
 bundled release, with PATH and the usual macOS binary directories as a fallback.
-**Engine → View Server Log** shows the selected source and, for the bundle, its
-version, commit and runtime. Upstream publishes the macOS CLI archive for Apple
-Silicon. Intel builds use Settings or PATH.
+Use **Engine log** in Settings to inspect startup and engine output. Upstream
+publishes the macOS CLI archive for Apple Silicon.
 
 The bundled engine and a Settings override share the server data folder. A newer
 engine can migrate that data. Back up the folder shown in Settings before trying
@@ -23,13 +22,15 @@ you want to try.
 ```sh
 scripts/bundle-t3-engine.sh --pin vX.Y.Z
 scripts/check-t3-live.py
-xcodebuild test -project Botto.xcodeproj -scheme BottoMac -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO
+npm run sync:t3-contracts -w botto-desktop
+npm run typecheck -w botto-desktop
+npm test -w botto-desktop
 ```
 
 The first command resolves the upstream tag to its commit, reads the Node version
 and published archive checksum, and stages the verified release before updating
-[`scripts/t3-engine-pin.json`](../scripts/t3-engine-pin.json). Commit that file
-after testing. For transport changes, also run `swift test --filter T3` and
+[`scripts/t3-engine-pin.json`](../scripts/t3-engine-pin.json). Commit the pin
+and synced contracts after testing. For transport changes, also run `swift test --filter T3` and
 `swift test --no-parallel`. The upgrade uses the upstream release as published
 and leaves any local T3 checkout untouched.
 
@@ -42,9 +43,9 @@ It reports any skipped model-backed channel operations when the disposable engin
 has no models. Provider sign-in and model turns are outside this check.
 
 Running `scripts/bundle-t3-engine.sh` with no arguments stages the current pin.
-The BottoMac build calls the same script with `--embed`. First builds need network
-access to GitHub. The build phase has script sandboxing disabled on BottoMac to
-fetch and cache the archive. Staging is keyed by the pin file's SHA-256 under
+Desktop's electron-builder `afterPack` hook calls the same script with
+`--embed` on the app's `Contents/Resources` before signing. First builds need
+network access to GitHub. Staging is keyed by the pin file's SHA-256 under
 `.artifacts/t3-engine/`, which Git ignores. Subsequent builds reuse the staged
 files. Removing that cache makes the next build fetch the pinned release again.
 
@@ -68,18 +69,10 @@ headless `serve` command and uses the same executable to mint Pair Phone links.
 
 ## Check engine shutdown
 
-After building the Apple Silicon app, run
-`python3 scripts/check-botto-mac-sigterm.py /path/to/Botto.app` to exercise
-SIGTERM and Quit against the bundled engine. The test uses disposable data and
-verifies that a separately launched engine keeps responding in both cases. It
-also checks escalation when an engine's child ignores SIGTERM.
-
-Botto Desktop embeds the same `T3Engine/` folder: its electron-builder
-`afterPack` hook runs `scripts/bundle-t3-engine.sh --embed` on the packed app's
-`Contents/Resources`, before signing. After `npm run package` in `Desktop/`,
+After `npm run package` in `Desktop/`,
 `npm run package:engine-check` runs
 [`scripts/check-botto-desktop-sigterm.py`](../scripts/check-botto-desktop-sigterm.py)
-on `Desktop/dist/mac-arm64/Botto.app`. It covers the same cases (SIGTERM, Quit
+on `Desktop/dist/mac-arm64/Botto.app`. It covers (SIGTERM, Quit
 through the system quit event, a SIGTERM-resistant child, and an engine leader
 that exits on its own) with disposable data on free loopback ports, and runs in
 the `desktop` CI job.

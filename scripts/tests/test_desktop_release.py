@@ -21,7 +21,7 @@ class DesktopReleaseTests(unittest.TestCase):
         scripts = self.root / "scripts"
         scripts.mkdir()
         self.command = [sys.executable, str(scripts / SCRIPT.name)]
-        for script in (SCRIPT, SCRIPT.with_name("mac-release.py")):
+        for script in (SCRIPT, SCRIPT.with_name("macos_release.py")):
             shutil.copyfile(script, scripts / script.name)
         (self.root / "Desktop").mkdir()
         (self.root / "Desktop" / "package.json").write_text('{"version": "0.2.0-beta.3"}')

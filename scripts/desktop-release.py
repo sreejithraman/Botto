@@ -2,7 +2,6 @@
 """Build local macOS release assets, or print their W17 publication destinations."""
 
 import argparse
-import importlib
 import json
 import os
 from pathlib import Path
@@ -13,7 +12,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 
-mac = importlib.import_module("mac-release")
+import macos_release as mac
 ROOT = Path(__file__).resolve().parents[1]
 DESKTOP = ROOT / "Desktop"
 BUNDLE_ID = "com.sree.botto.mac"

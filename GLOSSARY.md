@@ -1,6 +1,6 @@
 # Botto
 
-Botto is a native Mac, iPhone, and iPad companion backed by T3 Code.
+Botto is a Mac, iPhone, and iPad companion backed by T3 Code.
 
 ## Language
 

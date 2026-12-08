@@ -9,8 +9,8 @@ Apple build.
 
 ## Prepare a release
 
-1. Start from the reviewed `main` branch. Set `Botto`, `BottoNotifications`,
-   and `BottoMac` to the same `MARKETING_VERSION` in `project.yml`, then
+1. Start from the reviewed `main` branch. Set `Botto` and `BottoNotifications`
+   to the same `MARKETING_VERSION` in `project.yml`, then
    regenerate the project with XcodeGen 2.46.0.
 2. Run the [contributor checks](../CONTRIBUTING.md#check-a-change), including the
    relevant UI and file-export workflows. Verify signed T3 pairing, live Space workflows, and physical notification
@@ -38,7 +38,7 @@ Apple build.
 Rebuild and recheck the candidate after any source change. An earlier screenshot
 or test result does not cover later source.
 
-## macOS releases (Sparkle + Homebrew)
+## Botto Desktop releases
 
 `Botto.app` (`com.sree.botto.mac`) is distributed outside the Mac App Store as a
 Developer ID–signed, Apple-notarized `.zip` archive. Homebrew installs it from
@@ -51,7 +51,7 @@ Developer ID–signed, Apple-notarized `.zip` archive. Homebrew installs it from
 
 ### Botto Desktop beta
 
-`v0.2.0-beta.2` is the first Electron candidate. The ZIP contains `Botto.app`
+`v0.2.0-beta.2` is the first Electron release. The ZIP contains `Botto.app`
 for Apple Silicon on macOS 15 or later. Sparkle in SwiftUI beta.1 reads the
 beta item in `appcast.xml` and replaces its existing `Botto.app`. It compares
 bundle builds `1` and `2` even though both show macOS version `0.2.0`. The
@@ -66,33 +66,45 @@ Stable uses `latest-mac.yml`. Keep the full ZIP, its blockmap and the channel
 metadata together on each release, and keep the same Developer ID team.
 Electron reads the existing update preferences from the macOS bundle domain.
 The beta bundle opts in to beta updates when there is no saved preference.
-Keep the Sparkle appcast reachable for people upgrading from SwiftUI.
+Keep the [Sparkle appcast](https://raw.githubusercontent.com/sreejithraman/Botto/main/appcast.xml)
+reachable for people upgrading from SwiftUI. Keep signing its entries with
+the key trusted by the shipped SwiftUI bundle. The release script stages the
+appcast and cask for publication.
+
+#### Prepare the release tools
+
+Install the workspace dependencies with `npm ci`. Unpack
+`Sparkle-2.9.6.tar.xz` from the [Sparkle 2.9.6 release](https://github.com/sparkle-project/Sparkle/releases/tag/2.9.6).
+Set `BOTTO_GENERATE_APPCAST` to the absolute path of the extracted
+`bin/generate_appcast` executable.
 
 #### Rehearse without release credentials
 
-Install the workspace dependencies with `npm ci`. Use Sparkle 2.9.6's
-`generate_appcast` from the Xcode package artifacts or set
-`BOTTO_GENERATE_APPCAST` to its path. From the repository root, use a scratch
-directory on this Mac.
+From the repository root, use a scratch directory on this Mac. In the commands
+below, use the intended release's version and a build greater than the latest
+one in the Sparkle feed.
 
 ```sh
 rehearsal="$(mktemp -d)"
-python3 scripts/desktop-release.py --ad-hoc --output-dir "$rehearsal/desktop"
+python3 scripts/desktop-release.py --ad-hoc --version 0.2.0 --build 3 --output-dir "$rehearsal/desktop"
 npm run package:smoke -w botto-desktop -- "$rehearsal/desktop/mac-arm64/Botto.app"
-python3 scripts/desktop-release.py --dry-run --verify-rehearsal --verify-dir "$rehearsal/desktop"
+python3 scripts/desktop-release.py --dry-run --version 0.2.0 --build 3 \
+  --verify-rehearsal --verify-dir "$rehearsal/desktop"
 ```
 
 This creates rehearsal-only drafts. The bundle launches on the fake service
 with disposable data, and the appcast uses a one-time Ed25519 key. To rehearse
-the handoff, build `BottoMac` from `v0.2.0-beta.1` with signing disabled and
-`BOTTO_UPDATE_CHANNEL=beta`. In a disposable copy of that app, set
+the handoff, build the SwiftUI Mac app from a separate checkout of
+`v0.2.0-beta.1` with signing disabled and `BOTTO_UPDATE_CHANNEL=beta`. In a
+disposable copy of that app, set
 `SUFeedURL` to the loopback appcast and `SUPublicEDKey` to the public key from
 the rehearsal bundle. Ad-hoc sign the copy. Serve only the candidate ZIP and
 a copy of the appcast that points its candidate enclosure to loopback.
 Launch the SwiftUI copy with an isolated home, disable the push relay, and
 leave the native engine asleep. Use **Check for Updates…**, **Install Update**,
 and **Install and Relaunch**. Verify that the same app path now contains the
-Electron bundle, reports build `2`, and opens a window on the fake service.
+Electron bundle, reports the candidate build, and opens a window on the fake
+service.
 
 #### Stage the signed release drafts
 
@@ -106,7 +118,8 @@ keychain. With no notarytool profile set, the script uses the authenticated
 the shipped SwiftUI bundle.
 
 ```sh
-python3 scripts/desktop-release.py --package --release-notes-file path/to/release-notes.txt
+python3 scripts/desktop-release.py --package --version 0.2.0 --build 3 \
+  --release-notes-file path/to/release-notes.txt
 ```
 
 The packaging hook verifies the bundle and embedded engine, notarizes the
@@ -117,7 +130,8 @@ drafts and prints their proposed destinations. Recheck the saved release drafts
 before publication with the same verification and the shipped Sparkle key.
 
 ```sh
-python3 scripts/desktop-release.py --dry-run --verify-dir .artifacts/desktop-v0.2.0-beta.2
+python3 scripts/desktop-release.py --dry-run --version 0.2.0 --build 3 \
+  --verify-dir .artifacts/desktop-v0.2.0-beta.3
 ```
 
 Before a separate publication decision, repeat the upgrade with the shipped
@@ -135,43 +149,3 @@ Confirm that the approved ZIP and matching metadata are reachable before making
 the corresponding appcast entry or Homebrew cask visible. A fix after
 publication needs a greater build number and a newer Electron version for
 installed users to receive it.
-
-### Local SwiftUI Mac release
-
-Requires a `Developer ID Application` signing identity in Keychain, `asc`
-(or `xcrun notarytool` profile via `BOTTO_NOTARY_PROFILE`), `gh` authenticated
-to both `sreejithraman/Botto` and `sreejithraman/homebrew-tap`, and the Botto
-Sparkle Ed25519 private key in Keychain under account `botto` (matching
-`SUPublicEDKey` in `Mac/Resources/Info.plist`).
-
-```sh
-python3 scripts/mac-release.py package \
-  --channel beta \
-  --version 0.2.0 \
-  --build 1
-
-python3 scripts/mac-release.py publish \
-  --channel beta \
-  --version 0.2.0 \
-  --build 1 \
-  --zip dist/mac-release/Botto-0.2.0-beta.1.zip
-```
-
-`package` archives `BottoMac`, exports with Developer ID signing, verifies
-`codesign --verify --deep --strict` and the bundled `T3Engine/t3`, notarizes,
-staples, verifies `spctl`, and writes the `.zip` and `.sha256`. `publish`
-creates or updates the GitHub release, regenerates and pushes the Ed25519-signed
-`appcast.xml` on `main`, and updates the matching cask in
-`sreejithraman/homebrew-tap`.
-
-### GitHub Actions SwiftUI Mac release
-
-`.github/workflows/mac-release.yml` runs the same `package` and `publish` flow
-on demand via **Actions → Mac Release** in the `apple-release` environment. In
-addition to the existing `ASC_PRIVATE_KEY` secret, configure these environment
-secrets before running it in CI:
-
-- `MAC_DEVELOPER_ID_CERTIFICATE_BASE64` and `MAC_DEVELOPER_ID_CERTIFICATE_PASSWORD`
-- `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`, and `APPLE_TEAM_ID`
-- `SPARKLE_PRIVATE_KEY` (exported via Sparkle's `generate_keys --account botto -x`)
-- `BOTTO_TAP_PUBLISH_TOKEN` (PAT with `contents: write` on `sreejithraman/Botto` and `sreejithraman/homebrew-tap`)

@@ -469,7 +469,7 @@ jobs:
         env:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/engine
         run: npm run test:e2e:engine -- --output=test-results/engine
-      - name: BottoMac parity against the engine
+      - name: Desktop parity against the engine
         env:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/parity
         run: npm run test:e2e:parity -- --output=test-results/parity

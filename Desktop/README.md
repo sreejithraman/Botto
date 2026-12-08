@@ -1,6 +1,6 @@
 # Botto Desktop
 
-The Electron app that will replace BottoMac. It is built in TypeScript (strict),
+Botto's Electron app for Mac. It is built in TypeScript (strict),
 React and Vite, in the root npm workspace. Why, and how it is isolated:
 [ADR 0016](../docs/adr/0016-electron-desktop-with-typescript-t3-client.md).
 
@@ -31,7 +31,7 @@ Run these in `Desktop/` with Node 22.12 or later.
 | `npm run check` | Typecheck, Vitest and Playwright, as CI runs them. |
 | `npm run check:live` | The T3 client against a disposable pinned engine (pair, Spaces, send, upload, download, reconnect). |
 | `npm run test:e2e:engine` | Build, then run the window's smoke on a disposable pinned engine. |
-| `npm run test:e2e:parity` | Build, then run the [BottoMac parity checklist](../docs/agents/verification/features/desktop.md) on a disposable pinned engine. |
+| `npm run test:e2e:parity` | Build, then run the [Desktop parity checklist](../docs/agents/verification/features/desktop.md) on a disposable pinned engine. |
 | `npm run sync:t3-contracts` | Copy T3's contracts from the engine pin into `../packages/core/vendor/`; `-- --check` compares instead. |
 
 CI runs the first group (through `package:smoke`) in the `desktop` job of
@@ -108,9 +108,8 @@ shape) read the same fixtures as the Swift tests in
 
 ## The service contract
 
-`../packages/core/src/contract/service.ts` is everything the UI asks of a bot host, mirroring
-`Mac/MacBottoStore.swift`. Each value in `../packages/core/src/contract/model.ts` names the
-BottoCore type it mirrors. Live changes arrive through `subscribe` as whole new
+`../packages/core/src/contract/service.ts` is everything the UI asks of a bot host.
+Each value in `../packages/core/src/contract/model.ts` names the BottoCore type it mirrors. Live changes arrive through `subscribe` as whole new
 values. Failures reject with a `BottoServiceError`; code `uncertain` means the
 change may have happened and must not be replayed (ADR 0005).
 A conversation carries its `selection`, which names this opening of the Space.

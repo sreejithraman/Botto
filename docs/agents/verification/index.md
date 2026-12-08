@@ -23,7 +23,7 @@ A recipe is draft until its assertions run on the recorded target and revision. 
 | Settings | [Settings and local data](features/settings.md) | `settings.appearance`, `settings.developer`, `settings.about`, `settings.forget`, `settings.storage-recovery` |
 | Haptics | [Choose haptics and feel feedback](features/haptics.md) | `haptics.preferences`, `haptics.chat`, `haptics.sheets`, `haptics.playground` |
 | Notifications | [Encrypted push verification](features/notifications.md) | `notifications.setup`, `notifications.delivery`, `notifications.previews`, `notifications.routing`, `notifications.visibility`, `notifications.removal`, `notifications.recovery` |
-| Botto Desktop | [Parity with BottoMac](features/desktop.md) | `desktop.engine`, `desktop.first-run`, `desktop.spaces`, `desktop.conversation`, `desktop.requests`, `desktop.files`, `desktop.bot`, `desktop.pairing`, `desktop.notifications`, `desktop.settings`, `desktop.quit` |
+| Botto Desktop | [Desktop parity checklist](features/desktop.md) | `desktop.engine`, `desktop.first-run`, `desktop.spaces`, `desktop.conversation`, `desktop.requests`, `desktop.files`, `desktop.bot`, `desktop.pairing`, `desktop.notifications`, `desktop.settings`, `desktop.quit` |
 
 Use stable workflow and assertion IDs in the evidence. An assertion ID appends
 `.a1`, `.a2`, and so on to its workflow ID. Record
@@ -102,13 +102,13 @@ The **In the Expo app** tables use these checks:
   where the recipe asks for one. Physical QR scanning, Keychain after lock,
   pairing over LAN, Tailscale or HTTPS, APNs, haptic feel, real pinch gestures
   and VoiceOver focus and speech need one.
-- **Mac only:** the workflow runs on BottoMac or Botto Desktop. The phone has
+- **Mac only:** the workflow runs on Botto Desktop. The phone has
   no check for it.
 
 ## Shared setup and readiness
 
-- Use the checked-in project, **Botto** for iOS/iPadOS 18+ and **BottoMac** for
-  macOS 15+. For the Expo app, use a development build of `Mobile/`. Record the
+- Use the checked-in project and **Botto** scheme for iOS/iPadOS 18+. For the
+  Expo app, use a development build of `Mobile/`. Record the
   revision, build, signing, platform, and launch arguments. Run the tests in the
   [local checks](../../local-checks.md) on an owned target.
 - Use a fresh simulator or app profile for first-run checks. Preserve existing
@@ -116,9 +116,9 @@ The **In the Expo app** tables use these checks:
 - In the SwiftUI app choose **Explore the demo** for sample Spaces, or use the
   DEBUG `--demo` launch option. Demo exercises the client with in-memory sample
   state. A hosted test or demo run does not establish live-host persistence.
-- Verify normal BottoMac first run in a dedicated macOS test account. A normal
-  launch starts its server in that account's `~/.botto/t3-server`. Use an
-  isolated account with a test provider so setup can create its own workspace.
+- Verify Botto Desktop first run with the
+  [Desktop parity recipe](features/desktop.md), using a disposable engine and
+  workspace. A normal launch uses the account's `~/.botto/t3-server`.
 - For iOS-only host checks, run a separate owned T3 instance using an explicit
   disposable data directory and project. Follow [setup](../../setup.md) to
   review the origin and connect. Open an actual Space and record the route

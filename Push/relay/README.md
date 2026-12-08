@@ -86,10 +86,10 @@ test installs at real users.
 
 The first deployment creates the `INSTALLATIONS` SQLite Durable Object
 namespace and the request-rate-limit binding. Keep the migration history on
-subsequent deployments. Configure the deployed HTTPS origin in BottoMac using
+subsequent deployments. Configure the deployed HTTPS origin in Botto Desktop using
 the [notification setup guide](../../docs/push-notifications.md#owner-operated-setup).
-The phone uses a device-specific notification code to enroll with BottoMac.
-BottoMac holds the relay credential and registers the phone with the relay.
+The phone uses a device-specific notification code to enroll with Botto Desktop.
+Botto Desktop holds the relay credential and registers the phone with the relay.
 
 Leave request/body/header logging and traces disabled. The Worker emits no
 application logs. Cloudflare still processes delivery metadata. A custom domain

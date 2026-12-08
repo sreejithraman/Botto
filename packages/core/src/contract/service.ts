@@ -66,9 +66,8 @@ export type UpdateCheck =
   | { readonly state: "ready"; readonly version: string };
 
 /**
- * Everything Botto Desktop's UI asks of a bot host. It mirrors the operations
- * `Mac/MacBottoStore.swift` performs for BottoMac, so the desktop app reaches
- * parity without screens talking to T3 directly.
+ * Everything Botto Desktop's UI asks of a bot host. Screens reach the host
+ * through this interface.
  *
  * The main process owns the one implementation (the in-memory fake now, the
  * T3 client later). Renderers reach it through the preload bridge. A change to

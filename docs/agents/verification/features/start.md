@@ -20,7 +20,7 @@ profile. Draft until each selected path runs on its target.
   one device should close first run on the other and publish the name and face,
   including when accepting the offered name. Check **Settings** from the iPhone
   first-run screen.
-- `start.pair.a3` — Open BottoMac with no configured model provider.
+- `start.pair.a3` — Open Botto Desktop with no configured model provider.
   Name the bot and choose its face first. Then follow the provider guide
   and verify the new companion and Main Space.
 - `start.address` — Repeat address review with a fresh link and an invalid

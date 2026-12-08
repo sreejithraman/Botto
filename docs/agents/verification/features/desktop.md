@@ -1,10 +1,9 @@
-# Botto Desktop does everything BottoMac does (`desktop`)
+# Botto Desktop verification (`desktop`)
 
-This is the parity checklist for Botto Desktop, the Electron app in
-[`Desktop/`](../../../../Desktop/README.md). Each assertion names the BottoMac
-behaviour it matches. The behaviour has to match; the look and the flow may
-differ, as the [design doc](../../../design/README.md) says. Results, with
-screenshots, are in the [verification record](../../../verification.md#botto-desktop).
+This checklist records the behavior Botto Desktop carries forward from the
+retired SwiftUI Mac app. The [design doc](../../../design/README.md#named-divergences-from-bottomac)
+records deliberate differences. Results and screenshots are in the
+[verification record](../../../verification.md#botto-desktop).
 
 ## Run it
 
@@ -64,8 +63,6 @@ doesn't prove the engine path.
 
 ### Engine and window (`desktop.engine`)
 
-BottoMac: `MacBottoApp.swift`, `LocalT3ServerManager.swift`, `MacRootView.swift`.
-
 - `a1` Launching starts the bundled engine on its data folder and connects to the bot.
 - `a2` While the engine starts or a Space opens, the window says so.
 - `a3` An engine that can't start says why, with one fix, and starting again works.
@@ -79,20 +76,16 @@ BottoMac: `MacBottoApp.swift`, `LocalT3ServerManager.swift`, `MacRootView.swift`
   and the menu offers the window's own fix.
 - `a8` The server log can be read and copied.
 - `a9` A custom `t3` executable is honoured.
-- `a10` Quit and SIGTERM stop the engine's whole process group, and leave a separately started engine running (`scripts/check-botto-mac-sigterm.py`'s cases).
+- `a10` Quit and SIGTERM stop the engine's whole process group, and leave a separately started engine running (`npm run package:engine-check`).
 - `a11` Closing the window leaves Botto running, and it opens a window again.
 
 ### First run (`desktop.first-run`)
-
-BottoMac: `MacFirstBotPage.swift`, `MacProviderGuide.swift`.
 
 - `a1` A new bot gets a name and a face. `bot.json` saves both, and the Main Space takes the name.
 - `a2` With no working provider, a guide names Claude and Codex, opens Terminal, and checks again when the person comes back.
 - `a3` A set-up bot whose provider stops working still gets that help outside first run (BottoMac's provider banner).
 
 ### Spaces (`desktop.spaces`)
-
-BottoMac: `MacChatSidebar.swift`, `MacFreshPage.swift`, `MacRootView.swift`.
 
 - `a1` The Main Space comes first, then pinned Spaces, then the rest. Archived Spaces are out of the list but can be reached.
 - `a2` Typing a new name starts a Space. The engine holds it.
@@ -108,8 +101,6 @@ BottoMac: `MacChatSidebar.swift`, `MacFreshPage.swift`, `MacRootView.swift`.
 
 ### Conversation (`desktop.conversation`)
 
-BottoMac: `MacChatPane.swift`, `MacBottoStore.swift`.
-
 - `a1` A Space shows its history and follows changes as they happen.
 - `a2` Sending (⌘↩) puts the message in this Space, and Stop (⌘.) stops the run. A run that fails says so in plain words.
 - `a3` Each Space keeps its own draft while the person moves around.
@@ -122,15 +113,11 @@ BottoMac: `MacChatPane.swift`, `MacBottoStore.swift`.
 
 ### Requests (`desktop.requests`)
 
-BottoMac: `MacChatPane.swift` request card.
-
 - `a1` An approval is answered in place.
 - `a2` A choice that lets the bot repeat actions without asking ("always") is confirmed before it's sent.
 - `a3` A question is answered in place, by choice or typed answer.
 
 ### Files and previews (`desktop.files`)
-
-BottoMac: `MacFilePreview.swift`, `MacMarkdown.swift`.
 
 - `a1` Images, PDFs, text and code preview. Save writes the same bytes.
 - `a2` HTML previews in isolation, with no network and no host access (ADR 0004).
@@ -138,8 +125,6 @@ BottoMac: `MacFilePreview.swift`, `MacMarkdown.swift`.
 - `a4` A file that can't open says why, with Try Again.
 
 ### The bot's page (`desktop.bot`)
-
-BottoMac: `MacBottoInspector.swift`.
 
 - `a1` The bot's page can be found from the window and opened with ⌘I.
 - `a2` The name and look change, and stay changed after a relaunch.
@@ -153,29 +138,21 @@ BottoMac: `MacBottoInspector.swift`.
 
 ### Phone pairing (`desktop.pairing`)
 
-BottoMac: `MacPairPhoneSheet.swift`.
-
 - `a1` Pairing shows a code for each route, names any route that failed, and offers Fresh Link and Copy Link. A phone pairs with the code.
 - `a2` A Pair Phone command has ⇧⌘P.
 
 ### Phone notifications (`desktop.notifications`)
-
-BottoMac: `T3PushBridge.swift`, `MacBottoApp.swift` Settings.
 
 - `a1` With a relay set up, Space activity reaches the push bridge (on a free port in tests, never 3775).
 - `a2` Settings shows the bridge's state, with Copy Code for each route.
 
 ### Settings (`desktop.settings`)
 
-BottoMac: `MacBottoApp.swift` `MacEngineSettings`, `MacUpdateController.swift`.
-
 - `a1` Settings shows and sets the custom `t3`, and shows the server port and data folder.
 - `a2` Updates: a beta switch, and Check for Updates in Settings and the app menu.
 - `a3` Settings opens with ⌘,.
 
 ### Quit (`desktop.quit`)
-
-BottoMac: `MacBottoDelegate.applicationShouldTerminate`.
 
 - `a1` Quitting saves waiting personality and memory text first.
 - `a2` If the text can't save, quitting is refused with Keep Botto Open or Quit Without Saving.
