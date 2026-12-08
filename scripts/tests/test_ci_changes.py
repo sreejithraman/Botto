@@ -18,7 +18,7 @@ class CIChangesTests(unittest.TestCase):
         )
         return dict(line.split("=") for line in result.stdout.decode().splitlines())
 
-    def test_desktop_diff_selects_only_desktop(self):
+    def test_desktop_diff_selects_desktop_without_mobile_or_native(self):
         for path in (b"Desktop/src/main/example.ts", b"Desktop/package.json"):
             with self.subTest(path=path):
                 self.assertEqual(
