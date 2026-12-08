@@ -102,7 +102,7 @@ import {
   uploadedAttachmentPrefix,
 } from "../domain/index.ts";
 import { hasPhoneSession, PhonePairingWatch } from "../pairing/phonePairing.ts";
-import { agentsMarkdown, failure, providerStatuses, requireName as name, Workspace } from "./workspace.ts";
+import { agentsMarkdown, failure, providerStatuses, requireName as name, Workspace, workspaceDownloadPath } from "./workspace.ts";
 import {
   asObject,
   type Command,
@@ -966,6 +966,11 @@ export class EngineBottoService implements BottoService {
     const checkOrigin = () => {
       if (origin !== undefined) requireAttachmentOrigin(this.conversationOf(open), origin);
     };
+    const markdownWorkspace = () => {
+      const { projection } = open;
+      if (projection?.projectID !== session.projectID) throw stale();
+      return projection.worktreePath ?? session.workspace;
+    };
     checkOrigin();
     const upload = attachment.path.startsWith(uploadedAttachmentPrefix)
       ? attachment.path.slice(uploadedAttachmentPrefix.length)
@@ -976,17 +981,27 @@ export class EngineBottoService implements BottoService {
       upload === undefined ||
       this.conversationOf(open)?.messages.some((message) => message.attachments.some((candidate) => candidate.path === attachment.path));
     if (!shown) throw failure("invalid", "That file isn't in the open Space.");
-    const resource: Payload<"assets.createUrl">["resource"] =
-      upload !== undefined
-        ? { _tag: "attachment", attachmentId: upload, fileName: attachment.name, mimeType: attachment.mimeType }
-        : { _tag: "workspace-file", threadId: open.spaceId, path: attachment.path };
+    let resource: Payload<"assets.createUrl">["resource"];
+    if (upload !== undefined) {
+      resource = { _tag: "attachment", attachmentId: upload, fileName: attachment.name, mimeType: attachment.mimeType };
+    } else if (/\.(md|markdown)$/iu.test(attachment.path)) {
+      // T3's workspace preview excludes Markdown. Its attachment route preserves the original bytes.
+      this.requireSelection(open.spaceId, open);
+      const cwd = markdownWorkspace();
+      resource = { _tag: "draft-workspace-file", cwd, path: workspaceDownloadPath(cwd, attachment.path), disposition: "attachment" };
+    } else {
+      resource = { _tag: "workspace-file", threadId: open.spaceId, path: attachment.path };
+    }
+    const checkAccess = () => {
+      this.requireSelection(open.spaceId, open);
+      checkOrigin();
+      if (resource._tag === "draft-workspace-file" && markdownWorkspace() !== resource.cwd) throw stale();
+    };
     const signed = await this.call(session, "assets.createUrl", { resource }, signal);
-    this.requireSelection(open.spaceId, open);
-    checkOrigin();
+    checkAccess();
     const data = await this.wire(() => this.http.asset(session.origin, signed.relativeUrl, { signal }));
     if (signal?.aborted) throw this.serviceError(new WireError({ kind: "interrupted" }));
-    this.requireSelection(open.spaceId, open);
-    checkOrigin();
+    checkAccess();
     return { name: attachment.name, mimeType: attachment.mimeType, data };
   }
 
