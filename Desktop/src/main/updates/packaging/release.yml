@@ -5,8 +5,7 @@ forceCodeSigning: true
 afterSign: src/main/updates/packaging/notarize.mjs
 mac:
   target: zip
-  # Developer ID team of the shipped BottoMac application.
-  identity: K6239Y94G5
+  # scripts/desktop-release.py supplies the explicitly selected Keychain identity.
   type: distribution
   minimumSystemVersion: "15.0"
   hardenedRuntime: true
@@ -14,5 +13,4 @@ mac:
   entitlementsInherit: src/main/updates/packaging/entitlements.plist
   notarize: false # The afterSign hook uses BottoMac's notary credentials.
   extendInfo:
-    SUPublicEDKey: zbTM0ULfizspD3tHs18HlVImI3PlS6wKDGbzBZuLaao=
     NSLocalNetworkUsageDescription: Botto uses the local network to connect to its T3 server and pair phones.

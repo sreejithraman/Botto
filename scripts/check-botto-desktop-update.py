@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stage a real Squirrel.Mac update on loopback and verify normal Quit installs it.
 
-Run on an Apple Silicon Mac with Botto's Developer ID identity via
+Set BOTTO_DEVELOPER_ID_IDENTITY and run on an Apple Silicon Mac via
 `cd Desktop && npm run test:update`. The two signed fixture apps use a unique
 bundle identifier, a disposable home and no notarization or publishing hook.
 """
@@ -21,6 +21,7 @@ from threading import Thread
 from uuid import uuid4
 
 lifecycle = importlib.import_module("check-botto-desktop-sigterm")
+release = importlib.import_module("desktop-release")
 desktop = Path(__file__).resolve().parents[1] / "Desktop"
 
 
@@ -33,7 +34,7 @@ def package(directory, bundle_id, feed, version, channel_config=None):
         "directories": {"output": str(output)},
         "afterPack": None,
         "afterSign": None,
-        "mac": {"notarize": False, "additionalArguments": ["--timestamp=none"]},
+        "mac": {"identity": release.signing_identity(), "notarize": False, "additionalArguments": ["--timestamp=none"]},
         "publish": {"provider": "generic", "url": feed, "channel": "beta"},
     }
     if channel_config:
