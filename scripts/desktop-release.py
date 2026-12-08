@@ -80,7 +80,11 @@ def package(args, plan):
     if not args.ad_hoc and not os.environ.get("BOTTO_NOTARY_PROFILE") and not shutil.which("asc"):
         raise mac.ReleaseError("Set BOTTO_NOTARY_PROFILE or provide the authenticated asc CLI")
     tool_path = os.environ.get("BOTTO_GENERATE_APPCAST")
-    generator = mac.find_generate_appcast(Path(tool_path) if tool_path else None)
+    if not tool_path:
+        raise mac.ReleaseError("Set BOTTO_GENERATE_APPCAST to Sparkle 2.9.6's generate_appcast (see docs/releasing.md)")
+    generator = Path(tool_path)
+    if not generator.is_file() or not os.access(generator, os.X_OK):
+        raise mac.ReleaseError(f"generate_appcast is not executable: {generator}")
     key_path = None if args.ad_hoc else os.environ.get("BOTTO_SPARKLE_KEY_FILE")
     if key_path and not Path(key_path).is_file():
         raise mac.ReleaseError("Missing Sparkle private key file at BOTTO_SPARKLE_KEY_FILE")

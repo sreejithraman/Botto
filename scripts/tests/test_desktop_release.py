@@ -102,6 +102,18 @@ class DesktopReleaseTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("BOTTO_DEVELOPER_ID_IDENTITY", result.stderr)
 
+    def test_rehearsal_requires_an_explicit_appcast_generator(self):
+        output = self.root / "release"
+        env = os.environ.copy()
+        env.pop("BOTTO_GENERATE_APPCAST", None)
+        result = subprocess.run(
+            [*self.command, "--ad-hoc", "--output-dir", str(output)],
+            env=env, capture_output=True, text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Set BOTTO_GENERATE_APPCAST", result.stderr)
+        self.assertFalse(output.exists())
+
     def test_publication_verification_checks_the_electron_launch_environment(self):
         output = self.root / "release"
         output.mkdir()

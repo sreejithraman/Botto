@@ -80,8 +80,9 @@ and private `.p8` key authorized for that bundle ID and environment.
    defaults write com.sree.botto.mac T3PushRelayURL -string 'https://your-relay.example'
    ```
 
-   If you chose a custom app bundle ID, use that ID with `.mac` appended
-   as the defaults domain.
+   The signed Desktop app uses `com.sree.botto.mac` regardless of the iOS
+   bundle ID. For a locally packaged development build, use
+   `com.sree.botto.desktop.dev`.
 
    A Mac bridge keeps its registrations bound to one relay origin. For a
    planned move to another Worker, turn off notifications on the paired

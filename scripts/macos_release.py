@@ -184,28 +184,6 @@ def detect_developer_id_team(signing_identity: str | None = None) -> tuple[str, 
     return identity, team_match.group(1)
 
 
-def find_generate_appcast(explicit: Path | None = None) -> Path:
-    if explicit is not None:
-        if not explicit.is_file() or not os.access(explicit, os.X_OK):
-            raise ReleaseError(f"generate_appcast is not executable: {explicit}")
-        return explicit
-    search_roots = [
-        Path("/tmp/botto-sparkle-resolve"),
-        Path(os.environ.get("RUNNER_TEMP", "/tmp")),
-        Path.home() / "Library/Developer/Xcode/DerivedData",
-    ]
-    for root in search_roots:
-        if not root.exists():
-            continue
-        for candidate in root.glob("**/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast"):
-            if candidate.is_file() and os.access(candidate, os.X_OK):
-                return candidate
-    raise ReleaseError(
-        "Could not find Sparkle's generate_appcast binary. Set BOTTO_GENERATE_APPCAST "
-        "to the executable from the Sparkle release archive (see docs/releasing.md)."
-    )
-
-
 def verify_app_bundle(app_path: Path, *, expected_version: str, expected_build: str, expected_channel: str) -> None:
     if not app_path.is_dir():
         raise ReleaseError(f"Expected {APP_BUNDLE_NAME} at {app_path}")
