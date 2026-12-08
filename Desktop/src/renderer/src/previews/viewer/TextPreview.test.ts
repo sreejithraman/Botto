@@ -18,6 +18,16 @@ test("a code preview uses a monospace source block and excludes the truncated ta
   expect(markup).not.toContain("TAIL");
 });
 
+test("caps line numbers for a full-file text preview", () => {
+  const text = "line\n".repeat(20_001);
+  const markup = renderToStaticMarkup(createElement(TextPreview, {
+    name: "LICENSE", mimeType: "application/octet-stream", byteCount: text.length,
+    kind: "text", preview: { text, truncated: false },
+  }));
+  expect(markup).toContain("20000\n</pre>");
+  expect(markup).toContain(text);
+});
+
 test("a small CSV preview uses a table, while a truncated CSV uses readable source", () => {
   const table = render("garden.csv", "table", 'Plant,Quantity\n"Basil, Genovese",2\n');
   expect(table).toContain(">Basil, Genovese</td>");

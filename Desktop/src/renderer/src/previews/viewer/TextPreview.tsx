@@ -68,10 +68,10 @@ function Source({ text, language, truncated, numbered }: {
 }): ReactNode {
   const numbers = useMemo(() => {
     if (!numbered) return undefined;
-    const lineCount = text.split(/\r\n|\r|\n/u).length - (/[\r\n]$/u.test(text) ? 1 : 0);
-    const limit = language === "markdown" ? Math.min(lineCount, 20_000) : lineCount;
-    return Array.from({ length: limit }, (_, index) => `${index + 1}\n`).join("");
-  }, [language, numbered, text]);
+    const maxLineNumbers = 20_000;
+    const lineCount = text.split(/\r\n|\r|\n/u, maxLineNumbers + 1).length - (/[\r\n]$/u.test(text) ? 1 : 0);
+    return Array.from({ length: Math.min(lineCount, maxLineNumbers) }, (_, index) => `${index + 1}\n`).join("");
+  }, [numbered, text]);
   // A prefix can end in the middle of a token; preserve its plain source.
   const body = useMemo(() => truncated ? text : highlighted(text, language), [text, language, truncated]);
   return (

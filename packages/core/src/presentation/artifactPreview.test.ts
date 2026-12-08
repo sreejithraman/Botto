@@ -16,9 +16,16 @@ test("formats valid JSON while preserving source values and repeated keys", () =
   expect(bytes).toEqual(original);
 });
 
+test("formats compact JSON even when indentation expands it past the input byte limit", () => {
+  const values = Array.from({ length: 9_000 }, (_, index) => index);
+  const source = JSON.stringify(values);
+  const preview = artifactTextPreview(utf8(source), "application/json", "json");
+  expect(preview).toEqual({ text: JSON.stringify(values, null, 2), truncated: false, source });
+});
+
 test("shows raw source for invalid JSON or a document whose indentation would exceed the preview budget", () => {
   const invalid = '{"plants": [\n';
-  const nested = "[".repeat(300) + "0" + "]".repeat(300);
+  const nested = "[".repeat(600) + "0" + "]".repeat(600);
   expect(artifactTextPreview(utf8(invalid), "application/json", "json")).toEqual({ text: invalid, truncated: false });
   expect(artifactTextPreview(utf8(nested), "application/json", "json")).toEqual({ text: nested, truncated: false });
 });

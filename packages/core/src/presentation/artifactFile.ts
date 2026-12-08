@@ -106,6 +106,7 @@ function decodeArtifactTextWithin(bytes: Uint8Array, mimeType: string, byteLimit
 
 export const artifactTextPreviewBytes = 64 * 1024;
 export const artifactTextPreviewNotice = "Preview truncated. Save to keep the full file.";
+const formattedJSONLimit = 4 * artifactTextPreviewBytes;
 
 export interface ArtifactTextPreview {
   readonly text: string;
@@ -142,7 +143,7 @@ function prettyJSON(text: string): string {
     if (closing) depth -= 1;
     const newLine = previous === "," || (afterOpening && !closing) || (closing && !afterOpening);
     const separatorLength = newLine ? 1 + depth * 2 : previous === ":" ? 1 : 0;
-    if (formatted.length + separatorLength + token.length > artifactTextPreviewBytes) return text;
+    if (formatted.length + separatorLength + token.length > formattedJSONLimit) return text;
     const separator = newLine ? "\n" + "  ".repeat(depth) : separatorLength === 1 ? " " : "";
     formatted += separator + token;
     if (opening) depth += 1;
