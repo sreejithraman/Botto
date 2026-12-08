@@ -321,7 +321,8 @@ function unsupported(id: string, title: string, detail = ""): PendingRequest {
 
 function allowsCustomAnswer(question: JsonObject, options: readonly JsonObject[]): boolean {
   const custom = question["allowCustomAnswer"];
-  // T3 0.1.12 omits this flag for Codex. Offered choices are the default in that case.
+  // Pinned T3 can omit this flag even when it supplies choices. In that case Botto
+  // accepts only the offered choices, as it did before this capability reached the UI.
   return custom === true || (custom !== false && options.length === 0);
 }
 

@@ -481,6 +481,13 @@ describe("answers to a question request", () => {
     );
   });
 
+  test("hands off a question that disallows text and supplies no choices", () => {
+    const request = { id: "question", kind: "user_input", status: "pending" };
+    const questions = [{ id: "language", header: "Language", question: "Which language?", options: [], allowCustomAnswer: false }];
+    expect(pendingRequest(request, { questions })).toMatchObject({ kind: "unsupported" });
+    expect(requestAnswers({ kind: "text", text: "Kotlin" }, questions)).toBeUndefined();
+  });
+
   const questions = JSON.parse(`[
     {"id":"language","options":[{"label":"Swift","value":"swift"},{"label":"Rust","value":"rust"}]},
     {"id":"tools","multiSelect":true,"options":[{"label":"Git","value":"git"},{"label":"Make","value":"make"}]},
