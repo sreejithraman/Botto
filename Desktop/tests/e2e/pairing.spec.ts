@@ -29,6 +29,7 @@ async function openPairing(page: Page) {
 }
 
 const routes = (page: Page) => page.getByRole("list", { name: "Routes" }).getByRole("listitem");
+const device = process.platform === "darwin" ? "Mac" : "computer";
 
 test("pairs over every route: local network, Tailscale and a tunnel added here", async ({ app, page }, testInfo) => {
   const main = await openPairing(page);
@@ -71,11 +72,11 @@ test("pairs over every route: local network, Tailscale and a tunnel added here",
   await shootBoth(page, testInfo, "pairing-all-routes");
 });
 
-test("names a route that failed, with its fix", async ({ app, page }, testInfo) => {
+test("names a route that failed, with its fix", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   await withFake(app, (fake) => fake.setPairingRoutes({ lan: "http://192.168.1.20:3774" }));
   const main = await openPairing(page);
   await expect(main.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
-  await expect(routes(page).nth(1)).toHaveText("TailscaleNot on. Turn on Tailscale on this Mac to reach Pip away from home.");
+  await expect(routes(page).nth(1)).toHaveText(`TailscaleNot on. Turn on Tailscale on this ${device} to reach Pip away from home.`);
   await shootBoth(page, testInfo, "pairing-route-failed");
 
   // Turning Tailscale on, then a fresh link, puts it in the code.
@@ -84,12 +85,12 @@ test("names a route that failed, with its fix", async ({ app, page }, testInfo) 
   await expect(routes(page).nth(1)).toHaveText(/^TailscaleIn the code/u);
 });
 
-test("without any route, mints nothing and says how to make one", async ({ app, page }) => {
+test("without any route, mints nothing and says how to make one", { tag: "@macos" }, async ({ app, page }) => {
   await withFake(app, (fake) => fake.setPairingRoutes({ lan: "http://8.8.8.8:3774" }));
   const main = await openPairing(page);
   await expect(main.getByText("No way in yet")).toBeVisible();
   await expect(main.getByRole("img", { name: "Phone pairing code" })).toHaveCount(0);
-  await expect(routes(page).nth(0)).toHaveText("Local networkThis Mac’s address isn’t on a home or office network. Join your Wi‑Fi, then look again.");
+  await expect(routes(page).nth(0)).toHaveText(`Local networkThis ${device}’s address isn’t on a home or office network. Join your Wi‑Fi, then look again.`);
   await expect(main.getByRole("button", { name: "Copy link" })).toHaveCount(0);
   await withFake(app, (fake) => fake.setPairingRoutes({ lan: "http://192.168.1.20:3774" }));
   await main.getByRole("button", { name: "Look again" }).click();
@@ -114,7 +115,7 @@ test("a code expires, and a fresh link replaces it", async ({ app, page }, testI
   await expect(main.getByRole("timer")).toHaveText(/^Expires in [45]:\d\d · works once$/u);
 });
 
-test("says when a phone paired, and pairs another", async ({ app, page }, testInfo) => {
+test("says when a phone paired, and pairs another", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   const main = await openPairing(page);
   await expect(main.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
   expect(await withFake(app, (fake) => fake.phoneScans())).toBe(true);
@@ -146,7 +147,7 @@ test("asks again once a stopped engine runs", async ({ app, page }) => {
   await expect(main.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
 });
 
-test("is reached and used with the keyboard alone", async ({ page }) => {
+test("is reached and used with the keyboard alone", { tag: "@macos" }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 820 });
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
   // Tab reaches the bot, the Main Space in the sidebar's rail; ⇧F10 opens its menu, whose second item is Pair a Phone.
@@ -198,6 +199,6 @@ test("is reached and used with the keyboard alone", async ({ page }) => {
   await expect(fresh).toBeEnabled();
   await expect(fresh).toBeFocused();
   // ⌘[ goes back to where Phone was pressed.
-  await page.keyboard.press("Meta+[");
+  await page.keyboard.press("ControlOrMeta+[");
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
 });

@@ -4,9 +4,9 @@
 // refused while prose can't save; Restart and leaving the page never losing
 // waiting prose (W41); routines created, answered and deleted; and
 // the default model.
-import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
+import type { ElectronApplication, Locator, Page } from "@playwright/test";
 
-import { expect, test, withFake } from "./fixtures.ts";
+import { expect, shootThemes as shoot, test, withFake } from "./fixtures.ts";
 
 test.use({ fakeSeed: "bot" });
 // Several cases quit and relaunch Electron; give a loaded CI machine room.
@@ -16,18 +16,6 @@ test.describe.configure({ timeout: 60_000 });
 test.afterEach(async ({ app }) => {
   await app.evaluate(({ app: electronApp }) => electronApp.exit(0)).catch(() => undefined);
 });
-
-/** Screenshots of `target` (or the window) in light and dark. */
-async function shoot(page: Page, testInfo: TestInfo, name: string, target?: Locator): Promise<void> {
-  for (const theme of ["light", "dark"] as const) {
-    await page.evaluate((value) => (document.documentElement.dataset["theme"] = value), theme);
-    await page.waitForTimeout(150);
-    const path = testInfo.outputPath(`${name}-${theme}.png`);
-    if (target) await target.screenshot({ path, animations: "disabled" });
-    else await page.screenshot({ path, animations: "disabled" });
-  }
-  await page.evaluate(() => delete document.documentElement.dataset["theme"]);
-}
 
 /** Presses Tab until `target` has focus, as a keyboard user would. */
 async function tabTo(page: Page, target: Locator, limit = 80): Promise<void> {
@@ -98,7 +86,7 @@ test("every section of the bot's page, reached by keyboard", async ({ page }, te
   await shoot(page, testInfo, "06-default-model", model);
 });
 
-test("a rename and a look change survive a reload", async ({ app, page }, testInfo) => {
+test("a rename and a look change survive a reload", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   await openBotPage(page);
   const hero = page.getByRole("complementary", { name: /’s name and look$/u });
   const name = hero.getByRole("textbox", { name: "Name" });
@@ -336,7 +324,7 @@ test("a reload while the question is open keeps Botto open, and the next Quit as
   await closed;
 });
 
-test("closing the window asks the same question", async ({ app, page }) => {
+test("closing the window asks the same question", { tag: "@macos" }, async ({ app, page }) => {
   await openBotPage(page);
   await withFake(app, (fake) => fake.failNext("saveSoul", { code: "failed", message: "The disk is full." }));
   await retype(page, personality(page), "Unsaved.");

@@ -3,16 +3,17 @@
 // recovery (W2-F5), and quitting mid-flow. Each state is shot in light and dark.
 import type { Page, TestInfo } from "@playwright/test";
 
-import { closeBotto, expect, launchBotto, test, withFake } from "./fixtures.ts";
+import { captureEvidence, closeBotto, expect, launchBotto, test, withFake } from "./fixtures.ts";
 
 async function shoot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
+  const reducedMotion = await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches ? "reduce" : "no-preference");
   // The window scrolls its content; shoot all of it.
   const scroller = page.locator("main.b-shell__main");
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     const tall = await scroller.evaluate((element) => element.scrollHeight > element.clientHeight).catch(() => false);
     const path = testInfo.outputPath(`${name}-${colorScheme}.png`);
-    if (!tall) await page.screenshot({ path, animations: "disabled" });
+    if (!tall) await captureEvidence(page, { path, animations: "disabled" });
     else {
       // Let the window's content grow for the shot, then put it back. CSSOM, as the CSP allows.
       const grow = (on: boolean) =>
@@ -26,11 +27,11 @@ async function shoot(page: Page, testInfo: TestInfo, name: string): Promise<void
           }
         }, on);
       await grow(true);
-      await page.screenshot({ path, animations: "disabled", fullPage: true });
+      await captureEvidence(page, { path, animations: "disabled", fullPage: true });
       await grow(false);
     }
   }
-  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion });
 }
 
 const meet = (page: Page) => page.getByRole("heading", { level: 1, name: "Meet your new bot" });
@@ -59,7 +60,7 @@ const writes = (app: Parameters<typeof withFake>[0]) =>
 test.describe("on a fresh install", () => {
   test.use({ fakeSeed: "fresh" });
 
-  test("names the bot, picks its face, gets a provider working, and lands Home", async ({ app, page }, testInfo) => {
+  test("names the bot, picks its face, gets a provider working, and lands Home", { tag: "@macos" }, async ({ app, page }, testInfo) => {
     await expect(meet(page)).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Spaces" })).toHaveCount(0);
     // The name field has the keyboard; leaving it empty keeps the name the bot came with.
@@ -135,7 +136,7 @@ test.describe("on a fresh install", () => {
     await expect(home(page)).toBeVisible();
   });
 
-  test("lands Home, opening no Space on the way, when it began at a Space's address", async ({ app, page }) => {
+  test("lands Home, opening no Space on the way, when it began at a Space's address", { tag: "@macos" }, async ({ app, page }) => {
     await ready(page);
     // An address with somewhere to go back and forward to.
     await page.evaluate(() => {
@@ -149,7 +150,7 @@ test.describe("on a fresh install", () => {
     await nameField(page).focus();
     await expect(page).toHaveTitle("Botto");
     // Places' shortcuts wait for first run, and leave the keyboard where it is.
-    for (const keys of ["Meta+Shift+H", "Meta+BracketLeft", "Meta+BracketRight"]) await page.keyboard.press(keys);
+    for (const keys of ["ControlOrMeta+Shift+H", "ControlOrMeta+BracketLeft", "ControlOrMeta+BracketRight"]) await page.keyboard.press(keys);
     await expect(nameField(page)).toBeFocused();
     expect(await page.evaluate(() => window.location.hash)).toBe("#/space/space-elsewhere");
     await page.keyboard.press("Enter");
@@ -161,7 +162,7 @@ test.describe("on a fresh install", () => {
     expect(await writes(app)).toEqual(["setUpBot"]);
   });
 
-  test("says when a provider is signed out, and checks again on coming back", async ({ app, page }, testInfo) => {
+  test("says when a provider is signed out, and checks again on coming back", { tag: "@macos" }, async ({ app, page }, testInfo) => {
     await ready(page);
     await withFake(app, (fake) => fake.setProviders([{ id: "codex", driver: "codex", state: "needsSignIn" }]));
     await page.keyboard.type("Pip");

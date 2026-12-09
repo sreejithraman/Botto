@@ -76,15 +76,40 @@ export const test = base.extend<BottoFixtures>({
       await closeBotto(app);
     }
   },
-  page: async ({ app }, use) => {
+  page: async ({ app }, use, testInfo) => {
     const page = await app.firstWindow();
     await page.waitForLoadState("domcontentloaded");
+    if (process.env["BOTTO_E2E_CI_SUITE"] === "linux") {
+      // Keep normal motion for cases that exercise it on Xvfb's software renderer.
+      if (!testInfo.tags.includes("@normal-motion-on-linux")) {
+        await page.emulateMedia({ reducedMotion: "reduce" });
+      }
+      await expect.poll(() => page.evaluate(() => document.visibilityState === "visible" && document.hasFocus())).toBe(true);
+    }
     await use(page);
   },
 });
 
 export { expect } from "@playwright/test";
 export { closeBotto };
+
+/** Capture the rendered page or element for the test report. */
+export async function captureEvidence(target: Page | Locator, options: Parameters<Page["screenshot"]>[0]): Promise<Buffer> {
+  try {
+    return await target.screenshot(options);
+  } catch (error) {
+    // Chromium can return an empty surface on Xvfb. Wait for a paint before trying once more.
+    if (process.env["BOTTO_E2E_CI_SUITE"] !== "linux" || !(error instanceof Error)
+        || !error.message.includes("Protocol error (Page.captureScreenshot): Unable to capture screenshot")) {
+      throw error;
+    }
+    const page = "page" in target ? target.page() : target;
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    }));
+    return target.screenshot(options);
+  }
+}
 
 /** Launches the built app as the `app` fixture does; a test that quits mid-way launches it again with this. */
 export async function launchBotto(options: {
@@ -164,8 +189,7 @@ export async function shootThemes(page: Page, testInfo: TestInfo, name: string, 
     await page.evaluate((value) => (document.documentElement.dataset["theme"] = value), theme);
     await page.waitForTimeout(150);
     const path = testInfo.outputPath(`${name}-${theme}.png`);
-    if (target) await target.screenshot({ path, animations: "disabled" });
-    else await page.screenshot({ path, animations: "disabled" });
+    await captureEvidence(target ?? page, { path, animations: "disabled" });
   }
   await page.evaluate(() => delete document.documentElement.dataset["theme"]);
 }

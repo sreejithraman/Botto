@@ -151,7 +151,7 @@ async function webgl2(page: Page): Promise<boolean> {
 
 test.describe("bot avatar", () => {
   for (const material of materialNames) {
-    test(`draws every catalog look ${material} like the engine's own still output, in each state`, async ({ page }, testInfo) => {
+    test(`draws every catalog look ${material} like the engine's own still output, in each state`, { tag: "@macos" }, async ({ page }, testInfo) => {
       test.setTimeout(120_000);
       await page.goto(gallery);
       if (material !== "flat") expect(await webgl2(page), "materials need WebGL2 to be tested").toBe(true);
@@ -184,7 +184,7 @@ test.describe("bot avatar", () => {
     });
   }
 
-  test("materials change the finish", async ({ page }) => {
+  test("materials change the finish", { tag: "@macos" }, async ({ page }) => {
     await page.goto(gallery);
     expect(await webgl2(page)).toBe(true);
     const shots: Record<string, Buffer> = {};
@@ -199,7 +199,7 @@ test.describe("bot avatar", () => {
     }
   });
 
-  test("holds still under the system's Reduce Motion and moves without it", async ({ page }) => {
+  test("holds still under the system's Reduce Motion and moves without it", { tag: "@macos" }, async ({ page }) => {
     const avatar = page.getByRole("img", { name: "Test bot" });
     const frames = async () => {
       const first = await avatar.screenshot();
@@ -319,7 +319,7 @@ test.describe("bot avatar", () => {
     expect(lastBox!.y + lastBox!.height).toBeLessThan(height);
   }
 
-  test("many live avatars share one frame loop and keep the window responsive", async ({ page }, testInfo) => {
+  test("many live avatars share one frame loop and keep the window responsive", { tag: "@macos" }, async ({ page }, testInfo) => {
     await instrumentFrames(page);
     await page.goto(`${gallery}?mode=many&count=120&size=32`);
     await allOnScreen(page, 120);
@@ -332,7 +332,7 @@ test.describe("bot avatar", () => {
     expectResponsive(result);
   });
 
-  test("textures only faces of 44 px or more, at most 12 animating at once, and stays responsive", async ({ page }, testInfo) => {
+  test("textures only faces of 44 px or more, at most 12 animating at once, and stays responsive", { tag: "@macos" }, async ({ page }, testInfo) => {
     await page.goto(gallery);
     expect(await webgl2(page), "textures need WebGL2 to be measured").toBe(true);
     // Small faces draw flat whatever their finish.
@@ -367,7 +367,7 @@ test.describe("bot avatar", () => {
     expectResponsive(result);
   });
 
-  test("faces on screen win texture places from faces scrolled away (W5-F3)", async ({ page }) => {
+  test("faces on screen win texture places from faces scrolled away (W5-F3)", { tag: "@macos" }, async ({ page }) => {
     await page.goto(`${gallery}?mode=many&count=90&size=120&material=fluffy`);
     /** Animating textured faces that are out of view, and those in view. */
     const census = () =>
@@ -390,7 +390,7 @@ test.describe("bot avatar", () => {
     await expectGalleryReady.poll(census, { message: "texture places after scrolling" }).toEqual(expected);
   });
 
-  test("changes look as the activity changes, celebrates a turn once and never replays an old one", async ({ page }) => {
+  test("changes look as the activity changes, celebrates a turn once and never replays an old one", { tag: "@macos" }, async ({ page }) => {
     const avatar = page.locator(".botto-avatar");
     const choose = (name: string) => page.getByRole("group", { name: "Activity" }).getByRole("button", { name, exact: true }).click();
 
@@ -566,7 +566,8 @@ test.describe("bot avatar", () => {
   });
 
   for (const texture of textureIds) {
-    test(`draws every shape at list-row, message and toolbar sizes in ${texture}`, async ({ page }, testInfo) => {
+    const tags = texture === "fluffy" ? ["@macos"] : [];
+    test(`draws every shape at list-row, message and toolbar sizes in ${texture}`, { tag: tags }, async ({ page }, testInfo) => {
       for (const theme of ["light", "dark"] as const) {
         await page.goto(`${gallery}?mode=sizes&texture=${texture}&theme=${theme}`);
         await expect(page.locator(".botto-avatar")).toHaveCount(shapeCount * 4);

@@ -52,7 +52,7 @@ jobs:
             # Compare the tree the jobs will test with the base parent of the PR merge commit.
             # A cross-directory rename must count in both directories.
             git diff --no-renames --name-only -z HEAD^1 HEAD -- |
-              python3 scripts/classify-ci-changes.py | tee -a "$GITHUB_OUTPUT"
+              python3 scripts/classify-ci-changes.py HEAD^1 HEAD | tee -a "$GITHUB_OUTPUT"
           else
             run_full=true
             if [[ "$NATIVE_DIAGNOSTIC" == true ]]; then run_full=false; fi
@@ -359,21 +359,84 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  desktop:
-    name: desktop (${{ matrix.shard }}/${{ strategy.job-total }})
+  desktop-js:
     needs: changes
     if: needs.changes.outputs.desktop == 'true'
-    runs-on: xcode-27
-    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+      - name: Install core and Desktop workspaces
+        run: npm ci -w @botto/core -w botto-desktop
+      - name: Typecheck and test core and Desktop
+        working-directory: Desktop
+        run: |
+          npm run typecheck
+          npm test
+
+  desktop-playwright:
+    name: desktop-playwright (${{ matrix.shard }})
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.desktop == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - shard: 1
-            package: false
-          # This shard has the shorter fake-service suite on the hosted runner.
-          - shard: 2
-            package: true
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    defaults:
+      run:
+        working-directory: Desktop
+    env:
+      BOTTO_E2E_CI_SUITE: linux
+      LP_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+      - name: Install core and Desktop workspaces
+        run: npm ci -w @botto/core -w botto-desktop
+      - name: Playwright on the fake service
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: xvfb-run -a -s '-screen 0 1600x1000x24' npm run test:e2e -- --fully-parallel --shard="$SHARD/$SHARDS"
+      - name: Save Linux Playwright results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: desktop-linux-playwright-${{ github.run_attempt }}-shard-${{ matrix.shard }}
+          path: |
+            Desktop/test-results
+            Desktop/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
+
+  desktop:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: Desktop
@@ -391,23 +454,19 @@ jobs:
           path: ~/Library/Caches/electron
           key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        if: matrix.package
         with:
           # The pinned T3 engine archive, staged by scripts/bundle-t3-engine.sh.
           path: .artifacts/t3-engine
           key: t3-engine-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/t3-engine-pin.json') }}
-      - name: Install
-        run: npm ci
-      - name: Typecheck
-        if: matrix.package
-        run: npm run typecheck
-      - name: Unit tests
-        if: matrix.package
-        run: npm test
+      - name: Install core and Desktop workspaces
+        run: npm ci -w @botto/core -w botto-desktop
+      - name: macOS process and Quit watchdog unit tests
+        run: npm exec -- vitest run src/main/engine/leftover.test.ts src/main/quitWatchdog.test.ts
       - name: Playwright on the fake service
-        run: npm run test:e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        env:
+          BOTTO_E2E_CI_SUITE: ${{ github.event_name == 'pull_request' && 'macos' || '' }}
+        run: npm run test:e2e
       - name: Package and launch
-        if: matrix.package
         env:
           # electron-builder skips all signing on PR builds. This job holds no signing
           # secrets; the package needs its ad-hoc signature to launch on Apple Silicon.
@@ -416,10 +475,8 @@ jobs:
           npm run package
           npm run package:smoke
       - name: Engine shutdown with Quit and SIGTERM
-        if: matrix.package
         run: npm run package:engine-check
       - name: Playwright against packaged previews
-        if: matrix.package
         env:
           CSC_FOR_PULL_REQUEST: 'true'
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/packaged-preview
@@ -428,7 +485,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: desktop-playwright-${{ github.run_attempt }}-shard-${{ matrix.shard }}
+          name: desktop-playwright-${{ github.run_attempt }}
           path: |
             Desktop/test-results
             Desktop/playwright-report
@@ -459,10 +516,14 @@ jobs:
         with:
           path: ~/Library/Caches/electron
           key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .artifacts/t3-engine
+          key: t3-engine-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/t3-engine-pin.json') }}
       - name: Stage and verify pinned T3
         run: ../scripts/bundle-t3-engine.sh
-      - name: Install
-        run: npm ci
+      - name: Install core and Desktop workspaces
+        run: npm ci -w @botto/core -w botto-desktop
       - name: Live engine checks
         run: npm run check:live
       - name: Playwright against the engine
@@ -499,7 +560,7 @@ jobs:
   verify:
     name: ${{ github.event_name == 'workflow_dispatch' && inputs.native_test != '' && 'diagnostic-result' || 'verify' }}
     if: always() && (github.event.repository.private == false || github.event_name == 'workflow_dispatch')
-    needs: [changes, tooling, mobile-js, mobile-ios, native, desktop] # Desktop requires both matrix jobs.
+    needs: [changes, tooling, mobile-js, mobile-ios, native, desktop-js, desktop-playwright, desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -510,10 +571,13 @@ jobs:
           MOBILE_JS_RESULT: ${{ needs.mobile-js.result }}
           MOBILE_IOS_RESULT: ${{ needs.mobile-ios.result }}
           NATIVE_RESULT: ${{ needs.native.result }}
+          DESKTOP_JS_RESULT: ${{ needs.desktop-js.result }}
+          DESKTOP_PLAYWRIGHT_RESULT: ${{ needs.desktop-playwright.result }}
           DESKTOP_RESULT: ${{ needs.desktop.result }}
           MOBILE_SELECTED: ${{ needs.changes.outputs.mobile }}
           NATIVE_SELECTED: ${{ needs.changes.outputs.native }}
           DESKTOP_SELECTED: ${{ needs.changes.outputs.desktop }}
+          DESKTOP_PLAYWRIGHT_SELECTED: ${{ github.event_name == 'pull_request' && needs.changes.outputs.desktop == 'true' }}
         run: |
           check_job() {
             printf '%s: %s (selected: %s)\n' "$1" "$3" "$2"
@@ -528,5 +592,7 @@ jobs:
           check_job mobile-js "$MOBILE_SELECTED" "$MOBILE_JS_RESULT" || failed=1
           check_job mobile-ios "$MOBILE_SELECTED" "$MOBILE_IOS_RESULT" || failed=1
           check_job native "$NATIVE_SELECTED" "$NATIVE_RESULT" || failed=1
+          check_job desktop-js "$DESKTOP_SELECTED" "$DESKTOP_JS_RESULT" || failed=1
+          check_job desktop-playwright "$DESKTOP_PLAYWRIGHT_SELECTED" "$DESKTOP_PLAYWRIGHT_RESULT" || failed=1
           check_job desktop "$DESKTOP_SELECTED" "$DESKTOP_RESULT" || failed=1
           exit "$failed"

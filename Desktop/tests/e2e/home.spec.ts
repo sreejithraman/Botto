@@ -3,14 +3,14 @@
 // Space recovery error (ADR 0014). The find-or-start field: findOrStart.spec.ts.
 import type { Locator, Page, TestInfo } from "@playwright/test";
 
-import { expect, test, withFake } from "./fixtures.ts";
+import { captureEvidence, expect, test, withFake } from "./fixtures.ts";
 
 /** Screenshots in light and dark. */
 async function shoot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
   for (const theme of ["light", "dark"] as const) {
     await page.evaluate((value) => (document.documentElement.dataset["theme"] = value), theme);
     await page.waitForTimeout(150);
-    await page.screenshot({ path: testInfo.outputPath(`${name}-${theme}.png`), animations: "disabled" });
+    await captureEvidence(page, { path: testInfo.outputPath(`${name}-${theme}.png`), animations: "disabled" });
   }
   await page.evaluate(() => delete document.documentElement.dataset["theme"]);
 }
@@ -105,7 +105,7 @@ test("Needs you moves focus to the first answer in a grouped question", async ({
   await expect(card.getByRole("textbox", { name: "Your answer to: Any notes?" })).toBeFocused();
 });
 
-test("unread Spaces say so, and reading one clears it", async ({ app, page }, testInfo) => {
+test("unread Spaces say so, and reading one clears it", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   await withFake(app, (fake) => fake.receiveReply("thread-lisbon", "Porto has great tiles too."));
   await expectCards(page, ["Pip", "Lisbon trip, unread", "Garden plan, unread", "Tax documents"]);
   const away = home(page).getByRole("region", { name: "While you were away" });
@@ -123,16 +123,16 @@ test("unread Spaces say so, and reading one clears it", async ({ app, page }, te
   await tabTo(page, page.getByRole("button", { name: "Garden plan, unread" }).first());
   await page.keyboard.press("Enter");
   await expect(page).toHaveTitle("Garden plan – Botto");
-  await page.keyboard.press("Meta+Shift+H");
+  await page.keyboard.press("ControlOrMeta+Shift+H");
   await expectCards(page, ["Pip", "Lisbon trip", "Garden plan", "Tax documents"]);
 });
 
-test("the Start a Space card starts a Space and opens it; its card joins the end", async ({ app, page }, testInfo) => {
+test("the Start a Space card starts a Space and opens it; its card joins the end", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   await tabTo(page, page.getByRole("button", { name: "Start a Space" }));
   await page.keyboard.press("Enter");
   // T3 names an unnamed Space from its first message; until then it reads "New space".
   await expect(page).toHaveTitle("New space – Botto");
-  await page.keyboard.press("Meta+Shift+H");
+  await page.keyboard.press("ControlOrMeta+Shift+H");
   await expectCards(page, ["Pip", "Lisbon trip", "Garden plan, unread", "Tax documents", "New space"]);
   await shoot(page, testInfo, "home-new-space-card");
 
@@ -151,7 +151,7 @@ test("renames, pins, archives and restores Spaces from their menus", async ({ ap
   const rename = page.getByRole("textbox", { name: "Rename Tax documents" });
   await expect(rename).toBeFocused();
   await expect(rename).toHaveValue("Tax documents");
-  await page.keyboard.press("Meta+A");
+  await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.type("Taxes 2026");
   await shoot(page, testInfo, "home-rename");
   await page.keyboard.press("Enter");
@@ -231,7 +231,7 @@ test("a bare open that can't restore the Main Space says how to recover (ADR 001
   await expect(problem).toContainText("mainThreadID");
 });
 
-test("Home offers Main Space recovery again after visiting another Space", async ({ app, page }) => {
+test("Home offers Main Space recovery again after visiting another Space", { tag: "@macos" }, async ({ app, page }) => {
   await expect(cardNames(page).first()).toHaveText("Pip");
   await withFake(app, (fake) => fake.reserveMainSpace());
   const recovery = home(page).getByRole("alert").filter({ hasText: "I can’t find my Main Space" });
@@ -240,11 +240,11 @@ test("Home offers Main Space recovery again after visiting another Space", async
   await cardNames(page).filter({ hasText: "Lisbon trip" }).click();
   const room = page.getByRole("main", { name: "Lisbon trip" });
   await expect(room.getByRole("textbox", { name: "Message Pip" })).toBeVisible();
-  await page.keyboard.press("Meta+Shift+H");
+  await page.keyboard.press("ControlOrMeta+Shift+H");
   await expect(recovery).toBeVisible();
 });
 
-test("Home keeps an in-place answer open through reconnect when Main is missing", async ({ app, page }) => {
+test("Home keeps an in-place answer open through reconnect when Main is missing", { tag: "@macos" }, async ({ app, page }) => {
   await expect(cardNames(page).first()).toHaveText("Pip");
   await withFake(app, (fake) => fake.reserveMainSpace());
   const retry = home(page).getByRole("button", { name: "Try again" });
@@ -275,7 +275,7 @@ test("Home shows a new reply as unread even when the Space is open for an in-pla
   await expect(garden).toHaveAccessibleName("Garden plan, unread");
 });
 
-test("Take Pip with you opens pairing, and leaves once a phone is paired (W13-F3)", async ({ app, page }, testInfo) => {
+test("Take Pip with you opens pairing, and leaves once a phone is paired (W13-F3)", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   const take = home(page).getByRole("button", { name: /^Take Pip with you/u });
   await expect(take).toBeVisible();
   await expect(take).toHaveAccessibleName("Take Pip with you Pair your iPhone in a few seconds.");
@@ -286,7 +286,7 @@ test("Take Pip with you opens pairing, and leaves once a phone is paired (W13-F3
   await expect(page.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
   // The phone scans the code.
   expect(await withFake(app, (fake) => fake.phoneScans())).toBe(true);
-  await page.keyboard.press("Meta+Shift+H");
+  await page.keyboard.press("ControlOrMeta+Shift+H");
   await expect(home(page).getByRole("heading", { level: 1 })).toBeVisible();
   await expect(take).toHaveCount(0);
   await shoot(page, testInfo, "home-phone-paired");

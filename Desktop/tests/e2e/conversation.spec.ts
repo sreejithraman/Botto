@@ -7,12 +7,12 @@
 import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
 import { pendingRequest } from "@botto/core/domain";
 
-import { expect, shootThemes, test, withFake } from "./fixtures.ts";
+import { captureEvidence, expect, shootThemes, test, withFake } from "./fixtures.ts";
 
 async function shootBoth(page: Page, testInfo: TestInfo, name: string): Promise<void> {
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
-    await page.screenshot({ path: testInfo.outputPath(`${name}-${colorScheme}.png`), animations: "disabled" });
+    await captureEvidence(page, { path: testInfo.outputPath(`${name}-${colorScheme}.png`), animations: "disabled" });
   }
   await page.emulateMedia({ colorScheme: "light" });
 }
@@ -101,7 +101,7 @@ test("a lost acknowledgment on a dropped connection settles when the message sho
   expect(await sends(app)).toHaveLength(1);
 });
 
-test("a failed send keeps the draft, and sending again is the person's choice", async ({ app, page }, testInfo) => {
+test("a failed send keeps the draft, and sending again is the person's choice", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   const room = await open(page, "Tax documents");
   const field = room.getByRole("textbox", { name: "Message Pip" });
   await withFake(app, (fake) => fake.failNext("send", { code: "failed", message: "The engine refused the message." }));
@@ -114,7 +114,7 @@ test("a failed send keeps the draft, and sending again is the person's choice", 
   expect(await sends(app)).toHaveLength(1);
 
   // The draft survives leaving the Space and coming back.
-  await page.keyboard.press("Meta+Shift+H");
+  await page.keyboard.press("ControlOrMeta+Shift+H");
   await open(page, "Tax documents");
   await expect(field).toHaveValue("Any refunds this year?");
 
@@ -180,7 +180,7 @@ test.describe("while Pip works", () => {
     await expect(stop).toBeVisible();
   });
 
-  test("a reply stays unread while a turn works and if focus leaves as it stops", async ({ app, page }) => {
+  test("a reply stays unread while a turn works and if focus leaves as it stops", { tag: "@normal-motion-on-linux" }, async ({ app, page }) => {
     const room = await open(page, "Lisbon trip");
     const messages = room.getByRole("list", { name: "Messages" });
     const field = room.getByRole("textbox", { name: "Message Pip" });
@@ -778,7 +778,7 @@ test("while an archived Space is off the list, Unarchive sends nothing", async (
   expect(await archiving()).toHaveLength(1);
 });
 
-test("new replies are read in the focused visible Space and stay unread elsewhere", async ({ app, page }, testInfo) => {
+test("new replies are read in the focused visible Space and stay unread elsewhere", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   const room = await open(page, "Lisbon trip");
   const unread = (id: string) => withFake(app, async (fake, spaceId: string) => (await fake.snapshot()).spaces.find((space) => space.id === spaceId)?.isUnread, id);
   const messages = room.getByRole("list", { name: "Messages" });
@@ -810,7 +810,7 @@ test("new replies are read in the focused visible Space and stay unread elsewher
   }
 
   // After leaving, news is news again.
-  await page.keyboard.press("Meta+Shift+H");
+  await page.keyboard.press("ControlOrMeta+Shift+H");
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
   await withFake(app, (fake) => fake.receiveReply("thread-lisbon", "The hotel confirmed."));
   await expect(page.getByRole("main", { name: "Home" }).getByRole("button", { name: "Lisbon trip, unread" }).first()).toBeVisible();

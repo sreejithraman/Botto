@@ -84,7 +84,7 @@ async function openBotPage(page: Page): Promise<Locator> {
   return made;
 }
 
-test("a file sent in a message opens in its preview, and saves", async ({ app, page }, testInfo) => {
+test("a file sent in a message opens in its preview, and saves", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   await page.setViewportSize({ width: 1180, height: 860 });
   const tile = page.getByRole("main", { name: "Home" }).getByRole("button", { name: /^Lisbon trip/u }).first();
   await tabTo(page, tile);
@@ -174,7 +174,7 @@ async function nextCalls(app: ElectronApplication) {
   return calls;
 }
 
-test("a file the bot made shows in Finder, opens in its default app, and shares a copy, from its own path only", async ({ app, page }, testInfo) => {
+test("a file the bot made shows in Finder, opens in its default app, and shares a copy, from its own path only", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   const root = await realFolder(app, testInfo);
   await stubShell(app);
   const made = await openBotPage(page);

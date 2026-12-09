@@ -21,7 +21,9 @@ async function open(page: Page, theme: "light" | "dark"): Promise<string[]> {
 }
 
 for (const theme of ["light", "dark"] as const) {
-  test(`renders every component in ${theme}`, async ({ page }, testInfo) => {
+  test(`renders every component in ${theme}`, { tag: "@macos" }, async ({ page }, testInfo) => {
+    // The full gallery, its sections, and its window examples take 21 captures.
+    test.setTimeout(60_000);
     const problems = await open(page, theme);
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(theme);
     await page.screenshot({ path: testInfo.outputPath(`gallery-${theme}.png`), fullPage: true, animations: "disabled" });
@@ -37,7 +39,7 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
-test("holds its accessibility tree", async ({ page }) => {
+test("holds its accessibility tree", { tag: "@macos" }, async ({ page }) => {
   await open(page, "light");
   // Exact text snapshots; `npx playwright test --update-snapshots` rewrites them after a deliberate change.
   for (const id of ["buttons", "fields", "marks", "faces", "looks", "needs-you", "lists", "problems", "states", "composer", "overlays", "windows"]) {
@@ -45,7 +47,7 @@ test("holds its accessibility tree", async ({ page }) => {
   }
 });
 
-test("opens menus, sheets and dialogs from the keyboard, and closes them with Escape", async ({ page }, testInfo) => {
+test("opens menus, sheets and dialogs from the keyboard, and closes them with Escape", { tag: "@macos" }, async ({ page }, testInfo) => {
   await open(page, "light");
   const overlays = page.locator("#overlays");
 

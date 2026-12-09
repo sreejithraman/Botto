@@ -422,7 +422,7 @@ exit 4
     });
 
     it("mints nothing when no route reaches this computer", async () => {
-      const { engine } = supervisor({ networkInterfaces: () => ({}) });
+      const { engine } = supervisor({ env: { PATH: bin }, networkInterfaces: () => ({}) });
       await engine.start();
       await until(() => engine.engine.state === "running");
       rmSync(join(root, "pair-args"), { force: true });

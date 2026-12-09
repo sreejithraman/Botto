@@ -39,7 +39,7 @@ const settled = (page: Page) =>
 const picker = (page: Page) => page.getByRole("dialog", { name: "Change icon" });
 const header = (page: Page) => page.locator(".b-space-header");
 
-test("shows each Space's icon or letter, and changes it with a colour and a glyph", async ({ app, page }, testInfo) => {
+test("shows each Space's icon or letter, and changes it with a colour and a glyph", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   await hostIcon(app, "thread-lisbon", torii);
   // An icon that fails the sanitizer shows the Space's letter, and nothing of it reaches the page.
   await hostIcon(app, "thread-taxes", { ...torii, svg: '<svg viewBox="0 0 24 24"><script>window.pwned=1</script><path d="M3 3h18"/></svg>' });
@@ -141,7 +141,7 @@ test("shows each Space's icon or letter, and changes it with a colour and a glyp
   await expect(header(page).locator(".b-space-header__badge")).toHaveCount(0);
 
   // Home: a Space card's menu offers Change icon… too, but not the Main Space's.
-  await page.keyboard.press("Meta+Shift+H");
+  await page.keyboard.press("ControlOrMeta+Shift+H");
   await page.getByRole("button", { name: "Actions for Pip" }).click();
   await expect(page.getByRole("menuitem", { name: "Change icon…" })).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -191,7 +191,7 @@ test("keeps the picker closed when an engine problem sends the user to Settings"
   await expect(picker(page)).toBeHidden();
 });
 
-test("a pending save in one Space does not carry into another Space's picker", async ({ app, page }) => {
+test("a pending save in one Space does not carry into another Space's picker", { tag: "@macos" }, async ({ app, page }) => {
   const pending = await app.evaluateHandle(() => {
     const fake = (globalThis as typeof globalThis & { bottoFake: FakeBottoService }).bottoFake;
     const save = fake.setSpaceIcon.bind(fake);
@@ -211,7 +211,7 @@ test("a pending save in one Space does not carry into another Space's picker", a
     await picker(page).getByRole("button", { name: "House" }).click();
     await pending.evaluate(({ started }) => started);
     await picker(page).getByRole("button", { name: "Done" }).click();
-    await page.keyboard.press("Meta+Shift+H");
+    await page.keyboard.press("ControlOrMeta+Shift+H");
     await page.getByRole("button", { name: "Actions for Tax documents" }).click();
     await page.getByRole("menuitem", { name: "Change icon…" }).click();
 

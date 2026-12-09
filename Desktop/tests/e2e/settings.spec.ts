@@ -49,7 +49,7 @@ async function tabTo(page: Page, target: Locator, options: { readonly backwards?
 
 const group = (page: Page, name: string) => page.getByRole("region", { name });
 
-test("opens from the app menu's Settings…, with ⌘, as its shortcut", async ({ app, page }, testInfo) => {
+test("opens from the app menu's Settings…, with ⌘, as its shortcut", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   const accelerator = await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("settings")?.accelerator);
   expect(accelerator).toBe(process.platform === "darwin" ? "Command+," : "Control+,");
   const main = await openSettings(app, page);
@@ -72,13 +72,13 @@ test("opens from the app menu's Settings…, with ⌘, as its shortcut", async (
   await page.screenshot({ path: testInfo.outputPath("settings-window-light.png") });
 
   // The window remembers the place: Home and back.
-  await page.keyboard.press("Meta+Shift+H");
+  await page.keyboard.press("ControlOrMeta+Shift+H");
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
-  await page.keyboard.press("Meta+[");
+  await page.keyboard.press("ControlOrMeta+[");
   await expect(page.getByRole("main", { name: "Settings" })).toBeVisible();
 });
 
-test("hears Settings… chosen while the window is still loading", async ({ app, page }) => {
+test("hears Settings… chosen while the window is still loading", { tag: "@macos" }, async ({ app, page }) => {
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
   // Reload, then choose the item at once, before the new page's script runs. W26's shell test
   // "hears an app-menu command sent while the window is still loading" pins the sender itself.
@@ -179,7 +179,7 @@ test("shows the engine log, live, and copies it", async ({ app, page }, testInfo
   await expect(show).toBeFocused();
 });
 
-test("stays open while the engine can't start, where its fix is", async ({ app, page }, testInfo) => {
+test("stays open while the engine can't start, where its fix is", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   await openSettings(app, page);
   const engine = group(page, "Engine");
   await withFake(app, (fake) => fake.setEngine("failed", "The t3 path in Botto Settings must point to an executable file."));
@@ -223,7 +223,7 @@ test("names the engine in use after stopping one an earlier run left behind", as
 test.describe("on a fresh install", () => {
   test.use({ fakeSeed: "fresh" });
 
-  test("opens over first run while the engine can't start, and hands back once it runs", async ({ app, page }) => {
+  test("opens over first run while the engine can't start, and hands back once it runs", { tag: "@macos" }, async ({ app, page }) => {
     await expect(page.getByRole("main", { name: "Settings" })).toBeHidden();
     await withFake(app, (fake) => fake.setEngine("failed", "T3 exited with status 1."));
     await expect(page.getByRole("alert").filter({ hasText: "Botto couldn’t start" })).toBeVisible();
@@ -232,7 +232,7 @@ test.describe("on a fresh install", () => {
     await expect(main).toBeVisible();
     // Settings is the place, so the window says so and its shortcuts work.
     await expect(page).toHaveTitle("Settings – Botto");
-    await page.keyboard.press("Meta+Shift+H");
+    await page.keyboard.press("ControlOrMeta+Shift+H");
     await expect(main).toBeHidden();
     await expect(page.getByRole("alert").filter({ hasText: "Botto couldn’t start" })).toBeVisible();
     await expect(page).toHaveTitle("Botto");
@@ -245,7 +245,7 @@ test.describe("on a fresh install", () => {
   });
 });
 
-test("switches the update channel, and checks for updates", async ({ app, page }, testInfo) => {
+test("switches the update channel, and checks for updates", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   await openSettings(app, page);
   const updates = group(page, "Updates");
   await expect(updates).toContainText("Botto 0.4.0");
@@ -314,7 +314,7 @@ test("offers a code for a route found after Settings opened", async ({ app, page
   await expect(notifications.getByRole("button", { name: "Copy Tailscale code" })).toBeVisible();
 });
 
-test("copies a notification code for each route, and names a bridge that can't run", async ({ app, page }, testInfo) => {
+test("copies a notification code for each route, and names a bridge that can't run", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   await openSettings(app, page);
   const notifications = group(page, "Phone notifications");
   await expect(notifications.getByText("Ready", { exact: true })).toBeVisible();
@@ -338,7 +338,7 @@ test("copies a notification code for each route, and names a bridge that can't r
   ] as const;
   for (const [state, word, fix] of states) {
     await withFake(app, (fake, value) => fake.setNotificationBridge({ state: value }), state);
-    await page.keyboard.press("Meta+Shift+H");
+    await page.keyboard.press("ControlOrMeta+Shift+H");
     await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
     await chooseSettingsMenuItem(app);
     await expect(notifications).toContainText(`${word}${fix}`);
@@ -347,7 +347,7 @@ test("copies a notification code for each route, and names a bridge that can't r
 
   // Ready with no network: one fix, Look Again.
   await withFake(app, (fake) => fake.setNotificationBridge({ state: "ready", routes: [] }));
-  await page.keyboard.press("Meta+Shift+H");
+  await page.keyboard.press("ControlOrMeta+Shift+H");
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
   await chooseSettingsMenuItem(app);
   await expect(notifications).toContainText("No network");
@@ -448,14 +448,15 @@ test("shows the engine's port and data folder, the folder selectable", async ({ 
   await shootBoth(page, engine, testInfo, "settings-engine-port-folder");
 });
 
-test("shows the engine's data folder in Finder, as the engine names it, never the page", async ({ app, page }, testInfo) => {
+test("reveals the engine's data folder, as the engine names it, never the page", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), "botto-w35-data-")));
+  const fileManager = process.platform === "darwin" ? "Finder" : process.platform === "win32" ? "File Explorer" : "Folder";
   try {
     await withFake(app, (fake, path: string) => fake.setDataFolder(path), folder);
     await stubShell(app);
     await openSettings(app, page);
     const engine = group(page, "Engine");
-    const show = engine.getByRole("button", { name: "Show in Finder: the engine’s data folder" });
+    const show = engine.getByRole("button", { name: `Show in ${fileManager}: the engine’s data folder` });
     await tabTo(page, show);
     await page.keyboard.press("Enter");
     // Reading the stub empties it, so every call read is kept: a wrong or extra one shows.
@@ -472,7 +473,7 @@ test("shows the engine's data folder in Finder, as the engine names it, never th
     // A folder that's gone says so beside the button, and nothing is shown.
     rmSync(folder, { recursive: true, force: true });
     await page.keyboard.press("Enter");
-    await expect(engine.getByRole("alert")).toHaveText("The data folder didn’t show in Finder. The engine’s data folder isn’t on this computer.");
+    await expect(engine.getByRole("alert")).toHaveText(`The data folder didn’t show in ${fileManager}. The engine’s data folder isn’t on this computer.`);
     expect(await shellCalls(app)).toEqual([]);
   } finally {
     rmSync(folder, { recursive: true, force: true });
