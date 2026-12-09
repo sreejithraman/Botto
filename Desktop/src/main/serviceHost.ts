@@ -160,7 +160,10 @@ function localPairing() {
 export async function savedPairingWorkspace(): Promise<string | undefined> {
   const read = async () => {
     if (!currentPlatform().hasSecretStore() || !(await safeStorage.isAsyncEncryptionAvailable())) return undefined;
-    const sealed = await readFile(join(app.getPath("userData"), "local-pairing.bin")).catch(() => undefined);
+    const sealed = await readFile(join(app.getPath("userData"), "local-pairing.bin")).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return undefined;
+      throw new Error(`The saved pairing couldn’t be read (${error.code ?? "error"}).`);
+    });
     if (!sealed) return undefined;
     const { result } = await safeStorage.decryptStringAsync(sealed);
     return readSavedPairing(result)?.workspaceRoot;

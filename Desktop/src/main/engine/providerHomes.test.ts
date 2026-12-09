@@ -388,6 +388,37 @@ describe("copying a bot's earlier sessions into Botto's homes", () => {
     expect(await copyBotSessions({ homes, sources: personal, workspaces: [main] })).toEqual({ copied: { claude: 1, codex: 1 }, complete: true, problems: [] });
   });
 
+  it("tries again while a link above the source home leads nowhere", async () => {
+    const disk = join(root, "disk");
+    symlinkSync(disk, join(root, "provider-disk"));
+    const personal = { claude: join(root, "provider-disk", ".claude"), codex: join(root, "provider-disk", ".codex") };
+    const first = await copyBotSessions({ homes, sources: personal, workspaces: [main] });
+    expect(first.problems).toEqual(["claude: projects: unavailable", "sessions: unavailable", "archived_sessions: unavailable"]);
+    write(join(disk, ".codex", "sessions", "2026", "12", "01", "rollout-2026-12-01T10-00-00-ddd.jsonl"), rollout(main, "ddd"));
+    expect(await copyBotSessions({ homes, sources: personal, workspaces: [main] })).toEqual({ copied: { claude: 0, codex: 1 }, complete: true, problems: [] });
+  });
+
+  it("copies afresh when the source home's link points somewhere new", async () => {
+    const link = join(root, "linked-codex");
+    symlinkSync(sources.codex, link);
+    await copyBotSessions({ homes, sources: { ...sources, codex: link }, workspaces: [main] });
+    const elsewhere = join(root, "elsewhere-codex");
+    write(join(elsewhere, "sessions", "2026", "12", "09", "rollout-2026-12-09T10-00-00-nnn.jsonl"), rollout(main, "nnn"));
+    rmSync(link);
+    symlinkSync(elsewhere, link);
+    expect((await copyBotSessions({ homes, sources: { ...sources, codex: link }, workspaces: [main] })).copied).toEqual({ claude: 0, codex: 1 });
+  });
+
+  it("says in the log when the copy didn't finish, without file names", async () => {
+    const home = join(root, "home");
+    const bot = join(home, ".botto", "bots", "main");
+    mkdirSync(bot, { recursive: true });
+    symlinkSync(join(root, "nowhere"), join(home, ".codex"));
+    expect(await bringBotSessions({}, home)(homes)).toEqual([
+      "Botto couldn’t bring every earlier session into its provider homes (2 problems, such as a session folder that can’t be reached); it tries again next start.",
+    ]);
+  });
+
   it("copies again from a different source home, though the first is done", async () => {
     await copyBotSessions({ homes, sources, workspaces: [main] });
     const other = { claude: join(root, "other", ".claude"), codex: join(root, "other", ".codex") };
