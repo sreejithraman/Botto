@@ -344,7 +344,20 @@ exit 4
     const { engine } = supervisor();
     await engine.start();
     await until(() => engine.engine.state === "running");
-    expect(engine.log).toContain("Couldn’t make Botto’s provider homes (ENOTDIR). Claude and Codex may not work until this is fixed.");
+    expect(engine.log).toContain("Couldn’t make Botto’s Claude home (ENOTDIR). Claude may not work until this is fixed.");
+    expect(engine.log).toContain("Couldn’t make Botto’s Codex home (ENOTDIR). Codex may not work until this is fixed.");
+  });
+
+  it("still makes the other home when one can't be made", async () => {
+    const base = join(root, "data", "t3-server");
+    mkdirSync(join(base, "providers"), { recursive: true });
+    writeFileSync(join(base, "providers", "claude"), "a file where the Claude home goes");
+    const { engine } = supervisor();
+    await engine.start();
+    await until(() => engine.engine.state === "running");
+    expect(statSync(join(base, "providers", "codex")).isDirectory()).toBe(true);
+    expect(engine.log).toContain("Couldn’t make Botto’s Claude home (EEXIST). Claude may not work until this is fixed.");
+    expect(engine.log.some((line) => line.includes("Codex home"))).toBe(false);
   });
 
   it("keeps Codex's state database in Botto's home, not one the shell pointed at", async () => {

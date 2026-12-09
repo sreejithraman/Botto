@@ -107,7 +107,9 @@ export function providerCards(providers: readonly ProviderStatus[]): readonly Pr
   return providerGuides.flatMap((guide) => {
     const accounts = providers.filter((provider) => provider.driver === guide.driver);
     const state = closest.find((candidate) => accounts.some((provider) => provider.state === candidate));
-    const account = accounts.find((provider) => provider.state === state);
+    // Of accounts in that state, one Botto can give a Terminal sign-in for.
+    const account = accounts.find((provider) => provider.state === state && !provider.homeUnknown)
+      ?? accounts.find((provider) => provider.state === state);
     return state ? [{ guide: guideForAccount(guide, account), state }] : [];
   });
 }

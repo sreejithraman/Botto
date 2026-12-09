@@ -27,8 +27,14 @@ export function homesByDriver(homes: ProviderHomes): Readonly<Record<string, str
   return { claudeAgent: homes.claude, codex: homes.codex };
 }
 
-/** Makes both homes, private to this user, before the engine starts. Codex refuses a `CODEX_HOME` that doesn't exist. */
-export async function makeProviderHomes(homes: ProviderHomes): Promise<void> {
-  await mkdir(homes.claude, { recursive: true, mode: 0o700 });
-  await mkdir(homes.codex, { recursive: true, mode: 0o700 });
+/**
+ * Makes both homes, private to this user, before the engine starts. Codex
+ * refuses a `CODEX_HOME` that doesn't exist. Each is made on its own, and the
+ * ones that couldn't be come back with why.
+ */
+export async function makeProviderHomes(homes: ProviderHomes): Promise<readonly { provider: "Claude" | "Codex"; code: string }[]> {
+  const results = await Promise.allSettled([homes.claude, homes.codex].map((home) => mkdir(home, { recursive: true, mode: 0o700 })));
+  return results.flatMap((result, index) => result.status === "rejected"
+    ? [{ provider: index === 0 ? "Claude" as const : "Codex" as const, code: (result.reason as NodeJS.ErrnoException).code ?? "error" }]
+    : []);
 }

@@ -242,6 +242,14 @@ describe("signing in to Botto's provider homes (W139)", () => {
     expect(providerStep("needsSignIn", "claude auth login")).toBe("Open Terminal, paste this, and follow along in your browser:");
   });
 
+  it("offers the command of an account Botto can name, though one it can't comes first", () => {
+    const cards = providerCards([
+      { id: "codex-managed", driver: "codex", state: "needsSignIn", homeUnknown: true },
+      { id: "codex", driver: "codex", state: "needsSignIn", home: "/data/providers/codex" },
+    ]);
+    expect(cards[0]?.guide.signInCommand).toBe("CODEX_HOME=/data/providers/codex codex login");
+  });
+
   it("quotes a path the shell would split, and leaves ~/ for the shell to expand", () => {
     expect(guideWithHome(claude, "/Users/a b/it's").signInCommand).toBe(`CLAUDE_CONFIG_DIR='/Users/a b/it'\\''s' claude auth login`);
     expect(guideWithHome(codex, "~/my homes/codex").signInCommand).toBe("CODEX_HOME=~/'my homes/codex' codex login");

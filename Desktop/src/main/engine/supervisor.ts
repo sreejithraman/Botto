@@ -399,13 +399,11 @@ export class EngineSupervisor {
    * and never falls back to the person's home.
    */
   private async makeProviderHomes(): Promise<void> {
-    try {
-      await makeProviderHomes(this.providerHomes);
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      this.serverLog.append(`Couldn’t make Botto’s provider homes${code ? ` (${code})` : ""}. Claude and Codex may not work until this is fixed.`);
-      this.emitLog();
+    const failed = await makeProviderHomes(this.providerHomes);
+    for (const { provider, code } of failed) {
+      this.serverLog.append(`Couldn’t make Botto’s ${provider} home (${code}). ${provider} may not work until this is fixed.`);
     }
+    if (failed.length > 0) this.emitLog();
   }
 
   /** Stops every command Botto started, the server's leftovers included. */

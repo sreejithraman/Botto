@@ -1071,10 +1071,36 @@ export class EngineBottoService implements BottoService {
 
   async checkProviders(): Promise<readonly ProviderStatus[]> {
     const session = this.requireSession();
-    const { providers } = await this.call(session, "server.refreshProviders", {});
+    const [{ providers }, settings] = await Promise.all([
+      this.call(session, "server.refreshProviders", {}),
+      this.currentSettings(session),
+    ]);
     session.providerCheckVersion += 1;
     session.config = { ...session.config, providers };
-    return providerStatuses(providers, this.options.providerHomes, asObject(session.config["settings"]));
+    return providerStatuses(providers, this.options.providerHomes, settings);
+  }
+
+  /**
+   * T3's settings as they are now, for the sign-in homes a check names: someone
+   * may have changed a provider's home since the last model read. Kept out of
+   * `session.config`, whose reads apply in order; a slow or failed read falls
+   * back to the settings Botto has.
+   */
+  private async currentSettings(session: Session): Promise<JsonObject | undefined> {
+    const known = asObject(session.config["settings"]);
+    let timer: ReturnType<typeof runtime.setTimeout> | undefined;
+    const late = new Promise<JsonObject | undefined>((resolve) => {
+      timer = runtime.setTimeout(() => resolve(known), 1_000);
+    });
+    const read = this.call(session, "server.getConfig", {}).then(
+      (config) => asObject((config as unknown as JsonObject)["settings"]) ?? known,
+      () => known,
+    );
+    try {
+      return await Promise.race([read, late]);
+    } finally {
+      runtime.clearTimeout(timer);
+    }
   }
 
   async setDefaultModel(model: ModelOption | null): Promise<Bot> {

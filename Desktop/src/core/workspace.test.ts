@@ -310,6 +310,26 @@ test("names each provider's sign-in home: the host's, unless T3's settings set o
   expect((await service.checkProviders()).map((provider) => provider.home)).toEqual(["/data/providers/claude", "/Users/a/.codex-botto"]);
 });
 
+test("a check names the home T3's settings give now, not the ones read when Botto connected (W139)", async () => {
+  let homePath = "/Users/a/.claude-old";
+  const { service } = await connected({
+    providerHomes: { claudeAgent: "/data/providers/claude" },
+    respond(method) {
+      if (method === "server.refreshProviders") {
+        return { providers: [{ instanceId: "claudeAgent", driver: "claudeAgent", enabled: true, installed: true, auth: { status: "unauthenticated" }, models: [] }] };
+      }
+      if (method === "server.getConfig") {
+        return { environment: { environmentId }, providers: [], settings: {
+          providerInstances: { claudeAgent: { driver: "claudeAgent", config: { homePath } } },
+        } };
+      }
+    },
+  });
+  expect((await service.checkProviders())[0]?.home).toBe("/Users/a/.claude-old");
+  homePath = "/Users/a/.claude-new";
+  expect((await service.checkProviders())[0]?.home).toBe("/Users/a/.claude-new");
+});
+
 test("persists the bot's default model in bot.json and restores automatic", async () => {
   const { service, files } = await connected();
   const ref = { providerInstanceId: "codex", model: "gpt-5" };
