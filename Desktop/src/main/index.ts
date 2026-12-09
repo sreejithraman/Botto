@@ -13,7 +13,7 @@ import { EngineSupervisor } from "./engine/supervisor.ts";
 import { exposeBridge } from "./ipc.ts";
 import { guardLeaving } from "./leaveGuard.ts";
 import { createPreviewHost, hostResolverRules } from "./preview.ts";
-import { windowPresentation } from "./presentation.ts";
+import { backgroundLaunchProblem, windowPresentation } from "./presentation.ts";
 import { showMenuBarItem } from "./menuBar/index.ts";
 import { quitTrace } from "./quitTrace.ts";
 import { watchForStalledQuit } from "./quitWatchdog.ts";
@@ -45,7 +45,12 @@ if (quitTrace) {
   process.on("exit", (code) => quitTrace?.("main.exit", { code }));
 }
 
-if (!app.requestSingleInstanceLock()) {
+const backgroundProblem = backgroundLaunchProblem(process.env);
+if (backgroundProblem) {
+  // Checked before the single-instance lock, which a shared settings folder would share.
+  console.error(backgroundProblem);
+  app.exit(1);
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   void start();
@@ -71,7 +76,10 @@ async function start(): Promise<void> {
     }
     host = createService(settings, engine);
   } catch (error) {
-    dialog.showErrorBox("Botto can't start", error instanceof Error ? error.message : String(error));
+    const message = error instanceof Error ? error.message : String(error);
+    // A background launch has nobody to dismiss a modal alert.
+    if (presentation.background) console.error(`Botto can't start: ${message}`);
+    else dialog.showErrorBox("Botto can't start", message);
     app.exit(1);
     return;
   }

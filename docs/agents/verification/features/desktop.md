@@ -15,7 +15,8 @@ release's `SHA256SUMS` before extracting it. The real-provider run checks the
 executable's version against the repository pin.
 
 Never take over the Mac you run on. Launch the app for a proof with
-`BOTTO_DESKTOP_BACKGROUND=1`. The Playwright fixtures set it too, so
+`BOTTO_DESKTOP_BACKGROUND=1` and its own `BOTTO_DESKTOP_USER_DATA`. The
+Playwright fixtures set both on local runs, so
 `npm run test:e2e` (full suite) and `npm run test:e2e:macos` (`@macos` cases)
 run unseen on a Mac someone is using. Never set `BOTTO_E2E_FOREGROUND=1`
 there: it exists only for the normal-launch case, which CI runs. See
@@ -31,7 +32,8 @@ there: it exists only for the normal-launch case, which CI runs. See
 Set `BOTTO_PARITY_SHOTS=<folder>` to write each screenshot, light and dark, as
 `<name>-light.png` and `<name>-dark.png`, with pairing codes and this Mac's
 addresses masked. Use a folder outside `Desktop/test-results`, because
-Playwright empties that folder at the start of each run.
+Playwright empties that folder at the start of each run. The menu bar's shots read the screen, so they need a foreground launch: they
+run in CI, and fail in a background run.
 
 In `parity.spec.ts`, a recorded gap is `test.fail` and names its follow-up. The
 suite passes while the gap is open. Once the gap is closed, that test fails,

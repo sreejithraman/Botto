@@ -200,17 +200,23 @@ transparent and click-through. It still draws, counts as visible, and takes
 Playwright's input, and screenshots read its pixels. Nothing comes in front of
 the person's work or takes their keystrokes. On other systems the flag changes
 nothing, and a launch without it behaves exactly as before
-(`src/main/presentation.ts`).
+(`src/main/presentation.ts`). A background launch needs its own
+`BOTTO_DESKTOP_USER_DATA`, and refuses to start without one. Sharing the
+person's settings folder would share their single-instance lock and bring their
+Botto forward. A startup error goes to stderr instead of an alert. Native
+file pickers still open over the screen, so a background proof shouldn't
+need one; the e2e cases stub them.
 
 ```sh
 BOTTO_DESKTOP_BACKGROUND=1 BOTTO_DESKTOP_USER_DATA="$(mktemp -d)" \
   BOTTO_DESKTOP_ENGINE_PORT=3874 BOTTO_DESKTOP_ENGINE_DATA="$(mktemp -d)" npm start
 ```
 
-The Playwright fixtures set the flag on every launch. Playwright gives each
-page Chromium's focus emulation, so `document.hasFocus()`, `toBeFocused` and
-Tab order hold in an inactive window. `tests/e2e/background.spec.ts` checks
-both launches.
+The Playwright fixtures set the flag on local runs (the `background` fixture).
+Playwright gives each page Chromium's focus emulation, so
+`document.hasFocus()`, `toBeFocused` and Tab order hold in an inactive window.
+CI launches Botto as a person would, so its Mac runner still exercises real
+activation and focus. `tests/e2e/background.spec.ts` checks both launches.
 
 Where the e2e suite runs:
 
@@ -221,8 +227,9 @@ Where the e2e suite runs:
   the `@macos` cases, and the Mac runner with them. On `main`, the Mac runner
   runs the full suite.
 - **`BOTTO_E2E_FOREGROUND=1`** turns background mode off for a run. It exists
-  only for the normal-launch case in `background.spec.ts`, which takes focus
-  and otherwise runs only in CI. Agents never set it on a Mac someone is using.
+  only for the normal-launch case in `background.spec.ts` and the parity menu
+  bar shots (`BOTTO_PARITY_SHOTS`), which need the screen. Both otherwise run
+  only in CI. Agents never set it on a Mac someone is using.
 
 omarsree has no Xvfb, so it doesn't run the e2e suite.
 

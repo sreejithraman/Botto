@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("electron", () => ({}));
 
 const { currentPlatform } = await import("../platform/index.ts");
-const { backgroundVariable, windowPresentation } = await import("./presentation.ts");
+const { backgroundLaunchProblem, backgroundVariable, windowPresentation } = await import("./presentation.ts");
 
 /** A window and the app that record what Botto asks of them. */
 function world(state: { minimized?: boolean; visible?: boolean } = {}) {
@@ -92,5 +92,17 @@ describe("the background flag where the system has no background launch", () => 
     presented.bringForward(window);
     presented.bringAppForward();
     expect(calls).toEqual(["show", "focus", "app.focus steal=true"]);
+  });
+});
+
+describe("a background launch's settings folder", () => {
+  it("must be its own, so it never shares the person's single-instance lock", () => {
+    expect(backgroundLaunchProblem(background)).toMatch(/BOTTO_DESKTOP_USER_DATA/u);
+    expect(backgroundLaunchProblem({ ...background, BOTTO_DESKTOP_USER_DATA: "/tmp/proof" })).toBeUndefined();
+  });
+
+  it("is never asked of a normal launch", () => {
+    expect(backgroundLaunchProblem({})).toBeUndefined();
+    expect(backgroundLaunchProblem({ [backgroundVariable]: "0" })).toBeUndefined();
   });
 });
