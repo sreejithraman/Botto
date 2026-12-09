@@ -127,7 +127,7 @@ test.describe("on a fresh install", () => {
     await shoot(page, testInfo, "04-home");
   });
 
-  test("lets someone look around before a provider works", async ({ page }) => {
+  test("lets someone look around before a provider works", { tag: "@reduce-motion-on-linux" }, async ({ page }) => {
     await expect(nameField(page)).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("heading", { level: 1, name: "Botto needs a brain" })).toBeVisible();
@@ -204,7 +204,7 @@ test.describe("on a fresh install", () => {
     expect(await writes(app)).toEqual(["startEngine"]);
   });
 
-  test("keeps the draft over a dropped connection, and saves only once it's back", async ({ app, page }) => {
+  test("keeps the draft over a dropped connection, and saves only once it's back", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
     await ready(page);
     await page.keyboard.type("Juno");
     await withFake(app, (fake) => fake.setConnection({ state: "disconnected", reason: "The connection dropped." }));
@@ -230,7 +230,7 @@ test.describe("on a fresh install", () => {
     expect(await writes(app)).toEqual(["setUpBot"]);
   });
 
-  test("says when setup didn't save, and trying again is safe", async ({ app, page }) => {
+  test("says when setup didn't save, and trying again is safe", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
     await ready(page);
     await withFake(app, (fake) => fake.failNext("setUpBot", { code: "failed", message: "The workspace is read-only." }));
     await page.keyboard.type("Juno");

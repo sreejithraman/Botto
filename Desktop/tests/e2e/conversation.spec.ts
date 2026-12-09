@@ -877,7 +877,7 @@ test("a drop highlight goes when the Space is archived mid-drag, until a fresh d
   await expect(composer).not.toHaveClass(/is-dropping/u);
 });
 
-test("a drop highlight goes when a room not following along is held mid-drag", async ({ app, page }) => {
+test("a drop highlight goes when a room not following along is held mid-drag", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   const room = await open(page, "Tax documents");
   const composer = room.locator(".room__composer");
   const drag = await fileDrag(page);

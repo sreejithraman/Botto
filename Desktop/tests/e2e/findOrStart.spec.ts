@@ -31,7 +31,7 @@ async function shoot(page: Page, block: Locator, testInfo: TestInfo, name: strin
   await page.evaluate(() => delete document.documentElement.dataset["theme"]);
 }
 
-test("typing a new name and Return starts a Space; a Space's own name opens it", async ({ page }, testInfo) => {
+test("typing a new name and Return starts a Space; a Space's own name opens it", { tag: "@reduce-motion-on-linux" }, async ({ page }, testInfo) => {
   const block = await open(page);
   const field = block.getByRole("combobox", { name: "Find or start a Space" }).first();
   const results = block.getByRole("listbox", { name: "Spaces and files" });
@@ -54,7 +54,7 @@ test("typing a new name and Return starts a Space; a Space's own name opens it",
   await expect(last).toHaveText("Opened Garden. Started here: 1.");
 });
 
-test("finds a Space by what was said in it, and a file by its name", async ({ page }, testInfo) => {
+test("finds a Space by what was said in it, and a file by its name", { tag: "@reduce-motion-on-linux" }, async ({ page }, testInfo) => {
   const block = await open(page);
   const field = block.getByRole("combobox", { name: "Find or start a Space" }).first();
   const results = block.getByRole("listbox", { name: "Spaces and files" });

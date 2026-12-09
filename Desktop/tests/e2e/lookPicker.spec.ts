@@ -119,7 +119,7 @@ test("picks a shape, colour and texture, surprises, and saves look v2 from the k
 test.describe("a fresh install", () => {
   test.use({ fakeSeed: "fresh" });
 
-  test("writes no look until setup saves the proposed one", async ({ app, page }) => {
+  test("writes no look until setup saves the proposed one", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
     await page.goto(lab);
     await expect(page.getByRole("button", { name: "Set up" })).toBeVisible();
     expect(await lookWrites(app)).toBe(0);

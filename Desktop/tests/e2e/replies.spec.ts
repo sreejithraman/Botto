@@ -58,7 +58,7 @@ test("a Markdown reply reads as prose, a table and highlighted code", async ({ p
   });
 });
 
-test("a reply's files show as cards that preview each kind", async ({ app, page }, testInfo) => {
+test("a reply's files show as cards that preview each kind", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   const room = await openKitchen(page);
   const cards = room.getByRole("list", { name: "Files in this reply" });
   await expect(cards.getByRole("button", { name: /^Preview / })).toHaveText([/kitchen-layout\.png/, /quote-totals\.csv/, /totals\.py/, /countertops\.md/, /countertop-samples\.pdf/]);

@@ -57,7 +57,7 @@ for (const [width, height] of [[720, 480], [1280, 820]] as const) {
   }
 }
 
-test("the header stays clear while the bot works, and the conversation still scrolls under it", async ({ page }, testInfo) => {
+test("the header stays clear while the bot works, and the conversation still scrolls under it", { tag: "@reduce-motion-on-linux" }, async ({ page }, testInfo) => {
   await open(page, "Kitchen redo");
   const room = page.getByRole("main", { name: "Kitchen redo" });
   const idle = await atTop(page);

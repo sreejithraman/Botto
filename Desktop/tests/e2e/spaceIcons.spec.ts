@@ -154,7 +154,7 @@ test("shows each Space's icon or letter, and changes it with a colour and a glyp
   await expect(picker(page)).toBeHidden();
 });
 
-test("shows the same letter fallback in the rail and picker for a bad icon colour, then saves a glyph", async ({ app, page }) => {
+test("shows the same letter fallback in the rail and picker for a bad icon colour, then saves a glyph", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await hostIcon(app, "thread-lisbon", { ...torii, color: "url(data:image/png;base64,)" });
   const lisbon = row(page, "Lisbon trip");
   await expect(tileIn(lisbon)).toHaveText("L");

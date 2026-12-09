@@ -1,6 +1,6 @@
 import { expect, test, withFake } from "./fixtures.ts";
 
-test("opens a Botto window on the fake's Main Space and Spaces", async ({ page }, testInfo) => {
+test("opens a Botto window on the fake's Main Space and Spaces", { tag: "@reduce-motion-on-linux" }, async ({ page }, testInfo) => {
   await expect(page).toHaveTitle("Botto");
   const home = page.getByRole("main", { name: "Home" });
   await expect(home).toBeVisible();
@@ -11,7 +11,7 @@ test("opens a Botto window on the fake's Main Space and Spaces", async ({ page }
   await page.screenshot({ path: testInfo.outputPath("home-window.png") });
 });
 
-test("opens a Space and follows live changes from the service", async ({ app, page }) => {
+test("opens a Space and follows live changes from the service", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await page.getByRole("navigation", { name: "Spaces" }).getByRole("button", { name: "Lisbon trip", exact: true }).click();
   const conversation = page.getByRole("main", { name: "Lisbon trip" });
   await expect(page.getByRole("heading", { level: 1, name: "Lisbon trip" })).toBeVisible();

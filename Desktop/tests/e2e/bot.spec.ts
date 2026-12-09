@@ -458,7 +458,7 @@ test("Quit while Restart saves waits for it, then quits", async ({ app, page }, 
   expect(readFileSync(record, "utf8")).toBe("Saved before quitting.");
 });
 
-test("leaving the bot's page keeps a save that fails, and shows it on return", async ({ app, page }) => {
+test("leaving the bot's page keeps a save that fails, and shows it on return", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await openBotPage(page);
   await failSaves(app, "saveMemory");
   await retype(page, memory(page), "- Has a cat called Miso.");
@@ -526,7 +526,7 @@ test("Restart is refused while prose can't save, until it saves", async ({ app, 
   await expect.poll(restarts).toEqual(["Gentle, and asks before acting."]);
 });
 
-test("Don’t restart goes to the unsaved text; Restart anyway keeps it there", async ({ app, page }) => {
+test("Don’t restart goes to the unsaved text; Restart anyway keeps it there", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await openBotPage(page);
   const restarts = await recordRestarts(app);
   await failSaves(app, "saveSoul");

@@ -852,7 +852,7 @@ test("says the last of four moves of one Space asked while earlier ones were on 
   await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 3 of 4 pinned.");
 });
 
-test("pins the first Space dragged into the rail when no pin shows, as while the Main Space is missing", async ({ app, page }) => {
+test("pins the first Space dragged into the rail when no pin shows, as while the Main Space is missing", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
   // Lisbon trip unpinned, and the Main Space missing: the rail has no pins.
   await withFake(app, async (fake) => {
@@ -875,7 +875,7 @@ test("pins the first Space dragged into the rail when no pin shows, as while the
   await expect(sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u })).toHaveText([/Tax documents/u]);
 });
 
-test("ends a drag from Home when its Space is archived elsewhere mid-drag", async ({ app, page }) => {
+test("ends a drag from Home when its Space is archived elsewhere mid-drag", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
   const card = page.locator('.spaces__card[data-space-id="thread-taxes"] .b-tile__open');
   await card.hover();
@@ -1100,7 +1100,7 @@ test("keeps the sidebar's controls in reach in the narrowest window", { tag: "@r
   await shoot(page, testInfo.outputPath("shell-narrow.png"));
 });
 
-test("fits Home to the room the open sidebar leaves in a narrow window", async ({ page }) => {
+test("fits Home to the room the open sidebar leaves in a narrow window", { tag: "@reduce-motion-on-linux" }, async ({ page }) => {
   await page.setViewportSize({ width: 720, height: 560 });
   const home = page.getByRole("main", { name: "Home" });
   await expect(home).toBeVisible();
@@ -1117,7 +1117,7 @@ test("fits Home to the room the open sidebar leaves in a narrow window", async (
   }
 });
 
-test("keeps a Space's face clear of the offline banner, however many lines it takes", async ({ app, page }, testInfo) => {
+test("keeps a Space's face clear of the offline banner, however many lines it takes", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   await row(page, "Lisbon trip").click();
   await expect(page.getByRole("heading", { level: 1, name: "Lisbon trip" })).toBeVisible();
   await withFake(app, (fake) => fake.setConnection({ state: "disconnected", reason: "The engine stopped." }));
@@ -1189,7 +1189,7 @@ test("keeps the sidebar's search, and the place, under a window-wide problem", {
   await expect(find(page)).toHaveValue("tax");
 });
 
-test("creates a Space from the sidebar and opens it", async ({ page }) => {
+test("creates a Space from the sidebar and opens it", { tag: "@reduce-motion-on-linux" }, async ({ page }) => {
   await showSidebar(page);
   await sidebar(page).getByRole("button", { name: "Create a space" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "New space" })).toBeVisible();
@@ -1227,7 +1227,7 @@ test("speaks a lost connection over the content and reconnects", async ({ app, p
   await expect(banner).toBeHidden();
 });
 
-test("offers Start when the engine stops under content, and keeps the screen mounted", async ({ app, page }, testInfo) => {
+test("offers Start when the engine stops under content, and keeps the screen mounted", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   await row(page, "Lisbon trip").click();
   await expect(page.getByRole("main", { name: "Lisbon trip", exact: true }).getByRole("list", { name: "Messages" }).locator(":scope > li")).toHaveCount(2);
   await withFake(app, (fake) => fake.setEngine("stopped"));
@@ -1261,7 +1261,7 @@ test("says a Space didn't open, and opens it on Try again", { tag: "@reduce-moti
   await expect(page.getByRole("main", { name: "Garden plan" }).getByRole("list", { name: "Messages" })).toBeVisible();
 });
 
-test("keeps an uncached Space's open error visible after disconnecting", async ({ app, page }) => {
+test("keeps an uncached Space's open error visible after disconnecting", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await withFake(app, (fake) => fake.failNext("selectSpace", { code: "failed", message: "The engine didn’t answer." }));
   await page.getByRole("button", { name: "Garden plan, unread" }).click();
   const alert = page.getByRole("alert");
@@ -1277,7 +1277,7 @@ test("keeps an uncached Space's open error visible after disconnecting", async (
   await expect(page.getByRole("main", { name: "Garden plan" }).getByRole("list", { name: "Messages" })).toBeVisible();
 });
 
-test("keeps a conversation and its draft when a reopen fails offline", async ({ app, page }, testInfo) => {
+test("keeps a conversation and its draft when a reopen fails offline", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   await page.getByRole("main", { name: "Home" }).getByRole("button", { name: "Lisbon trip", exact: true }).click();
   const room = page.getByRole("main", { name: "Lisbon trip" });
   const messages = room.getByRole("list", { name: "Messages" });
