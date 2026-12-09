@@ -1,9 +1,12 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("electron", () => ({}));
 
 const { currentPlatform } = await import("../platform/index.ts");
-const { backgroundLaunchProblem, backgroundVariable, windowPresentation } = await import("./presentation.ts");
+const { backgroundLaunchProblem, backgroundVariable, folderIdentity, windowPresentation } = await import("./presentation.ts");
+const { mkdirSync, mkdtempSync, rmSync, symlinkSync } = await import("node:fs");
+const { join } = await import("node:path");
+const { tmpdir } = await import("node:os");
 
 /** A window and the app that record what Botto asks of them. */
 function world(state: { minimized?: boolean; visible?: boolean } = {}) {
@@ -112,17 +115,31 @@ describe("the background flag where the system has no background launch", () => 
 });
 
 describe("a background launch's settings folder", () => {
-  const personal = "/Users/someone/Library/Application Support/Botto";
+  const root = mkdtempSync(join(tmpdir(), "botto-presentation-"));
+  const personal = join(root, "Application Support", "Botto");
+  mkdirSync(personal, { recursive: true });
+  symlinkSync(personal, join(root, "alias"));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  const problem = (folder: string | undefined) =>
+    backgroundLaunchProblem(folder === undefined ? background : { ...background, BOTTO_DESKTOP_USER_DATA: folder }, () => personal);
+
   it("must be its own, so it never shares the person's single-instance lock", () => {
-    expect(backgroundLaunchProblem({ ...background, BOTTO_DESKTOP_USER_DATA: "/tmp/proof" }, personal)).toBeUndefined();
-    for (const folder of [undefined, "", "proof", "./proof", personal, `${personal}/`, `${personal}/../Botto`]) {
-      const env = folder === undefined ? background : { ...background, BOTTO_DESKTOP_USER_DATA: folder };
-      expect(backgroundLaunchProblem(env, personal), String(folder)).toMatch(/BOTTO_DESKTOP_USER_DATA/u);
+    expect(problem(join(root, "proof"))).toBeUndefined();
+    expect(problem(join(root, "proof", "deeper"))).toBeUndefined();
+    for (const folder of [undefined, "", "proof", "./proof", personal, `${personal}/`, `${personal}/../Botto`, join(root, "Application Support", "botto"), join(root, "alias")]) {
+      expect(problem(folder), String(folder)).toMatch(/BOTTO_DESKTOP_USER_DATA/u);
     }
   });
 
-  it("is never asked of a normal launch", () => {
-    expect(backgroundLaunchProblem({}, personal)).toBeUndefined();
-    expect(backgroundLaunchProblem({ [backgroundVariable]: "0", BOTTO_DESKTOP_USER_DATA: personal }, personal)).toBeUndefined();
+  it("names a folder the same way however it is spelled", () => {
+    expect(folderIdentity(join(root, "alias"))).toBe(folderIdentity(personal));
+    expect(folderIdentity(join(root, "ALIAS", "Not Yet"))).toBe(folderIdentity(join(personal, "not yet")));
+  });
+
+  it("is never asked of a normal launch, which never reads the person's folder for it", () => {
+    const personalFolder = vi.fn(() => personal);
+    expect(backgroundLaunchProblem({}, personalFolder)).toBeUndefined();
+    expect(backgroundLaunchProblem({ [backgroundVariable]: "0", BOTTO_DESKTOP_USER_DATA: personal }, personalFolder)).toBeUndefined();
+    expect(personalFolder).not.toHaveBeenCalled();
   });
 });

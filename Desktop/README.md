@@ -205,7 +205,7 @@ On every system, a background launch needs its own settings folder: an
 absolute `BOTTO_DESKTOP_USER_DATA` that isn't the person's. Without one it
 refuses to start, because sharing their folder would share their
 single-instance lock and bring their Botto forward. Give it its own engine
-port and data too, as below, or it starts an engine on the person's. A startup error goes to stderr instead of an alert. Native
+port and data too, as below, or it starts an engine on the person's. On macOS, its startup errors go to stderr instead of an alert. Native
 file pickers still open over the screen, so a background proof shouldn't
 need one; the e2e cases stub them.
 

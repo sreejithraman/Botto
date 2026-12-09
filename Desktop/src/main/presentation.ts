@@ -1,5 +1,6 @@
 import type { App, BrowserWindow } from "electron";
-import { isAbsolute, resolve } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import type { BackgroundWindow, DesktopPlatform } from "../platform/index.ts";
 
@@ -16,15 +17,31 @@ export type PresentedWindow = Pick<BrowserWindow, "show" | "focus" | "isMinimize
 /**
  * Why this launch can't start in the background, if it can't. A background
  * launch needs its own settings folder, an absolute path that isn't the
- * person's (`personal`): sharing theirs would share their single-instance
- * lock, so it would bring their Botto forward, or a later normal launch would
- * end up in this unseen one.
+ * person's (`personal()`, read only for a background launch): sharing theirs
+ * would share their single-instance lock, so it would bring their Botto
+ * forward, or a later normal launch would end up in this unseen one.
  */
-export function backgroundLaunchProblem(env: NodeJS.ProcessEnv, personal: string): string | undefined {
+export function backgroundLaunchProblem(env: NodeJS.ProcessEnv, personal: () => string): string | undefined {
   if (env[backgroundVariable] !== "1") return undefined;
   const folder = env["BOTTO_DESKTOP_USER_DATA"];
-  if (folder && isAbsolute(folder) && resolve(folder) !== resolve(personal)) return undefined;
-  return `A background launch (${backgroundVariable}=1) needs its own settings folder: set BOTTO_DESKTOP_USER_DATA to an absolute path other than ${personal}.`;
+  const theirs = personal();
+  if (folder && isAbsolute(folder) && folderIdentity(folder) !== folderIdentity(theirs)) return undefined;
+  return `A background launch (${backgroundVariable}=1) needs its own settings folder: set BOTTO_DESKTOP_USER_DATA to an absolute path other than ${theirs}.`;
+}
+
+/**
+ * One name for a folder however it's spelled: links followed as far as the
+ * folder exists, and case folded, as macOS's file system ignores case. Two
+ * folders differing only in case count as one, even where case matters.
+ */
+export function folderIdentity(path: string): string {
+  let head = resolve(path);
+  const rest: string[] = [];
+  while (!existsSync(head) && dirname(head) !== head) {
+    rest.unshift(basename(head));
+    head = dirname(head);
+  }
+  return join(realpathSync.native(head), ...rest).toLowerCase();
 }
 
 /** What presenting needs of Electron's `app`. */
