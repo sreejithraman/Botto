@@ -25,8 +25,17 @@ export function backgroundLaunchProblem(env: NodeJS.ProcessEnv, personal: () => 
   if (env[backgroundVariable] !== "1") return undefined;
   const folder = env["BOTTO_DESKTOP_USER_DATA"];
   const theirs = personal();
-  if (folder && isAbsolute(folder) && folderIdentity(folder) !== folderIdentity(theirs)) return undefined;
+  if (folder && isAbsolute(folder) && differentFolders(folder, theirs)) return undefined;
   return `A background launch (${backgroundVariable}=1) needs its own settings folder: set BOTTO_DESKTOP_USER_DATA to an absolute path other than ${theirs}.`;
+}
+
+/** Whether two folders are surely different. One that can't be read (`realpath` fails) counts as the same. */
+function differentFolders(a: string, b: string): boolean {
+  try {
+    return folderIdentity(a) !== folderIdentity(b);
+  } catch {
+    return false;
+  }
 }
 
 /**

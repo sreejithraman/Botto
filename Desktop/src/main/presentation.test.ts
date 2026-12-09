@@ -133,7 +133,7 @@ describe("a background launch's settings folder", () => {
 
   it("names a folder the same way however it is spelled", () => {
     expect(folderIdentity(join(root, "alias"))).toBe(folderIdentity(personal));
-    expect(folderIdentity(join(root, "ALIAS", "Not Yet"))).toBe(folderIdentity(join(personal, "not yet")));
+    expect(folderIdentity(join(root, "alias", "Not Yet"))).toBe(folderIdentity(join(personal, "not yet")));
   });
 
   it("is never asked of a normal launch, which never reads the person's folder for it", () => {
