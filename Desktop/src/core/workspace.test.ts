@@ -191,7 +191,7 @@ test("picks up another client's setup when its first Space update contains a mes
   await expect.poll(async () => (await service.snapshot()).bot).toMatchObject({ name: "Pip", look: { shape: "egg", color: "#14b3a5", origin: "migrated" } });
 });
 
-test("a fresh Botto can be read repeatedly before setup without writing a look", async () => {
+test("repeated reads before setup leave the fresh Botto look unset", async () => {
   const { service, requests, files } = await connected();
   await service.loadBrain();
   await service.loadBrain();
