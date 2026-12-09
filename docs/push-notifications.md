@@ -7,7 +7,7 @@ operates the relay using their own authorized Apple signing team (W6-D2).
 
 ## T3 Spaces
 
-BottoMac subscribes to the stock T3 Orchestrator v2 shell and Space streams
+Botto Desktop subscribes to the stock T3 Orchestrator v2 shell and Space streams
 through its existing loopback connection. Stock T3 Agent Awareness publishes
 through the T3 Cloud relay, and routine webhooks trigger work on the server.
 Botto uses the local streams for outbound alerts, so a T3 Cloud account and
@@ -74,21 +74,22 @@ and private `.p8` key authorized for that bundle ID and environment.
    your private credential storage and leave request logging disabled.
    Record the deployed HTTPS origin and check `GET /health` for Worker
    liveness.
-4. Set that HTTPS origin on the Mac and relaunch BottoMac.
+4. Set that HTTPS origin on the Mac and relaunch Botto Desktop.
 
    ```sh
    defaults write com.sree.botto.mac T3PushRelayURL -string 'https://your-relay.example'
    ```
 
-   If you chose a custom app bundle ID, use that ID with `.mac` appended
-   as the defaults domain.
+   The signed Desktop app uses `com.sree.botto.mac` regardless of the iOS
+   bundle ID. For a locally packaged development build, use
+   `com.sree.botto.desktop.dev`.
 
    A Mac bridge keeps its registrations bound to one relay origin. For a
    planned move to another Worker, turn off notifications on the paired
    phones and confirm removal while the previous relay is reachable. Quit
-   BottoMac and archive its owner-only `~/.botto/t3-push/` state before
+   Botto Desktop and archive its owner-only `~/.botto/t3-push/` state before
    changing the origin. Relaunch and enroll again.
-5. Wake Botto and install the signed iOS build. Pair the phone with the Mac
+5. Open Botto Desktop and install the signed iOS build. Pair the phone with the Mac
    in Botto. In Mac Settings, copy a LAN or Tailscale code under **Phone
    notifications**. Allow TCP port 3775 on that private route. Use that
    direct route for enrollment and token updates when chat uses an HTTP-only

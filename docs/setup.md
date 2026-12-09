@@ -1,17 +1,16 @@
 # Set up Botto
 
-BottoMac starts a local T3 Code Orchestrator v2 host. The phone joins that host's
+Botto Desktop starts a local T3 Code Orchestrator v2 host. The phone joins that host's
 workspace over an origin you review before connecting.
 
 ## Run Botto on your Mac
 
-1. In Xcode, open `Botto.xcodeproj` and run **BottoMac**. On Apple Silicon,
-   **Wake Botto** starts its bundled T3 engine. Intel builds use an installed
-   T3 CLI from Settings or PATH. See [engine bundling](t3-engine-bundling.md).
+1. [Install Botto Desktop](../README.md#install-on-mac) and open it. It starts
+   its bundled T3 engine. To run the app from source, see the
+   [Desktop development commands](../Desktop/README.md#commands).
 2. Name the bot and choose its drawn face. Follow the model provider setup guide
    if shown. The Main Space initially takes the bot's name.
-3. Choose **Pair Phone…** from the Engine menu or the Botto inspector’s
-   Advanced section. Pick **LAN**
+3. Choose **Pair a Phone…** from the Botto menu. Pick **LAN**
    for the same trusted network, **Tailscale** for devices on your tailnet, or
    an HTTPS tunnel origin that forwards to the Mac's local T3 host.
 

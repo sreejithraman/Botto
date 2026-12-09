@@ -1,8 +1,9 @@
 # BottoCore integration
 
-BottoMac and iOS share the Swift package in [Sources/BottoCore](../Sources/BottoCore/).
-Both use [T3BotService](../Sources/BottoCore/T3/T3BotService.swift) with a paired
-origin and environment. iOS also has an in-memory demo. The app depends on
+The SwiftUI iPhone and iPad app uses the Swift package in
+[Sources/BottoCore](../Sources/BottoCore/). It uses
+[T3BotService](../Sources/BottoCore/T3/T3BotService.swift) with a paired origin
+and environment, and has an in-memory demo. The app depends on
 the shared [conversation service contracts](../Sources/BottoCore/Domain.swift)
 for history, active access, mutations, file reads, and presentation.
 

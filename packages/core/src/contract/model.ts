@@ -5,8 +5,7 @@
  * objects and `Uint8Array`), so it crosses Electron IPC and the context bridge
  * unchanged. Timestamps are ISO 8601 strings.
  *
- * The shapes mirror BottoCore's projections (`Sources/BottoCore`) that
- * `Mac/MacBottoStore.swift` exposes to BottoMac's views.
+ * The shapes mirror BottoCore's projections (`Sources/BottoCore`).
  */
 
 export type IsoDate = string;

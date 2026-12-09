@@ -1,6 +1,6 @@
 /**
  * How the bot's page names things, from BottoMac's `MacBrainSummary` and
- * `T3RoutineSchedule.macSummary` (Mac/MacPresentation.swift).
+ * `T3RoutineSchedule.macSummary`.
  */
 import type { ModelOption, ModelRef, RoutineSchedule } from "../contract/index.ts";
 

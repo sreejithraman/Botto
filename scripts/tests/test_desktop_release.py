@@ -21,7 +21,7 @@ class DesktopReleaseTests(unittest.TestCase):
         scripts = self.root / "scripts"
         scripts.mkdir()
         self.command = [sys.executable, str(scripts / SCRIPT.name)]
-        for script in (SCRIPT, SCRIPT.with_name("mac-release.py")):
+        for script in (SCRIPT, SCRIPT.with_name("macos_release.py")):
             shutil.copyfile(script, scripts / script.name)
         (self.root / "Desktop").mkdir()
         (self.root / "Desktop" / "package.json").write_text('{"version": "0.2.0-beta.3"}')
@@ -101,6 +101,23 @@ class DesktopReleaseTests(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("BOTTO_DEVELOPER_ID_IDENTITY", result.stderr)
+
+    def test_rehearsal_does_not_use_a_cached_appcast_generator(self):
+        output = self.root / "release"
+        cached = self.root / "SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast"
+        cached.parent.mkdir(parents=True)
+        cached.write_text("#!/bin/sh\nexit 99\n")
+        cached.chmod(0o755)
+        env = os.environ.copy()
+        env.pop("BOTTO_GENERATE_APPCAST", None)
+        env.update(RUNNER_TEMP=str(self.root), PATH=str(self.root))
+        result = subprocess.run(
+            [*self.command, "--ad-hoc", "--output-dir", str(output)],
+            cwd=self.root, env=env, capture_output=True, text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Set BOTTO_GENERATE_APPCAST", result.stderr)
+        self.assertFalse(output.exists())
 
     def test_publication_verification_checks_the_electron_launch_environment(self):
         output = self.root / "release"

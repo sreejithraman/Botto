@@ -1,6 +1,6 @@
 # Pairing integration
 
-The Mac's **Pair Phone…** window requests a new pairing link from its local
+Botto Desktop's **Pair a Phone…** command requests a new pairing link from its local
 T3 Code process and puts every available route in its code: LAN, then
 Tailscale, then a saved HTTPS tunnel. The first available route is the primary
 one that older phone builds pair with. The window lists each route, marks the
@@ -8,8 +8,7 @@ ones in the code while a code is shown, and says why any other is unavailable. L
 typically use HTTP on a trusted network. Public routes use HTTPS and forward
 traffic to the same T3 host.
 
-Botto Desktop shows the same code from **Phone** in its toolbar, and writes the
-link the same way. Its links carry the `Botto phone` label, so the phone's
+The links carry the `Botto phone` label, so the phone's
 connection appears under that name in T3 and Desktop can say when a phone has
 paired. A [shared fixture](../Tests/BottoCoreTests/Fixtures/Pairing/desktop-pairing.json)
 holds Desktop's links and pairing addresses, and both clients' tests read it.

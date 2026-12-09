@@ -1,6 +1,6 @@
 # Contributing to Botto
 
-Botto is a native Mac and iOS companion for T3 Code workspaces. Discuss
+Botto is a Mac and iOS companion for T3 Code workspaces. Discuss
 larger features before implementing them, and keep each change focused on a
 clear user need.
 
@@ -9,11 +9,13 @@ clear user need.
 Use macOS with Xcode 27.1 or later and an installed iOS Simulator runtime. Open
 `Botto.xcodeproj`, select the **Botto** scheme, and run on an iPhone or iPad
 Simulator. **Explore the demo** runs offline. For a live workspace, run
-**BottoMac** and pair iOS with its T3 host. See [connection setup](docs/setup.md)
+**Botto Desktop** and pair iOS with its T3 host. See [connection setup](docs/setup.md)
 for the Mac, pairing, and app and extension provisioning. Use a signed device
 build to verify Keychain credential storage.
 
-The checked-in project is ready to use. Use Python 3.11
+For the Mac app from source, see the [Desktop development commands](Desktop/README.md#commands).
+
+The checked-in Xcode project is ready to use. Use Python 3.11
 or later for repository scripts. If you change `project.yml`, install
 [XcodeGen](https://github.com/yonaskolb/XcodeGen) 2.46.0, then regenerate it:
 

@@ -28,7 +28,7 @@ Adapted source areas:
 - `Features/Bots/BotProfileAppearance.swift`: adaptive color contrast.
 
 Botto's corresponding files are under `Sources/BottoCore`, `App/Design`, `App/State`,
-`App/Views`, `App/Resources` and `Mac/Views`. No Hermex branding, plugins or third-party Swift packages were copied.
+`App/Views` and `App/Resources`. No Hermex branding, plugins or third-party Swift packages were copied.
 
 The sixteen stored expression names retain compatibility with earlier Botto
 versions. The former eye geometries derived through Hermex from
@@ -100,6 +100,7 @@ and Settings → Open-source licenses.
 Botto's push relay retains its [MIT notice](Push/relay/LICENSE). Historical
 project names in copyright notices identify the original authorship.
 
-The macOS app uses [Sparkle](https://sparkle-project.org/) **2.9.6** for
-signed in-app updates, licensed under the MIT License. The full notice is in
+Botto's macOS release tooling uses [Sparkle](https://sparkle-project.org/)
+**2.9.6** to sign the upgrade feed for the retired SwiftUI Mac app. Sparkle is
+licensed under the MIT License. The full notice is in
 [LICENSES/Sparkle.txt](LICENSES/Sparkle.txt).

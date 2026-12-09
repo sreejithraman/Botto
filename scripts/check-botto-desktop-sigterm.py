@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Exercise Botto Desktop's Quit and SIGTERM paths with its bundled engine.
 
-The Electron twin of check-botto-mac-sigterm.py. It runs the packaged app on
-the engine service with disposable data on free loopback ports, never ~/.botto
-or ports 3774 and 3775.
+It runs the packaged app on the engine service with disposable data on free
+loopback ports, never ~/.botto or ports 3774 and 3775.
 """
 
 import argparse

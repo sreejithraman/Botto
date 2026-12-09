@@ -207,7 +207,7 @@ Safari-style switching on iPhone).
   the rows; nothing inside the panel meets its edge square. On macOS the
   window buttons sit on the panel's top bar, level with the sidebar button and
   clear of its corner, and stay there while the rail is closed (W6-D8).
-- **The app menu.** As BottoMac has it: Check for Updates… (Settings' own
+- **The app menu.** Check for Updates… (Settings' own
   check, which never publishes anything), Settings… (⌘,), Pair a Phone… (⇧⌘P),
   File › New Space (⌘N) and View › Bot Page (⌘I). Like the shell's own
   shortcuts, they leave the place alone while a sheet is open.
@@ -303,10 +303,9 @@ the components, the bot's face and its Activity cues.
 
 ## Named divergences from BottoMac
 
-Botto Desktop does everything BottoMac does, as the
-[parity checklist](../agents/verification/features/desktop.md) checks, except
-where it differs on purpose. Each difference is named here with its reason
-(program decision W16-D1).
+These are the deliberate differences from the retired SwiftUI Mac app
+(program decision W16-D1). They are part of the
+[Desktop parity checklist](../agents/verification/features/desktop.md).
 
 | BottoMac | Botto Desktop | Checklist |
 | --- | --- | --- |

@@ -2,9 +2,9 @@
 
 # Botto
 
-Botto is a native Mac, iPhone, and iPad companion powered by T3 Code
-Orchestrator v2. Your Mac runs the work. Pair your phone directly to the Mac
-over LAN, Tailscale, or an HTTPS tunnel you operate.
+Botto is a Mac, iPhone, and iPad companion powered by T3 Code Orchestrator v2.
+Your Mac runs the work. Pair your phone directly to the Mac over LAN, Tailscale,
+or an HTTPS tunnel you operate.
 
 [![iOS checks](https://github.com/sreejithraman/Botto/actions/workflows/ios.yml/badge.svg?branch=main)](https://github.com/sreejithraman/Botto/actions/workflows/ios.yml)
 
@@ -14,21 +14,25 @@ answer approvals and questions, and preview the files Botto makes.
 
 ## Install on Mac
 
-Install the signed, notarized macOS beta (Apple Silicon, macOS 15+) via Homebrew:
+Install the signed, notarized Botto Desktop beta (Apple Silicon, macOS 15+) via Homebrew:
 
 ```sh
 brew install --cask sreejithraman/tap/botto@beta
 ```
 
-Once stable releases are published, install the stable channel with `brew install --cask sreejithraman/tap/botto`. Botto checks for updates automatically with Sparkle, and you can switch beta updates on or off in **Botto → Settings**.
+Once stable releases are published, install the stable channel with
+`brew install --cask sreejithraman/tap/botto`. Botto Desktop checks for updates
+from GitHub Releases. You can switch beta updates on or off in
+**Botto → Settings**. Existing SwiftUI Mac installs can upgrade through Sparkle
+or Homebrew.
 
 ## Try it
 
-1. Install **Botto.app** via Homebrew above, or open `Botto.xcodeproj` in Xcode and
-   run **BottoMac**. On Apple Silicon, **Wake Botto** starts the bundled T3 engine.
-   See [engine setup](docs/t3-engine-bundling.md) for Intel Macs and custom executable paths.
+1. Open **Botto.app** after installing it via Homebrew. It starts its bundled
+   T3 engine. See [engine setup](docs/t3-engine-bundling.md) for custom
+   executable paths.
 2. Name your bot and choose its face, then follow the provider setup guide if shown.
-3. On the Mac, open **Pair Phone…**. On iPhone or iPad, choose **Pair with your
+3. On the Mac, open **Pair a Phone…**. On iPhone or iPad, choose **Pair with your
    Mac** and scan the code or paste the link. Pairing uses a short-lived local
    credential and requires no T3 Cloud account.
 4. Choose **Explore the demo** on iPhone or iPad to try sample Spaces without a
@@ -45,7 +49,8 @@ an owner-operated relay and Apple signing.
 
 ## Development
 
-The Xcode project is checked in. Regenerate it with XcodeGen when
+See [Botto Desktop development](Desktop/README.md) to run the Electron app
+from source. The iPhone and iPad Xcode project is checked in. Regenerate it with XcodeGen when
 [project.yml](project.yml) changes. Debug and Internal builds include
 [developer tools](docs/developer-tools.md).
 
