@@ -465,7 +465,7 @@ jobs:
       - name: Playwright on the fake service
         env:
           BOTTO_E2E_CI_SUITE: ${{ github.event_name == 'pull_request' && 'macos' || '' }}
-        run: npm run test:e2e -- --workers=2
+        run: npm run test:e2e
       - name: Package and launch
         env:
           # electron-builder skips all signing on PR builds. This job holds no signing
