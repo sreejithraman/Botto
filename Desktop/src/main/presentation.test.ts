@@ -21,6 +21,12 @@ function world(state: { minimized?: boolean; visible?: boolean } = {}) {
   const app = {
     focus: (options?: { steal: boolean }) => void calls.push(`app.focus steal=${options?.steal}`),
     setActivationPolicy: (policy: string) => void calls.push(`app.setActivationPolicy ${policy}`),
+    on: (event: string, listener: () => void) => {
+      calls.push(`app.on ${event}`);
+      if (event === "did-become-active") app.activate = listener;
+      return app;
+    },
+    activate: () => {},
   };
   return { calls, window, app };
 }
@@ -53,7 +59,17 @@ describe("a background launch on macOS", () => {
   it("keeps Botto from becoming active or showing in the Dock, before any window", () => {
     const { calls, app } = world();
     expect(windowPresentation(background, currentPlatform("darwin"), app).background).toBe(true);
-    expect(calls).toEqual(["app.setActivationPolicy accessory"]);
+    expect(calls).toEqual(["app.setActivationPolicy accessory", "app.on did-become-active"]);
+  });
+
+  it("counts any activation, for tests to catch", () => {
+    const { app } = world();
+    windowPresentation(background, currentPlatform("darwin"), app);
+    const count = (globalThis as { bottoActivations?: () => number }).bottoActivations!;
+    expect(count()).toBe(0);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    app.activate();
+    expect(count()).toBe(1);
   });
 
   it("shows windows without focus, unseen and click-through", () => {
@@ -96,13 +112,17 @@ describe("the background flag where the system has no background launch", () => 
 });
 
 describe("a background launch's settings folder", () => {
+  const personal = "/Users/someone/Library/Application Support/Botto";
   it("must be its own, so it never shares the person's single-instance lock", () => {
-    expect(backgroundLaunchProblem(background)).toMatch(/BOTTO_DESKTOP_USER_DATA/u);
-    expect(backgroundLaunchProblem({ ...background, BOTTO_DESKTOP_USER_DATA: "/tmp/proof" })).toBeUndefined();
+    expect(backgroundLaunchProblem({ ...background, BOTTO_DESKTOP_USER_DATA: "/tmp/proof" }, personal)).toBeUndefined();
+    for (const folder of [undefined, "", "proof", "./proof", personal, `${personal}/`, `${personal}/../Botto`]) {
+      const env = folder === undefined ? background : { ...background, BOTTO_DESKTOP_USER_DATA: folder };
+      expect(backgroundLaunchProblem(env, personal), String(folder)).toMatch(/BOTTO_DESKTOP_USER_DATA/u);
+    }
   });
 
   it("is never asked of a normal launch", () => {
-    expect(backgroundLaunchProblem({})).toBeUndefined();
-    expect(backgroundLaunchProblem({ [backgroundVariable]: "0" })).toBeUndefined();
+    expect(backgroundLaunchProblem({}, personal)).toBeUndefined();
+    expect(backgroundLaunchProblem({ [backgroundVariable]: "0", BOTTO_DESKTOP_USER_DATA: personal }, personal)).toBeUndefined();
   });
 });

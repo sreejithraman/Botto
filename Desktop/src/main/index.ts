@@ -24,7 +24,9 @@ import { createMainWindow } from "./window.ts";
 
 // Tests and side-by-side runs keep their own settings and single-instance lock.
 const userData = process.env["BOTTO_DESKTOP_USER_DATA"];
-if (userData) app.setPath("userData", userData);
+// A background launch never shares the person's settings folder, so never their lock either.
+const backgroundProblem = backgroundLaunchProblem(process.env, app.getPath("userData"));
+if (userData && !backgroundProblem) app.setPath("userData", userData);
 
 app.setName("Botto");
 registerAppScheme();
@@ -45,9 +47,7 @@ if (quitTrace) {
   process.on("exit", (code) => quitTrace?.("main.exit", { code }));
 }
 
-const backgroundProblem = backgroundLaunchProblem(process.env);
 if (backgroundProblem) {
-  // Checked before the single-instance lock, which a shared settings folder would share.
   console.error(backgroundProblem);
   app.exit(1);
 } else if (!app.requestSingleInstanceLock()) {

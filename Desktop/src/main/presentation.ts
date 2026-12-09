@@ -1,4 +1,5 @@
 import type { App, BrowserWindow } from "electron";
+import { isAbsolute, resolve } from "node:path";
 
 import type { BackgroundWindow, DesktopPlatform } from "../platform/index.ts";
 
@@ -14,13 +15,21 @@ export type PresentedWindow = Pick<BrowserWindow, "show" | "focus" | "isMinimize
 
 /**
  * Why this launch can't start in the background, if it can't. A background
- * launch needs its own settings folder: sharing the person's would share their
- * single-instance lock, so it would bring their Botto forward, or a later
- * normal launch would end up in this unseen one.
+ * launch needs its own settings folder, an absolute path that isn't the
+ * person's (`personal`): sharing theirs would share their single-instance
+ * lock, so it would bring their Botto forward, or a later normal launch would
+ * end up in this unseen one.
  */
-export function backgroundLaunchProblem(env: NodeJS.ProcessEnv): string | undefined {
-  if (env[backgroundVariable] !== "1" || env["BOTTO_DESKTOP_USER_DATA"]) return undefined;
-  return `A background launch (${backgroundVariable}=1) needs its own settings folder: set BOTTO_DESKTOP_USER_DATA.`;
+export function backgroundLaunchProblem(env: NodeJS.ProcessEnv, personal: string): string | undefined {
+  if (env[backgroundVariable] !== "1") return undefined;
+  const folder = env["BOTTO_DESKTOP_USER_DATA"];
+  if (folder && isAbsolute(folder) && resolve(folder) !== resolve(personal)) return undefined;
+  return `A background launch (${backgroundVariable}=1) needs its own settings folder: set BOTTO_DESKTOP_USER_DATA to an absolute path other than ${personal}.`;
+}
+
+/** What presenting needs of Electron's `app`. */
+export interface PresentedApp extends Pick<App, "focus" | "setActivationPolicy"> {
+  on(event: "did-become-active", listener: () => void): unknown;
 }
 
 /** How Botto's windows and Botto itself come forward. */
@@ -43,7 +52,7 @@ export interface Presentation {
 export function windowPresentation(
   env: NodeJS.ProcessEnv,
   platform: Pick<DesktopPlatform, "background">,
-  app: Pick<App, "focus" | "setActivationPolicy">,
+  app: PresentedApp,
 ): Presentation {
   const background = env[backgroundVariable] === "1" ? platform.background : undefined;
   if (!background) {
@@ -58,6 +67,13 @@ export function windowPresentation(
     };
   }
   background.start(app);
+  // Nothing should ever activate Botto now; say so if something does. Tests read the count.
+  let activations = 0;
+  app.on("did-become-active", () => {
+    activations += 1;
+    console.warn("Botto became the active app during a background launch.");
+  });
+  (globalThis as { bottoActivations?: () => number }).bottoActivations = () => activations;
   return {
     background: true,
     show: (window) => background.show(window),

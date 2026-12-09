@@ -198,12 +198,14 @@ that never activates: no Dock icon, no menu bar, no `app.focus` and no window
 `focus()`. Each window, previews included, shows with `showInactive()`, fully
 transparent and click-through. It still draws, counts as visible, and takes
 Playwright's input, and screenshots read its pixels. Nothing comes in front of
-the person's work or takes their keystrokes. On other systems the flag changes
-nothing, and a launch without it behaves exactly as before
-(`src/main/presentation.ts`). A background launch needs its own
-`BOTTO_DESKTOP_USER_DATA`, and refuses to start without one. Sharing the
-person's settings folder would share their single-instance lock and bring their
-Botto forward. A startup error goes to stderr instead of an alert. Native
+the person's work or takes their keystrokes. If Botto ever becomes the active
+app anyway, it warns on stderr. On other systems windows show as usual, and a
+launch without the flag behaves exactly as before (`src/main/presentation.ts`).
+On every system, a background launch needs its own settings folder: an
+absolute `BOTTO_DESKTOP_USER_DATA` that isn't the person's. Without one it
+refuses to start, because sharing their folder would share their
+single-instance lock and bring their Botto forward. Give it its own engine
+port and data too, as below, or it starts an engine on the person's. A startup error goes to stderr instead of an alert. Native
 file pickers still open over the screen, so a background proof shouldn't
 need one; the e2e cases stub them.
 
@@ -226,10 +228,11 @@ Where the e2e suite runs:
 - **CI** runs both suites on pull requests: Linux under `xvfb-run` without
   the `@macos` cases, and the Mac runner with them. On `main`, the Mac runner
   runs the full suite.
-- **`BOTTO_E2E_FOREGROUND=1`** turns background mode off for a run. It exists
-  only for the normal-launch case in `background.spec.ts` and the parity menu
-  bar shots (`BOTTO_PARITY_SHOTS`), which need the screen. Both otherwise run
-  only in CI. Agents never set it on a Mac someone is using.
+- **`BOTTO_E2E_FOREGROUND=1`** turns background mode off for every launch in a
+  run except `background.spec.ts`'s background case. It exists for the
+  normal-launch case in that spec, which otherwise runs only in CI, and for
+  the parity menu bar shots (`BOTTO_PARITY_SHOTS`), which read the screen and
+  run nowhere else. Agents never set it on a Mac someone is using.
 
 omarsree has no Xvfb, so it doesn't run the e2e suite.
 
