@@ -57,6 +57,23 @@ describe("providerStatuses: each provider's home (W139)", () => {
     expect(providerStatuses([signsIn], homes)[0]?.homeUnknown).toBe(true);
   });
 
+  it("is the shadow home even when the shared one can't be named", () => {
+    const settings = { providerInstances: { codex: { driver: "codex", config: { homePath: "~/../shared", shadowHomePath: "/Users/a/.codex-work" } } } };
+    expect(providerStatuses([provider("codex", "codex")], homes, settings)[0]?.home).toBe("/Users/a/.codex-work");
+  });
+
+  it("is unknown for a variable that starts with ~, which T3 passes on unexpanded", () => {
+    const settings = { providerInstances: { claudeAgent: { driver: "claudeAgent", environment: [
+      { name: "CLAUDE_CONFIG_DIR", value: "~/.claude", sensitive: false },
+    ] } } };
+    expect(providerStatuses([provider("claudeAgent", "claudeAgent")], homes, settings)[0]?.homeUnknown).toBe(true);
+  });
+
+  it("says nothing of homes for a provider Botto doesn't guide, even one T3 signs in", () => {
+    const antigravity = { ...provider("antigravity", "antigravity"), setup: { canAuthenticate: true, canInstall: false } } as unknown as Provider;
+    expect(providerStatuses([antigravity], homes)[0]).toEqual({ id: "antigravity", driver: "antigravity", state: "needsSignIn" });
+  });
+
   it("is unknown for Claude and Codex while T3's current settings can't be read", () => {
     expect(providerStatuses([provider("claudeAgent", "claudeAgent"), provider("cursor", "cursor")], homes, null)).toEqual([
       { id: "claudeAgent", driver: "claudeAgent", state: "needsSignIn", homeUnknown: true },

@@ -492,26 +492,30 @@ function signInHome(
   settingsKnown: boolean,
 ): string | null | undefined {
   const { driver } = provider;
+  if (!Object.hasOwn(homeVariables, driver)) return undefined;
   // T3 signs these in itself (managed Codex reports its own runtime paths), whatever settings Botto last read.
   if (provider.setup?.canAuthenticate === true || provider.runtimePaths !== undefined) return null;
   // Without the settings as they are now, any home Botto named could be an old one.
-  if (!settingsKnown) return Object.hasOwn(homeVariables, driver) ? null : undefined;
+  if (!settingsKnown) return null;
   const config = asObject(instance?.["config"]);
   if (driver === "codex" && config?.["setupMode"] === "managed") return null;
+  // A configured home, spelled as T3 resolves it; null when only the engine could resolve it.
   const setting = (key: string): string | null => {
     const value = config?.[key];
-    return typeof value === "string" ? resolvedSpelling(value.trim()) : "";
+    const spelled = typeof value === "string" ? resolvedSpelling(value.trim()) : "";
+    return spelled === "" || spelled === null || spelled.startsWith("/") || spelled === "~" || spelled.startsWith("~/") ? spelled : null;
   };
-  const homePath = setting("homePath");
+  // Codex's shadow home, when set, is where its sign-in lives, whatever the shared home is.
   const shadowHomePath = driver === "codex" ? setting("shadowHomePath") : "";
-  if (homePath === null || shadowHomePath === null) return null;
+  if (shadowHomePath !== "") return shadowHomePath;
+  const homePath = setting("homePath");
+  if (homePath !== "") return homePath;
   const variable = list(instance?.["environment"]).map(asObject).find((item) => item?.["name"] === homeVariables[driver]);
   const variableValue = variable?.["value"];
-  if (variable && (typeof variableValue !== "string" || variable["valueRedacted"] === true)) {
-    if (!homePath && !shadowHomePath) return null;
-  }
-  const configured = shadowHomePath || homePath || (typeof variableValue === "string" ? variableValue.trim() : "");
-  if (configured) return configured.startsWith("/") || configured === "~" || configured.startsWith("~/") ? configured : null;
+  if (variable && (typeof variableValue !== "string" || variable["valueRedacted"] === true)) return null;
+  // T3 passes a variable to the provider as written, unexpanded, so only an absolute one names a home a shell would agree on.
+  const literal = typeof variableValue === "string" ? variableValue.trim() : "";
+  if (literal) return literal.startsWith("/") ? literal : null;
   return Object.hasOwn(homes, driver) ? homes[driver] : undefined;
 }
 
