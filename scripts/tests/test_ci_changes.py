@@ -138,3 +138,47 @@ class CIChangesTests(unittest.TestCase):
                 self.assertEqual(
                     self.classify(path), {"native": "true", "desktop": "true", "mobile": "false", "reuse_mobile_app": "false"},
                 )
+
+
+WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/ios.yml"
+
+
+def workflow_jobs(text):
+    """Return each job's runs-on label, needs, macOS-relevant flags and if condition."""
+    jobs, name = {}, None
+    for line in text.split("\njobs:\n", 1)[1].splitlines():
+        if line.startswith("  ") and not line.startswith("   ") and line.rstrip().endswith(":"):
+            name = line.strip()[:-1]
+            jobs[name] = {"needs": [], "runs_on": None, "matrix": False, "max_parallel": None, "if": ""}
+        elif name and line.startswith("    runs-on: "):
+            jobs[name]["runs_on"] = line.split(": ", 1)[1]
+        elif name and line.startswith("    needs: "):
+            value = line.split(": ", 1)[1].split("#", 1)[0].strip()
+            jobs[name]["needs"] = [item.strip() for item in value.strip("[]").split(",")]
+        elif name and line.startswith("    if: "):
+            jobs[name]["if"] = line.split(": ", 1)[1]
+        elif name and line.startswith("      matrix:"):
+            jobs[name]["matrix"] = True
+        elif name and line.startswith("      max-parallel: "):
+            jobs[name]["max_parallel"] = int(line.split(": ", 1)[1])
+    return jobs
+
+
+class MacOSRunnerShareTests(unittest.TestCase):
+    def test_one_run_holds_at_most_two_macos_runners(self):
+        # The account's macOS runners are shared across repositories, so each run uses two lanes.
+        jobs = workflow_jobs(WORKFLOW.read_text())
+        macos = {name: job for name, job in jobs.items() if job["runs_on"] == "xcode-27"}
+        self.assertEqual(set(macos), {"native", "mobile-ios", "desktop", "desktop-engine"})
+        successors = {name: [other for other, job in macos.items() if name in job["needs"]] for name in macos}
+        for name, job in macos.items():
+            with self.subTest(job=name):
+                if job["matrix"]:
+                    self.assertEqual(job["max_parallel"], 1, "a macOS matrix would run its entries at once")
+                self.assertLessEqual(len(successors[name]), 1, "a macOS job may start only one lane successor")
+                self.assertLessEqual(sum(other in macos for other in job["needs"]), 1)
+                if any(other in macos for other in job["needs"]):
+                    # A lane's later job still runs and reports after an earlier failure or skip.
+                    self.assertTrue(job["if"].startswith("${{ !cancelled() && "), job["if"])
+        lanes = [name for name, job in macos.items() if not any(other in macos for other in job["needs"])]
+        self.assertLessEqual(len(lanes), 2, lanes)

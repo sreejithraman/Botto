@@ -98,8 +98,11 @@ jobs:
           npm test -w @botto/core -w @botto/mobile
 
   mobile-ios:
-    needs: changes
-    if: needs.changes.outputs.mobile == 'true'
+    # macOS jobs run in two lanes, native then mobile-ios and the desktop shards then desktop-engine,
+    # so one run holds at most two of the account's five shared macOS runners. A lane's later job
+    # still runs after an earlier failure or skip.
+    needs: [changes, native]
+    if: ${{ !cancelled() && needs.changes.outputs.mobile == 'true' }}
     runs-on: xcode-27
     # Allow a setup retry while keeping six minutes for cleanup and evidence.
     timeout-minutes: 80
@@ -367,6 +370,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - shard: 1
@@ -437,8 +441,8 @@ jobs:
 
   desktop-engine:
     # Keep this out of verify until three main pushes pass on the hosted runner.
-    needs: changes
-    if: needs.changes.outputs.desktop == 'true'
+    needs: [changes, desktop]
+    if: ${{ !cancelled() && needs.changes.outputs.desktop == 'true' }}
     runs-on: xcode-27
     timeout-minutes: 20
     env:
