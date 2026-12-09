@@ -73,7 +73,7 @@ async function start(presentation: Presentation): Promise<void> {
         settings: engineSettingsFile(app.getPath("userData"), userData ? undefined : platform.previousEngineSettings),
       });
     }
-    host = createService(settings, engine);
+    host = createService(presentation.background ? { ...settings, pairingInMemory: true } : settings, engine);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     // A background launch has nobody to dismiss a modal alert.

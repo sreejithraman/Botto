@@ -205,9 +205,12 @@ On every system, a background launch needs its own settings folder: an
 absolute `BOTTO_DESKTOP_USER_DATA` that isn't the person's. Without one it
 refuses to start, because sharing their folder would share their
 single-instance lock and bring their Botto forward. Give it its own engine
-port and data too, as below, or it starts an engine on the person's. On macOS, its startup errors go to stderr instead of an alert. Native
-file pickers still open over the screen, so a background proof shouldn't
-need one; the e2e cases stub them.
+port and data too, as below, or it starts an engine on the person's. On macOS, its startup errors go to stderr instead of an alert, and it keeps
+its pairing in memory, never asking the Keychain. What a person chooses on
+purpose still reaches the screen: file pickers, Show in Finder, Open with
+Default App, Open Terminal, links that open the browser, and the share menu.
+A background proof stubs these in the main process or leaves them alone, as
+the e2e cases do (`stubShell` in `tests/e2e/fixtures.ts`).
 
 ```sh
 BOTTO_DESKTOP_BACKGROUND=1 BOTTO_DESKTOP_USER_DATA="$(mktemp -d)" \
