@@ -51,8 +51,8 @@ Claude and Codex, kept in the engine data folder:
   Claude's first reply in an old thread fails and asks for the message again,
   and Codex can't continue the thread natively. Before the engine starts,
   Botto copies a bot's earlier sessions into its own homes. The bot
-  workspaces are every folder in `~/.botto/bots` and the workspace the saved
-  pairing opens, wherever it is:
+  workspaces are every folder in `~/.botto/bots` (a link to a folder counts)
+  and the workspace the saved pairing opens, wherever it is:
   - Claude: each transcript in a bot workspace's `projects/` folder whose
     `cwd` is that workspace and whose name is a plain session ID, with its own
     folder (subagents, tool results) and its task list. The folder's memory is copied only when every
@@ -71,8 +71,11 @@ Claude and Codex, kept in the engine data folder:
   It never replaces a file already in Botto's homes, and an interrupted copy
   never leaves a partial session under its real name. A home whose copy had
   any problem, including a file it couldn't read, tries again at the next
-  start. A marker file lists the workspaces whose copy finished cleanly; those
-  aren't copied again, and a workspace Botto learns of later still is.
+  start, and so does one whose session folder sits behind a link that leads
+  nowhere yet, such as a volume that isn't mounted. A marker file lists the
+  source home and the workspaces whose copy from it finished cleanly; those
+  aren't copied again, and a workspace Botto learns of later, or a different
+  source home, still is.
 - **The engine starts regardless.** If a home can't be made or the copy
   fails, the server log says so and the engine starts anyway, so paired
   phones keep reaching it. A provider never falls back to the person's own

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
-import { chmod, copyFile, link, lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, link, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
 import { createZstdDecompress } from "node:zlib";
@@ -45,7 +45,11 @@ export async function botWorkspaces(botsFolder: string, extra: readonly string[]
   let names: string[] = [];
   try {
     const entries = await readdir(botsFolder, { withFileTypes: true });
-    names = entries.filter((entry) => entry.isDirectory()).map((entry) => join(botsFolder, entry.name));
+    // A bot kept elsewhere behind a link is still a bot.
+    const isFolder = async (entry: (typeof entries)[number]) =>
+      entry.isDirectory() || (entry.isSymbolicLink() && (await stat(join(botsFolder, entry.name)).then((found) => found.isDirectory(), () => false)));
+    const folders = await Promise.all(entries.map(async (entry) => (await isFolder(entry)) ? [join(botsFolder, entry.name)] : []));
+    names = folders.flat();
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
@@ -96,7 +100,7 @@ export async function copyBotSessions(input: {
   for (const provider of ["claude", "codex"] as const) {
     const home = input.homes[provider];
     const source = input.sources[provider];
-    const done = await copiedWorkspaces(home);
+    const done = await copiedWorkspaces(home, source);
     const workspaces = [...new Set(input.workspaces)].filter((workspace) => !done.includes(workspace));
     if (workspaces.length === 0) continue;
     if (await samePath(home, source)) continue;
@@ -126,12 +130,13 @@ export async function copyBotSessions(input: {
  * The workspaces a home already holds every session of. The marker counts a
  * workspace only once all its files copied, so a workspace Botto learns of
  * later (or a failed copy) is still brought next start. An older or unreadable
- * marker counts none: copying again never overwrites.
+ * marker, or one from another source home, counts none: copying again never
+ * overwrites.
  */
-async function copiedWorkspaces(home: string): Promise<readonly string[]> {
+async function copiedWorkspaces(home: string, source: string): Promise<readonly string[]> {
   try {
-    const marker = JSON.parse(await readFile(join(home, copyMarker), "utf8")) as { version?: unknown; workspaces?: unknown };
-    if (marker.version !== 3 || !Array.isArray(marker.workspaces)) return [];
+    const marker = JSON.parse(await readFile(join(home, copyMarker), "utf8")) as { version?: unknown; from?: unknown; workspaces?: unknown };
+    if (marker.version !== 3 || marker.from !== source || !Array.isArray(marker.workspaces)) return [];
     return marker.workspaces.filter((workspace): workspace is string => typeof workspace === "string");
   } catch {
     return [];
@@ -148,7 +153,8 @@ async function claudeSessionFiles(source: string, workspaces: readonly string[],
   try {
     folders = (await readdir(projects, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") problems.push(`claude: projects: ${code(error)}`);
+    const reason = await unreadable(error, projects, source);
+    if (reason) problems.push(`claude: projects: ${reason}`);
     return [];
   }
   const files = new Set<string>();
@@ -211,7 +217,7 @@ async function codexSessionFiles(source: string, workspaces: readonly string[], 
   for (const folder of ["sessions", "archived_sessions"]) {
     await walk(join(source, folder), (path) => {
       if (/^rollout-.*\.jsonl(\.zst)?$/.test(basename(path))) candidates.push(path);
-    }, problems);
+    }, problems, source);
   }
   const files: string[] = [];
   for (const path of candidates) {
@@ -292,12 +298,13 @@ function parsedValue(text: string, pick: (line: Record<string, unknown>) => stri
 }
 
 /** Calls `found` for each regular file under `folder`. Links are not followed. A missing folder has none. */
-async function walk(folder: string, found: (path: string) => void, problems: string[]): Promise<void> {
+async function walk(folder: string, found: (path: string) => void, problems: string[], source = folder): Promise<void> {
   let entries;
   try {
     entries = await readdir(folder, { withFileTypes: true });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") problems.push(`${basename(folder)}: ${code(error)}`);
+    const reason = await unreadable(error, folder, source);
+    if (reason) problems.push(`${basename(folder)}: ${reason}`);
     return;
   }
   for (const entry of entries) {
@@ -305,6 +312,21 @@ async function walk(folder: string, found: (path: string) => void, problems: str
     if (entry.isDirectory()) await walk(path, found, problems);
     else if (entry.isFile()) found(path);
   }
+}
+
+/**
+ * Why a folder that couldn't be listed is a problem, or none when it really
+ * isn't there. A missing folder behind a link (the person's home or its
+ * session folder moved to a volume that isn't mounted) is a problem, so the
+ * copy tries again once it's back.
+ */
+async function unreadable(error: unknown, folder: string, source: string): Promise<string | undefined> {
+  if ((error as NodeJS.ErrnoException).code !== "ENOENT") return code(error);
+  for (const path of new Set([folder, source])) {
+    const link = await lstat(path).then((found) => found.isSymbolicLink(), () => false);
+    if (link && !(await stat(path).then(() => true, () => false))) return "unavailable";
+  }
+  return undefined;
 }
 
 /**
@@ -386,7 +408,12 @@ export function bringBotSessions(
   savedWorkspace: () => Promise<string | undefined> = async () => undefined,
 ): (homes: ProviderHomes) => Promise<readonly string[]> {
   return async (homes) => {
-    const given = [env["BOTTO_DESKTOP_WORKSPACE_ROOT"], await savedWorkspace().catch(() => undefined)]
+    let lookupFailed = false;
+    const saved = await savedWorkspace().catch(() => {
+      lookupFailed = true;
+      return undefined;
+    });
+    const given = [env["BOTTO_DESKTOP_WORKSPACE_ROOT"], saved]
       .flatMap((workspace) => {
         const path = workspace && (workspace === "~" || workspace.startsWith("~/") ? join(home, workspace.slice(1)) : workspace);
         return path && isAbsolute(path) ? [resolve(path)] : [];
@@ -396,6 +423,7 @@ export function bringBotSessions(
     const workspaces = [...new Set((await Promise.all(named.map(async (workspace) => [workspace, await realpath(workspace).catch(() => workspace)]))).flat())];
     const result = await copyBotSessions({ homes, sources: personalHomes(env, home), workspaces });
     const lines: string[] = [];
+    if (lookupFailed) lines.push("Couldn’t read which workspace Botto is paired to; Botto copies its sessions next start.");
     const { claude, codex } = result.copied;
     if (claude + codex > 0) lines.push(`Copied ${claude} Claude and ${codex} Codex session files into Botto’s provider homes.`);
     if (!result.complete) lines.push(`${result.problems.length} session files didn’t copy into Botto’s provider homes; Botto tries again next start.`);

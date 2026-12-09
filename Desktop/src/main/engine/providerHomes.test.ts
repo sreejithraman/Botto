@@ -355,7 +355,44 @@ describe("copying a bot's earlier sessions into Botto's homes", () => {
     mkdirSync(bot, { recursive: true });
     write(join(home, ".claude", "projects", claudeProjectFolder(bot), "s.jsonl"), transcript(bot, "hi"));
     const lines = await bringBotSessions({}, home, () => Promise.reject(new Error("locked")))(homes);
-    expect(lines).toEqual(["Copied 1 Claude and 0 Codex session files into Botto’s provider homes."]);
+    expect(lines).toEqual([
+      "Couldn’t read which workspace Botto is paired to; Botto copies its sessions next start.",
+      "Copied 1 Claude and 0 Codex session files into Botto’s provider homes.",
+    ]);
+  });
+
+  it("brings a bot kept elsewhere behind a link in the bots folder", async () => {
+    const home = join(root, "home");
+    const away = join(root, "away", "old");
+    mkdirSync(away, { recursive: true });
+    mkdirSync(join(home, ".botto", "bots"), { recursive: true });
+    symlinkSync(away, join(home, ".botto", "bots", "old"));
+    const recorded = realpathSync(away);
+    write(join(home, ".claude", "projects", claudeProjectFolder(recorded), "o.jsonl"), transcript(recorded, "hi"));
+    await bringBotSessions({}, home, async () => undefined)(homes);
+    expect(existsSync(join(homes.claude, "projects", claudeProjectFolder(recorded), "o.jsonl"))).toBe(true);
+  });
+
+  it("tries again while a session folder behind a link is unavailable, and copies once it's back", async () => {
+    const volume = join(root, "volume");
+    const personal = { claude: join(root, "linked", ".claude"), codex: join(root, "linked", ".codex") };
+    mkdirSync(personal.claude, { recursive: true });
+    mkdirSync(personal.codex, { recursive: true });
+    symlinkSync(join(volume, "projects"), join(personal.claude, "projects"));
+    symlinkSync(join(volume, "sessions"), join(personal.codex, "sessions"));
+    const first = await copyBotSessions({ homes, sources: personal, workspaces: [main] });
+    expect(first.complete).toBe(false);
+    expect(first.problems).toEqual(["claude: projects: unavailable", "sessions: unavailable"]);
+    write(join(volume, "projects", folder, "v.jsonl"), transcript(main, "back"));
+    write(join(volume, "sessions", "2026", "12", "01", "rollout-2026-12-01T10-00-00-vvv.jsonl"), rollout(main, "vvv"));
+    expect(await copyBotSessions({ homes, sources: personal, workspaces: [main] })).toEqual({ copied: { claude: 1, codex: 1 }, complete: true, problems: [] });
+  });
+
+  it("copies again from a different source home, though the first is done", async () => {
+    await copyBotSessions({ homes, sources, workspaces: [main] });
+    const other = { claude: join(root, "other", ".claude"), codex: join(root, "other", ".codex") };
+    write(join(other.codex, "sessions", "2026", "12", "09", "rollout-2026-12-09T10-00-00-ooo.jsonl"), rollout(main, "ooo"));
+    expect((await copyBotSessions({ homes, sources: other, workspaces: [main] })).copied).toEqual({ claude: 0, codex: 1 });
   });
 });
 
