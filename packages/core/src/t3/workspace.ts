@@ -478,17 +478,21 @@ export function providerStatuses(
 
 const homeVariables: Readonly<Record<string, string>> = { claudeAgent: "CLAUDE_CONFIG_DIR", codex: "CODEX_HOME" };
 
+/** None when Botto can't tell: a relative path, a hidden variable, or Codex that T3 signs in itself. */
 function signInHome(instance: JsonObject | undefined, driver: string, homes: Readonly<Record<string, string>>): string | undefined {
   const config = asObject(instance?.["config"]);
+  if (driver === "codex" && config?.["setupMode"] === "managed") return undefined;
   const setting = (key: string) => {
     const value = config?.[key];
     return typeof value === "string" ? value.trim() : "";
   };
-  const variable = list(instance?.["environment"]).flatMap((entry) => {
-    const item = asObject(entry);
-    return item?.["name"] === homeVariables[driver] && typeof item?.["value"] === "string" ? [item["value"].trim()] : [];
-  })[0] ?? "";
-  const configured = (driver === "codex" ? setting("shadowHomePath") : "") || setting("homePath") || variable;
+  const variable = list(instance?.["environment"]).map(asObject).find((item) => item?.["name"] === homeVariables[driver]);
+  const variableValue = variable?.["value"];
+  if (variable && (typeof variableValue !== "string" || variable["valueRedacted"] === true)) {
+    if (!setting("homePath") && !(driver === "codex" && setting("shadowHomePath"))) return undefined;
+  }
+  const configured = (driver === "codex" ? setting("shadowHomePath") : "") || setting("homePath") ||
+    (typeof variableValue === "string" ? variableValue.trim() : "");
   if (configured) return configured.startsWith("/") || configured === "~" || configured.startsWith("~/") ? configured : undefined;
   return Object.hasOwn(homes, driver) ? homes[driver] : undefined;
 }

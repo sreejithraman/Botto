@@ -141,29 +141,38 @@ async function claudeSessionFiles(source: string, workspaces: readonly string[],
         problems.push(`claude: projects/${folder}: ${code(error)}`);
         continue;
       }
-      let foreign = false;
+      // The folder's memory is the bot's only if every transcript in it is, positively.
+      let allBots = true;
       const sessions: string[] = [];
       for (const entry of entries) {
         if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
-        const cwd = await firstLineValue(join(directory, entry.name), "plain", (line) => typeof line["cwd"] === "string" ? line["cwd"] : undefined, true);
-        if (cwd === "unreadable") problems.push(`claude: projects/${folder}/${entry.name}: unreadable`);
-        else if (cwd !== undefined && inWorkspace(cwd, [workspace])) sessions.push(entry.name.slice(0, -".jsonl".length));
-        else if (cwd !== undefined) foreign = true;
+        const cwd = await jsonLinesValue(join(directory, entry.name), "plain", (line) => typeof line["cwd"] === "string" ? line["cwd"] : undefined, true);
+        if (cwd.kind === "found" && inWorkspace(cwd.value, [workspace])) {
+          sessions.push(entry.name.slice(0, -".jsonl".length));
+          continue;
+        }
+        allBots = false;
+        if (cwd.kind === "unreadable" || cwd.kind === "tooLong") problems.push(`claude: projects/${folder}/${entry.name}: ${cwd.kind}`);
       }
-      /** A file, or every file in a folder, links not followed. */
+      /** A file, or every file in a folder, links not followed. A path that can't be checked is a problem, so the copy tries again. */
       const add = async (path: string) => {
         const full = join(source, path);
-        const stats = await lstat(full).catch(() => undefined);
-        if (stats?.isFile()) files.add(path);
-        else if (stats?.isDirectory()) await walk(full, (found) => files.add(relative(source, found)), problems);
+        let stats;
+        try {
+          stats = await lstat(full);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") problems.push(`claude: ${path}: ${code(error)}`);
+          return;
+        }
+        if (stats.isFile()) files.add(path);
+        else if (stats.isDirectory()) await walk(full, (found) => files.add(relative(source, found)), problems);
       };
       for (const session of sessions) {
         await add(join("projects", folder, `${session}.jsonl`));
         await add(join("projects", folder, session));
         await add(join("tasks", session));
       }
-      // Claude keeps memory per folder; it is the bot's only if nobody else's transcripts share the folder.
-      if (sessions.length > 0 && !foreign) await add(join("projects", folder, "memory"));
+      if (sessions.length > 0 && allBots) await add(join("projects", folder, "memory"));
     }
   }
   return [...files].sort();
@@ -179,56 +188,62 @@ async function codexSessionFiles(source: string, workspaces: readonly string[], 
   }
   const files: string[] = [];
   for (const path of candidates) {
-    const cwd = await firstLineValue(path, path.endsWith(".zst") ? "zstd" : "plain", (line) => {
+    const cwd = await jsonLinesValue(path, path.endsWith(".zst") ? "zstd" : "plain", (line) => {
       const payload = line["payload"] as { cwd?: unknown } | undefined;
       return line["type"] === "session_meta" && typeof payload?.cwd === "string" ? payload.cwd : undefined;
     });
-    if (cwd === "unreadable") problems.push(`codex: ${relative(source, path)}: unreadable`);
-    else if (cwd !== undefined && inWorkspace(cwd, workspaces)) {
+    if (cwd.kind === "unreadable" || cwd.kind === "tooLong") problems.push(`codex: ${relative(source, path)}: ${cwd.kind}`);
+    else if (cwd.kind === "found" && inWorkspace(cwd.value, workspaces)) {
       files.push(relative(source, path));
     }
   }
   return files;
 }
 
+type LineValue =
+  | { readonly kind: "found"; readonly value: string }
+  /** The lines read hold no value: the first line, or with `scan` every line. */
+  | { readonly kind: "none" }
+  | { readonly kind: "unreadable" }
+  /** A line is too long to read; whether it holds a value is unknown. */
+  | { readonly kind: "tooLong" };
+
 /**
- * The first value `pick` finds in a JSON Lines file's leading lines: its
- * first line only, or with `scan` its first lines up to a bound. "unreadable"
- * when the file can't be read; undefined when no line has one.
+ * The first value `pick` finds in a JSON Lines file: in its first line, or
+ * with `scan` in the first line that has one. Reads a line at a time and
+ * stops at the value, closing the file (and its decompressor) on every exit.
  */
-async function firstLineValue(
+async function jsonLinesValue(
   path: string,
   encoding: "plain" | "zstd",
   pick: (line: Record<string, unknown>) => string | undefined,
   scan = false,
-): Promise<string | undefined | "unreadable"> {
-  const limit = 8 * 1024 * 1024;
-  let stream: Readable | undefined;
+): Promise<LineValue> {
+  const lineLimit = 64 * 1024 * 1024;
+  const file = createReadStream(path);
+  const decompressor = encoding === "zstd" ? createZstdDecompress() : undefined;
+  const stream: Readable = decompressor ? file.pipe(decompressor) : file;
+  file.on("error", (error) => decompressor?.destroy(error));
   try {
-    const file = createReadStream(path);
-    stream = encoding === "zstd" ? file.pipe(createZstdDecompress()) : file;
-    file.on("error", (error) => stream?.destroy(error));
     let pending = "";
-    let read = 0;
-    let lines = 0;
     for await (const chunk of stream) {
-      const text = typeof chunk === "string" ? chunk : (chunk as Buffer).toString("utf8");
-      read += text.length;
-      pending += text;
+      pending += typeof chunk === "string" ? chunk : (chunk as Buffer).toString("utf8");
       let newline: number;
       while ((newline = pending.indexOf("\n")) !== -1) {
         const value = parsedValue(pending.slice(0, newline), pick);
         pending = pending.slice(newline + 1);
-        lines += 1;
-        if (value !== undefined || !scan || lines >= 500) return value;
+        if (value !== undefined) return { kind: "found", value };
+        if (!scan) return { kind: "none" };
       }
-      if (read > limit) return undefined;
+      if (pending.length > lineLimit) return { kind: "tooLong" };
     }
-    return parsedValue(pending, pick);
+    const value = parsedValue(pending, pick);
+    return value === undefined ? { kind: "none" } : { kind: "found", value };
   } catch {
-    return "unreadable";
+    return { kind: "unreadable" };
   } finally {
-    stream?.destroy();
+    decompressor?.destroy();
+    file.destroy();
   }
 }
 

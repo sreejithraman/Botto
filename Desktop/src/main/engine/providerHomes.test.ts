@@ -38,6 +38,13 @@ function tree(folder: string): Record<string, string> {
   return out;
 }
 
+/** Lines that compress poorly, so a compressed file stays large. */
+function randomLines(bytes: number): string {
+  let text = "";
+  while (text.length < bytes) text += `${JSON.stringify({ n: Math.random().toString(36).repeat(8) })}\n`;
+  return text;
+}
+
 const rollout = (cwd: string, id: string) =>
   `${JSON.stringify({ type: "session_meta", payload: { id, cwd } })}\n{"type":"response_item"}\n`;
 
@@ -155,6 +162,56 @@ describe("copying a bot's earlier sessions into Botto's homes", () => {
     write(join(sources.claude, "projects", folder, "other.jsonl"), transcript(`${root}/bots-main`, "not the bot"));
     await copyBotSessions({ homes, sources, workspaces: [main] });
     expect(Object.keys(withoutMarker(homes.claude)).sort()).toEqual([`projects/${folder}/s1.jsonl`, `projects/${folder}/s1/subagents/a.jsonl`, "tasks/s1/1.json"]);
+  });
+
+  it("leaves a folder's memory behind while a transcript in it can't be read, and after it turns out not to be the bot's", async () => {
+    const other = join(sources.claude, "projects", folder, "other.jsonl");
+    write(other, transcript(`${root}/bots-main`, "not the bot"));
+    chmodSync(other, 0o000);
+    try {
+      const first = await copyBotSessions({ homes, sources, workspaces: [main] });
+      expect(first.problems).toEqual([`claude: projects/${folder}/other.jsonl: unreadable`]);
+      expect(existsSync(join(homes.claude, "projects", folder, "memory", "MEMORY.md"))).toBe(false);
+    } finally {
+      chmodSync(other, 0o644);
+    }
+    expect((await copyBotSessions({ homes, sources, workspaces: [main] })).complete).toBe(true);
+    expect(existsSync(join(homes.claude, "projects", folder, "memory", "MEMORY.md"))).toBe(false);
+  });
+
+  it("finds the workspace however far into a transcript its first turn is", async () => {
+    const late = `${'{"type":"queue-operation"}\n'.repeat(2_000)}${JSON.stringify({ type: "user", cwd: main })}\n`;
+    write(join(sources.claude, "projects", folder, "late.jsonl"), late);
+    await copyBotSessions({ homes, sources, workspaces: [main] });
+    expect(existsSync(join(homes.claude, "projects", folder, "late.jsonl"))).toBe(true);
+  });
+
+  it("keeps trying while a session's task list can't be read", async () => {
+    const tasks = join(sources.claude, "tasks", "s1");
+    chmodSync(tasks, 0o000);
+    try {
+      const first = await copyBotSessions({ homes, sources, workspaces: [main] });
+      expect(first.complete).toBe(false);
+      expect(existsSync(join(homes.claude, copyMarker))).toBe(false);
+    } finally {
+      chmodSync(tasks, 0o755);
+    }
+    await copyBotSessions({ homes, sources, workspaces: [main] });
+    expect(existsSync(join(homes.claude, "tasks", "s1", "1.json"))).toBe(true);
+  });
+
+  it("closes every rollout it reads, a large compressed one included", async () => {
+    // Larger than a stream's buffer, so reading stops with the file still part read.
+    const big = `${JSON.stringify({ type: "session_meta", payload: { id: "big", cwd: main } })}\n${randomLines(4 * 1024 * 1024)}`;
+    const path = join(sources.codex, "sessions", "2026", "11", "01", "rollout-2026-11-01T10-00-00-big.jsonl.zst");
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, zstdCompressSync(Buffer.from(big)));
+    const open = () => readdirSync("/dev/fd").length;
+    const before = open();
+    await copyBotSessions({ homes, sources, workspaces: [main] });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(open()).toBe(before);
+    expect(existsSync(join(homes.codex, "sessions", "2026", "11", "01", "rollout-2026-11-01T10-00-00-big.jsonl.zst"))).toBe(true);
   });
 
   it("finds a long workspace's folder, which Claude shortens and hashes", async () => {

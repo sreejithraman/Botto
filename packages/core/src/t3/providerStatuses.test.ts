@@ -40,6 +40,15 @@ describe("providerStatuses: each provider's home (W139)", () => {
     expect(providerStatuses([provider("work", "claudeAgent")], homes, settings)[0]?.home).toBe("/Users/a/.claude-work");
   });
 
+  it("is none when the instance's variable is hidden, or T3 signs Codex in itself", () => {
+    const hidden = { providerInstances: { claudeAgent: { driver: "claudeAgent", environment: [
+      { name: "CLAUDE_CONFIG_DIR", value: "", sensitive: true, valueRedacted: true },
+    ] } } };
+    expect(providerStatuses([provider("claudeAgent", "claudeAgent")], homes, hidden)[0]).not.toHaveProperty("home");
+    const managed = { providerInstances: { codex: { driver: "codex", config: { setupMode: "managed" } } } };
+    expect(providerStatuses([provider("codex", "codex")], homes, managed)[0]).not.toHaveProperty("home");
+  });
+
   it("is none for a relative path, which only the engine can resolve", () => {
     const settings = { providerInstances: { claudeAgent: { driver: "claudeAgent", config: { homePath: "claude-home" } } } };
     expect(providerStatuses([provider("claudeAgent", "claudeAgent")], homes, settings)[0]).not.toHaveProperty("home");

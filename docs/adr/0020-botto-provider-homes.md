@@ -50,8 +50,8 @@ Claude and Codex, kept in the engine data folder:
   - Claude: each transcript in a bot workspace's `projects/` folder whose
     `cwd` is that workspace, with its own folder (subagents, tool results)
     and its task list. The folder's memory is copied only when every
-    transcript in it is the bot's. Claude can give two paths one folder name,
-    so the folder name alone isn't proof.
+    transcript in it is known to be the bot's. Claude can give two paths one
+    folder name, so the folder name alone isn't proof.
   - Codex: each rollout, active (`sessions/`) or archived
     (`archived_sessions/`), plain or zstd-compressed, whose `session_meta`
     working directory is in a bot workspace.
@@ -83,3 +83,7 @@ Claude and Codex, kept in the engine data folder:
 - If the SwiftUI Mac app continues a thread after Desktop has, the two homes
   hold different copies of that thread's session. T3 keeps the conversation
   itself, so the thread stays readable and can continue.
+- Codex set up through T3's own ChatGPT sign-in (`setupMode: managed`) follows
+  T3's rules for its home, not Botto's variables, and signs in through T3. A
+  person can turn that on in T3's settings; Botto doesn't offer it. For that
+  instance, the provider guide names no home.
