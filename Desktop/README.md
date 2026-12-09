@@ -150,6 +150,34 @@ Checks and side-by-side runs never touch your own engine:
 - `BOTTO_DESKTOP_ENGINE_DATA`: an absolute data folder instead of `~/.botto/t3-server`.
 - The executable override is saved as `engine.json` in the settings folder.
 
+### Botto's provider homes
+
+The engine runs Claude and Codex with Botto's own homes (ADR 0020), so bot
+threads stay out of Claude Code, the Claude app and the Codex app, and bots
+don't use the person's own skills, MCP servers or instructions. The homes are
+`providers/claude` and `providers/codex` in the engine data folder. The
+supervisor (`src/main/engine/providerHomes.ts`) creates them, private to this
+user, and passes them to `t3 serve` as `CLAUDE_CONFIG_DIR` and `CODEX_HOME`,
+whatever the launching shell set, and drops an inherited `CODEX_SQLITE_HOME`.
+A `homePath` set for a provider in T3's settings wins over them.
+
+- **Signing in.** Each home has its own sign-in. Botto never copies the
+  person's sign-in into its homes. The provider guide's command names
+  Botto's home, for example
+  `CLAUDE_CONFIG_DIR=/Users/you/.botto/t3-server/providers/claude claude auth login`.
+  Claude keys its Keychain sign-in to that exact path. When T3's settings
+  choose a home Botto can't name, or before the engine has reported the
+  provider, the guide offers no Terminal command.
+- **Earlier threads.** Botto doesn't copy or move anything from the person's
+  own homes. A bot thread from before this change can't resume its old
+  native session in Botto's home. For Claude, the first reply fails with
+  T3's "Send the message again to continue in a new Claude session with this
+  thread's history", and sending again does that. Its old sessions stay in `~/.claude` and
+  `~/.codex`, untouched, and still show in Claude and Codex. Only new turns
+  and new threads stay out of them.
+- **If a home can't be made**, the server log says so and the engine starts
+  anyway; that provider fails rather than fall back to the person's home.
+
 ## Running on the fake
 
 `BOTTO_DESKTOP_SERVICE` picks the service: `engine` (the default) or `fake`.

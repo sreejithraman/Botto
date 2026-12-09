@@ -351,7 +351,7 @@ async function connected(
   engine = new ScriptedEngine(),
   reconnectDelaysMs: number[] = [],
   credentials: CredentialStore = new MemoryCredentials(),
-  options: Pick<EngineServiceOptions, "oneOffModelCalls" | "pinConfirmTimeoutMs"> = {},
+  options: Pick<EngineServiceOptions, "oneOffModelCalls" | "pinConfirmTimeoutMs" | "settingsReadTimeoutMs" | "providerHomes"> = {},
 ) {
   if (engine.shells.length === 0) engine.shells = [engine.shell("main", "Pip"), engine.shell("lisbon", "Lisbon trip"), engine.shell("garden", "Garden plan")];
   const events: BottoEvent[] = [];
@@ -634,7 +634,7 @@ describe("the engine service", () => {
 
   test("a delayed model read keeps the providers found by a more recent check", async () => {
     const engine = new ScriptedEngine();
-    const { service } = await connected(engine);
+    const { service } = await connected(engine, [], new MemoryCredentials(), { settingsReadTimeoutMs: 20 });
     const requested = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     engine.holdConfigReply = release.promise;
@@ -652,7 +652,8 @@ describe("the engine service", () => {
         auth: { status: "authenticated" },
         models: [{ slug: "opus", name: "Claude Opus" }],
       }];
-      await expect(service.checkProviders()).resolves.toEqual([{ id: "claude", driver: "claudeAgent", state: "ready" }]);
+      // The check can't read T3's current settings meanwhile, so it names no sign-in home.
+      await expect(service.checkProviders()).resolves.toEqual([{ id: "claude", driver: "claudeAgent", state: "ready", homeUnknown: true }]);
       release.resolve();
       await expect(models).resolves.toEqual([expect.objectContaining({ modelId: "opus", label: "Claude Opus" })]);
     } finally {

@@ -317,6 +317,57 @@ exit 4
     expect(env).toMatch(new RegExp(`^PATH=${bin}:/usr/bin:/bin$`, "m"));
   });
 
+  it("runs every provider in Botto's own homes, made before the engine starts, whatever the shell set (W139)", async () => {
+    executable(join(bin, "t3"), [
+      "#!/bin/sh",
+      'env > "$FAKE_DIR/env"',
+      '[ -d "$CLAUDE_CONFIG_DIR" ] && [ -d "$CODEX_HOME" ] && touch "$FAKE_DIR/homes-existed"',
+      'echo "Pairing URL: http://127.0.0.1:1/pair#token=x"',
+      "exec /bin/sleep 60",
+      "",
+    ].join("\n"));
+    const { engine } = supervisor({ env: { CLAUDE_CONFIG_DIR: "/Users/a/.claude", CODEX_HOME: "/Users/a/.codex" } });
+    await engine.start();
+    await until(() => engine.engine.state === "running");
+    const base = join(root, "data", "t3-server");
+    const env = readFileSync(join(root, "env"), "utf8");
+    expect(env).toMatch(new RegExp(`^CLAUDE_CONFIG_DIR=${base}/providers/claude$`, "m"));
+    expect(env).toMatch(new RegExp(`^CODEX_HOME=${base}/providers/codex$`, "m"));
+    expect(existsSync(join(root, "homes-existed"))).toBe(true);
+    expect(statSync(join(base, "providers", "claude")).mode & 0o777).toBe(0o700);
+  });
+
+  it("starts the engine, so paired phones still reach it, when a provider home can't be made", async () => {
+    const base = join(root, "data", "t3-server");
+    mkdirSync(base, { recursive: true });
+    writeFileSync(join(base, "providers"), "a file where the homes go");
+    const { engine } = supervisor();
+    await engine.start();
+    await until(() => engine.engine.state === "running");
+    expect(engine.log).toContain("Couldn’t make Botto’s Claude home (ENOTDIR). Claude may not work until this is fixed.");
+    expect(engine.log).toContain("Couldn’t make Botto’s Codex home (ENOTDIR). Codex may not work until this is fixed.");
+  });
+
+  it("still makes the other home when one can't be made", async () => {
+    const base = join(root, "data", "t3-server");
+    mkdirSync(join(base, "providers"), { recursive: true });
+    writeFileSync(join(base, "providers", "claude"), "a file where the Claude home goes");
+    const { engine } = supervisor();
+    await engine.start();
+    await until(() => engine.engine.state === "running");
+    expect(statSync(join(base, "providers", "codex")).isDirectory()).toBe(true);
+    expect(engine.log).toContain("Couldn’t make Botto’s Claude home (EEXIST). Claude may not work until this is fixed.");
+    expect(engine.log.some((line) => line.includes("Codex home"))).toBe(false);
+  });
+
+  it("keeps Codex's state database in Botto's home, not one the shell pointed at", async () => {
+    executable(join(bin, "t3"), `#!/bin/sh\nenv > "$FAKE_DIR/env"\necho "Pairing URL: http://127.0.0.1:1/pair#token=x"\nexec /bin/sleep 60\n`);
+    const { engine } = supervisor({ env: { CODEX_SQLITE_HOME: "/Users/a/.codex" } });
+    await engine.start();
+    await until(() => engine.engine.state === "running");
+    expect(readFileSync(join(root, "env"), "utf8")).not.toMatch(/CODEX_SQLITE_HOME/);
+  });
+
   describe("pairing links", () => {
     it("mints one with t3 pair against the data folder", async () => {
       const { engine } = supervisor();

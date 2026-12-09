@@ -15,7 +15,7 @@ import type {
 import { BottoServiceError, type BottoServiceErrorCode } from "../contract/index.ts";
 import { operationID } from "../domain/index.ts";
 import { date } from "../domain/index.ts";
-import { asObject, type Method, type ModelSelection, type Payload, type Reply, type Subscription, text } from "../t3/wire.ts";
+import { asObject, type JsonObject, list, type Method, type ModelSelection, type Payload, type Reply, type Subscription, text } from "../t3/wire.ts";
 import type { Manifest } from "../domain/index.ts";
 
 const soul = "# Soul\n\nBe a thoughtful, clear collaborator.\n";
@@ -451,7 +451,20 @@ function outputFile(relativePath: string): OutputFile {
   return { relativePath, name, mimeType };
 }
 
-export function providerStatuses(providers: Reply<"server.refreshProviders">["providers"]): ProviderStatus[] {
+/**
+ * Each provider's state, and the home its sign-in lives in (ADR 0020): what
+ * T3's settings give the instance (Codex's shadow home first, then
+ * `homePath`, spelled as T3 resolves it, then the instance's own variable),
+ * else the host's home for its driver. Unknown when T3 signs the provider in
+ * itself, when the instance names a path only the engine can resolve, or when
+ * `settings` is null: the current settings couldn't be read.
+ */
+export function providerStatuses(
+  providers: Reply<"server.refreshProviders">["providers"],
+  homes: Readonly<Record<string, string>> = {},
+  settings?: JsonObject | null,
+): ProviderStatus[] {
+  const instances = asObject(settings?.["providerInstances"]);
   return providers.map((provider) => {
     const { instanceId: id, driver, enabled, installed, auth, models, status } = provider;
     let state: ProviderStatus["state"];
@@ -459,8 +472,70 @@ export function providerStatuses(providers: Reply<"server.refreshProviders">["pr
     else if (!installed) state = "notInstalled";
     else if (auth.status === "unauthenticated") state = "needsSignIn";
     else state = models.length > 0 && status !== "error" ? "ready" : "notWorking";
-    return { id, driver, state };
+    const home = signInHome(asObject(instances?.[id]), provider, homes, settings !== null);
+    if (home === null) return { id, driver, state, homeUnknown: true };
+    return home ? { id, driver, state, home } : { id, driver, state };
   });
+}
+
+const homeVariables: Readonly<Record<string, string>> = { claudeAgent: "CLAUDE_CONFIG_DIR", codex: "CODEX_HOME" };
+
+/**
+ * Null when the settings choose a home Botto can't name: a relative path, a
+ * hidden variable, or Codex that T3 signs in itself. Undefined when the host
+ * names none.
+ */
+function signInHome(
+  instance: JsonObject | undefined,
+  provider: Reply<"server.refreshProviders">["providers"][number],
+  homes: Readonly<Record<string, string>>,
+  settingsKnown: boolean,
+): string | null | undefined {
+  const { driver } = provider;
+  if (!Object.hasOwn(homeVariables, driver)) return undefined;
+  // T3 signs these in itself (managed Codex reports its own runtime paths), whatever settings Botto last read.
+  if (provider.setup?.canAuthenticate === true || provider.runtimePaths !== undefined) return null;
+  // Without the settings as they are now, any home Botto named could be an old one.
+  if (!settingsKnown) return null;
+  const config = asObject(instance?.["config"]);
+  if (driver === "codex" && config?.["setupMode"] === "managed") return null;
+  // A configured home, spelled as T3 resolves it; null when only the engine could resolve it.
+  const setting = (key: string): string | null => {
+    const value = config?.[key];
+    const spelled = typeof value === "string" ? resolvedSpelling(value.trim()) : "";
+    return spelled === "" || spelled === null || spelled.startsWith("/") || spelled === "~" || spelled.startsWith("~/") ? spelled : null;
+  };
+  // Codex's shadow home, when set, is where its sign-in lives, whatever the shared home is.
+  const shadowHomePath = driver === "codex" ? setting("shadowHomePath") : "";
+  if (shadowHomePath !== "") return shadowHomePath;
+  const homePath = setting("homePath");
+  if (homePath !== "") return homePath;
+  const variable = list(instance?.["environment"]).map(asObject).find((item) => item?.["name"] === homeVariables[driver]);
+  const variableValue = variable?.["value"];
+  if (variable && (typeof variableValue !== "string" || variable["valueRedacted"] === true)) return null;
+  // T3 passes a variable to the provider as written, unexpanded, so only an absolute one names a home a shell would agree on.
+  const literal = typeof variableValue === "string" ? variableValue.trim() : "";
+  if (literal) return literal.startsWith("/") ? literal : null;
+  return Object.hasOwn(homes, driver) ? homes[driver] : undefined;
+}
+
+/**
+ * A configured home spelled as T3 resolves it: `.` and `..` folded and no
+ * trailing slash, since Claude keys its sign-in to the exact path. A leading
+ * `~` stays for the shell to expand, as T3 expands it. Null when `..` climbs
+ * out of `~`, which only the engine's host can resolve.
+ */
+function resolvedSpelling(path: string): string | null {
+  const tilde = path === "~" || path.startsWith("~/");
+  if (!tilde && !path.startsWith("/")) return path;
+  const parts: string[] = [];
+  for (const part of (tilde ? path.slice(1) : path).split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part !== "..") parts.push(part);
+    else if (parts.length > 0) parts.pop();
+    else if (tilde) return null;
+  }
+  return tilde ? (parts.length > 0 ? `~/${parts.join("/")}` : "~") : `/${parts.join("/")}`;
 }
 
 const everyDay = [0, 1, 2, 3, 4, 5, 6];

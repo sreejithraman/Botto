@@ -24,6 +24,7 @@ async function connected(options: {
   botFile?: JsonObject;
   workflowsEnabled?: () => boolean;
   respond?: (method: string, payload: JsonObject) => unknown;
+  providerHomes?: Readonly<Record<string, string>>;
 } = {}) {
   let pushShell: (item: JsonObject) => void = () => { throw new Error("No active Shell stream."); };
   const files = new Map<string, string>();
@@ -105,6 +106,7 @@ async function connected(options: {
     http,
     openSocket,
     reconnectDelaysMs: [],
+    ...(options.providerHomes ? { providerHomes: options.providerHomes } : {}),
   });
   services.push(service);
   await service.connect();
@@ -286,6 +288,46 @@ test("refreshes providers and reports a missing installation", async () => {
   });
   expect(await service.checkProviders()).toEqual([{ id: "codex", driver: "codex", state: "notInstalled" }]);
   expect(requests.some(({ method }) => method === "server.refreshProviders")).toBe(true);
+});
+
+test("names each provider's sign-in home: the host's, unless T3's settings set one (W139)", async () => {
+  const { service } = await connected({
+    providerHomes: { claudeAgent: "/data/providers/claude", codex: "/data/providers/codex" },
+    respond(method) {
+      if (method === "server.refreshProviders") {
+        return { providers: [
+          { instanceId: "claudeAgent", driver: "claudeAgent", enabled: true, installed: true, auth: { status: "unauthenticated" }, models: [] },
+          { instanceId: "codex", driver: "codex", enabled: true, installed: true, auth: { status: "unauthenticated" }, models: [] },
+        ] };
+      }
+      if (method === "server.getConfig") {
+        return { environment: { environmentId }, providers: [], settings: {
+          providerInstances: { codex: { driver: "codex", config: { shadowHomePath: "/Users/a/.codex-botto" } } },
+        } };
+      }
+    },
+  });
+  expect((await service.checkProviders()).map((provider) => provider.home)).toEqual(["/data/providers/claude", "/Users/a/.codex-botto"]);
+});
+
+test("a check names the home T3's settings give now, not the ones read when Botto connected (W139)", async () => {
+  let homePath = "/Users/a/.claude-old";
+  const { service } = await connected({
+    providerHomes: { claudeAgent: "/data/providers/claude" },
+    respond(method) {
+      if (method === "server.refreshProviders") {
+        return { providers: [{ instanceId: "claudeAgent", driver: "claudeAgent", enabled: true, installed: true, auth: { status: "unauthenticated" }, models: [] }] };
+      }
+      if (method === "server.getConfig") {
+        return { environment: { environmentId }, providers: [], settings: {
+          providerInstances: { claudeAgent: { driver: "claudeAgent", config: { homePath } } },
+        } };
+      }
+    },
+  });
+  expect((await service.checkProviders())[0]?.home).toBe("/Users/a/.claude-old");
+  homePath = "/Users/a/.claude-new";
+  expect((await service.checkProviders())[0]?.home).toBe("/Users/a/.claude-new");
 });
 
 test("persists the bot's default model in bot.json and restores automatic", async () => {

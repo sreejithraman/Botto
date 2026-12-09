@@ -5,8 +5,11 @@ import { BottoServiceError } from "@botto/core/contract";
 import {
   firstRunStep,
   guideForInstance,
+  guideWithHome,
+  providerGuides,
   needsBotSetup,
   providerCards,
+  providerStep,
   providerSummary,
   providersNeedingSetup,
   setupMessage,
@@ -185,5 +188,72 @@ describe("guideForInstance (W34)", () => {
   it("names none it doesn't explain", () => {
     expect(guideForInstance(undefined)).toBeUndefined();
     expect(guideForInstance("opencode", [{ id: "opencode", driver: "opencode", state: "ready" }])).toBeUndefined();
+  });
+});
+
+describe("signing in to Botto's provider homes (W139)", () => {
+  const claude = providerGuides[0]!;
+  const codex = providerGuides[1]!;
+
+  it("names the home the host runs each provider with", () => {
+    const cards = providerCards([
+      { id: "claudeAgent", driver: "claudeAgent", state: "needsSignIn", home: "/Users/a/.botto/t3-server/providers/claude" },
+      { id: "codex", driver: "codex", state: "needsSignIn", home: "/Users/a/.botto/t3-server/providers/codex" },
+    ]);
+    expect(cards.map((card) => card.guide.signInCommand)).toEqual([
+      "CLAUDE_CONFIG_DIR=/Users/a/.botto/t3-server/providers/claude claude auth login",
+      "CODEX_HOME=/Users/a/.botto/t3-server/providers/codex codex login",
+    ]);
+  });
+
+  it("uses the home of the account that needs signing in", () => {
+    const cards = providerCards([
+      { id: "claude-work", driver: "claudeAgent", state: "off", home: "/work" },
+      { id: "claudeAgent", driver: "claudeAgent", state: "needsSignIn", home: "/botto" },
+    ]);
+    expect(cards[0]?.guide.signInCommand).toBe("CLAUDE_CONFIG_DIR=/botto claude auth login");
+  });
+
+  it("names the home in a failed turn's guide too", () => {
+    const providers: ProviderStatus[] = [{ id: "codex", driver: "codex", state: "needsSignIn", home: "/h/codex" }];
+    expect(guideForInstance("codex", providers)?.signInCommand).toBe("CODEX_HOME=/h/codex codex login");
+  });
+
+  it("keeps the plain command for a host that names no home", () => {
+    expect(guideWithHome(claude, undefined).signInCommand).toBe("claude auth login");
+    const providers: ProviderStatus[] = [{ id: "claudeAgent", driver: "claudeAgent", state: "needsSignIn" }];
+    expect(guideForInstance("claudeAgent", providers)?.signInCommand).toBe("claude auth login");
+  });
+
+  it("names the provider but offers no command before the host reports it", () => {
+    const guide = guideForInstance("claudeAgent");
+    expect(guide?.name).toBe("Claude");
+    expect(guide?.signInCommand).toBeUndefined();
+  });
+
+  it("offers no Terminal sign-in for a home Botto can't name", () => {
+    const providers: ProviderStatus[] = [
+      { id: "claudeAgent", driver: "claudeAgent", state: "needsSignIn", homeUnknown: true },
+      { id: "codex", driver: "codex", state: "needsSignIn", homeUnknown: true },
+    ];
+    expect(providerCards(providers).map((card) => card.guide.signInCommand)).toEqual([undefined, undefined]);
+    expect(guideForInstance("codex", providers)?.signInCommand).toBeUndefined();
+    expect(providerStep("needsSignIn", undefined)).toBe("Sign in the way the engine’s settings set it up, then come back.");
+    expect(providerStep("needsSignIn", "claude auth login")).toBe("Open Terminal, paste this, and follow along in your browser:");
+  });
+
+  it("offers the command of an account Botto can name, though one it can't comes first", () => {
+    const cards = providerCards([
+      { id: "codex-managed", driver: "codex", state: "needsSignIn", homeUnknown: true },
+      { id: "codex", driver: "codex", state: "needsSignIn", home: "/data/providers/codex" },
+    ]);
+    expect(cards[0]?.guide.signInCommand).toBe("CODEX_HOME=/data/providers/codex codex login");
+  });
+
+  it("quotes a path the shell would split, and leaves ~/ for the shell to expand", () => {
+    expect(guideWithHome(claude, "/Users/a b/it's").signInCommand).toBe(`CLAUDE_CONFIG_DIR='/Users/a b/it'\\''s' claude auth login`);
+    expect(guideWithHome(codex, "~/my homes/codex").signInCommand).toBe("CODEX_HOME=~/'my homes/codex' codex login");
+    expect(guideWithHome(codex, "~/codex").signInCommand).toBe("CODEX_HOME=~/codex codex login");
+    expect(guideWithHome(codex, "/a/~b").signInCommand).toBe("CODEX_HOME='/a/~b' codex login");
   });
 });
