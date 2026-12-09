@@ -80,7 +80,8 @@ engine supervisor (below): the engine operations and events pass through, and
 it connects whenever the supervisor reports the engine `running`, a restart
 included, and stops trying while the engine is down. It pairs with the link
 `t3 serve` printed at startup, else a fresh `t3 pair`, keeps that pairing
-encrypted with Electron `safeStorage`, and pairs again on its own when the
+encrypted with Electron `safeStorage` (in memory only for a
+[background launch](#tests-and-proof-launches)), and pairs again on its own when the
 engine refuses it. `BOTTO_DESKTOP_WORKSPACE_ROOT` sets the bot workspace a
 fresh pairing opens.
 It opens the bot's project, adopts or creates the Main Space (ADR 0014), and
@@ -205,8 +206,9 @@ On every system, a background launch needs its own settings folder: an
 absolute `BOTTO_DESKTOP_USER_DATA` that isn't the person's. Without one it
 refuses to start, because sharing their folder would share their
 single-instance lock and bring their Botto forward. Give it its own engine
-port and data too, as below, or it starts an engine on the person's. On macOS, its startup errors go to stderr instead of an alert, and it keeps
-its pairing in memory, never asking the Keychain. What a person chooses on
+port and data too, as below, or it starts an engine on the person's. On every system it keeps its pairing in memory, never asking the system's
+secret store, such as the Keychain. On macOS, its startup errors go to stderr
+instead of an alert. What a person chooses on
 purpose still reaches the screen: file pickers, Show in Finder, Open with
 Default App, Open Terminal, links that open the browser, and the share menu.
 A background proof stubs these in the main process or leaves them alone, as

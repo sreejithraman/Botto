@@ -13,7 +13,7 @@ import { EngineSupervisor } from "./engine/supervisor.ts";
 import { exposeBridge } from "./ipc.ts";
 import { guardLeaving } from "./leaveGuard.ts";
 import { createPreviewHost, hostResolverRules } from "./preview.ts";
-import { backgroundLaunchProblem, type Presentation, windowPresentation } from "./presentation.ts";
+import { backgroundLaunchProblem, backgroundVariable, type Presentation, windowPresentation } from "./presentation.ts";
 import { showMenuBarItem, unseenStatusItem } from "./menuBar/index.ts";
 import { quitTrace } from "./quitTrace.ts";
 import { watchForStalledQuit } from "./quitWatchdog.ts";
@@ -73,7 +73,8 @@ async function start(presentation: Presentation): Promise<void> {
         settings: engineSettingsFile(app.getPath("userData"), userData ? undefined : platform.previousEngineSettings),
       });
     }
-    host = createService(presentation.background ? { ...settings, pairingInMemory: true } : settings, engine);
+    // Any background launch, on every system, keeps out of the secret store, which can ask the person.
+    host = createService(process.env[backgroundVariable] === "1" ? { ...settings, pairingInMemory: true } : settings, engine);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     // A background launch has nobody to dismiss a modal alert.
