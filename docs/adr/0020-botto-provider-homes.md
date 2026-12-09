@@ -66,8 +66,9 @@ Claude and Codex, kept in the engine data folder:
   since that is the path a provider records. The copy reads the person's
   homes and never changes them, and never follows a link inside the folders
   it reads; a `projects/` or `sessions/` folder the person moved behind a link
-  is still read, and only transcripts and rollouts are taken from it. Each file is copied under a temporary name, checked against its
-  source, made readable only by this user, and only then linked into place.
+  is still read, and only transcripts and rollouts are taken from it. Each
+  file is copied under a temporary name, checked against its source, made
+  readable only by this user, and only then linked into place.
   It never replaces a file already in Botto's homes, and an interrupted copy
   never leaves a partial session under its real name. A home whose copy had
   any problem, including a file it couldn't read, tries again at the next
