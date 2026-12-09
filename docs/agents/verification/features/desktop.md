@@ -14,6 +14,12 @@ matching release for the host architecture. Verify the archive against the
 release's `SHA256SUMS` before extracting it. The real-provider run checks the
 executable's version against the repository pin.
 
+Never take over the Mac you run on. Launch the app for a proof with
+`BOTTO_DESKTOP_BACKGROUND=1`, which the Playwright fixtures set too. Run the
+full e2e suite in CI or on omarsree under `xvfb-run`, and only the `@macos`
+cases (`npm run test:e2e:macos`) on a Mac someone is using. See
+[Tests and proof launches](../../../../Desktop/README.md#tests-and-proof-launches).
+
 | Target | Command | What it proves |
 | --- | --- | --- |
 | Fake | `npm run check` | Typecheck, Vitest and every screen on the in-memory fake, as CI runs them. |

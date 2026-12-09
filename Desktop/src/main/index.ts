@@ -13,6 +13,7 @@ import { EngineSupervisor } from "./engine/supervisor.ts";
 import { exposeBridge } from "./ipc.ts";
 import { guardLeaving } from "./leaveGuard.ts";
 import { createPreviewHost, hostResolverRules } from "./preview.ts";
+import { windowPresentation } from "./presentation.ts";
 import { showMenuBarItem } from "./menuBar/index.ts";
 import { quitTrace } from "./quitTrace.ts";
 import { watchForStalledQuit } from "./quitWatchdog.ts";
@@ -53,6 +54,8 @@ if (!app.requestSingleInstanceLock()) {
 async function start(): Promise<void> {
   await app.whenReady();
   const platform = currentPlatform();
+  // Before any window: a background launch (tests, agents' proof runs) never takes focus.
+  const presentation = windowPresentation(process.env, platform, app);
   let host;
   let engine: EngineSupervisor | undefined;
   try {
@@ -94,6 +97,7 @@ async function start(): Promise<void> {
     devServer,
     os: platform.os,
     windowOptions: platform.windowOptions,
+    presentation,
   });
   const copies = fileCopies({ temp: app.getPath("temp"), platform });
   // Quit and SIGTERM both end in app.exit, which skips will-quit but not the process's exit.
@@ -114,31 +118,29 @@ async function start(): Promise<void> {
     });
     void engine.start();
   }
-  let window = createMainWindow(platform, entryURL);
+  let window = createMainWindow(platform, presentation, entryURL);
   // The app menu's commands go to the main window, never a preview, opening one first if none is open.
   const command = (name: MenuCommand) => {
     if (ending.exiting) return;
-    if (window.isDestroyed()) window = createMainWindow(platform, entryURL);
+    if (window.isDestroyed()) window = createMainWindow(platform, presentation, entryURL);
     // A window still loading hears nothing until its renderer runs, so the command waits for it.
     const target = window;
     afterLoading(target.webContents, () => {
       if (!target.isDestroyed()) target.webContents.send(ipcChannels.menuCommand, name);
     });
-    if (target.isMinimized()) target.restore();
-    target.focus();
+    presentation.bringForward(target);
   };
   Menu.setApplicationMenu(Menu.buildFromTemplate(platform.applicationMenu(app.name, command)));
   // The main window, brought forward, or opened again if it was closed.
   const showMain = () => {
     if (ending.exiting) return;
-    if (window.isDestroyed()) window = createMainWindow(platform, entryURL);
-    if (window.isMinimized()) window.restore();
-    window.focus();
+    if (window.isDestroyed()) window = createMainWindow(platform, presentation, entryURL);
+    presentation.bringForward(window);
   };
   app.on("second-instance", showMain);
   if (platform.os === "darwin") {
     // The menu bar item reaches Botto without the Dock. Botto comes forward from it, even hidden.
-    const forward = () => app.focus({ steal: true });
+    const forward = () => presentation.bringAppForward();
     const menuBar = showMenuBarItem(host.service, {
       open: () => {
         showMain();
@@ -156,7 +158,7 @@ async function start(): Promise<void> {
   }
   app.on("activate", () => {
     if (ending.exiting) return;
-    if (BrowserWindow.getAllWindows().length === 0) window = createMainWindow(platform, entryURL);
+    if (BrowserWindow.getAllWindows().length === 0) window = createMainWindow(platform, presentation, entryURL);
   });
   app.on("window-all-closed", () => {
     if (platform.quitsWithLastWindow) app.quit();

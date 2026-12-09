@@ -65,6 +65,18 @@ export const darwinPlatform: DesktopPlatform = {
     await promisify(execFile)("/usr/bin/xattr", ["-w", "com.apple.quarantine", `0083;${stamp};Botto;`, path]);
   },
   shareFile: (window, path, at) => new ShareMenu({ filePaths: [path] }).popup({ window, ...at }),
+  background: {
+    // An accessory app has no Dock icon or menu bar, and showing a window doesn't activate it.
+    start: (app) => app.setActivationPolicy("accessory"),
+    // The window still sits in front of the frontmost app (showInactive orders it front), but fully
+    // transparent and click-through: it keeps drawing, counts as visible, and screenshots still read
+    // its pixels, while the person sees and clicks what's behind it.
+    show: (window) => {
+      window.setOpacity(0);
+      window.setIgnoreMouseEvents(true);
+      window.showInactive();
+    },
+  },
   openTerminal: async () => {
     const failure = await shell.openPath("/System/Applications/Utilities/Terminal.app");
     if (failure) throw new Error(failure);

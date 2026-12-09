@@ -118,11 +118,13 @@ export async function launchBotto(options: {
   readonly fakeReplyMs?: number;
   readonly engine: EngineSandbox | undefined;
   readonly userData: string;
+  /** Launch with `BOTTO_DESKTOP_BACKGROUND=1`. By default, unless the run sets `BOTTO_E2E_FOREGROUND=1`. */
+  readonly background?: boolean;
 }): Promise<ElectronApplication> {
-  const { service, fakeSeed, fakeReplyMs = 50, engine, userData } = options;
+  const { service, fakeSeed, fakeReplyMs = 50, engine, userData, background = process.env["BOTTO_E2E_FOREGROUND"] !== "1" } = options;
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && key !== "ELECTRON_RUN_AS_NODE" && key !== "ELECTRON_RENDERER_URL") env[key] = value;
+    if (value !== undefined && !["ELECTRON_RUN_AS_NODE", "ELECTRON_RENDERER_URL", "BOTTO_DESKTOP_BACKGROUND"].includes(key)) env[key] = value;
   }
   if (engine) {
     // The engine runs through the wrapper, chosen as Settings would choose it.
@@ -137,6 +139,8 @@ export async function launchBotto(options: {
     cwd: appRoot,
     env: {
       ...env,
+      // Test windows never take focus or show over the person's work (macOS).
+      ...(background ? { BOTTO_DESKTOP_BACKGROUND: "1" } : {}),
       BOTTO_DESKTOP_QUIT_TRACE: path,
       BOTTO_DESKTOP_SERVICE: service,
       BOTTO_DESKTOP_FAKE_SEED: fakeSeed,
@@ -270,21 +274,32 @@ export async function shootMenuBar(app: ElectronApplication, folder: string, nam
   });
   writeFileSync(join(folder, `${name}-face-awake.png`), Buffer.from(faces.awake, "base64"));
   writeFileSync(join(folder, `${name}-face-resting.png`), Buffer.from(faces.resting, "base64"));
+  // A background launch draws its window unseen; the screen capture needs it seen and in front, so it shows it
+  // without focus, and hides it again afterwards.
+  const opacity = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getOpacity());
   for (const theme of ["light", "dark"] as const) {
-    const at = await app.evaluate(async ({ BrowserWindow, nativeTheme }, mode) => {
+    const at = await app.evaluate(async ({ BrowserWindow, nativeTheme }, [mode, unseen]) => {
       nativeTheme.themeSource = mode;
       const window = BrowserWindow.getAllWindows()[0]!;
-      window.focus();
+      if (unseen) {
+        window.setOpacity(1);
+        window.moveTop();
+      } else {
+        window.focus();
+      }
       await new Promise((settle) => setTimeout(settle, 600));
       const menu = (globalThis as { bottoMenuBar?: MenuBarItem }).bottoMenuBar!.menu();
       // Popping up holds the main process until the menu closes, so it waits its turn.
       setTimeout(() => menu.popup({ window, x: 24, y: 24 }), 100);
       setTimeout(() => menu.closePopup(window), 3_000);
       return window.getContentBounds();
-    }, theme);
+    }, [theme, opacity === 0] as const);
     await new Promise((settle) => setTimeout(settle, 1_800));
     execFileSync("screencapture", ["-x", "-R", `${at.x + 8},${at.y + 8},260,200`, join(folder, `${name}-${theme}.png`)]);
     await new Promise((settle) => setTimeout(settle, 1_600));
   }
-  await app.evaluate(({ nativeTheme }) => (nativeTheme.themeSource = "system"));
+  await app.evaluate(({ BrowserWindow, nativeTheme }, previous) => {
+    nativeTheme.themeSource = "system";
+    BrowserWindow.getAllWindows()[0]!.setOpacity(previous);
+  }, opacity);
 }

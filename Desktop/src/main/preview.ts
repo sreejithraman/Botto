@@ -14,6 +14,7 @@ import {
 } from "../contract/preview.ts";
 import { BottoServiceError } from "@botto/core/contract";
 import { artifactTextPreview, isTextPreview, previewKind, type ArtifactTextPreview } from "@botto/core/presentation";
+import type { Presentation } from "./presentation.ts";
 import { rendererWebPreferences } from "./window.ts";
 
 /** Shows a file in an isolated preview window (ADR 0004). */
@@ -160,6 +161,8 @@ export interface PreviewHostOptions {
   readonly devServer?: string | undefined;
   readonly os: DesktopOS;
   readonly windowOptions: BrowserWindowConstructorOptions;
+  /** Shows each preview window as the main window shows. */
+  readonly presentation: Pick<Presentation, "show">;
 }
 
 /**
@@ -300,7 +303,7 @@ export function createPreviewHost(options: PreviewHostOptions): PreviewHost {
         void preview.clearStorageData();
         void preview.clearCache();
       });
-      window.once("ready-to-show", () => window.show());
+      window.once("ready-to-show", () => options.presentation.show(window));
       try {
         await window.loadURL(`${previewOrigin}${previewPaths.viewer}`);
       } catch {

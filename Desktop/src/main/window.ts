@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import type { DesktopPlatform } from "../platform/index.ts";
 import { followLoading } from "./afterLoading.ts";
+import type { Presentation } from "./presentation.ts";
 
 /** The renderer's security settings. Changing any of these needs a security review. */
 export const rendererWebPreferences = {
@@ -16,7 +17,7 @@ export const rendererWebPreferences = {
   spellcheck: true,
 } as const;
 
-export function createMainWindow(platform: DesktopPlatform, entryURL: string): BrowserWindow {
+export function createMainWindow(platform: DesktopPlatform, presentation: Presentation, entryURL: string): BrowserWindow {
   const window = new BrowserWindow({
     title: "Botto",
     width: 1100,
@@ -31,7 +32,7 @@ export function createMainWindow(platform: DesktopPlatform, entryURL: string): B
       preload: join(import.meta.dirname, "../preload/index.cjs"),
     },
   });
-  window.once("ready-to-show", () => window.show());
+  window.once("ready-to-show", () => presentation.show(window));
   followLoading(window.webContents);
   void window.loadURL(entryURL);
   return window;
