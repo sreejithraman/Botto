@@ -1,3 +1,4 @@
+from datetime import datetime
 import os
 from pathlib import Path
 import shlex
@@ -26,7 +27,12 @@ case "$2" in
     echo 'CoreSimulator diagnostic' >&2
     state=Shutdown
     if [[ "$SMOKE_SHUTDOWN_UNCONFIRMED" == yes && -f "$RUNNER_TEMP/booted" ]]; then state=Booted; fi
-    printf '{"devices":{"iOS":[{"name":"iPhone test","state":"%s","udid":"owned-device","dataPath":"%s/sim-data"},{"name":"iPad test","state":"%s","udid":"owned-ipad"}]}}\\n' "$state" "$RUNNER_TEMP" "$state"
+    ipad_state=$state
+    if [[ "${SMOKE_DELAYED_IPAD_SHUTDOWN:-}" == yes && -f "$RUNNER_TEMP/ipad-shutdown-requested" && ! -f "$RUNNER_TEMP/ipad-polled" ]]; then
+      ipad_state=Booted
+      touch "$RUNNER_TEMP/ipad-polled"
+    fi
+    printf '{"devices":{"iOS":[{"name":"iPhone test","state":"%s","udid":"owned-device","dataPath":"%s/sim-data"},{"name":"iPad test","state":"%s","udid":"owned-ipad"}]}}\\n' "$state" "$RUNNER_TEMP" "$ipad_state"
     ;;
   boot)
     if [[ "${SMOKE_SETUP_FAILURE:-}" == boot && ! -f "$RUNNER_TEMP/setup-failed" ]]; then
@@ -50,6 +56,9 @@ case "$2" in
     fi
     ;;
   shutdown)
+    if [[ "${SMOKE_DELAYED_IPAD_SHUTDOWN:-}" == yes && "$3" == owned-ipad ]]; then
+      touch "$RUNNER_TEMP/ipad-shutdown-requested"
+    fi
     if [[ "$SMOKE_SHUTDOWN_UNCONFIRMED" == yes ]]; then exit 124; fi
     if [[ "$SMOKE_SHUTDOWN_ALREADY_FINISHED" == yes ]]; then
       echo 'Unable to shutdown device in current state: Shutdown' >&2
@@ -235,6 +244,16 @@ exec {shutil.which("python3")} "$@"
     def commands(self):
         return (self.runner / "simulator-commands").read_text().splitlines()
 
+    def log_watchdog_calls(self):
+        calls = self.runner / "watchdog-calls"
+        shim = self.runner / "python3"
+        shim.write_text(f'''#!/bin/bash
+if [[ "$1" == scripts/dev-process.py ]]; then printf '%s\\n' "$*" >> "{calls}"; fi
+exec {shutil.which("python3")} "$@"
+''')
+        shim.chmod(0o755)
+        return calls
+
     def test_demo_smoke_allocates_phase_time_by_family(self):
         iphone = self.run_smoke(smoke_seconds=1800)
         self.assertEqual(iphone.returncode, 0, iphone.stdout + iphone.stderr)
@@ -258,15 +277,41 @@ exec {shutil.which("python3")} "$@"
         self.assertIn("planted bootstatus failure", (evidence / "bootstatus.log").read_text())
         self.assertTrue((evidence / "bootstatus-retry.log").is_file())
         self.assertIn("iPad bootstatus-retry started (limit 600s)", result.stdout)
-        self.assertEqual(self.commands()[1:7], [
+        self.assertEqual(self.commands()[1:8], [
             "simctl boot owned-ipad",
             "simctl bootstatus owned-ipad -b",
             "simctl shutdown owned-ipad",
+            "simctl list devices available -j",
             "simctl boot owned-ipad",
             "simctl bootstatus owned-ipad -b",
             f"simctl install owned-ipad {self.runner / 'Botto.app'}",
         ])
         self.assertEqual(sum("demo-smoke.yaml" in command for command in self.commands()), 1)
+
+    def test_ipad_recovery_waits_for_its_own_shutdown_after_simctl_returns(self):
+        calls = self.log_watchdog_calls()
+        result = self.run_smoke(family="iPad", smoke_seconds=1800, SMOKE_SETUP_FAILURE="bootstatus",
+                                SMOKE_DELAYED_IPAD_SHUTDOWN="yes")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        commands = self.commands()
+        shutdown = commands.index("simctl shutdown owned-ipad")
+        self.assertEqual(commands[shutdown + 1:shutdown + 4], [
+            "simctl list devices available -j",
+            "simctl list devices available -j",
+            "simctl boot owned-ipad",
+        ])
+        evidence = self.runner / "mobile-smoke/iPad"
+        first = (evidence / "setup-retry-shutdown-state-1.json").read_text()
+        second = (evidence / "setup-retry-shutdown-state-2.json").read_text()
+        self.assertIn('"state":"Booted","udid":"owned-ipad"', first)
+        self.assertIn('"state":"Shutdown","udid":"owned-ipad"', second)
+        polls = [line.split() for line in calls.read_text().splitlines() if "setup-retry-shutdown-state-" in line]
+        deadlines = [int(args[args.index("--deadline") + 1]) for args in polls]
+        self.assertEqual(len(deadlines), 2)
+        first_poll = next(line for line in (evidence / "phases.log").read_text().splitlines()
+                          if "setup-retry-shutdown-state-1 started" in line)
+        first_poll_time = datetime.fromisoformat(first_poll.split()[0]).timestamp()
+        self.assertLessEqual(max(deadlines) - first_poll_time, 45)
 
     def test_second_install_timeout_fails_before_maestro(self):
         result = self.run_smoke(family="iPad", smoke_seconds=60, SMOKE_SETUP_FAILURE="install",
@@ -288,11 +333,18 @@ exec {shutil.which("python3")} "$@"
         ])
 
     def test_setup_timeout_does_not_reboot_a_simulator_that_is_still_booted(self):
-        result = self.run_smoke(family="iPad", smoke_seconds=60, SMOKE_SETUP_FAILURE="bootstatus",
+        calls = self.log_watchdog_calls()
+        result = self.run_smoke(family="iPad", smoke_seconds=7, timeout=16, SMOKE_SETUP_FAILURE="bootstatus",
                                 SMOKE_SHUTDOWN_UNCONFIRMED="yes")
         self.assertEqual(result.returncode, 124, result.stdout + result.stderr)
-        self.assertIn("iPad setup-retry-shutdown-state completed", result.stdout)
+        self.assertIn("iPad setup-retry-shutdown-state-1 completed", result.stdout)
+        self.assertIn("iPad recovery shutdown could not be confirmed for owned-ipad", result.stdout)
         self.assertEqual(self.commands().count("simctl boot owned-ipad"), 1)
+        self.assertFalse(any("demo-smoke.yaml" in command for command in self.commands()))
+        for line in calls.read_text().splitlines():
+            if "setup-retry-shutdown-state-" in line:
+                args = line.split()
+                self.assertLessEqual(int(args[args.index("--deadline") + 1]), self.smoke_deadline)
 
     def test_other_setup_error_fails_without_rebooting(self):
         result = self.run_smoke(family="iPad", smoke_seconds=60, SMOKE_SETUP_FAILURE="install",
@@ -385,13 +437,7 @@ exec {python} "$@"
         self.assertNotIn("attachment-failure", markers)
 
     def test_cleanup_phases_share_one_deadline_and_evidence_phases_end_past_the_cutoff(self):
-        calls = self.runner / "watchdog-calls"
-        shim = self.runner / "python3"
-        shim.write_text(f'''#!/bin/bash
-if [[ "$1" == scripts/dev-process.py ]]; then printf '%s\\n' "$*" >> "{calls}"; fi
-exec {shutil.which("python3")} "$@"
-''')
-        shim.chmod(0o755)
+        calls = self.log_watchdog_calls()
         result = self.run_smoke(smoke_seconds=60, timeout=40, RUN_ATTACHMENT_SMOKE="true",
                                 SMOKE_ATTACHMENTS_FAIL="yes")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)

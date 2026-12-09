@@ -83,6 +83,26 @@ sys.exit(0 if any(device["udid"] == sys.argv[1] and device["state"] == "Shutdown
 ' "$udid" < "$state_file"
 }
 
+wait_for_ipad_shutdown() {
+  local now=${EPOCHSECONDS:-$(date +%s)} attempt=1
+  local deadline=$(( now + 45 ))
+  if (( deadline > MOBILE_SMOKE_DEADLINE )); then deadline=$MOBILE_SMOKE_DEADLINE; fi
+  # Use the shorter deadline for every state command in this recovery.
+  local MOBILE_SMOKE_DEADLINE=$deadline
+  while (( now < deadline )); do
+    if confirm_smoke_shutdown run_smoke_phase "setup-retry-shutdown-state-$attempt"; then
+      return 0
+    fi
+    now=${EPOCHSECONDS:-$(date +%s)}
+    if (( now + 2 >= deadline )); then break; fi
+    sleep 2
+    now=${EPOCHSECONDS:-$(date +%s)}
+    attempt=$(( attempt + 1 ))
+  done
+  mark_smoke_phase "recovery shutdown could not be confirmed for $udid"
+  return 1
+}
+
 cleanup_smoke_simulator() {
   local status=$1
   trap - EXIT
@@ -139,9 +159,12 @@ sys.exit(f"No available {family} simulator")
   trap 'cleanup_smoke_simulator "$?"' EXIT
   run_demo_setup "" 300 "$install_limit" || setup_status=$?
   if (( setup_status == 124 )); then
+    local shutdown_status=0
     echo "::warning::$family simulator setup timed out. Rebooting once if shutdown can be confirmed."
-    if ! run_smoke_phase setup-retry-shutdown 60 xcrun simctl shutdown "$udid" &&
-       ! confirm_smoke_shutdown run_smoke_phase setup-retry-shutdown-state; then
+    run_smoke_phase setup-retry-shutdown 60 xcrun simctl shutdown "$udid" || shutdown_status=$?
+    if [[ "$family" == iPad ]]; then
+      wait_for_ipad_shutdown || return "$setup_status"
+    elif (( shutdown_status != 0 )) && ! confirm_smoke_shutdown run_smoke_phase setup-retry-shutdown-state; then
       return "$setup_status"
     fi
     run_demo_setup -retry "$retry_bootstatus_limit" "$install_limit" || return $?
