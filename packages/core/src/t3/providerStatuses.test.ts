@@ -35,6 +35,12 @@ describe("providerStatuses: each provider's home (W139)", () => {
     expect(spelled("~/claude-work/")).toBe("~/claude-work");
     expect(spelled("/Users/a//work/./claude/../claude-b/")).toBe("/Users/a/work/claude-b");
     expect(spelled("~/")).toBe("~");
+    expect(spelled("/../a")).toBe("/a");
+    // Climbing out of ~ depends on where the engine's home is.
+    expect(providerStatuses(
+      [provider("claudeAgent", "claudeAgent")], homes,
+      { providerInstances: { claudeAgent: { driver: "claudeAgent", config: { homePath: "~/../.claude-work" } } } },
+    )[0]?.homeUnknown).toBe(true);
     // A literal variable is passed through as the engine passes it.
     const variable = { providerInstances: { claudeAgent: { driver: "claudeAgent", environment: [
       { name: "CLAUDE_CONFIG_DIR", value: "/Users/a/claude/", sensitive: false },
@@ -42,14 +48,20 @@ describe("providerStatuses: each provider's home (W139)", () => {
     expect(providerStatuses([provider("claudeAgent", "claudeAgent")], homes, variable)[0]?.home).toBe("/Users/a/claude/");
   });
 
-  it("is the shadow or shared home T3 reports running Codex with, over its settings", () => {
-    const reported = (runtimePaths: { homePath: string; shadowHomePath: string | null }) =>
-      ({ ...provider("codex", "codex"), runtimePaths }) as unknown as Provider;
-    const stale = { providerInstances: { codex: { driver: "codex", config: { homePath: "/old" } } } };
-    expect(providerStatuses([reported({ homePath: "/work/codex", shadowHomePath: null })], homes, stale)[0]?.home).toBe("/work/codex");
-    expect(providerStatuses([reported({ homePath: "/work/codex", shadowHomePath: "/work/codex-me" })], homes)[0]?.home).toBe("/work/codex-me");
-    const managed = { providerInstances: { codex: { driver: "codex", config: { setupMode: "managed" } } } };
-    expect(providerStatuses([reported({ homePath: "/work/codex", shadowHomePath: null })], homes, managed)[0]?.homeUnknown).toBe(true);
+  it("is unknown for a provider T3 signs in itself, whatever settings Botto last read", () => {
+    // Pinned T3 marks managed Codex both ways: it can sign in, and it reports its runtime paths.
+    const managed = { ...provider("codex", "codex"), setup: { canAuthenticate: true, canInstall: false }, runtimePaths: { homePath: "/h/.codex", shadowHomePath: null } } as unknown as Provider;
+    const external = { providerInstances: { codex: { driver: "codex", config: { homePath: "/old" } } } };
+    expect(providerStatuses([managed], homes, external)[0]).toEqual({ id: "codex", driver: "codex", state: "needsSignIn", homeUnknown: true });
+    const signsIn = { ...provider("codex", "codex"), setup: { canAuthenticate: true, canInstall: false } } as unknown as Provider;
+    expect(providerStatuses([signsIn], homes)[0]?.homeUnknown).toBe(true);
+  });
+
+  it("is unknown for Claude and Codex while T3's current settings can't be read", () => {
+    expect(providerStatuses([provider("claudeAgent", "claudeAgent"), provider("cursor", "cursor")], homes, null)).toEqual([
+      { id: "claudeAgent", driver: "claudeAgent", state: "needsSignIn", homeUnknown: true },
+      { id: "cursor", driver: "cursor", state: "needsSignIn" },
+    ]);
   });
 
   it("is Codex's shadow home when one is set, since its sign-in lives there", () => {

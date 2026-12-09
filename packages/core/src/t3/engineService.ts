@@ -211,6 +211,8 @@ export interface EngineServiceOptions {
   readonly subscribeTimeoutMs?: number;
   /** How long a pin or move may take to show in the Spaces before it's uncertain. */
   readonly pinConfirmTimeoutMs?: number;
+  /** How long a provider check waits for T3's current settings before naming no sign-in home. */
+  readonly settingsReadTimeoutMs?: number;
   readonly now?: () => Date;
   readonly notifications?: Notifications;
 }
@@ -1075,6 +1077,7 @@ export class EngineBottoService implements BottoService {
       this.call(session, "server.refreshProviders", {}),
       this.currentSettings(session),
     ]);
+    this.checkSession(session);
     session.providerCheckVersion += 1;
     session.config = { ...session.config, providers };
     return providerStatuses(providers, this.options.providerHomes, settings);
@@ -1083,18 +1086,17 @@ export class EngineBottoService implements BottoService {
   /**
    * T3's settings as they are now, for the sign-in homes a check names: someone
    * may have changed a provider's home since the last model read. Kept out of
-   * `session.config`, whose reads apply in order; a slow or failed read falls
-   * back to the settings Botto has.
+   * `session.config`, whose reads apply in order. Null when they can't be read
+   * in a few seconds, so the check names no home rather than an old one.
    */
-  private async currentSettings(session: Session): Promise<JsonObject | undefined> {
-    const known = asObject(session.config["settings"]);
+  private async currentSettings(session: Session): Promise<JsonObject | undefined | null> {
     let timer: ReturnType<typeof runtime.setTimeout> | undefined;
-    const late = new Promise<JsonObject | undefined>((resolve) => {
-      timer = runtime.setTimeout(() => resolve(known), 1_000);
+    const late = new Promise<null>((resolve) => {
+      timer = runtime.setTimeout(() => resolve(null), this.options.settingsReadTimeoutMs ?? 5_000);
     });
     const read = this.call(session, "server.getConfig", {}).then(
-      (config) => asObject((config as unknown as JsonObject)["settings"]) ?? known,
-      () => known,
+      (config) => asObject((config as unknown as JsonObject)["settings"]),
+      () => null,
     );
     try {
       return await Promise.race([read, late]);

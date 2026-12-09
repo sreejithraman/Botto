@@ -40,14 +40,14 @@ Claude and Codex, kept in the engine data folder:
   homes holding one token could sign the person out of their own Claude Code
   or Codex. A provider card's sign-in command names Botto's home, for example
   `CLAUDE_CONFIG_DIR=… claude auth login`. The host reports that home on each
-  `ProviderStatus`, from T3's settings as each check reads them: for Codex,
-  the shadow or shared home T3 reports running it with; else Codex's shadow
-  home when one is set (its sign-in lives there), else the instance's
+  `ProviderStatus`, from T3's settings as each check reads them: Codex's
+  shadow home when one is set (its sign-in lives there), else the instance's
   `homePath`, spelled as T3 resolves it, or its own variable; else Botto's.
-  When the settings choose a home Botto can't name (a hidden variable, a
-  relative path, or managed Codex), the status says `homeUnknown` and the
-  guide offers no Terminal command, since a plain one would sign in to the
-  wrong home.
+  When Botto can't name the home, the status says `homeUnknown` and the guide
+  offers no Terminal command, since a plain one would sign in to the wrong
+  home. That covers a provider T3 signs in itself (managed Codex), a hidden
+  variable, a path only the engine can resolve, and a check that couldn't
+  read T3's current settings within a few seconds.
 - **Earlier bot threads start a new native session.** T3 resumes a
   provider session by its ID inside the provider's home, and a bot thread's
   earlier sessions stay in the person's own homes, untouched; Botto doesn't
