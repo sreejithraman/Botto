@@ -11,6 +11,7 @@ import { describeEngine, executableSearchPath, findExecutable, resolveEngineExec
 import { isLeftoverEngine, portAnswers, portHolder, portInUseReason, stopLeftover } from "./leftover.ts";
 import { ServerLog, stripColors } from "./log.ts";
 import { PairingOutput } from "./pairing.ts";
+import { makeProviderHomes, providerHomeEnv, providerHomes, type ProviderHomes } from "./providerHomes.ts";
 import { pairingOrigin, routePairingURL } from "@botto/core/pairing";
 import { discoverRoutes, engineOrigin, type NetworkInterfaces, tailscaleAddress } from "./routes.ts";
 import type { EngineSettings } from "./settings.ts";
@@ -42,6 +43,12 @@ export interface EngineSupervisorOptions {
   };
   /** This user's ID, to recognise an engine this user's earlier Botto left behind. */
   readonly uid?: number;
+  /**
+   * Runs before each start, once Botto's provider homes exist: brings a bot's
+   * earlier sessions in. Returns lines for the server log. A failure is logged
+   * and the engine starts anyway.
+   */
+  readonly prepareProviderHomes?: (homes: ProviderHomes) => Promise<readonly string[]>;
 }
 
 /**
@@ -57,6 +64,8 @@ export interface EngineSupervisorOptions {
 export class EngineSupervisor {
   readonly port: number;
   readonly baseDirectory: string;
+  /** Botto's own Claude and Codex homes, in the engine data folder (ADR 0020). */
+  readonly providerHomes: ProviderHomes;
   private readonly options: EngineSupervisorOptions;
   private readonly searchDirectories: readonly string[];
   private readonly childEnv: NodeJS.ProcessEnv;
@@ -86,6 +95,7 @@ export class EngineSupervisor {
     this.options = options;
     this.port = options.port;
     this.baseDirectory = options.baseDirectory;
+    this.providerHomes = providerHomes(options.baseDirectory);
     const env = options.env ?? process.env;
     this.searchDirectories = executableSearchPath(env["PATH"], options.platform.searchDirectories);
     const childEnv: NodeJS.ProcessEnv = {};
@@ -95,6 +105,8 @@ export class EngineSupervisor {
     }
     childEnv["PATH"] = this.searchDirectories.join(delimiter);
     childEnv["NO_COLOR"] = "1";
+    // Every provider the engine starts uses Botto's homes, whatever the person's own shell set.
+    Object.assign(childEnv, providerHomeEnv(this.providerHomes));
     this.childEnv = childEnv;
   }
 
@@ -338,6 +350,8 @@ export class EngineSupervisor {
       if (note) this.serverLog.append(note);
       this.emitLog();
       mkdirSync(this.baseDirectory, { recursive: true, mode: 0o700 });
+      await this.prepareProviderHomes();
+      if (this.server || this.closed) return;
       command = new EngineCommand({
         executable: executable.path,
         args: ["serve", "--port", String(this.port), "--lan", "--base-dir", this.baseDirectory],
@@ -381,6 +395,16 @@ export class EngineSupervisor {
       await this.end(command);
       this.endedServers.delete(command);
     });
+  }
+
+  private async prepareProviderHomes(): Promise<void> {
+    await makeProviderHomes(this.providerHomes);
+    try {
+      for (const line of (await this.options.prepareProviderHomes?.(this.providerHomes)) ?? []) this.serverLog.append(line);
+    } catch (error) {
+      this.serverLog.append(`Couldn’t bring earlier sessions into Botto’s provider homes: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    this.emitLog();
   }
 
   /** Stops every command Botto started, the server's leftovers included. */

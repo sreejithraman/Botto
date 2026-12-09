@@ -18,6 +18,7 @@
 }
 .provider-guide__cards > li {
   display: flex;
+  min-width: 0;
 }
 .provider-guide__card {
   display: flex;
@@ -25,6 +26,7 @@
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-3);
+  min-width: 0;
   padding: var(--space-5);
   text-align: left;
 }
@@ -70,10 +72,16 @@
   border-radius: var(--radius-medium);
   background: var(--color-raised);
 }
+/* A sign-in command names Botto's provider home, a long path: it wraps anywhere, and Copy keeps its size. */
 .provider-guide__command code {
+  min-width: 0;
   font: var(--type-code);
   font-family: var(--font-mono);
+  overflow-wrap: anywhere;
   user-select: all;
+}
+.provider-guide__command > .b-button {
+  flex-shrink: 0;
 }
 .provider-guide__check {
   display: flex;

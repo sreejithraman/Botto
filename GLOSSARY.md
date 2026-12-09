@@ -54,6 +54,11 @@ The small picture that marks a Space: the bot's drawing, a chosen glyph or its
 first letter. A choice someone makes wins over the bot's first drawing. Main shows
 the bot's face instead.
 
+**Provider home**:
+The folder where a model provider such as Claude or Codex keeps a bot's
+sign-in, settings and sessions. Botto keeps its own homes, apart from the
+person's own Claude and Codex.
+
 **One-off model call**:
 A single request that asks the bot's model for one structured answer and adds
 no Space. The bot uses it to draw Space icons.

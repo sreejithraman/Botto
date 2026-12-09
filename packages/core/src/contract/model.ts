@@ -349,6 +349,12 @@ export interface ProviderStatus {
   /** T3's driver name, for example `claudeAgent` or `codex`. */
   readonly driver: string;
   readonly state: ProviderState;
+  /**
+   * The provider's home on the host (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`), when
+   * the host names one: Botto's own, or the one set in T3's provider settings.
+   * Signing in must name it (ADR 0020).
+   */
+  readonly home?: string;
 }
 
 export type ConnectionState = "disconnected" | "connecting" | "connected";

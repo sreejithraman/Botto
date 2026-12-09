@@ -21,8 +21,10 @@ export interface ProviderGuide {
   readonly driver: string;
   readonly name: string;
   readonly installPage: string;
-  /** What to type in Terminal to sign in. */
+  /** What to type in Terminal to sign in, naming the provider's home when the host has one (ADR 0020). */
   readonly signInCommand: string;
+  /** The variable that names the provider's home. */
+  readonly homeVariable: string;
 }
 
 export const providerGuides: readonly ProviderGuide[] = [
@@ -31,16 +33,34 @@ export const providerGuides: readonly ProviderGuide[] = [
     name: "Claude",
     installPage: "https://claude.com/product/claude-code",
     signInCommand: "claude auth login",
+    homeVariable: "CLAUDE_CONFIG_DIR",
   },
   {
     driver: "codex",
     name: "Codex",
     installPage: "https://developers.openai.com/codex/cli",
     signInCommand: "codex login",
+    homeVariable: "CODEX_HOME",
   },
 ];
 
 const guideFor = (driver: string) => providerGuides.find((guide) => guide.driver === driver);
+
+/**
+ * The guide for signing in to the provider's home. Claude keys its sign-in
+ * to the exact `CLAUDE_CONFIG_DIR`, so the path is the host's, unchanged.
+ */
+export function guideWithHome(guide: ProviderGuide, home: string | undefined): ProviderGuide {
+  if (!home) return guide;
+  return { ...guide, signInCommand: `${guide.homeVariable}=${shellWord(home)} ${guide.signInCommand}` };
+}
+
+/** One shell word: plain when safe, else single-quoted. A leading `~/` stays outside the quotes so the shell expands it. */
+function shellWord(value: string): string {
+  if (/^[A-Za-z0-9_@%+=:,./~-]+$/.test(value) && !value.slice(1).includes("~")) return value;
+  if (value.startsWith("~/")) return `~/${shellWord(value.slice(2))}`;
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
 
 /**
  * The guide for the provider a turn ran on: its instance ID names a driver
@@ -49,7 +69,9 @@ const guideFor = (driver: string) => providerGuides.find((guide) => guide.driver
  */
 export function guideForInstance(instanceId: string | undefined, providers: readonly ProviderStatus[] = []): ProviderGuide | undefined {
   if (!instanceId) return undefined;
-  return guideFor(instanceId) ?? guideFor(providers.find((provider) => provider.id === instanceId)?.driver ?? "");
+  const provider = providers.find((candidate) => candidate.id === instanceId);
+  const guide = guideFor(instanceId) ?? guideFor(provider?.driver ?? "");
+  return guide && guideWithHome(guide, provider?.home);
 }
 
 /** Providers to walk someone through, or none while any provider works. A host that reports nothing isn't asking for help. */
@@ -67,9 +89,10 @@ export interface ProviderCard {
 export function providerCards(providers: readonly ProviderStatus[]): readonly ProviderCard[] {
   const closest = ["needsSignIn", "notWorking", "notInstalled", "off"] as const;
   return providerGuides.flatMap((guide) => {
-    const states = providers.filter((provider) => provider.driver === guide.driver).map((provider) => provider.state);
-    const state = closest.find((candidate) => states.includes(candidate));
-    return state ? [{ guide, state }] : [];
+    const accounts = providers.filter((provider) => provider.driver === guide.driver);
+    const state = closest.find((candidate) => accounts.some((provider) => provider.state === candidate));
+    const account = accounts.find((provider) => provider.state === state);
+    return state ? [{ guide: guideWithHome(guide, account?.home), state }] : [];
   });
 }
 

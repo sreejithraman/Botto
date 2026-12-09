@@ -11,6 +11,7 @@ import { FakeBottoService } from "@botto/core/fake";
 import { isFakeSeedName } from "@botto/core/fake";
 import { currentPlatform } from "../platform/index.ts";
 import { type Cipher, encryptedFileCredentials } from "./credentials.ts";
+import { homesByDriver } from "./engine/providerHomes.ts";
 import { supervisedAccess, supervisedEngine } from "./engine/service.ts";
 import type { EngineSupervisor } from "./engine/supervisor.ts";
 import { PhoneNotifications } from "./push/notifications.ts";
@@ -128,6 +129,7 @@ export function createService(settings: ServiceSettings, engine?: EngineSupervis
           return result.ok ? result.value : undefined;
         },
         engine: supervisedEngine(engine),
+        providerHomes: homesByDriver(engine.providerHomes),
         credentials: encryptedFileCredentials(
           join(app.getPath("userData"), "local-pairing.bin"),
           safeStorageCipher,

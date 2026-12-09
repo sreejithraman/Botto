@@ -317,6 +317,43 @@ exit 4
     expect(env).toMatch(new RegExp(`^PATH=${bin}:/usr/bin:/bin$`, "m"));
   });
 
+  it("runs every provider in Botto's own homes, made before the engine starts, whatever the shell set (W139)", async () => {
+    executable(join(bin, "t3"), [
+      "#!/bin/sh",
+      'env > "$FAKE_DIR/env"',
+      '[ -d "$CLAUDE_CONFIG_DIR" ] && [ -d "$CODEX_HOME" ] && touch "$FAKE_DIR/homes-existed"',
+      'echo "Pairing URL: http://127.0.0.1:1/pair#token=x"',
+      "exec /bin/sleep 60",
+      "",
+    ].join("\n"));
+    const order: string[] = [];
+    const { engine } = supervisor({
+      env: { CLAUDE_CONFIG_DIR: "/Users/a/.claude", CODEX_HOME: "/Users/a/.codex" },
+      prepareProviderHomes: async (homes) => {
+        order.push(existsSync(homes.claude) && existsSync(homes.codex) ? "homes made" : "homes missing");
+        order.push(existsSync(join(root, "env")) ? "after serve" : "before serve");
+        return ["Copied 2 Claude and 0 Codex session files into Botto’s provider homes."];
+      },
+    });
+    await engine.start();
+    await until(() => engine.engine.state === "running");
+    const base = join(root, "data", "t3-server");
+    const env = readFileSync(join(root, "env"), "utf8");
+    expect(env).toMatch(new RegExp(`^CLAUDE_CONFIG_DIR=${base}/providers/claude$`, "m"));
+    expect(env).toMatch(new RegExp(`^CODEX_HOME=${base}/providers/codex$`, "m"));
+    expect(existsSync(join(root, "homes-existed"))).toBe(true);
+    expect(statSync(join(base, "providers", "claude")).mode & 0o777).toBe(0o700);
+    expect(order).toEqual(["homes made", "before serve"]);
+    expect(engine.log).toContain("Copied 2 Claude and 0 Codex session files into Botto’s provider homes.");
+  });
+
+  it("starts the engine when bringing earlier sessions in fails, and says so", async () => {
+    const { engine } = supervisor({ prepareProviderHomes: () => Promise.reject(new Error("disk full")) });
+    await engine.start();
+    await until(() => engine.engine.state === "running");
+    expect(engine.log).toContain("Couldn’t bring earlier sessions into Botto’s provider homes: disk full");
+  });
+
   describe("pairing links", () => {
     it("mints one with t3 pair against the data folder", async () => {
       const { engine } = supervisor();

@@ -150,6 +150,36 @@ Checks and side-by-side runs never touch your own engine:
 - `BOTTO_DESKTOP_ENGINE_DATA`: an absolute data folder instead of `~/.botto/t3-server`.
 - The executable override is saved as `engine.json` in the settings folder.
 
+### Botto's provider homes
+
+The engine runs Claude and Codex with Botto's own homes (ADR 0020), so bot
+threads stay out of Claude Code, the Claude app and the Codex app, and bots
+don't use the person's own skills, MCP servers or instructions. The homes are
+`providers/claude` and `providers/codex` in the engine data folder. The
+supervisor (`src/main/engine/providerHomes.ts`) creates them, private to this
+user, and passes them to `t3 serve` as `CLAUDE_CONFIG_DIR` and `CODEX_HOME`,
+whatever the launching shell set. A `homePath` set for a provider in T3's
+settings wins over them.
+
+- **Signing in.** Each home has its own sign-in. Botto never copies the
+  person's sign-in into its homes. The provider guide's command names
+  Botto's home, for example
+  `CLAUDE_CONFIG_DIR=/Users/you/.botto/t3-server/providers/claude claude auth login`.
+  Claude keys its Keychain sign-in to that exact path.
+- **Earlier threads.** Before each start, Botto copies a bot's earlier
+  sessions from the person's own homes into Botto's, so threads from before
+  this change resume:
+  - Claude: the `projects/` folder of each bot in `~/.botto/bots`.
+  - Codex: the rollouts that ran in one of those bots.
+
+  It only reads the person's homes, never overwrites a file in its own, and
+  checks each copy. Once a home's copy has finished cleanly, its
+  `.botto-session-copy.json` marker stops it running again. A side-by-side
+  engine copies only `BOTTO_DESKTOP_WORKSPACE_ROOT`'s sessions.
+- **Where earlier threads still appear.** The originals stay where they were,
+  so threads from before this change still show in Claude and Codex. Only new
+  turns and new threads stay out of them.
+
 ## Running on the fake
 
 `BOTTO_DESKTOP_SERVICE` picks the service: `engine` (the default) or `fake`.

@@ -15,7 +15,7 @@ import type {
 import { BottoServiceError, type BottoServiceErrorCode } from "../contract/index.ts";
 import { operationID } from "../domain/index.ts";
 import { date } from "../domain/index.ts";
-import { asObject, type Method, type ModelSelection, type Payload, type Reply, type Subscription, text } from "../t3/wire.ts";
+import { asObject, type JsonObject, type Method, type ModelSelection, type Payload, type Reply, type Subscription, text } from "../t3/wire.ts";
 import type { Manifest } from "../domain/index.ts";
 
 const soul = "# Soul\n\nBe a thoughtful, clear collaborator.\n";
@@ -451,7 +451,16 @@ function outputFile(relativePath: string): OutputFile {
   return { relativePath, name, mimeType };
 }
 
-export function providerStatuses(providers: Reply<"server.refreshProviders">["providers"]): ProviderStatus[] {
+/**
+ * Each provider's state, and its home: the `homePath` set for its instance in
+ * T3's settings, else the host's home for its driver (`homes`, ADR 0020).
+ */
+export function providerStatuses(
+  providers: Reply<"server.refreshProviders">["providers"],
+  homes: Readonly<Record<string, string>> = {},
+  settings?: JsonObject,
+): ProviderStatus[] {
+  const instances = asObject(settings?.["providerInstances"]);
   return providers.map((provider) => {
     const { instanceId: id, driver, enabled, installed, auth, models, status } = provider;
     let state: ProviderStatus["state"];
@@ -459,7 +468,9 @@ export function providerStatuses(providers: Reply<"server.refreshProviders">["pr
     else if (!installed) state = "notInstalled";
     else if (auth.status === "unauthenticated") state = "needsSignIn";
     else state = models.length > 0 && status !== "error" ? "ready" : "notWorking";
-    return { id, driver, state };
+    const configured = asObject(asObject(instances?.[id])?.["config"])?.["homePath"];
+    const home = (typeof configured === "string" ? configured.trim() : "") || (Object.hasOwn(homes, driver) ? homes[driver] : undefined);
+    return home ? { id, driver, state, home } : { id, driver, state };
   });
 }
 

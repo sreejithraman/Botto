@@ -203,6 +203,8 @@ export interface EngineServiceOptions {
   readonly version?: string;
   /** The bot workspace a fresh pairing creates or adopts. */
   readonly workspaceRoot?: string;
+  /** The host's home for each provider driver, which the engine runs it with (ADR 0020). */
+  readonly providerHomes?: Readonly<Record<string, string>>;
   readonly clientLabel?: string;
   readonly reconnectDelaysMs?: readonly number[];
   /** How long a stream may take to send its first snapshot. */
@@ -1072,7 +1074,7 @@ export class EngineBottoService implements BottoService {
     const { providers } = await this.call(session, "server.refreshProviders", {});
     session.providerCheckVersion += 1;
     session.config = { ...session.config, providers };
-    return providerStatuses(providers);
+    return providerStatuses(providers, this.options.providerHomes, asObject(session.config["settings"]));
   }
 
   async setDefaultModel(model: ModelOption | null): Promise<Bot> {
