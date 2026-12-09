@@ -40,22 +40,25 @@ describe("providerStatuses: each provider's home (W139)", () => {
     expect(providerStatuses([provider("work", "claudeAgent")], homes, settings)[0]?.home).toBe("/Users/a/.claude-work");
   });
 
-  it("is none when the instance's variable is hidden, or T3 signs Codex in itself", () => {
+  it("is unknown when the instance's variable is hidden, or T3 signs Codex in itself", () => {
     const hidden = { providerInstances: { claudeAgent: { driver: "claudeAgent", environment: [
       { name: "CLAUDE_CONFIG_DIR", value: "", sensitive: true, valueRedacted: true },
     ] } } };
-    expect(providerStatuses([provider("claudeAgent", "claudeAgent")], homes, hidden)[0]).not.toHaveProperty("home");
+    expect(providerStatuses([provider("claudeAgent", "claudeAgent")], homes, hidden)[0])
+      .toEqual({ id: "claudeAgent", driver: "claudeAgent", state: "needsSignIn", homeUnknown: true });
     const managed = { providerInstances: { codex: { driver: "codex", config: { setupMode: "managed" } } } };
-    expect(providerStatuses([provider("codex", "codex")], homes, managed)[0]).not.toHaveProperty("home");
+    expect(providerStatuses([provider("codex", "codex")], homes, managed)[0])
+      .toEqual({ id: "codex", driver: "codex", state: "needsSignIn", homeUnknown: true });
   });
 
-  it("is none for a relative path, which only the engine can resolve", () => {
+  it("is unknown for a relative path, which only the engine can resolve", () => {
     const settings = { providerInstances: { claudeAgent: { driver: "claudeAgent", config: { homePath: "claude-home" } } } };
-    expect(providerStatuses([provider("claudeAgent", "claudeAgent")], homes, settings)[0]).not.toHaveProperty("home");
+    expect(providerStatuses([provider("claudeAgent", "claudeAgent")], homes, settings)[0])
+      .toEqual({ id: "claudeAgent", driver: "claudeAgent", state: "needsSignIn", homeUnknown: true });
   });
 
   it("is absent for a driver the host names no home for, or with no homes", () => {
     expect(providerStatuses([provider("cursor", "cursor")], homes)[0]).toEqual({ id: "cursor", driver: "cursor", state: "needsSignIn" });
-    expect(providerStatuses([provider("claudeAgent", "claudeAgent")])[0]).not.toHaveProperty("home");
+    expect(providerStatuses([provider("claudeAgent", "claudeAgent")])[0]).toEqual({ id: "claudeAgent", driver: "claudeAgent", state: "needsSignIn" });
   });
 });

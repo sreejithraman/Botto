@@ -186,6 +186,18 @@ describe("copying a bot's earlier sessions into Botto's homes", () => {
     expect(existsSync(join(homes.claude, "projects", folder, "late.jsonl"))).toBe(true);
   });
 
+  it("reads a workspace whose name has a character split across read chunks", async () => {
+    const accented = join(root, "bots", "café");
+    const name = claudeProjectFolder(accented);
+    // Pad so the two bytes of "é" in the cwd straddle the 64 KiB read boundary.
+    const prefix = `${JSON.stringify({ type: "user", cwd: "" }).slice(0, 0)}{"type":"user","pad":"`;
+    const before = `","cwd":"${join(root, "bots", "caf")}`;
+    const pad = "x".repeat(64 * 1024 - prefix.length - before.length - 1);
+    write(join(sources.claude, "projects", name, "s.jsonl"), `${prefix}${pad}${before}é"}\n`);
+    await copyBotSessions({ homes, sources, workspaces: [accented] });
+    expect(existsSync(join(homes.claude, "projects", name, "s.jsonl"))).toBe(true);
+  });
+
   it("keeps trying while a session's task list can't be read", async () => {
     const tasks = join(sources.claude, "tasks", "s1");
     chmodSync(tasks, 0o000);

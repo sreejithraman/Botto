@@ -56,6 +56,7 @@ export function ProviderGuide(props: ProviderGuideProps): ReactNode {
 function ProviderCardView(props: { readonly card: ProviderCard; readonly host: ProviderHost; readonly headingLevel: 2 | 3 }): ReactNode {
   const { card, host, headingLevel } = props;
   const { guide, state } = card;
+  const command = guide.signInCommand;
   const Heading = headingLevel === 2 ? "h2" : "h3";
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -63,8 +64,8 @@ function ProviderCardView(props: { readonly card: ProviderCard; readonly host: P
     const timer = setTimeout(() => setCopied(false), 2_000);
     return () => clearTimeout(timer);
   }, [copied]);
-  const copy = () => {
-    void navigator.clipboard.writeText(guide.signInCommand).then(
+  const copy = (command: string) => {
+    void navigator.clipboard.writeText(command).then(
       () => setCopied(true),
       () => setCopied(false),
     );
@@ -81,12 +82,12 @@ function ProviderCardView(props: { readonly card: ProviderCard; readonly host: P
           {providerStatusWords(state)}
         </p>
       </div>
-      <p className="provider-guide__step">{providerStep(state)}</p>
-      {state === "needsSignIn" && (
+      <p className="provider-guide__step">{providerStep(state, command)}</p>
+      {state === "needsSignIn" && command !== undefined && (
         <>
           <div className="provider-guide__command">
-            <code>{guide.signInCommand}</code>
-            <Button size="small" onClick={copy} aria-label={copied ? "Copied sign-in command" : `Copy ${guide.name}’s sign-in command`}>
+            <code>{command}</code>
+            <Button size="small" onClick={() => copy(command)} aria-label={copied ? "Copied sign-in command" : `Copy ${guide.name}’s sign-in command`}>
               {copied ? "Copied" : "Copy"}
             </Button>
           </div>

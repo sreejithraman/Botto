@@ -42,6 +42,10 @@ Claude and Codex, kept in the engine data folder:
   `CLAUDE_CONFIG_DIR=… claude auth login`. The host reports that home on each
   `ProviderStatus`: Codex's shadow home when one is set (its sign-in lives
   there), else the instance's `homePath` or its own variable, else Botto's.
+  When the settings choose a home Botto can't name (a hidden variable, a
+  relative path, or managed Codex), the status says `homeUnknown` and the
+  guide offers no Terminal command, since a plain one would sign in to the
+  wrong home.
 - **Earlier bot threads keep their sessions.** T3 resumes a provider session
   by its ID inside the provider's home. Without the session file there,
   Claude's first reply in an old thread fails and asks for the message again,
@@ -86,4 +90,4 @@ Claude and Codex, kept in the engine data folder:
 - Codex set up through T3's own ChatGPT sign-in (`setupMode: managed`) follows
   T3's rules for its home, not Botto's variables, and signs in through T3. A
   person can turn that on in T3's settings; Botto doesn't offer it. For that
-  instance, the provider guide names no home.
+  instance, the provider guide offers no Terminal sign-in.

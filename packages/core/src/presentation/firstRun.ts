@@ -21,8 +21,11 @@ export interface ProviderGuide {
   readonly driver: string;
   readonly name: string;
   readonly installPage: string;
-  /** What to type in Terminal to sign in, naming the provider's home when the host has one (ADR 0020). */
-  readonly signInCommand: string;
+  /**
+   * What to type in Terminal to sign in, naming the provider's home when the
+   * host has one (ADR 0020). None when Botto can't name the home it needs.
+   */
+  readonly signInCommand?: string;
   /** The variable that names the provider's home. */
   readonly homeVariable: string;
 }
@@ -55,6 +58,15 @@ export function guideWithHome(guide: ProviderGuide, home: string | undefined): P
   return { ...guide, signInCommand: `${guide.homeVariable}=${shellWord(home)} ${guide.signInCommand}` };
 }
 
+/** The guide for one account: no Terminal sign-in when its home is one Botto can't name. */
+function guideForAccount(guide: ProviderGuide, account: ProviderStatus | undefined): ProviderGuide {
+  if (account?.homeUnknown) {
+    const { signInCommand: _, ...rest } = guide;
+    return rest;
+  }
+  return guideWithHome(guide, account?.home);
+}
+
 /** One shell word: plain when safe, else single-quoted. A leading `~/` stays outside the quotes so the shell expands it. */
 function shellWord(value: string): string {
   if (/^[A-Za-z0-9_@%+=:,./~-]+$/.test(value) && !value.slice(1).includes("~")) return value;
@@ -71,7 +83,7 @@ export function guideForInstance(instanceId: string | undefined, providers: read
   if (!instanceId) return undefined;
   const provider = providers.find((candidate) => candidate.id === instanceId);
   const guide = guideFor(instanceId) ?? guideFor(provider?.driver ?? "");
-  return guide && guideWithHome(guide, provider?.home);
+  return guide && guideForAccount(guide, provider);
 }
 
 /** Providers to walk someone through, or none while any provider works. A host that reports nothing isn't asking for help. */
@@ -92,7 +104,7 @@ export function providerCards(providers: readonly ProviderStatus[]): readonly Pr
     const accounts = providers.filter((provider) => provider.driver === guide.driver);
     const state = closest.find((candidate) => accounts.some((provider) => provider.state === candidate));
     const account = accounts.find((provider) => provider.state === state);
-    return state ? [{ guide: guideWithHome(guide, account?.home), state }] : [];
+    return state ? [{ guide: guideForAccount(guide, account), state }] : [];
   });
 }
 
@@ -111,10 +123,12 @@ export function providerStatusWords(state: ProviderCard["state"]): string {
 }
 
 /** What to do next for a provider. */
-export function providerStep(state: ProviderCard["state"]): string {
+export function providerStep(state: ProviderCard["state"], signInCommand?: string): string {
   switch (state) {
     case "needsSignIn":
-      return "Open Terminal, paste this, and follow along in your browser:";
+      return signInCommand
+        ? "Open Terminal, paste this, and follow along in your browser:"
+        : "Sign in the way the engine’s settings set it up, then come back.";
     case "notWorking":
       return "Open it once from Terminal to see what it needs, then come back.";
     case "off":

@@ -9,6 +9,7 @@ import {
   providerGuides,
   needsBotSetup,
   providerCards,
+  providerStep,
   providerSummary,
   providersNeedingSetup,
   setupMessage,
@@ -221,6 +222,17 @@ describe("signing in to Botto's provider homes (W139)", () => {
   it("keeps the plain command for a host that names no home", () => {
     expect(guideWithHome(claude, undefined).signInCommand).toBe("claude auth login");
     expect(guideForInstance("claudeAgent")?.signInCommand).toBe("claude auth login");
+  });
+
+  it("offers no Terminal sign-in for a home Botto can't name", () => {
+    const providers: ProviderStatus[] = [
+      { id: "claudeAgent", driver: "claudeAgent", state: "needsSignIn", homeUnknown: true },
+      { id: "codex", driver: "codex", state: "needsSignIn", homeUnknown: true },
+    ];
+    expect(providerCards(providers).map((card) => card.guide.signInCommand)).toEqual([undefined, undefined]);
+    expect(guideForInstance("codex", providers)?.signInCommand).toBeUndefined();
+    expect(providerStep("needsSignIn", undefined)).toBe("Sign in the way the engine’s settings set it up, then come back.");
+    expect(providerStep("needsSignIn", "claude auth login")).toBe("Open Terminal, paste this, and follow along in your browser:");
   });
 
   it("quotes a path the shell would split, and leaves ~/ for the shell to expand", () => {

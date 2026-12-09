@@ -210,8 +210,10 @@ type LineValue =
 
 /**
  * The first value `pick` finds in a JSON Lines file: in its first line, or
- * with `scan` in the first line that has one. Reads a line at a time and
- * stops at the value, closing the file (and its decompressor) on every exit.
+ * with `scan` in the first line that has one. Reads bytes a line at a time,
+ * decoding each whole line once, so a character split across chunks reads
+ * right; a line past the cap is never parsed. Stops at the value, closing the
+ * file (and its decompressor) on every exit.
  */
 async function jsonLinesValue(
   path: string,
@@ -225,19 +227,26 @@ async function jsonLinesValue(
   const stream: Readable = decompressor ? file.pipe(decompressor) : file;
   file.on("error", (error) => decompressor?.destroy(error));
   try {
-    let pending = "";
+    let parts: Buffer[] = [];
+    let length = 0;
     for await (const chunk of stream) {
-      pending += typeof chunk === "string" ? chunk : (chunk as Buffer).toString("utf8");
+      let rest = chunk as Buffer;
       let newline: number;
-      while ((newline = pending.indexOf("\n")) !== -1) {
-        const value = parsedValue(pending.slice(0, newline), pick);
-        pending = pending.slice(newline + 1);
+      while ((newline = rest.indexOf(0x0a)) !== -1) {
+        if (length + newline > lineLimit) return { kind: "tooLong" };
+        parts.push(rest.subarray(0, newline));
+        const value = parsedValue(Buffer.concat(parts).toString("utf8"), pick);
+        parts = [];
+        length = 0;
+        rest = rest.subarray(newline + 1);
         if (value !== undefined) return { kind: "found", value };
         if (!scan) return { kind: "none" };
       }
-      if (pending.length > lineLimit) return { kind: "tooLong" };
+      length += rest.length;
+      if (length > lineLimit) return { kind: "tooLong" };
+      parts.push(rest);
     }
-    const value = parsedValue(pending, pick);
+    const value = parsedValue(Buffer.concat(parts).toString("utf8"), pick);
     return value === undefined ? { kind: "none" } : { kind: "found", value };
   } catch {
     return { kind: "unreadable" };

@@ -355,6 +355,12 @@ export interface ProviderStatus {
    * Signing in must name it (ADR 0020).
    */
   readonly home?: string;
+  /**
+   * The engine's settings choose a home Botto can't name: a hidden variable, a
+   * relative path, or a Codex whose sign-in T3 manages itself. A Terminal
+   * sign-in could then land in the wrong home, so Botto doesn't offer one.
+   */
+  readonly homeUnknown?: true;
 }
 
 export type ConnectionState = "disconnected" | "connecting" | "connected";

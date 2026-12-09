@@ -472,16 +472,21 @@ export function providerStatuses(
     else if (auth.status === "unauthenticated") state = "needsSignIn";
     else state = models.length > 0 && status !== "error" ? "ready" : "notWorking";
     const home = signInHome(asObject(instances?.[id]), driver, homes);
+    if (home === null) return { id, driver, state, homeUnknown: true };
     return home ? { id, driver, state, home } : { id, driver, state };
   });
 }
 
 const homeVariables: Readonly<Record<string, string>> = { claudeAgent: "CLAUDE_CONFIG_DIR", codex: "CODEX_HOME" };
 
-/** None when Botto can't tell: a relative path, a hidden variable, or Codex that T3 signs in itself. */
-function signInHome(instance: JsonObject | undefined, driver: string, homes: Readonly<Record<string, string>>): string | undefined {
+/**
+ * Null when the settings choose a home Botto can't name: a relative path, a
+ * hidden variable, or Codex that T3 signs in itself. Undefined when the host
+ * names none.
+ */
+function signInHome(instance: JsonObject | undefined, driver: string, homes: Readonly<Record<string, string>>): string | null | undefined {
   const config = asObject(instance?.["config"]);
-  if (driver === "codex" && config?.["setupMode"] === "managed") return undefined;
+  if (driver === "codex" && config?.["setupMode"] === "managed") return null;
   const setting = (key: string) => {
     const value = config?.[key];
     return typeof value === "string" ? value.trim() : "";
@@ -489,11 +494,11 @@ function signInHome(instance: JsonObject | undefined, driver: string, homes: Rea
   const variable = list(instance?.["environment"]).map(asObject).find((item) => item?.["name"] === homeVariables[driver]);
   const variableValue = variable?.["value"];
   if (variable && (typeof variableValue !== "string" || variable["valueRedacted"] === true)) {
-    if (!setting("homePath") && !(driver === "codex" && setting("shadowHomePath"))) return undefined;
+    if (!setting("homePath") && !(driver === "codex" && setting("shadowHomePath"))) return null;
   }
   const configured = (driver === "codex" ? setting("shadowHomePath") : "") || setting("homePath") ||
     (typeof variableValue === "string" ? variableValue.trim() : "");
-  if (configured) return configured.startsWith("/") || configured === "~" || configured.startsWith("~/") ? configured : undefined;
+  if (configured) return configured.startsWith("/") || configured === "~" || configured.startsWith("~/") ? configured : null;
   return Object.hasOwn(homes, driver) ? homes[driver] : undefined;
 }
 
