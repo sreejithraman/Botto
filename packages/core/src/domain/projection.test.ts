@@ -12,7 +12,7 @@ const spaces = (shells: JsonObject[], main?: string, previews = new Map<string, 
 const event = (type: string, payload: string) =>
   json(`{"id":"event-${type}","threadId":"thread","type":"${type}","occurredAt":"2026-11-24T12:01:04Z","payload":${payload}}`);
 
-test("publishes live reply and stopped signals from the thread event and never from history replay", () => {
+test("publishes reply and stopped signals for live thread events only", () => {
   const initial = json(`{"thread":{"id":"thread"},"runs":[{"id":"working-turn","status":"running","ordinal":1}]}`);
   const projection = new ThreadProjection(initial, 10, false);
   const chunk = event("turn-item.updated",
