@@ -100,8 +100,9 @@ export async function copyBotSessions(input: {
   for (const provider of ["claude", "codex"] as const) {
     const home = input.homes[provider];
     const source = input.sources[provider];
-    // Bound to the folder the source really is, so a link repointed elsewhere is copied from afresh.
-    const from = await realpath(source).catch(() => source);
+    // Bound to where the source and its session folders really are, so a link repointed elsewhere, or a folder that appears, is copied from afresh.
+    const roots = provider === "claude" ? ["projects", "tasks"] : ["sessions", "archived_sessions"];
+    const from = await Promise.all([source, ...roots.map((root) => join(source, root))].map((path) => realpath(path).catch(() => `${path} (missing)`)));
     const done = await copiedWorkspaces(home, from);
     const workspaces = [...new Set(input.workspaces)].filter((workspace) => !done.includes(workspace));
     if (workspaces.length === 0) continue;
@@ -117,7 +118,7 @@ export async function copyBotSessions(input: {
     }
     if (problems.length === before) {
       await mkdir(home, { recursive: true, mode: 0o700 });
-      const marker = { version: 4, from, workspaces: [...done, ...workspaces], at: new Date().toISOString() };
+      const marker = { version: 5, from, workspaces: [...done, ...workspaces], at: new Date().toISOString() };
       const temporary = join(home, `${copyMarker}.${process.pid}-${randomBytes(6).toString("hex")}`);
       await writeFile(temporary, `${JSON.stringify(marker)}\n`, { mode: 0o600, flag: "wx" });
       await rename(temporary, join(home, copyMarker));
@@ -132,13 +133,13 @@ export async function copyBotSessions(input: {
  * The workspaces a home already holds every session of. The marker counts a
  * workspace only once all its files copied, so a workspace Botto learns of
  * later (or a failed copy) is still brought next start. An older or unreadable
- * marker, or one from another source home, counts none: copying again never
- * overwrites.
+ * marker, or one from another source home or session folder, counts none:
+ * copying again never overwrites.
  */
-async function copiedWorkspaces(home: string, source: string): Promise<readonly string[]> {
+async function copiedWorkspaces(home: string, from: readonly string[]): Promise<readonly string[]> {
   try {
     const marker = JSON.parse(await readFile(join(home, copyMarker), "utf8")) as { version?: unknown; from?: unknown; workspaces?: unknown };
-    if (marker.version !== 4 || marker.from !== source || !Array.isArray(marker.workspaces)) return [];
+    if (marker.version !== 5 || JSON.stringify(marker.from) !== JSON.stringify(from) || !Array.isArray(marker.workspaces)) return [];
     return marker.workspaces.filter((workspace): workspace is string => typeof workspace === "string");
   } catch {
     return [];

@@ -73,7 +73,8 @@ Claude and Codex, kept in the engine data folder:
   any problem, including a file it couldn't read, tries again at the next
   start, and so does one whose session folder sits behind a link (anywhere on
   its path) that leads nowhere yet, such as a volume that isn't mounted. A
-  marker file lists the source home, with links resolved, and the workspaces
+  marker file lists the source home and its session folders, with links
+  resolved, and the workspaces
   whose copy from it finished cleanly; those aren't copied again, and a
   workspace Botto learns of later, or a different source home, still is.
 - **The engine starts regardless.** If a home can't be made or the copy

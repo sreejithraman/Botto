@@ -409,6 +409,20 @@ describe("copying a bot's earlier sessions into Botto's homes", () => {
     expect((await copyBotSessions({ homes, sources: { ...sources, codex: link }, workspaces: [main] })).copied).toEqual({ claude: 0, codex: 1 });
   });
 
+  it("copies afresh when a session folder's link points somewhere new", async () => {
+    const personal = { claude: join(root, "own", ".claude"), codex: join(root, "own", ".codex") };
+    mkdirSync(personal.codex, { recursive: true });
+    const empty = join(root, "empty-sessions");
+    mkdirSync(empty);
+    symlinkSync(empty, join(personal.codex, "sessions"));
+    expect((await copyBotSessions({ homes, sources: personal, workspaces: [main] })).complete).toBe(true);
+    const restored = join(root, "restored-sessions");
+    write(join(restored, "2026", "12", "01", "rollout-2026-12-01T10-00-00-rst.jsonl"), rollout(main, "rst"));
+    rmSync(join(personal.codex, "sessions"));
+    symlinkSync(restored, join(personal.codex, "sessions"));
+    expect((await copyBotSessions({ homes, sources: personal, workspaces: [main] })).copied).toEqual({ claude: 0, codex: 1 });
+  });
+
   it("says in the log when the copy didn't finish, without file names", async () => {
     const home = join(root, "home");
     const bot = join(home, ".botto", "bots", "main");
