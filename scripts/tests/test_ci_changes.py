@@ -140,57 +140,95 @@ class CIChangesTests(unittest.TestCase):
                 )
 
 
+
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/ios.yml"
-
-
-def workflow_jobs(text):
-    """Return each job's runs-on label, needs, macOS-relevant flags and if condition."""
-    jobs, name = {}, None
-    for line in text.split("\njobs:\n", 1)[1].splitlines():
-        if line.startswith("  ") and not line.startswith("   ") and line.rstrip().endswith(":"):
-            name = line.strip()[:-1]
-            jobs[name] = {"needs": [], "runs_on": None, "matrix": False, "max_parallel": None, "if": ""}
-        elif name and line.startswith("    runs-on:"):
-            # Labels as a list: the inline [a, b] form or an indented list after the key.
-            value = line.split(":", 1)[1].split("#", 1)[0].strip()
-            jobs[name]["runs_on"] = [item.strip() for item in value.strip("[]").split(",") if item.strip()]
-        elif name and line.startswith("      - ") and jobs[name]["runs_on"] == []:
-            jobs[name]["runs_on"].append(line.strip()[2:].strip())
-        elif name and line.startswith("    needs: "):
-            value = line.split(": ", 1)[1].split("#", 1)[0].strip()
-            jobs[name]["needs"] = [item.strip() for item in value.strip("[]").split(",")]
-        elif name and line.startswith("    if: "):
-            jobs[name]["if"] = line.split(": ", 1)[1]
-        elif name and line.startswith("      matrix:"):
-            jobs[name]["matrix"] = True
-        elif name and line.startswith("      max-parallel: "):
-            jobs[name]["max_parallel"] = int(line.split(": ", 1)[1])
-    return jobs
-
-
 SELECTION = {"native": "native", "mobile-ios": "mobile", "desktop": "desktop", "desktop-engine": "desktop"}
 
 
+def workflow_jobs(text):
+    """Return each job's runner labels, needs, matrix flags and if condition from ios.yml's layout."""
+    jobs, name, in_labels = {}, None, False
+    for line in text.split("\njobs:\n", 1)[1].splitlines():
+        value = line.split(":", 1)[1].split(" #", 1)[0].strip() if ":" in line else ""
+        if in_labels and line.startswith("      - "):
+            jobs[name]["runs_on"].append(line.strip()[2:].split(" #", 1)[0].strip().lower())
+            continue
+        in_labels = False
+        if line.startswith("  ") and not line.startswith("   ") and line.rstrip().endswith(":"):
+            name = line.strip()[:-1]
+            jobs[name] = {"needs": [], "runs_on": [], "matrix": False, "max_parallel": None, "if": ""}
+        elif name and line.startswith("    runs-on:"):
+            # A scalar, an inline [a, b] list, or a block list on the following lines.
+            jobs[name]["runs_on"] = [item.strip().lower() for item in value.strip("[]").split(",") if item.strip()]
+            in_labels = not value
+        elif name and line.startswith("    needs: "):
+            jobs[name]["needs"] = [item.strip() for item in value.strip("[]").split(",")]
+        elif name and line.startswith("    if: "):
+            jobs[name]["if"] = value
+        elif name and line.startswith("      matrix:"):
+            jobs[name]["matrix"] = True
+        elif name and line.startswith("      max-parallel: "):
+            jobs[name]["max_parallel"] = int(value)
+    return jobs
+
+
+def macos_runner_problems(text):
+    """List the ways one run could hold more than two macOS runners or skip a selected lane job."""
+    jobs, problems = workflow_jobs(text), []
+    problems += [f"{name} has no parsed runs-on" for name, job in jobs.items() if not job["runs_on"]]
+    macos = {name: job for name, job in jobs.items()
+             if any("xcode" in label or "macos" in label for label in job["runs_on"])}
+    if set(macos) != set(SELECTION):
+        problems.append(f"macOS jobs are {sorted(macos)}")
+    for name, job in macos.items():
+        if job["matrix"] and job["max_parallel"] != 1:
+            problems.append(f"{name}: a macOS matrix would run its entries at once")
+        if sum(name in other["needs"] for other in macos.values()) > 1:
+            problems.append(f"{name} starts more than one lane successor")
+        earlier = [other for other in job["needs"] if other in macos]
+        if len(earlier) > 1:
+            problems.append(f"{name} joins two lanes")
+        if earlier:
+            # A lane's later job keeps its own selection and still runs after an earlier failure or skip.
+            expected = "${{ !cancelled() && needs.changes.outputs.%s == 'true' }}" % SELECTION.get(name)
+            if "changes" not in job["needs"] or job["if"] != expected:
+                problems.append(f"{name} must need changes and run on {expected}, not {job['if']}")
+    lanes = [name for name, job in macos.items() if not any(other in macos for other in job["needs"])]
+    if len(lanes) > 2:
+        problems.append(f"{len(lanes)} macOS lanes: {lanes}")
+    return problems
+
+
 class MacOSRunnerShareTests(unittest.TestCase):
+    def with_extra_job(self, runs_on):
+        text = WORKFLOW.read_text()
+        return text.replace("\n  verify:\n", f"\n  extra:\n    needs: changes\n{runs_on}    steps:\n"
+                            "      - run: true\n\n  verify:\n", 1)
+
     def test_one_run_holds_at_most_two_macos_runners(self):
         # The account's macOS runners are shared across repositories, so each run uses two lanes.
-        jobs = workflow_jobs(WORKFLOW.read_text())
-        self.assertTrue(all(job["runs_on"] for job in jobs.values()), "every job needs a parsed runs-on")
-        macos = {name: job for name, job in jobs.items()
-                 if any("xcode" in label or "macos" in label for label in job["runs_on"])}
-        self.assertEqual(set(macos), {"native", "mobile-ios", "desktop", "desktop-engine"})
-        successors = {name: [other for other, job in macos.items() if name in job["needs"]] for name in macos}
-        for name, job in macos.items():
-            with self.subTest(job=name):
-                if job["matrix"]:
-                    self.assertEqual(job["max_parallel"], 1, "a macOS matrix would run its entries at once")
-                self.assertLessEqual(len(successors[name]), 1, "a macOS job may start only one lane successor")
-                self.assertLessEqual(sum(other in macos for other in job["needs"]), 1)
-                if any(other in macos for other in job["needs"]):
-                    # A lane's later job keeps its own selection and still runs after an earlier
-                    # failure or skip.
-                    self.assertIn("changes", job["needs"])
-                    self.assertEqual(job["if"], "${{ !cancelled() && needs.changes.outputs.%s == 'true' }}"
-                                     % SELECTION[name])
-        lanes = [name for name, job in macos.items() if not any(other in macos for other in job["needs"])]
-        self.assertLessEqual(len(lanes), 2, lanes)
+        self.assertEqual(macos_runner_problems(WORKFLOW.read_text()), [])
+
+    def test_a_third_lane_is_caught_in_every_label_form(self):
+        for runs_on in ("    runs-on: xcode-27\n", "    runs-on: [self-hosted, macOS]\n",
+                        "    runs-on:\n      - self-hosted\n      - macos\n",
+                        "    runs-on: [xcode-27]  # extra lane\n"):
+            with self.subTest(runs_on=runs_on):
+                self.assertTrue(macos_runner_problems(self.with_extra_job(runs_on)))
+
+    def test_a_linux_job_with_a_block_label_list_is_not_a_lane(self):
+        text = self.with_extra_job("    runs-on:\n      - self-hosted\n      - linux\n")
+        self.assertEqual(macos_runner_problems(text), [])
+
+    def test_a_lane_job_keeps_its_selection(self):
+        text = WORKFLOW.read_text().replace(
+            "needs: [changes, desktop]\n    if: ${{ !cancelled() && needs.changes.outputs.desktop",
+            "needs: [changes, desktop]\n    if: ${{ !cancelled() && needs.changes.outputs.native", 1)
+        self.assertTrue(macos_runner_problems(text))
+
+    def test_a_trailing_comment_keeps_the_condition(self):
+        text = WORKFLOW.read_text().replace(
+            "outputs.desktop == 'true' }}\n    runs-on: xcode-27\n    timeout-minutes: 20",
+            "outputs.desktop == 'true' }}  # selected\n    runs-on: xcode-27\n    timeout-minutes: 20", 1)
+        self.assertNotEqual(text, WORKFLOW.read_text())
+        self.assertEqual(macos_runner_problems(text), [])
