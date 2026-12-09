@@ -54,7 +54,7 @@ function holdOpen(app: ElectronApplication) {
   });
 }
 
-test("opens on Home with the bot's greeting and every live Space", async ({ page }, testInfo) => {
+test("opens on Home with the bot's greeting and every live Space", { tag: "@reduce-motion-on-linux" }, async ({ page }, testInfo) => {
   await expect(page).toHaveTitle("Botto");
   // The rail: the sidebar button, then the Main Space and the pinned Spaces, centred on the window's left edge.
   const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
@@ -456,7 +456,7 @@ test("moves pinned Spaces with the keyboard and by dragging, and keeps the Main 
   expect(order.filter((id) => id !== "thread-main")).toEqual(["thread-lisbon", "thread-taxes"]);
 });
 
-test("shows where a dragged pin will land, inset like the rows", async ({ app, page }) => {
+test("shows where a dragged pin will land, inset like the rows", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await withFake(app, (fake) => fake.setSpacePinned("thread-taxes", true));
   await showSidebar(page);
   const from = (await row(page, "Tax documents").boundingBox())!;
@@ -539,7 +539,7 @@ test("says a move from the order that results, not the one asked for", { tag: "@
   await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 2 of 3 pinned.");
 });
 
-test("moves nothing when a pin is dropped where it already is", async ({ app, page }) => {
+test("moves nothing when a pin is dropped where it already is", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await withFake(app, (fake) => fake.setSpacePinned("thread-taxes", true));
   await showSidebar(page);
   const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
@@ -553,7 +553,7 @@ test("moves nothing when a pin is dropped where it already is", async ({ app, pa
   await expect(moveStatus(page)).toHaveText("");
 });
 
-test("ignores a pinned Space dropped on one that isn't pinned", async ({ app, page }) => {
+test("ignores a pinned Space dropped on one that isn't pinned", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await withFake(app, (fake) => fake.setSpacePinned("thread-taxes", true));
   const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
   await expect(pinned).toHaveCount(3);
@@ -571,7 +571,7 @@ const pinnedIds = (app: ElectronApplication) =>
 const pinCalls = (app: ElectronApplication) =>
   withFake(app, (fake) => fake.mutationLog().filter((entry) => entry.method === "setSpacePinned" || entry.method === "movePinnedSpace").map((entry) => entry.method));
 
-test("pins a Space dragged into the Pinned group where it lands, in one pin (W26-F15)", async ({ app, page }) => {
+test("pins a Space dragged into the Pinned group where it lands, in one pin (W26-F15)", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await showSidebar(page);
   const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
   await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u]);
@@ -795,7 +795,7 @@ test("says a move asked while an earlier one of the same Space was still on its 
   await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 2 of 4 pinned.");
 });
 
-test("pins nothing when a pin being dragged is unpinned elsewhere before the drop", async ({ app, page }) => {
+test("pins nothing when a pin being dragged is unpinned elsewhere before the drop", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await withFake(app, (fake) => fake.setSpacePinned("thread-taxes", true));
   await showSidebar(page);
   const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });

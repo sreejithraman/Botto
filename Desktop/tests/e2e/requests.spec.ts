@@ -54,7 +54,7 @@ async function openGarden(app: ElectronApplication, page: Page): Promise<Locator
   return card;
 }
 
-test("an always choice asks first; Cancel sends nothing, and confirming sends it once", async ({ app, page }, testInfo) => {
+test("an always choice asks first; Cancel sends nothing, and confirming sends it once", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   const card = await openGarden(app, page);
   const choice = card.getByRole("button", { name: "Always allow in this folder" });
   await tabTo(page, choice);
@@ -93,7 +93,7 @@ test("an always choice asks first; Cancel sends nothing, and confirming sends it
   ]);
 });
 
-test("a one-time choice on the same card sends without asking", async ({ app, page }) => {
+test("a one-time choice on the same card sends without asking", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   const card = await openGarden(app, page);
   await tabTo(page, card.getByRole("button", { name: "Allow once" }));
   await page.keyboard.press("Enter");
@@ -102,7 +102,7 @@ test("a one-time choice on the same card sends without asking", async ({ app, pa
   expect(await answers(app)).toEqual([expect.objectContaining({ requestId: "request-folder", response: { kind: "choice", choiceId: "accept" }, revision: always })]);
 });
 
-test("a request asked again in new words mid-confirm sends nothing, and the dialog says so", async ({ app, page }, testInfo) => {
+test("a request asked again in new words mid-confirm sends nothing, and the dialog says so", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   const card = await openGarden(app, page);
   await tabTo(page, card.getByRole("button", { name: "Always allow in this folder" }));
   await page.keyboard.press("Enter");
@@ -134,7 +134,7 @@ test("a request asked again in new words mid-confirm sends nothing, and the dial
   expect(await answers(app)).toEqual([]);
 });
 
-test("a dropped connection mid-confirm sends nothing", async ({ app, page }) => {
+test("a dropped connection mid-confirm sends nothing", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   const card = await openGarden(app, page);
   await tabTo(page, card.getByRole("button", { name: "Always allow in this folder" }));
   await page.keyboard.press("Enter");
@@ -166,7 +166,7 @@ test("a dropped connection mid-confirm sends nothing", async ({ app, page }) => 
   ]);
 });
 
-test("Home's Needs you confirms an always choice answered in place", async ({ app, page }) => {
+test("Home's Needs you confirms an always choice answered in place", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await withFake(app, (fake, request) => fake.ask("thread-taxes", request), { ...always, title: "Edit files in Tax documents" });
   const needs = page.getByRole("main", { name: "Home" }).getByRole("region", { name: "Needs you" });
   const card = needs.getByRole("article", { name: "Edit files in Tax documents" });
@@ -193,7 +193,7 @@ test("Home's Needs you confirms an always choice answered in place", async ({ ap
   ]);
 });
 
-test("Home's Needs you withdraws the answers of a request whose ID shows twice, as the Space does", async ({ app, page }, testInfo) => {
+test("Home's Needs you withdraws the answers of a request whose ID shows twice, as the Space does", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   const plain: PendingRequest = { id: "rename", kind: "approval", title: "Rename the receipts", detail: "mv receipts/*", choices: [{ id: "accept", label: "Allow" }] };
   const twice: PendingRequest = { ...always, id: "twice", title: "Delete old drafts in Tax documents" };
   await withFake(app, (fake, [first, repeated]: readonly [PendingRequest, PendingRequest]) => {
@@ -227,7 +227,7 @@ test("Home's Needs you withdraws the answers of a request whose ID shows twice, 
   expect(await answers(app)).toEqual([expect.objectContaining({ requestId: "rename" })]);
 });
 
-test("a Space off the list for a moment closes its open sheet, and an open that failed meanwhile doesn't keep it shut", async ({ app, page }) => {
+test("a Space off the list for a moment closes its open sheet, and an open that failed meanwhile doesn't keep it shut", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   const card = await openGarden(app, page);
   await tabTo(page, card.getByRole("button", { name: "Always allow in this folder" }));
   await page.keyboard.press("Enter");

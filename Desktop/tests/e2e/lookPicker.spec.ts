@@ -37,7 +37,7 @@ function expectMirror(file: BotFile): void {
   expect(file.avatar).toMatchObject({ color: file.look?.["color"], custom: true, imageKind: "shape" });
 }
 
-test("picks a shape, colour and texture, surprises, and saves look v2 from the keyboard", async ({ app, page }, testInfo) => {
+test("picks a shape, colour and texture, surprises, and saves look v2 from the keyboard", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   await page.goto(lab);
   const picker = page.getByRole("main", { name: "Look lab" });
   const status = page.getByRole("status");

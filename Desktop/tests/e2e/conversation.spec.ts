@@ -568,7 +568,7 @@ async function openByKeyboard(page: Page, title: string) {
   return room;
 }
 
-test("an archived Space says so, and Unarchive brings it back in place", async ({ app, page }, testInfo) => {
+test("an archived Space says so, and Unarchive brings it back in place", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   await page.setViewportSize({ width: 1180, height: 820 });
   const archivedList = page.getByRole("button", { name: "Archived · 1" });
   await tabTo(page, archivedList);
@@ -631,7 +631,7 @@ test("an archived Space says so, and Unarchive brings it back in place", async (
 test.describe("with a workflow routine that asks in its Space", () => {
   test.use({ fakeSeed: "bot" });
 
-  test("its runs and question show in the Space, answered in place", async ({ app, page }, testInfo) => {
+  test("its runs and question show in the Space, answered in place", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
     await page.setViewportSize({ width: 1180, height: 900 });
     const room = await openByKeyboard(page, "Garden plan");
     const asked = room.getByRole("article", { name: "Rain is likely today. Water the seedlings anyway?" });
@@ -678,7 +678,7 @@ test.describe("with a workflow routine that asks in its Space", () => {
   });
 });
 
-test("answering a card by keyboard moves focus to the next card, then to the composer", async ({ app, page }) => {
+test("answering a card by keyboard moves focus to the next card, then to the composer", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   const room = await openByKeyboard(page, "Garden plan");
   await withFake(app, (fake) =>
     fake.ask("thread-garden", { id: "request-soil", kind: "approval", title: "Order potting soil", detail: "Spend $9 at the garden store.", choices: [{ id: "accept", label: "Allow" }, { id: "decline", label: "Decline" }] }),
@@ -710,7 +710,7 @@ test("answering a card by keyboard moves focus to the next card, then to the com
   await expect(room.getByRole("article", { name: "Delete old drafts" }).first()).toBeFocused();
 });
 
-test("in an archived Space, answering the last card moves focus to Unarchive", async ({ app, page }) => {
+test("in an archived Space, answering the last card moves focus to Unarchive", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await withFake(app, (fake) =>
     fake.ask("thread-old", { id: "request-keep", kind: "approval", title: "Keep these ideas?", detail: "Move them to Notes.", choices: [{ id: "accept", label: "Allow" }] }),
   );
@@ -726,7 +726,7 @@ test("in an archived Space, answering the last card moves focus to Unarchive", a
   await expect(room.getByRole("button", { name: "Unarchive" })).toBeFocused();
 });
 
-test("a Space that leaves the list for a moment stays, opens again when it's back, and is gone only if it stays away", async ({ app, page }) => {
+test("a Space that leaves the list for a moment stays, opens again when it's back, and is gone only if it stays away", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await openByKeyboard(page, "Tax documents");
   // While it's off the list, the window's title can't name it, so find the room without its name.
   const room = page.getByRole("main");
@@ -752,7 +752,7 @@ test("a Space that leaves the list for a moment stays, opens again when it's bac
   await expect(page.getByText("This Space isn’t here")).toBeVisible({ timeout: 5_000 });
 });
 
-test("while an archived Space is off the list, Unarchive sends nothing", async ({ app, page }) => {
+test("while an archived Space is off the list, Unarchive sends nothing", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await tabTo(page, page.getByRole("button", { name: "Archived · 1" }));
   await page.keyboard.press("Enter");
   await tabTo(page, page.getByRole("list", { name: "Archived Spaces" }).getByRole("button", { name: /^Old ideas/u }));

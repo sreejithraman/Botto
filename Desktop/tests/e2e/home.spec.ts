@@ -46,7 +46,7 @@ async function expectCards(page: Page, names: readonly string[]): Promise<void> 
   for (const [index, name] of names.entries()) await expect(cardNames(page).nth(index)).toHaveAccessibleName(name);
 }
 
-test("Needs you shows every Space's requests, answered in place, and never reorders the cards", async ({ app, page }, testInfo) => {
+test("Needs you shows every Space's requests, answered in place, and never reorders the cards", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   const needs = home(page).getByRole("region", { name: "Needs you" });
   const garden = needs.getByRole("article", { name: "Order seed trays" });
   await expect(garden).toContainText("Garden plan");
@@ -89,7 +89,7 @@ test("Needs you shows every Space's requests, answered in place, and never reord
   await expectCards(page, ["Pip", "Lisbon trip", "Garden plan", "Tax documents, unread"]);
 });
 
-test("Needs you moves focus to the first answer in a grouped question", async ({ app, page }) => {
+test("Needs you moves focus to the first answer in a grouped question", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await withFake(app, (fake) => fake.ask("thread-lisbon", {
     id: "question-group", kind: "question", title: "Questions", detail: "", choices: [],
     questions: [
@@ -145,7 +145,7 @@ test("the Start a Space card starts a Space and opens it; its card joins the end
   await expectCards(page, ["Pip", "Lisbon trip", "Garden plan, unread", "Tax documents", "New space"]);
 });
 
-test("renames, pins, archives and restores Spaces from their menus", async ({ app, page }, testInfo) => {
+test("renames, pins, archives and restores Spaces from their menus", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   // Rename: Return saves the new name.
   await chooseFromMenu(page, "Tax documents", "Rename…");
   const rename = page.getByRole("textbox", { name: "Rename Tax documents" });
@@ -217,7 +217,7 @@ test("renames, pins, archives and restores Spaces from their menus", async ({ ap
   await page.keyboard.press("Escape");
 });
 
-test("a bare open that can't restore the Main Space says how to recover (ADR 0014)", async ({ app, page }, testInfo) => {
+test("a bare open that can't restore the Main Space says how to recover (ADR 0014)", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   await expect(cardNames(page).first()).toHaveText("Pip");
   await withFake(app, (fake) => fake.reserveMainSpace());
   const problem = home(page).getByRole("alert");

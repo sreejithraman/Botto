@@ -76,10 +76,14 @@ export const test = base.extend<BottoFixtures>({
       await closeBotto(app);
     }
   },
-  page: async ({ app }, use) => {
+  page: async ({ app }, use, testInfo) => {
     const page = await app.firstWindow();
     await page.waitForLoadState("domcontentloaded");
     if (process.env["BOTTO_E2E_CI_SUITE"] === "linux") {
+      // Some tests that don't check motion need this on Xvfb's software renderer.
+      if (testInfo.tags.includes("@reduce-motion-on-linux")) {
+        await page.emulateMedia({ reducedMotion: "reduce" });
+      }
       await expect.poll(() => page.evaluate(() => document.visibilityState === "visible" && document.hasFocus())).toBe(true);
     }
     await use(page);

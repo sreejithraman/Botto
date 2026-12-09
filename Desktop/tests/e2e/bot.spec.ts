@@ -60,7 +60,7 @@ async function retype(page: Page, field: Locator, text: string): Promise<void> {
 const brain = (app: ElectronApplication) => withFake(app, (fake) => fake.loadBrain());
 const bot = (app: ElectronApplication) => withFake(app, async (fake) => (await fake.snapshot()).bot);
 
-test("every section of the bot's page, reached by keyboard", async ({ page }, testInfo) => {
+test("every section of the bot's page, reached by keyboard", { tag: "@reduce-motion-on-linux" }, async ({ page }, testInfo) => {
   await openBotPage(page);
   const hero = page.getByRole("complementary", { name: "Pip’s name and look" });
   await expect(hero.getByRole("img", { name: "Pip, waiting on you" })).toBeVisible();
@@ -191,7 +191,7 @@ test("personality and memory save themselves a moment after typing stops", async
   await expect(personality(page)).toHaveValue("Cheerful and brief. Always offers one next step.");
 });
 
-test("a conflict keeps both versions until the person chooses", async ({ app, page }, testInfo) => {
+test("a conflict keeps both versions until the person chooses", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   await openBotPage(page);
   // Someone changes the personality on their phone while it's open here.
   await withFake(app, (fake) => fake.changeBrain({ soulMarkdown: "Formal and thorough. Cites sources." }));
@@ -310,7 +310,7 @@ test("quitting without saving is the person's choice", async ({ app, page }) => 
   await closed;
 });
 
-test("a reload while the question is open keeps Botto open, and the next Quit asks the new page", async ({ app, page }) => {
+test("a reload while the question is open keeps Botto open, and the next Quit asks the new page", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await openBotPage(page);
   await withFake(app, (fake) => {
     for (let i = 0; i < 3; i++) fake.failNext("saveSoul", { code: "failed", message: "The disk is full." });
@@ -559,7 +559,7 @@ test("Don’t restart goes to the unsaved text; Restart anyway keeps it there", 
   expect((await brain(app)).soulMarkdown).toBe("Kept through a restart.");
 });
 
-test("a routine is created, paused and deleted, and a workflow routine asks in place", async ({ app, page }, testInfo) => {
+test("a routine is created, paused and deleted, and a workflow routine asks in place", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   await openBotPage(page);
   const routines = section(page, "Routines");
 
@@ -654,7 +654,7 @@ test("a routine is created, paused and deleted, and a workflow routine asks in p
   expect((await withFake(app, (fake) => fake.listWorkflowRoutines())).map((routine) => routine.proposal.name)).toContain("Plan dinner");
 });
 
-test("a scheduled routine can run in an existing Space", async ({ app, page }, testInfo) => {
+test("a scheduled routine can run in an existing Space", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   await openBotPage(page);
   const routines = section(page, "Routines");
   await routines.getByRole("button", { name: "Add a routine" }).click();

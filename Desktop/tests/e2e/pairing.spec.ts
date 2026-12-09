@@ -31,7 +31,7 @@ async function openPairing(page: Page) {
 const routes = (page: Page) => page.getByRole("list", { name: "Routes" }).getByRole("listitem");
 const device = process.platform === "darwin" ? "Mac" : "computer";
 
-test("pairs over every route: local network, Tailscale and a tunnel added here", async ({ app, page }, testInfo) => {
+test("pairs over every route: local network, Tailscale and a tunnel added here", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   const main = await openPairing(page);
   await expect(main.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
   await expect(main.getByRole("timer")).toHaveText(/^Expires in [45]:\d\d · works once$/u);
@@ -97,7 +97,7 @@ test("without any route, mints nothing and says how to make one", { tag: "@macos
   await expect(main.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
 });
 
-test("a code expires, and a fresh link replaces it", async ({ app, page }, testInfo) => {
+test("a code expires, and a fresh link replaces it", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   await withFake(app, (fake) => fake.setPairingLifetime(1_500));
   const main = await openPairing(page);
   await expect(main.getByText("This code expired.")).toBeVisible({ timeout: 4_000 });
@@ -115,7 +115,7 @@ test("a code expires, and a fresh link replaces it", async ({ app, page }, testI
   await expect(main.getByRole("timer")).toHaveText(/^Expires in [45]:\d\d · works once$/u);
 });
 
-test("says when a phone paired, and pairs another", async ({ app, page }, testInfo) => {
+test("says when a phone paired, and pairs another", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   const main = await openPairing(page);
   await expect(main.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
   expect(await withFake(app, (fake) => fake.phoneScans())).toBe(true);
@@ -132,7 +132,7 @@ test("says when a phone paired, and pairs another", async ({ app, page }, testIn
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
 });
 
-test("asks again once a stopped engine runs", async ({ app, page }) => {
+test("asks again once a stopped engine runs", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
   // Refused twice while the engine runs: the screen asks once more by itself, then waits for the engine.
   for (let refusal = 0; refusal < 2; refusal += 1) {

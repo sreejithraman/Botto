@@ -22,6 +22,8 @@ async function open(page: Page, theme: "light" | "dark"): Promise<string[]> {
 
 for (const theme of ["light", "dark"] as const) {
   test(`renders every component in ${theme}`, { tag: "@macos" }, async ({ page }, testInfo) => {
+    // The full gallery, its sections, and its window examples take 21 captures.
+    test.setTimeout(60_000);
     const problems = await open(page, theme);
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(theme);
     await page.screenshot({ path: testInfo.outputPath(`gallery-${theme}.png`), fullPage: true, animations: "disabled" });

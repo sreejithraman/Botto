@@ -185,7 +185,7 @@ test("Redraw, Describe it… and Use first letter change a Space's icon", async 
   await expect(header(page).getByRole("button", { name: "Change icon for Lisbon trip" })).toBeFocused();
 });
 
-test("an uncertain drawing keeps the icon and draft without offering a retry", async ({ app, page }) => {
+test("an uncertain drawing keeps the icon and draft without offering a retry", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await seedLisbonIcon(app);
   await openPicker(page, "Lisbon trip");
   await picker(page).getByRole("button", { name: "Describe it…" }).click();
@@ -201,7 +201,7 @@ test("an uncertain drawing keeps the icon and draft without offering a retry", a
   expect(await icon(app, "thread-lisbon")).toEqual(torii);
 });
 
-test("the description field limits whole characters", async ({ page }) => {
+test("the description field limits whole characters", { tag: "@reduce-motion-on-linux" }, async ({ page }) => {
   await openPicker(page, "Lisbon trip");
   await picker(page).getByRole("button", { name: "Describe it…" }).click();
   const words = picker(page).getByRole("textbox", { name: "Describe the icon" });
@@ -209,7 +209,7 @@ test("the description field limits whole characters", async ({ page }) => {
   await expect(words).toHaveValue("🇯🇵".repeat(200));
 });
 
-test("retrying a colour save returns focus to the colour choice", async ({ app, page }) => {
+test("retrying a colour save returns focus to the colour choice", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await seedLisbonIcon(app);
   await openPicker(page, "Lisbon trip");
   const teal = picker(page).getByRole("button", { name: "Teal" });
@@ -221,7 +221,7 @@ test("retrying a colour save returns focus to the colour choice", async ({ app, 
   await expect(teal).toBeFocused();
 });
 
-test("a drawing that finishes after its picker closed leaves another Space's picker alone", async ({ app, page }) => {
+test("a drawing that finishes after its picker closed leaves another Space's picker alone", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   const gate = await gateRedraws(app);
   await gate.evaluate((g) => g.hold());
   await openPicker(page, "Lisbon trip");
@@ -379,7 +379,7 @@ test("a drawing that finishes while its picker is closed shows on reopening", as
   await expect(words).toHaveValue("");
 });
 
-test("a drawing that fails while its picker is closed shows its notice on reopening", async ({ app, page }, testInfo) => {
+test("a drawing that fails while its picker is closed shows its notice on reopening", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   await seedLisbonIcon(app);
   const gate = await gateRedraws(app);
   await openPicker(page, "Lisbon trip");
@@ -414,7 +414,7 @@ test("a drawing that fails while its picker is closed shows its notice on reopen
   expect(await gate.evaluate((g) => g.calls())).toEqual([["thread-lisbon", "a tram", undefined], ["thread-lisbon", "a tram", undefined]]);
 });
 
-test("an uncertain drawing while its picker is closed reopens without a retry", async ({ app, page }) => {
+test("an uncertain drawing while its picker is closed reopens without a retry", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   const gate = await gateRedraws(app);
   await openPicker(page, "Lisbon trip");
   await gate.evaluate((g) => g.hold());
