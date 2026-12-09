@@ -52,6 +52,25 @@ run_smoke_phase() {
   run_owned_phase "$phase" "$(( deadline - now ))" --deadline "$deadline" -- "$@"
 }
 
+run_maestro_smoke() {
+  local phase=$1 limit=$2 driver_flag=$3 evidence=$4 flow=$5 status=0
+  local log="$output/$phase.log"
+  local args=(--test-output-dir "$evidence" --format junit --output "$evidence/results.xml" "$flow")
+  shift 5
+  run_smoke_phase "$phase" "$limit" maestro --device "$udid" test "$driver_flag" "$@" "${args[@]}" || status=$?
+  # Maestro 2.13.0 creates the iOS session before printing the test-suite start marker.
+  if (( status != 1 )) ||
+     ! grep -Eq '^xcuitest\.installer\.LocalXCTestInstaller\$IOSDriverTimeoutException:' "$log" ||
+     ! grep -Eq '^[[:space:]]+at maestro\.cli\.session\.MaestroSessionManager\.createIOS\(' "$log" ||
+     ! grep -Eq '^[[:space:]]+at maestro\.cli\.command\.TestCommand\.runShardSuite\(' "$log" ||
+     grep -Fq 'Waiting for flows to complete...' "$log"; then
+    return "$status"
+  fi
+  echo "::warning::$family Maestro iOS driver timed out during startup. Reinstalling and retrying once."
+  run_smoke_phase "$phase-retry" "$limit" maestro --device "$udid" test --reinstall-driver \
+    --debug-output "$evidence/diagnostics-retry" --flatten-debug-output "${args[@]}"
+}
+
 confirm_smoke_shutdown() {
   local run_phase=$1 phase=$2 state_file="$output/$2.json"
   "$run_phase" "$phase" 10 bash -c \
@@ -130,9 +149,8 @@ sys.exit(f"No available {family} simulator")
     return "$setup_status"
   fi
   # The hosted driver alone has taken over seven minutes to become ready.
-  run_smoke_phase maestro 720 maestro --device "$udid" test --test-output-dir "$output" \
-    --debug-output "$output/diagnostics" --flatten-debug-output \
-    --format junit --output "$output/results.xml" Mobile/.maestro/demo-smoke.yaml || return $?
+  run_maestro_smoke maestro 720 --reinstall-driver "$output" Mobile/.maestro/demo-smoke.yaml \
+    --debug-output "$output/diagnostics" --flatten-debug-output || return $?
   if [[ "$family" == iPhone && "${RUN_ATTACHMENT_SMOKE:-}" == true ]]; then
     run_attachment_smoke "$RUNNER_TEMP/mobile-attachments"
   fi
@@ -162,9 +180,8 @@ run_attachment_smoke() {
     echo "::warning::$family attachment install could not start. Retrying once."
     run_smoke_phase attachment-install-retry 180 xcrun simctl install "$udid" "$app" || return $?
   fi
-  run_smoke_phase attachment-maestro 600 maestro --device "$udid" test --no-reinstall-driver \
-    --test-output-dir "$output/attachments" \
-    --format junit --output "$output/attachments/results.xml" Mobile/.maestro/space/attachments-photos.yaml || result=$?
+  run_maestro_smoke attachment-maestro 600 --no-reinstall-driver "$output/attachments" \
+    Mobile/.maestro/space/attachments-photos.yaml || result=$?
   if (( result != 0 )) &&
      [[ -z "$(find "$output/attachments" -path '*/screen-hierarchy/*.json' -print -quit)" ]]; then
     # Assertion failures leave debug artifacts, but startup errors and timeouts may not.
