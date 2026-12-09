@@ -2,6 +2,7 @@ import { app, autoUpdater as nativeUpdater, safeStorage } from "electron";
 import updater from "electron-updater";
 import { validateAvatar } from "open-bot-avatar";
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
@@ -153,10 +154,26 @@ function localPairing() {
 /**
  * The workspace the saved local pairing opens, for the engine to bring its
  * sessions into Botto's provider homes before it starts (ADR 0020). Only the
- * path leaves this function.
+ * path leaves this function. It only reads, never re-sealing the pairing, and
+ * gives up after a few seconds so a slow Keychain can't hold the engine back.
  */
 export async function savedPairingWorkspace(): Promise<string | undefined> {
-  return readSavedPairing(await localPairing().load())?.workspaceRoot;
+  const read = async () => {
+    if (!currentPlatform().hasSecretStore() || !(await safeStorage.isAsyncEncryptionAvailable())) return undefined;
+    const sealed = await readFile(join(app.getPath("userData"), "local-pairing.bin")).catch(() => undefined);
+    if (!sealed) return undefined;
+    const { result } = await safeStorage.decryptStringAsync(sealed);
+    return readSavedPairing(result)?.workspaceRoot;
+  };
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("The saved pairing took too long to read.")), 5_000);
+  });
+  try {
+    return await Promise.race([read(), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Electron `safeStorage` (the Keychain on macOS), through its asynchronous API so a slow Keychain never stalls the main process. */

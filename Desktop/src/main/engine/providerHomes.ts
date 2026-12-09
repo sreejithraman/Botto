@@ -377,7 +377,8 @@ export async function makeProviderHomes(homes: ProviderHomes): Promise<void> {
  * in a line for the server log. File names and contents stay out of it.
  * The real engine brings every bot in `~/.botto/bots`; a side-by-side engine
  * (`BOTTO_DESKTOP_ENGINE_DATA`) only the workspace it was given. Either also
- * brings the workspace its saved pairing opens, wherever that is.
+ * brings the workspace its saved pairing opens, wherever that is; a lookup
+ * that fails or takes too long leaves that workspace for the next start.
  */
 export function bringBotSessions(
   env: NodeJS.ProcessEnv,
@@ -390,7 +391,9 @@ export function bringBotSessions(
         const path = workspace && (workspace === "~" || workspace.startsWith("~/") ? join(home, workspace.slice(1)) : workspace);
         return path && isAbsolute(path) ? [resolve(path)] : [];
       });
-    const workspaces = env["BOTTO_DESKTOP_ENGINE_DATA"] === undefined ? await botWorkspaces(join(home, ".botto", "bots"), given) : given;
+    const named = env["BOTTO_DESKTOP_ENGINE_DATA"] === undefined ? await botWorkspaces(join(home, ".botto", "bots"), given) : given;
+    // A provider records the folder it ran in with links resolved, so a workspace reached through a link is looked for by both names.
+    const workspaces = [...new Set((await Promise.all(named.map(async (workspace) => [workspace, await realpath(workspace).catch(() => workspace)]))).flat())];
     const result = await copyBotSessions({ homes, sources: personalHomes(env, home), workspaces });
     const lines: string[] = [];
     const { claude, codex } = result.copied;

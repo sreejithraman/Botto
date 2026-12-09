@@ -62,8 +62,11 @@ Claude and Codex, kept in the engine data folder:
     (`archived_sessions/`), plain or zstd-compressed, whose `session_meta`
     working directory is in a bot workspace.
 
-  The copy reads the person's homes and never changes them, and never follows
-  a link. Each file is copied under a temporary name, checked against its
+  A workspace reached through a link is looked for under its real path too,
+  since that is the path a provider records. The copy reads the person's
+  homes and never changes them, and never follows a link inside the folders
+  it reads; a `projects/` or `sessions/` folder the person moved behind a link
+  is still read, and only transcripts and rollouts are taken from it. Each file is copied under a temporary name, checked against its
   source, made readable only by this user, and only then linked into place.
   It never replaces a file already in Botto's homes, and an interrupted copy
   never leaves a partial session under its real name. A home whose copy had

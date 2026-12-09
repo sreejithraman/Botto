@@ -1,4 +1,6 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
@@ -332,6 +334,19 @@ describe("copying a bot's earlier sessions into Botto's homes", () => {
     write(join(home, ".claude", "projects", claudeProjectFolder(saved), "w.jsonl"), transcript(saved, "hi"));
     await bringBotSessions({}, home, async () => "~/Work/bot")(homes);
     expect(Object.keys(tree(join(homes.claude, "projects")))).toEqual([`${claudeProjectFolder(saved)}/w.jsonl`]);
+  });
+
+  it("finds a workspace reached through a link, which providers record by its real path", async () => {
+    const home = join(root, "home");
+    const real = join(home, "Volumes", "Work", "bot");
+    mkdirSync(real, { recursive: true });
+    symlinkSync(real, join(home, "bot-link"));
+    const recorded = realpathSync(real);
+    write(join(home, ".claude", "projects", claudeProjectFolder(recorded), "r.jsonl"), transcript(recorded, "hi"));
+    write(join(home, ".codex", "sessions", "2026", "12", "01", "rollout-2026-12-01T10-00-00-rrr.jsonl"), rollout(recorded, "rrr"));
+    await bringBotSessions({}, home, async () => "~/bot-link")(homes);
+    expect(existsSync(join(homes.claude, "projects", claudeProjectFolder(recorded), "r.jsonl"))).toBe(true);
+    expect(existsSync(join(homes.codex, "sessions", "2026", "12", "01", "rollout-2026-12-01T10-00-00-rrr.jsonl"))).toBe(true);
   });
 
   it("still copies the bots when the saved pairing can't be read", async () => {
