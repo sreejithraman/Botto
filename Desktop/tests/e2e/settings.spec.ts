@@ -78,7 +78,7 @@ test("opens from the app menu's Settings…, with ⌘, as its shortcut", { tag: 
   await expect(page.getByRole("main", { name: "Settings" })).toBeVisible();
 });
 
-test("hears Settings… chosen while the window is still loading", async ({ app, page }) => {
+test("hears Settings… chosen while the window is still loading", { tag: "@macos" }, async ({ app, page }) => {
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
   // Reload, then choose the item at once, before the new page's script runs. W26's shell test
   // "hears an app-menu command sent while the window is still loading" pins the sender itself.
@@ -179,7 +179,7 @@ test("shows the engine log, live, and copies it", async ({ app, page }, testInfo
   await expect(show).toBeFocused();
 });
 
-test("stays open while the engine can't start, where its fix is", async ({ app, page }, testInfo) => {
+test("stays open while the engine can't start, where its fix is", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   await openSettings(app, page);
   const engine = group(page, "Engine");
   await withFake(app, (fake) => fake.setEngine("failed", "The t3 path in Botto Settings must point to an executable file."));
@@ -223,7 +223,7 @@ test("names the engine in use after stopping one an earlier run left behind", as
 test.describe("on a fresh install", () => {
   test.use({ fakeSeed: "fresh" });
 
-  test("opens over first run while the engine can't start, and hands back once it runs", async ({ app, page }) => {
+  test("opens over first run while the engine can't start, and hands back once it runs", { tag: "@macos" }, async ({ app, page }) => {
     await expect(page.getByRole("main", { name: "Settings" })).toBeHidden();
     await withFake(app, (fake) => fake.setEngine("failed", "T3 exited with status 1."));
     await expect(page.getByRole("alert").filter({ hasText: "Botto couldn’t start" })).toBeVisible();
@@ -314,7 +314,7 @@ test("offers a code for a route found after Settings opened", async ({ app, page
   await expect(notifications.getByRole("button", { name: "Copy Tailscale code" })).toBeVisible();
 });
 
-test("copies a notification code for each route, and names a bridge that can't run", async ({ app, page }, testInfo) => {
+test("copies a notification code for each route, and names a bridge that can't run", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   await openSettings(app, page);
   const notifications = group(page, "Phone notifications");
   await expect(notifications.getByText("Ready", { exact: true })).toBeVisible();
@@ -448,7 +448,7 @@ test("shows the engine's port and data folder, the folder selectable", async ({ 
   await shootBoth(page, engine, testInfo, "settings-engine-port-folder");
 });
 
-test("reveals the engine's data folder, as the engine names it, never the page", async ({ app, page }, testInfo) => {
+test("reveals the engine's data folder, as the engine names it, never the page", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), "botto-w35-data-")));
   const fileManager = process.platform === "darwin" ? "Finder" : process.platform === "win32" ? "File Explorer" : "Folder";
   try {

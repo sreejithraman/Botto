@@ -116,7 +116,7 @@ test("a wide text preview scrolls inside the rounded card", async ({ app, page }
   await preview.close();
 });
 
-test("HTML runs in the isolated preview, from a file and from a fence", { tag: "@packaged-preview" }, async ({ app, page }, testInfo) => {
+test("HTML runs in the isolated preview, from a file and from a fence", { tag: ["@packaged-preview", "@macos"] }, async ({ app, page }, testInfo) => {
   const room = await openKitchen(page);
   const reply = message(room, 3);
   const board = await previewFrom(app, () => reply.getByRole("button", { name: "Preview mood-board.html" }).click());

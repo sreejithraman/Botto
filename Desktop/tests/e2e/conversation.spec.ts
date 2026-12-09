@@ -101,7 +101,7 @@ test("a lost acknowledgment on a dropped connection settles when the message sho
   expect(await sends(app)).toHaveLength(1);
 });
 
-test("a failed send keeps the draft, and sending again is the person's choice", async ({ app, page }, testInfo) => {
+test("a failed send keeps the draft, and sending again is the person's choice", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   const room = await open(page, "Tax documents");
   const field = room.getByRole("textbox", { name: "Message Pip" });
   await withFake(app, (fake) => fake.failNext("send", { code: "failed", message: "The engine refused the message." }));
@@ -778,7 +778,7 @@ test("while an archived Space is off the list, Unarchive sends nothing", async (
   expect(await archiving()).toHaveLength(1);
 });
 
-test("new replies are read in the focused visible Space and stay unread elsewhere", async ({ app, page }, testInfo) => {
+test("new replies are read in the focused visible Space and stay unread elsewhere", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   const room = await open(page, "Lisbon trip");
   const unread = (id: string) => withFake(app, async (fake, spaceId: string) => (await fake.snapshot()).spaces.find((space) => space.id === spaceId)?.isUnread, id);
   const messages = room.getByRole("list", { name: "Messages" });

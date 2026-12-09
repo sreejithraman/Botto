@@ -60,7 +60,7 @@ const writes = (app: Parameters<typeof withFake>[0]) =>
 test.describe("on a fresh install", () => {
   test.use({ fakeSeed: "fresh" });
 
-  test("names the bot, picks its face, gets a provider working, and lands Home", async ({ app, page }, testInfo) => {
+  test("names the bot, picks its face, gets a provider working, and lands Home", { tag: "@macos" }, async ({ app, page }, testInfo) => {
     await expect(meet(page)).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Spaces" })).toHaveCount(0);
     // The name field has the keyboard; leaving it empty keeps the name the bot came with.
@@ -136,7 +136,7 @@ test.describe("on a fresh install", () => {
     await expect(home(page)).toBeVisible();
   });
 
-  test("lands Home, opening no Space on the way, when it began at a Space's address", async ({ app, page }) => {
+  test("lands Home, opening no Space on the way, when it began at a Space's address", { tag: "@macos" }, async ({ app, page }) => {
     await ready(page);
     // An address with somewhere to go back and forward to.
     await page.evaluate(() => {

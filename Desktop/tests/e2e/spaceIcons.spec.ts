@@ -39,7 +39,7 @@ const settled = (page: Page) =>
 const picker = (page: Page) => page.getByRole("dialog", { name: "Change icon" });
 const header = (page: Page) => page.locator(".b-space-header");
 
-test("shows each Space's icon or letter, and changes it with a colour and a glyph", async ({ app, page }, testInfo) => {
+test("shows each Space's icon or letter, and changes it with a colour and a glyph", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   await hostIcon(app, "thread-lisbon", torii);
   // An icon that fails the sanitizer shows the Space's letter, and nothing of it reaches the page.
   await hostIcon(app, "thread-taxes", { ...torii, svg: '<svg viewBox="0 0 24 24"><script>window.pwned=1</script><path d="M3 3h18"/></svg>' });
@@ -191,7 +191,7 @@ test("keeps the picker closed when an engine problem sends the user to Settings"
   await expect(picker(page)).toBeHidden();
 });
 
-test("a pending save in one Space does not carry into another Space's picker", async ({ app, page }) => {
+test("a pending save in one Space does not carry into another Space's picker", { tag: "@macos" }, async ({ app, page }) => {
   const pending = await app.evaluateHandle(() => {
     const fake = (globalThis as typeof globalThis & { bottoFake: FakeBottoService }).bottoFake;
     const save = fake.setSpaceIcon.bind(fake);

@@ -45,7 +45,7 @@ test("holds its accessibility tree", { tag: "@macos" }, async ({ page }) => {
   }
 });
 
-test("opens menus, sheets and dialogs from the keyboard, and closes them with Escape", async ({ page }, testInfo) => {
+test("opens menus, sheets and dialogs from the keyboard, and closes them with Escape", { tag: "@macos" }, async ({ page }, testInfo) => {
   await open(page, "light");
   const overlays = page.locator("#overlays");
 

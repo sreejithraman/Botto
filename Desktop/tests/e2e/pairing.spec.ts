@@ -72,7 +72,7 @@ test("pairs over every route: local network, Tailscale and a tunnel added here",
   await shootBoth(page, testInfo, "pairing-all-routes");
 });
 
-test("names a route that failed, with its fix", async ({ app, page }, testInfo) => {
+test("names a route that failed, with its fix", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   await withFake(app, (fake) => fake.setPairingRoutes({ lan: "http://192.168.1.20:3774" }));
   const main = await openPairing(page);
   await expect(main.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
@@ -85,7 +85,7 @@ test("names a route that failed, with its fix", async ({ app, page }, testInfo) 
   await expect(routes(page).nth(1)).toHaveText(/^TailscaleIn the code/u);
 });
 
-test("without any route, mints nothing and says how to make one", async ({ app, page }) => {
+test("without any route, mints nothing and says how to make one", { tag: "@macos" }, async ({ app, page }) => {
   await withFake(app, (fake) => fake.setPairingRoutes({ lan: "http://8.8.8.8:3774" }));
   const main = await openPairing(page);
   await expect(main.getByText("No way in yet")).toBeVisible();
@@ -147,7 +147,7 @@ test("asks again once a stopped engine runs", async ({ app, page }) => {
   await expect(main.getByRole("img", { name: "Phone pairing code" })).toBeVisible();
 });
 
-test("is reached and used with the keyboard alone", async ({ page }) => {
+test("is reached and used with the keyboard alone", { tag: "@macos" }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 820 });
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
   // Tab reaches the bot, the Main Space in the sidebar's rail; ⇧F10 opens its menu, whose second item is Pair a Phone.

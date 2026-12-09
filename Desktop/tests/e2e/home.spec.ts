@@ -105,7 +105,7 @@ test("Needs you moves focus to the first answer in a grouped question", async ({
   await expect(card.getByRole("textbox", { name: "Your answer to: Any notes?" })).toBeFocused();
 });
 
-test("unread Spaces say so, and reading one clears it", async ({ app, page }, testInfo) => {
+test("unread Spaces say so, and reading one clears it", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   await withFake(app, (fake) => fake.receiveReply("thread-lisbon", "Porto has great tiles too."));
   await expectCards(page, ["Pip", "Lisbon trip, unread", "Garden plan, unread", "Tax documents"]);
   const away = home(page).getByRole("region", { name: "While you were away" });
@@ -231,7 +231,7 @@ test("a bare open that can't restore the Main Space says how to recover (ADR 001
   await expect(problem).toContainText("mainThreadID");
 });
 
-test("Home offers Main Space recovery again after visiting another Space", async ({ app, page }) => {
+test("Home offers Main Space recovery again after visiting another Space", { tag: "@macos" }, async ({ app, page }) => {
   await expect(cardNames(page).first()).toHaveText("Pip");
   await withFake(app, (fake) => fake.reserveMainSpace());
   const recovery = home(page).getByRole("alert").filter({ hasText: "I can’t find my Main Space" });
@@ -275,7 +275,7 @@ test("Home shows a new reply as unread even when the Space is open for an in-pla
   await expect(garden).toHaveAccessibleName("Garden plan, unread");
 });
 
-test("Take Pip with you opens pairing, and leaves once a phone is paired (W13-F3)", async ({ app, page }, testInfo) => {
+test("Take Pip with you opens pairing, and leaves once a phone is paired (W13-F3)", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   const take = home(page).getByRole("button", { name: /^Take Pip with you/u });
   await expect(take).toBeVisible();
   await expect(take).toHaveAccessibleName("Take Pip with you Pair your iPhone in a few seconds.");
