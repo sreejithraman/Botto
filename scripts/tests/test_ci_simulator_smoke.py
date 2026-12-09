@@ -62,6 +62,22 @@ esac
         maestro = self.runner / "maestro"
         maestro.write_text('''#!/bin/bash
 printf 'maestro %s\\n' "$*" >> "$RUNNER_TEMP/simulator-commands"
+if [[ "$*" == *"${SMOKE_DRIVER_TIMEOUT_FLOW:-no-flow-selected}"* ]]; then
+  if [[ ! -f "$RUNNER_TEMP/driver-startup-failed" || "${SMOKE_DRIVER_TIMEOUT_TWICE:-}" == yes ]]; then
+    touch "$RUNNER_TEMP/driver-startup-failed"
+    if [[ "${SMOKE_FLOW_STARTED:-}" == yes ]]; then echo 'Waiting for flows to complete...'; fi
+    cat >&2 <<'TRACE'
+xcuitest.installer.LocalXCTestInstaller$IOSDriverTimeoutException: iOS driver not ready in time
+TRACE
+    if [[ "${SMOKE_DRIVER_TIMEOUT_OUTSIDE_SESSION:-}" == yes ]]; then exit 1; fi
+    cat >&2 <<'TRACE'
+    at maestro.cli.session.MaestroSessionManager.createIOS(MaestroSessionManager.kt:446)
+    at maestro.cli.command.TestCommand.runShardSuite(TestCommand.kt:477)
+TRACE
+    exit 1
+  fi
+  echo 'Waiting for flows to complete...'
+fi
 if [[ "$*" == *attachments-photos.yaml* && "${SMOKE_ATTACHMENTS_FAIL:-}" == yes ]]; then
   if [[ "${SMOKE_ATTACHMENTS_HIERARCHY:-}" == yes ]]; then
     mkdir -p "$RUNNER_TEMP/mobile-smoke/iPhone/attachments/run/screen-hierarchy"
@@ -122,6 +138,56 @@ exec /bin/sleep 60
             "simctl terminate owned-device dev.mobile.maestro-driver-iosUITests.xctrunner",
             "simctl shutdown owned-device",
         ])
+
+    def test_maestro_retries_a_driver_startup_timeout_on_the_same_simulator(self):
+        result = self.run_smoke(smoke_seconds=60, SMOKE_DRIVER_TIMEOUT_FLOW="demo-smoke.yaml")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        attempts = [c for c in self.commands() if c.endswith("demo-smoke.yaml")]
+        self.assertEqual(len(attempts), 2)
+        for attempt in attempts:
+            self.assertIn("maestro --device owned-device test ", attempt)
+        self.assertIn("--reinstall-driver", attempts[1].split())
+        self.assertIn("IOSDriverTimeoutException", (self.evidence / "maestro.log").read_text())
+        self.assertIn("Waiting for flows to complete...", (self.evidence / "maestro-retry.log").read_text())
+
+    def test_maestro_does_not_retry_a_driver_error_after_flow_start(self):
+        result = self.run_smoke(smoke_seconds=60, SMOKE_DRIVER_TIMEOUT_FLOW="demo-smoke.yaml",
+                                SMOKE_FLOW_STARTED="yes")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(sum(c.endswith("demo-smoke.yaml") for c in self.commands()), 1)
+        self.assertFalse((self.evidence / "maestro-retry.log").exists())
+
+    def test_maestro_leaves_other_driver_errors_red(self):
+        result = self.run_smoke(smoke_seconds=60, SMOKE_DRIVER_TIMEOUT_FLOW="demo-smoke.yaml",
+                                SMOKE_DRIVER_TIMEOUT_OUTSIDE_SESSION="yes")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(sum(c.endswith("demo-smoke.yaml") for c in self.commands()), 1)
+        self.assertFalse((self.evidence / "maestro-retry.log").exists())
+
+    def test_ipad_maestro_propagates_a_second_driver_startup_timeout(self):
+        result = self.run_smoke(family="iPad", smoke_seconds=60, SMOKE_DRIVER_TIMEOUT_FLOW="demo-smoke.yaml",
+                                SMOKE_DRIVER_TIMEOUT_TWICE="yes")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        attempts = [c for c in self.commands() if c.endswith("demo-smoke.yaml")]
+        self.assertEqual(len(attempts), 2)
+        self.assertTrue(all("--device owned-ipad" in cmd for cmd in attempts))
+        self.assertIn("--reinstall-driver", attempts[1].split())
+        self.assertIn("iPad maestro-retry failed (exit 1)", result.stdout)
+
+    def test_photos_smoke_reinstalls_the_driver_only_on_retry(self):
+        result = self.run_smoke(smoke_seconds=60, RUN_ATTACHMENT_SMOKE="true",
+                                SMOKE_DRIVER_TIMEOUT_FLOW="attachments-photos.yaml")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        attempts = [c for c in self.commands() if c.endswith("attachments-photos.yaml")]
+        self.assertEqual(len(attempts), 2)
+        for attempt in attempts:
+            self.assertIn("maestro --device owned-device test ", attempt)
+        self.assertIn("--no-reinstall-driver", attempts[0].split())
+        self.assertIn("--reinstall-driver", attempts[1].split())
+        self.assertNotIn("--no-reinstall-driver", attempts[1].split())
+        self.assertIn("IOSDriverTimeoutException", (self.evidence / "attachment-maestro.log").read_text())
+        retry_log = self.evidence / "attachment-maestro-retry.log"
+        self.assertIn("Waiting for flows to complete...", retry_log.read_text())
 
     def test_device_discovery_keeps_diagnostics_and_accepts_already_shutdown_device(self):
         result = self.run_smoke(shutdown_already_finished="yes")
