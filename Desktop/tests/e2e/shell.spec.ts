@@ -54,7 +54,7 @@ function holdOpen(app: ElectronApplication) {
   });
 }
 
-test("opens on Home with the bot's greeting and every live Space", { tag: "@reduce-motion-on-linux" }, async ({ page }, testInfo) => {
+test("opens on Home with the bot's greeting and every live Space", async ({ page }, testInfo) => {
   await expect(page).toHaveTitle("Botto");
   // The rail: the sidebar button, then the Main Space and the pinned Spaces, centred on the window's left edge.
   const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
@@ -456,7 +456,7 @@ test("moves pinned Spaces with the keyboard and by dragging, and keeps the Main 
   expect(order.filter((id) => id !== "thread-main")).toEqual(["thread-lisbon", "thread-taxes"]);
 });
 
-test("shows where a dragged pin will land, inset like the rows", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
+test("shows where a dragged pin will land, inset like the rows", async ({ app, page }) => {
   await withFake(app, (fake) => fake.setSpacePinned("thread-taxes", true));
   await showSidebar(page);
   const from = (await row(page, "Tax documents").boundingBox())!;
@@ -539,7 +539,7 @@ test("says a move from the order that results, not the one asked for", { tag: "@
   await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 2 of 3 pinned.");
 });
 
-test("moves nothing when a pin is dropped where it already is", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
+test("moves nothing when a pin is dropped where it already is", async ({ app, page }) => {
   await withFake(app, (fake) => fake.setSpacePinned("thread-taxes", true));
   await showSidebar(page);
   const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
@@ -553,7 +553,7 @@ test("moves nothing when a pin is dropped where it already is", { tag: "@reduce-
   await expect(moveStatus(page)).toHaveText("");
 });
 
-test("ignores a pinned Space dropped on one that isn't pinned", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
+test("ignores a pinned Space dropped on one that isn't pinned", async ({ app, page }) => {
   await withFake(app, (fake) => fake.setSpacePinned("thread-taxes", true));
   const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
   await expect(pinned).toHaveCount(3);
@@ -571,7 +571,7 @@ const pinnedIds = (app: ElectronApplication) =>
 const pinCalls = (app: ElectronApplication) =>
   withFake(app, (fake) => fake.mutationLog().filter((entry) => entry.method === "setSpacePinned" || entry.method === "movePinnedSpace").map((entry) => entry.method));
 
-test("pins a Space dragged into the Pinned group where it lands, in one pin (W26-F15)", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
+test("pins a Space dragged into the Pinned group where it lands, in one pin (W26-F15)", async ({ app, page }) => {
   await showSidebar(page);
   const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
   await expect(pinned).toHaveText([/Pip/u, /Lisbon trip/u]);
@@ -795,7 +795,7 @@ test("says a move asked while an earlier one of the same Space was still on its 
   await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 2 of 4 pinned.");
 });
 
-test("pins nothing when a pin being dragged is unpinned elsewhere before the drop", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
+test("pins nothing when a pin being dragged is unpinned elsewhere before the drop", async ({ app, page }) => {
   await withFake(app, (fake) => fake.setSpacePinned("thread-taxes", true));
   await showSidebar(page);
   const pinned = sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u });
@@ -852,7 +852,7 @@ test("says the last of four moves of one Space asked while earlier ones were on 
   await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 3 of 4 pinned.");
 });
 
-test("pins the first Space dragged into the rail when no pin shows, as while the Main Space is missing", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
+test("pins the first Space dragged into the rail when no pin shows, as while the Main Space is missing", async ({ app, page }) => {
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
   // Lisbon trip unpinned, and the Main Space missing: the rail has no pins.
   await withFake(app, async (fake) => {
@@ -875,7 +875,7 @@ test("pins the first Space dragged into the rail when no pin shows, as while the
   await expect(sidebar(page).getByRole("list", { name: "Pinned" }).getByRole("button", { name: /^(?!More for )/u })).toHaveText([/Tax documents/u]);
 });
 
-test("ends a drag from Home when its Space is archived elsewhere mid-drag", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
+test("ends a drag from Home when its Space is archived elsewhere mid-drag", async ({ app, page }) => {
   await expect(page.getByRole("main", { name: "Home" })).toBeVisible();
   const card = page.locator('.spaces__card[data-space-id="thread-taxes"] .b-tile__open');
   await card.hover();
@@ -1085,7 +1085,7 @@ test("keeps saying a move that left its Space's key alone when a later pin lands
   await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 3 of 4 pinned. Tax documents pinned at place 4 of 4.");
 });
 
-test("keeps the sidebar's controls in reach in the narrowest window", { tag: "@reduce-motion-on-linux" }, async ({ page }, testInfo) => {
+test("keeps the sidebar's controls in reach in the narrowest window", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 720, height: 560 });
   await showSidebar(page);
   const surface = (await aside(page).boundingBox())!;
@@ -1100,7 +1100,7 @@ test("keeps the sidebar's controls in reach in the narrowest window", { tag: "@r
   await shoot(page, testInfo.outputPath("shell-narrow.png"));
 });
 
-test("fits Home to the room the open sidebar leaves in a narrow window", { tag: "@reduce-motion-on-linux" }, async ({ page }) => {
+test("fits Home to the room the open sidebar leaves in a narrow window", async ({ page }) => {
   await page.setViewportSize({ width: 720, height: 560 });
   const home = page.getByRole("main", { name: "Home" });
   await expect(home).toBeVisible();
@@ -1117,7 +1117,7 @@ test("fits Home to the room the open sidebar leaves in a narrow window", { tag: 
   }
 });
 
-test("keeps a Space's face clear of the offline banner, however many lines it takes", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
+test("keeps a Space's face clear of the offline banner, however many lines it takes", async ({ app, page }, testInfo) => {
   await row(page, "Lisbon trip").click();
   await expect(page.getByRole("heading", { level: 1, name: "Lisbon trip" })).toBeVisible();
   await withFake(app, (fake) => fake.setConnection({ state: "disconnected", reason: "The engine stopped." }));
@@ -1141,7 +1141,7 @@ test("keeps a Space's face clear of the offline banner, however many lines it ta
   await shoot(page, testInfo.outputPath("shell-space-offline-problem.png"));
 });
 
-test("gives a Space's content the full reading column", { tag: "@reduce-motion-on-linux" }, async ({ page }) => {
+test("gives a Space's content the full reading column", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 800 });
   await showSidebar(page);
   for (const name of ["Lisbon trip", "Tax documents"]) {
@@ -1189,7 +1189,7 @@ test("keeps the sidebar's search, and the place, under a window-wide problem", {
   await expect(find(page)).toHaveValue("tax");
 });
 
-test("creates a Space from the sidebar and opens it", { tag: "@reduce-motion-on-linux" }, async ({ page }) => {
+test("creates a Space from the sidebar and opens it", async ({ page }) => {
   await showSidebar(page);
   await sidebar(page).getByRole("button", { name: "Create a space" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "New space" })).toBeVisible();
@@ -1227,7 +1227,7 @@ test("speaks a lost connection over the content and reconnects", async ({ app, p
   await expect(banner).toBeHidden();
 });
 
-test("offers Start when the engine stops under content, and keeps the screen mounted", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
+test("offers Start when the engine stops under content, and keeps the screen mounted", async ({ app, page }, testInfo) => {
   await row(page, "Lisbon trip").click();
   await expect(page.getByRole("main", { name: "Lisbon trip", exact: true }).getByRole("list", { name: "Messages" }).locator(":scope > li")).toHaveCount(2);
   await withFake(app, (fake) => fake.setEngine("stopped"));
@@ -1250,7 +1250,7 @@ test("says why a reconnect failed", async ({ app, page }) => {
   await expect(banner).toContainText("The engine refused the pairing.");
 });
 
-test("says a Space didn't open, and opens it on Try again", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
+test("says a Space didn't open, and opens it on Try again", async ({ app, page }) => {
   await withFake(app, (fake) => fake.failNext("selectSpace", { code: "failed", message: "The engine didn’t answer." }));
   await showSidebar(page);
   await row(page, "Garden plan, needs you, unread").click();
@@ -1261,7 +1261,7 @@ test("says a Space didn't open, and opens it on Try again", { tag: "@reduce-moti
   await expect(page.getByRole("main", { name: "Garden plan" }).getByRole("list", { name: "Messages" })).toBeVisible();
 });
 
-test("keeps an uncached Space's open error visible after disconnecting", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
+test("keeps an uncached Space's open error visible after disconnecting", async ({ app, page }) => {
   await withFake(app, (fake) => fake.failNext("selectSpace", { code: "failed", message: "The engine didn’t answer." }));
   await page.getByRole("button", { name: "Garden plan, unread" }).click();
   const alert = page.getByRole("alert");
@@ -1277,7 +1277,7 @@ test("keeps an uncached Space's open error visible after disconnecting", { tag: 
   await expect(page.getByRole("main", { name: "Garden plan" }).getByRole("list", { name: "Messages" })).toBeVisible();
 });
 
-test("keeps a conversation and its draft when a reopen fails offline", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
+test("keeps a conversation and its draft when a reopen fails offline", async ({ app, page }, testInfo) => {
   await page.getByRole("main", { name: "Home" }).getByRole("button", { name: "Lisbon trip", exact: true }).click();
   const room = page.getByRole("main", { name: "Lisbon trip" });
   const messages = room.getByRole("list", { name: "Messages" });
@@ -1432,7 +1432,7 @@ test("opens the bot's own menu from the rail's Main Space, its More button and t
   await expect(page.getByRole("main", { name: "Pip’s page" })).toBeFocused();
 });
 
-test("offers to pair another phone once one is paired", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
+test("offers to pair another phone once one is paired", async ({ app, page }) => {
   const menu = page.getByRole("menu", { name: "More for Pip" });
   await row(page, "Pip, Main Space").click({ button: "right" });
   await menu.getByRole("menuitem", { name: "Pair a Phone…" }).click();

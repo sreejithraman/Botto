@@ -109,7 +109,7 @@ test.describe("while nothing on this Mac can answer", () => {
     await shoot(page, testInfo, "05-home-provider-working");
   });
 
-  test("the guide's own check closes it once a provider works, and says so", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
+  test("the guide's own check closes it once a provider works, and says so", async ({ app, page }) => {
     await tabTo(page, home(page).getByRole("button", { name: "Show me how" }));
     await page.keyboard.press("Enter");
     const sheet = page.getByRole("dialog", { name: "Pip needs a brain" });
@@ -129,7 +129,7 @@ test.describe("while nothing on this Mac can answer", () => {
     await expect(home(page)).toBeFocused();
   });
 
-  test("a dropped connection closes the open guide and never reopens it on its own", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
+  test("a dropped connection closes the open guide and never reopens it on its own", async ({ app, page }) => {
     const showMeHow = home(page).getByRole("button", { name: "Show me how" });
     await tabTo(page, showMeHow);
     await page.keyboard.press("Enter");

@@ -135,7 +135,7 @@ test("a file sent in a message opens in its preview, and saves", { tag: "@macos"
   await expect(sent.locator("..").getByRole("alert")).toHaveText("receipts.csv didn’t open. That file is gone. Try again");
 });
 
-test("the bot's page lists what it made, with See all, and each file previews", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
+test("the bot's page lists what it made, with See all, and each file previews", async ({ app, page }, testInfo) => {
   await realFolder(app, testInfo);
   const made = await openBotPage(page);
   const strip = made.getByRole("list", { name: "Made by Pip" });

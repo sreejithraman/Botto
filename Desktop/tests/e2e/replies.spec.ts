@@ -58,7 +58,7 @@ test("a Markdown reply reads as prose, a table and highlighted code", async ({ p
   });
 });
 
-test("a reply's files show as cards that preview each kind", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
+test("a reply's files show as cards that preview each kind", async ({ app, page }, testInfo) => {
   const room = await openKitchen(page);
   const cards = room.getByRole("list", { name: "Files in this reply" });
   await expect(cards.getByRole("button", { name: /^Preview / })).toHaveText([/kitchen-layout\.png/, /quote-totals\.csv/, /totals\.py/, /countertops\.md/, /countertop-samples\.pdf/]);
@@ -91,7 +91,7 @@ test("a reply's files show as cards that preview each kind", { tag: "@reduce-mot
   }
 });
 
-test("a wide text preview scrolls inside the rounded card", async ({ app, page }, testInfo) => {
+test("a wide text preview scrolls inside the rounded card", { tag: "@normal-motion-on-linux" }, async ({ app, page }, testInfo) => {
   const room = await openKitchen(page);
   await withFake(app, async (fake) => {
     const { selectedSpaceId } = await fake.snapshot();
@@ -351,7 +351,7 @@ test("previews refuse files they can't show safely", async ({ page }) => {
   for (const result of Object.values(results)) expect(result).toMatchObject({ ok: false, error: { code: "invalid" } });
 });
 
-test("files open from the keyboard, a failed download says so with one fix, and Save writes the file", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
+test("files open from the keyboard, a failed download says so with one fix, and Save writes the file", async ({ app, page }, testInfo) => {
   const room = await openKitchen(page);
   const cards = room.getByRole("list", { name: "Files in this reply" });
   await expect(cards).toMatchAriaSnapshot(`

@@ -87,7 +87,7 @@ async function openPicker(page: Page, title: string): Promise<void> {
   await expect(picker(page).getByText(title, { exact: true })).toBeVisible();
 }
 
-test("Redraw, Describe it… and Use first letter change a Space's icon", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
+test("Redraw, Describe it… and Use first letter change a Space's icon", async ({ app, page }, testInfo) => {
   await seedLisbonIcon(app);
   const gate = await gateRedraws(app);
   // From the Space's header badge, so Done can be shown returning focus to it.
@@ -185,7 +185,7 @@ test("Redraw, Describe it… and Use first letter change a Space's icon", { tag:
   await expect(header(page).getByRole("button", { name: "Change icon for Lisbon trip" })).toBeFocused();
 });
 
-test("an uncertain drawing keeps the icon and draft without offering a retry", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
+test("an uncertain drawing keeps the icon and draft without offering a retry", async ({ app, page }) => {
   await seedLisbonIcon(app);
   await openPicker(page, "Lisbon trip");
   await picker(page).getByRole("button", { name: "Describe it…" }).click();
@@ -201,7 +201,7 @@ test("an uncertain drawing keeps the icon and draft without offering a retry", {
   expect(await icon(app, "thread-lisbon")).toEqual(torii);
 });
 
-test("the description field limits whole characters", { tag: "@reduce-motion-on-linux" }, async ({ page }) => {
+test("the description field limits whole characters", async ({ page }) => {
   await openPicker(page, "Lisbon trip");
   await picker(page).getByRole("button", { name: "Describe it…" }).click();
   const words = picker(page).getByRole("textbox", { name: "Describe the icon" });
@@ -209,7 +209,7 @@ test("the description field limits whole characters", { tag: "@reduce-motion-on-
   await expect(words).toHaveValue("🇯🇵".repeat(200));
 });
 
-test("retrying a colour save returns focus to the colour choice", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
+test("retrying a colour save returns focus to the colour choice", async ({ app, page }) => {
   await seedLisbonIcon(app);
   await openPicker(page, "Lisbon trip");
   const teal = picker(page).getByRole("button", { name: "Teal" });
@@ -221,7 +221,7 @@ test("retrying a colour save returns focus to the colour choice", { tag: "@reduc
   await expect(teal).toBeFocused();
 });
 
-test("a drawing that finishes after its picker closed leaves another Space's picker alone", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
+test("a drawing that finishes after its picker closed leaves another Space's picker alone", async ({ app, page }) => {
   const gate = await gateRedraws(app);
   await gate.evaluate((g) => g.hold());
   await openPicker(page, "Lisbon trip");
@@ -247,7 +247,7 @@ test("a drawing that finishes after its picker closed leaves another Space's pic
   expect(await icon(app, "thread-taxes")).toBeUndefined();
 });
 
-test("a drawing keeps the colour staged on the first letter", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
+test("a drawing keeps the colour staged on the first letter", async ({ app, page }, testInfo) => {
   const gate = await gateRedraws(app);
   await openPicker(page, "Tax documents");
   // Slate is the colour Tax documents' letter takes from its ID.
@@ -290,7 +290,7 @@ test("a drawing keeps the colour staged on the first letter", { tag: "@reduce-mo
   await expect.poll(() => icon(app, "thread-taxes")).toMatchObject({ origin: "auto", color: "#3F8A68" });
 });
 
-test("retrying Redraw uses the current staged colour", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
+test("retrying Redraw uses the current staged colour", async ({ app, page }) => {
   const gate = await gateRedraws(app);
   await openPicker(page, "Tax documents");
   const dialog = picker(page);
@@ -309,7 +309,7 @@ test("retrying Redraw uses the current staged colour", { tag: "@reduce-motion-on
   ]);
 });
 
-test("reopening a Space's picker during its drawing shows the drawing and blocks other changes", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
+test("reopening a Space's picker during its drawing shows the drawing and blocks other changes", async ({ app, page }, testInfo) => {
   const gate = await gateRedraws(app);
   await openPicker(page, "Tax documents");
   await picker(page).getByRole("button", { name: "Plum" }).click();
@@ -351,7 +351,7 @@ test("reopening a Space's picker during its drawing shows the drawing and blocks
   expect(await gate.evaluate((g) => g.calls())).toEqual([["thread-taxes", "a folder", "#85558F"]]);
 });
 
-test("a drawing that finishes while its picker is closed shows on reopening", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
+test("a drawing that finishes while its picker is closed shows on reopening", async ({ app, page }) => {
   const gate = await gateRedraws(app);
   await openPicker(page, "Tax documents");
   const dialog = picker(page);
@@ -379,7 +379,7 @@ test("a drawing that finishes while its picker is closed shows on reopening", { 
   await expect(words).toHaveValue("");
 });
 
-test("a drawing that fails while its picker is closed shows its notice on reopening", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
+test("a drawing that fails while its picker is closed shows its notice on reopening", async ({ app, page }, testInfo) => {
   await seedLisbonIcon(app);
   const gate = await gateRedraws(app);
   await openPicker(page, "Lisbon trip");
@@ -414,7 +414,7 @@ test("a drawing that fails while its picker is closed shows its notice on reopen
   expect(await gate.evaluate((g) => g.calls())).toEqual([["thread-lisbon", "a tram", undefined], ["thread-lisbon", "a tram", undefined]]);
 });
 
-test("an uncertain drawing while its picker is closed reopens without a retry", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
+test("an uncertain drawing while its picker is closed reopens without a retry", async ({ app, page }) => {
   const gate = await gateRedraws(app);
   await openPicker(page, "Lisbon trip");
   await gate.evaluate((g) => g.hold());

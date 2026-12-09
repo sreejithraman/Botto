@@ -99,7 +99,7 @@ test("opens menus, sheets and dialogs from the keyboard, and closes them with Es
 
 });
 
-test("answers a Needs-you card once, and keeps a typed answer that may not have arrived", { tag: "@reduce-motion-on-linux" }, async ({ page }) => {
+test("answers a Needs-you card once, and keeps a typed answer that may not have arrived", async ({ page }) => {
   await open(page, "light");
   const cards = page.locator("#needs-you");
   const approval = cards.getByRole("article", { name: "Run a script to compare the quotes?" });

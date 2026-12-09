@@ -37,7 +37,7 @@ function expectMirror(file: BotFile): void {
   expect(file.avatar).toMatchObject({ color: file.look?.["color"], custom: true, imageKind: "shape" });
 }
 
-test("picks a shape, colour and texture, surprises, and saves look v2 from the keyboard", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
+test("picks a shape, colour and texture, surprises, and saves look v2 from the keyboard", { tag: "@macos" }, async ({ app, page }, testInfo) => {
   await page.goto(lab);
   const picker = page.getByRole("main", { name: "Look lab" });
   const status = page.getByRole("status");
@@ -119,7 +119,7 @@ test("picks a shape, colour and texture, surprises, and saves look v2 from the k
 test.describe("a fresh install", () => {
   test.use({ fakeSeed: "fresh" });
 
-  test("writes no look until setup saves the proposed one", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
+  test("writes no look until setup saves the proposed one", async ({ app, page }) => {
     await page.goto(lab);
     await expect(page.getByRole("button", { name: "Set up" })).toBeVisible();
     expect(await lookWrites(app)).toBe(0);
@@ -143,7 +143,7 @@ test.describe("a fresh install", () => {
   });
 });
 
-test("keeps one Tab stop per choice group, even when nothing in a group is checked", { tag: "@reduce-motion-on-linux" }, async ({ page }) => {
+test("keeps one Tab stop per choice group, even when nothing in a group is checked", async ({ page }) => {
   await page.goto(lab);
   const stops = (name: string) => page.getByRole("radiogroup", { name }).locator('[role="radio"][tabindex="0"]');
 
