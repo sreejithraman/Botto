@@ -31,6 +31,11 @@ export interface ServiceSettings {
   readonly fakeReplyMs?: number;
   /** The bot workspace a fresh pairing adopts or creates; the engine's default otherwise. */
   readonly workspaceRoot?: string;
+  /**
+   * Keep the local pairing in memory only, never touching the system's secret
+   * store, which can ask the person for access (a background launch).
+   */
+  readonly pairingInMemory?: boolean;
   readonly notificationListener?: {
     readonly relay?: string;
     readonly file: string;
@@ -133,7 +138,7 @@ export function createService(settings: ServiceSettings, engine?: EngineSupervis
         credentials: encryptedFileCredentials(
           join(app.getPath("userData"), "local-pairing.bin"),
           safeStorageCipher,
-          platform.hasSecretStore(),
+          !settings.pairingInMemory && platform.hasSecretStore(),
         ),
         ...(settings.workspaceRoot ? { workspaceRoot: settings.workspaceRoot } : {}),
         clientLabel: "Botto for Mac",

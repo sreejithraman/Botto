@@ -1,4 +1,4 @@
-import type { BrowserWindow, BrowserWindowConstructorOptions, MenuItemConstructorOptions } from "electron";
+import type { App, BrowserWindow, BrowserWindowConstructorOptions, MenuItemConstructorOptions } from "electron";
 
 import type { DesktopOS, MenuAnchor, MenuCommand } from "../contract/bridge.ts";
 import { darwinPlatform } from "./darwin.ts";
@@ -43,7 +43,22 @@ export interface DesktopPlatform {
   /** Offers the system's share menu for a file, at `at` in the window or at the pointer, where the system has one. */
   shareFile?(window: BrowserWindow, path: string, at?: MenuAnchor): void;
   updatePreferences?(version: string, isolatedUserData?: string): UpdatePreferences;
+  /**
+   * How a background launch (`BOTTO_DESKTOP_BACKGROUND=1`: tests and agents'
+   * proof runs) stays out of the person's way. Without it, the flag changes nothing.
+   */
+  readonly background?: BackgroundPresentation;
   readonly engine: EnginePlatform;
+}
+
+/** What a background launch may do to a window. */
+export type BackgroundWindow = Pick<BrowserWindow, "showInactive" | "setOpacity" | "setIgnoreMouseEvents">;
+
+export interface BackgroundPresentation {
+  /** Before the first window: the app never becomes active and stays out of the Dock. */
+  start(app: Pick<App, "setActivationPolicy">): void;
+  /** Shows a window that draws and takes the test driver's input, without focus and unseen. */
+  show(window: BackgroundWindow): void;
 }
 
 /** Where the local engine comes from and which network routes reach it. */

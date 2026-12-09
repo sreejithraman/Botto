@@ -1,4 +1,4 @@
-import { Menu, Tray } from "electron";
+import { Menu, type NativeImage, Tray } from "electron";
 
 import type { Bot, Engine } from "@botto/core/contract";
 import type { BottoService } from "@botto/core/contract";
@@ -6,9 +6,27 @@ import { watchPairedPhone } from "@botto/core/pairing";
 import { drawMenuBarFaces, type MenuBarFaces } from "./face.ts";
 import { isAwake, type MenuBarActions, menuBarMenu, type MenuBarState, statusLine } from "./menu.ts";
 
+/** What the menu bar item asks of the system's status item. */
+export type StatusItem = Pick<Tray, "setImage" | "setToolTip" | "setContextMenu" | "destroy" | "isDestroyed">;
+
+/**
+ * A status item that never reaches the menu bar, for a background launch: the
+ * item keeps its face, state and menu, so tests drive it as they would the real one.
+ */
+export function unseenStatusItem(): StatusItem {
+  let destroyed = false;
+  return {
+    setImage: () => {},
+    setToolTip: () => {},
+    setContextMenu: () => {},
+    destroy: () => void (destroyed = true),
+    isDestroyed: () => destroyed,
+  };
+}
+
 /** What tests read from the main process, as they read `bottoFake`. */
 export interface MenuBarItem {
-  readonly tray: Tray;
+  readonly tray: StatusItem;
   menu(): Menu;
   state(): MenuBarState;
   faces(): MenuBarFaces;
@@ -24,13 +42,14 @@ export interface MenuBarItem {
 export async function showMenuBarItem(
   service: BottoService,
   actions: Omit<MenuBarActions, "start">,
+  statusItem: (face: NativeImage) => StatusItem = (face) => new Tray(face),
 ): Promise<() => void> {
   // Events that arrive while the snapshot loads are newer than it, so they win.
   let engine: Engine | undefined;
   let bot: Bot | null | undefined;
   let connected: boolean | undefined;
   let pairedPhone: boolean | undefined;
-  let tray: Tray | undefined;
+  let tray: StatusItem | undefined;
   let menu = Menu.buildFromTemplate([]);
   let faces: MenuBarFaces | undefined;
   let face: "awake" | "resting" = "resting";
@@ -47,7 +66,7 @@ export async function showMenuBarItem(
     if (!faces || removed) return;
     // The item appears once it has a face to show.
     if (!tray) {
-      tray = new Tray(faces.resting);
+      tray = statusItem(faces.resting);
       expose(tray);
     }
     const now = state();
@@ -59,7 +78,7 @@ export async function showMenuBarItem(
     );
     tray.setContextMenu(menu);
   };
-  const expose = (item: Tray) => {
+  const expose = (item: StatusItem) => {
     (globalThis as { bottoMenuBar?: MenuBarItem }).bottoMenuBar = {
       tray: item,
       menu: () => menu,

@@ -34,10 +34,17 @@ export interface BottoFixtures {
   readonly engineCodex: ParityCodex | undefined;
   /** Set the disposable engine's bot up (name Botto, a face) before the app connects, so the app skips first run. */
   readonly engineBotSetUp: boolean;
+  /**
+   * Launch with `BOTTO_DESKTOP_BACKGROUND=1`, so windows never take focus or show over the person's work (macOS).
+   * On by default for local runs; CI launches as a person would, and `BOTTO_E2E_FOREGROUND=1` turns it off.
+   */
+  readonly background: boolean;
   /** The built app (`npm run build`), with its own temporary settings folder. */
   readonly app: ElectronApplication;
   readonly page: Page;
 }
+
+const backgroundByDefault = !process.env["CI"] && process.env["BOTTO_E2E_FOREGROUND"] !== "1";
 
 export const test = base.extend<BottoFixtures>({
   service: [(process.env["BOTTO_E2E_SERVICE"] as ServiceKind | undefined) ?? "fake", { option: true }],
@@ -46,6 +53,7 @@ export const test = base.extend<BottoFixtures>({
   engineModel: [true, { option: true }],
   engineCodex: [undefined, { option: true }],
   engineBotSetUp: [true, { option: true }],
+  background: [backgroundByDefault, { option: true }],
   // Seeding starts and stops a real engine before the test opens any windows.
   engine: [async ({ service, engineModel, engineCodex, engineBotSetUp }, use, testInfo) => {
     if (service !== "engine") return use(undefined);
@@ -68,8 +76,8 @@ export const test = base.extend<BottoFixtures>({
       sandbox.remove(!completed || testInfo.status !== testInfo.expectedStatus);
     }
   }, { timeout: 60_000 }],
-  app: async ({ service, fakeSeed, fakeReplyMs, engine }, use, testInfo) => {
-    const app = await launchBotto({ service, fakeSeed, fakeReplyMs, engine, userData: testInfo.outputPath("user-data") });
+  app: async ({ service, fakeSeed, fakeReplyMs, engine, background }, use, testInfo) => {
+    const app = await launchBotto({ service, fakeSeed, fakeReplyMs, engine, userData: testInfo.outputPath("user-data"), background });
     try {
       await use(app);
     } finally {
@@ -118,11 +126,13 @@ export async function launchBotto(options: {
   readonly fakeReplyMs?: number;
   readonly engine: EngineSandbox | undefined;
   readonly userData: string;
+  /** As the `background` fixture. */
+  readonly background?: boolean;
 }): Promise<ElectronApplication> {
-  const { service, fakeSeed, fakeReplyMs = 50, engine, userData } = options;
+  const { service, fakeSeed, fakeReplyMs = 50, engine, userData, background = backgroundByDefault } = options;
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && key !== "ELECTRON_RUN_AS_NODE" && key !== "ELECTRON_RENDERER_URL") env[key] = value;
+    if (value !== undefined && !["ELECTRON_RUN_AS_NODE", "ELECTRON_RENDERER_URL", "BOTTO_DESKTOP_BACKGROUND"].includes(key)) env[key] = value;
   }
   if (engine) {
     // The engine runs through the wrapper, chosen as Settings would choose it.
@@ -137,6 +147,7 @@ export async function launchBotto(options: {
     cwd: appRoot,
     env: {
       ...env,
+      ...(background ? { BOTTO_DESKTOP_BACKGROUND: "1" } : {}),
       BOTTO_DESKTOP_QUIT_TRACE: path,
       BOTTO_DESKTOP_SERVICE: service,
       BOTTO_DESKTOP_FAKE_SEED: fakeSeed,
@@ -270,6 +281,10 @@ export async function shootMenuBar(app: ElectronApplication, folder: string, nam
   });
   writeFileSync(join(folder, `${name}-face-awake.png`), Buffer.from(faces.awake, "base64"));
   writeFileSync(join(folder, `${name}-face-resting.png`), Buffer.from(faces.resting, "base64"));
+  // The capture reads the screen, so it needs the window seen and in front: a foreground launch.
+  if (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getOpacity()) === 0) {
+    throw new Error("Menu bar shots read the screen, so they need a foreground launch (in CI, or BOTTO_E2E_FOREGROUND=1).");
+  }
   for (const theme of ["light", "dark"] as const) {
     const at = await app.evaluate(async ({ BrowserWindow, nativeTheme }, mode) => {
       nativeTheme.themeSource = mode;

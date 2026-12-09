@@ -13,7 +13,8 @@ import { EngineSupervisor } from "./engine/supervisor.ts";
 import { exposeBridge } from "./ipc.ts";
 import { guardLeaving } from "./leaveGuard.ts";
 import { createPreviewHost, hostResolverRules } from "./preview.ts";
-import { showMenuBarItem } from "./menuBar/index.ts";
+import { backgroundLaunchProblem, backgroundVariable, type Presentation, windowPresentation } from "./presentation.ts";
+import { showMenuBarItem, unseenStatusItem } from "./menuBar/index.ts";
 import { quitTrace } from "./quitTrace.ts";
 import { watchForStalledQuit } from "./quitWatchdog.ts";
 import { hardenWebContents } from "./security.ts";
@@ -23,7 +24,9 @@ import { createMainWindow } from "./window.ts";
 
 // Tests and side-by-side runs keep their own settings and single-instance lock.
 const userData = process.env["BOTTO_DESKTOP_USER_DATA"];
-if (userData) app.setPath("userData", userData);
+// A background launch never shares the person's settings folder, so never their lock either.
+const backgroundProblem = backgroundLaunchProblem(process.env, () => app.getPath("userData"));
+if (userData && !backgroundProblem) app.setPath("userData", userData);
 
 app.setName("Botto");
 registerAppScheme();
@@ -44,13 +47,17 @@ if (quitTrace) {
   process.on("exit", (code) => quitTrace?.("main.exit", { code }));
 }
 
-if (!app.requestSingleInstanceLock()) {
+if (backgroundProblem) {
+  console.error(backgroundProblem);
+  app.exit(1);
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  void start();
+  // Before Electron is ready, so a background launch never shows in the Dock.
+  void start(windowPresentation(process.env, currentPlatform(), app));
 }
 
-async function start(): Promise<void> {
+async function start(presentation: Presentation): Promise<void> {
   await app.whenReady();
   const platform = currentPlatform();
   let host;
@@ -66,9 +73,13 @@ async function start(): Promise<void> {
         settings: engineSettingsFile(app.getPath("userData"), userData ? undefined : platform.previousEngineSettings),
       });
     }
-    host = createService(settings, engine);
+    // Any background launch, on every system, keeps out of the secret store, which can ask the person.
+    host = createService(process.env[backgroundVariable] === "1" ? { ...settings, pairingInMemory: true } : settings, engine);
   } catch (error) {
-    dialog.showErrorBox("Botto can't start", error instanceof Error ? error.message : String(error));
+    const message = error instanceof Error ? error.message : String(error);
+    // A background launch has nobody to dismiss a modal alert.
+    if (presentation.background) console.error(`Botto can't start: ${message}`);
+    else dialog.showErrorBox("Botto can't start", message);
     app.exit(1);
     return;
   }
@@ -94,6 +105,7 @@ async function start(): Promise<void> {
     devServer,
     os: platform.os,
     windowOptions: platform.windowOptions,
+    presentation,
   });
   const copies = fileCopies({ temp: app.getPath("temp"), platform });
   // Quit and SIGTERM both end in app.exit, which skips will-quit but not the process's exit.
@@ -114,31 +126,29 @@ async function start(): Promise<void> {
     });
     void engine.start();
   }
-  let window = createMainWindow(platform, entryURL);
+  let window = createMainWindow(platform, presentation, entryURL);
   // The app menu's commands go to the main window, never a preview, opening one first if none is open.
   const command = (name: MenuCommand) => {
     if (ending.exiting) return;
-    if (window.isDestroyed()) window = createMainWindow(platform, entryURL);
+    if (window.isDestroyed()) window = createMainWindow(platform, presentation, entryURL);
     // A window still loading hears nothing until its renderer runs, so the command waits for it.
     const target = window;
     afterLoading(target.webContents, () => {
       if (!target.isDestroyed()) target.webContents.send(ipcChannels.menuCommand, name);
     });
-    if (target.isMinimized()) target.restore();
-    target.focus();
+    presentation.bringForward(target);
   };
   Menu.setApplicationMenu(Menu.buildFromTemplate(platform.applicationMenu(app.name, command)));
   // The main window, brought forward, or opened again if it was closed.
   const showMain = () => {
     if (ending.exiting) return;
-    if (window.isDestroyed()) window = createMainWindow(platform, entryURL);
-    if (window.isMinimized()) window.restore();
-    window.focus();
+    if (window.isDestroyed()) window = createMainWindow(platform, presentation, entryURL);
+    presentation.bringForward(window);
   };
   app.on("second-instance", showMain);
   if (platform.os === "darwin") {
     // The menu bar item reaches Botto without the Dock. Botto comes forward from it, even hidden.
-    const forward = () => app.focus({ steal: true });
+    const forward = () => presentation.bringAppForward();
     const menuBar = showMenuBarItem(host.service, {
       open: () => {
         showMain();
@@ -149,14 +159,14 @@ async function start(): Promise<void> {
         forward();
       },
       quit: () => app.quit(),
-    });
+    }, presentation.background ? unseenStatusItem : undefined);
     menuBar.catch((error: unknown) => console.error("The menu bar item didn't start:", error));
     // Once Quit is agreed, nothing in the menu can act, so it goes before the engine stops.
     app.once("will-quit", () => void menuBar.then((remove) => remove(), () => undefined));
   }
   app.on("activate", () => {
     if (ending.exiting) return;
-    if (BrowserWindow.getAllWindows().length === 0) window = createMainWindow(platform, entryURL);
+    if (BrowserWindow.getAllWindows().length === 0) window = createMainWindow(platform, presentation, entryURL);
   });
   app.on("window-all-closed", () => {
     if (platform.quitsWithLastWindow) app.quit();

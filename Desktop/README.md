@@ -23,7 +23,8 @@ Run these in `Desktop/` with Node 22.12 or later.
 | `npm start` | Run the built app. |
 | `npm run typecheck` | Check the contract, main, renderer and tests separately. |
 | `npm test` | Vitest unit tests. |
-| `npm run test:e2e` | Build, then drive the app with Playwright's Electron runner. |
+| `npm run test:e2e` | Build, then drive the app with Playwright's Electron runner, in background mode ([Tests and proof launches](#tests-and-proof-launches)). |
+| `npm run test:e2e:macos` | Build, then run only the `@macos` cases, the ones CI's Linux suite skips. |
 | `npm run package` | Build an ad-hoc signed `dist/mac-*/Botto.app`, with the pinned engine in `Contents/Resources/T3Engine`. |
 | `npm run package:smoke` | Launch the packaged app and check it starts. |
 | `npm run package:engine-check` | Check that Quit and SIGTERM stop the packaged app's engine, and only its engine. |
@@ -79,7 +80,8 @@ engine supervisor (below): the engine operations and events pass through, and
 it connects whenever the supervisor reports the engine `running`, a restart
 included, and stops trying while the engine is down. It pairs with the link
 `t3 serve` printed at startup, else a fresh `t3 pair`, keeps that pairing
-encrypted with Electron `safeStorage`, and pairs again on its own when the
+encrypted with Electron `safeStorage` (in memory only for a
+[background launch](#tests-and-proof-launches)), and pairs again on its own when the
 engine refuses it. `BOTTO_DESKTOP_WORKSPACE_ROOT` sets the bot workspace a
 fresh pairing opens.
 It opens the bot's project, adopts or creates the Main Space (ADR 0014), and
@@ -188,6 +190,56 @@ The fake simulates the engine too. For the fake:
   use Markdown, code, file cards and every preview kind, with real file bytes).
 - `BOTTO_DESKTOP_FAKE_REPLY_MS`: how long the fake bot takes to reply.
 - `BOTTO_DESKTOP_USER_DATA`: a settings folder, so runs don't share state.
+
+## Tests and proof launches
+
+Set `BOTTO_DESKTOP_BACKGROUND=1` for any launch that isn't the person's own: a
+test, or an agent's proof run. On macOS, Botto then becomes an accessory app
+that never activates: no Dock icon, no menu bar or menu bar item, no `app.focus` and no window
+`focus()`. Each window, previews included, shows with `showInactive()`, fully
+transparent and click-through. It still draws, counts as visible, and takes
+Playwright's input, and screenshots read its pixels. Nothing comes in front of
+the person's work or takes their keystrokes. If Botto ever becomes the active
+app anyway, it warns on stderr. On other systems windows show as usual, and a
+launch without the flag behaves exactly as before (`src/main/presentation.ts`).
+On every system, a background launch needs its own settings folder: an
+absolute `BOTTO_DESKTOP_USER_DATA` that isn't the person's. Without one it
+refuses to start, because sharing their folder would share their
+single-instance lock and bring their Botto forward. Give it its own engine
+port and data too, as below, or it starts an engine on the person's. On every system it keeps its pairing in memory, never asking the system's
+secret store, such as the Keychain. On macOS, its startup errors go to stderr
+instead of an alert. What a person chooses on
+purpose still reaches the screen: file pickers, Show in Finder, Open with
+Default App, Open Terminal, links that open the browser, and the share menu.
+A background proof stubs these in the main process or leaves them alone, as
+the e2e cases do (`stubShell` in `tests/e2e/fixtures.ts`).
+
+```sh
+BOTTO_DESKTOP_BACKGROUND=1 BOTTO_DESKTOP_USER_DATA="$(mktemp -d)" \
+  BOTTO_DESKTOP_ENGINE_PORT=3874 BOTTO_DESKTOP_ENGINE_DATA="$(mktemp -d)" npm start
+```
+
+The Playwright fixtures set the flag on local runs (the `background` fixture).
+Playwright gives each page Chromium's focus emulation, so
+`document.hasFocus()`, `toBeFocused` and Tab order hold in an inactive window.
+CI launches Botto as a person would, so its Mac runner still exercises real
+activation and focus. `tests/e2e/background.spec.ts` checks both launches.
+
+Where the e2e suite runs:
+
+- **A Mac someone is using** runs the full suite in background mode with
+  `npm run test:e2e`, or only the `@macos` cases with
+  `npm run test:e2e:macos`. Nothing comes forward or takes focus.
+- **CI** runs both suites on pull requests: Linux under `xvfb-run` without
+  the `@macos` cases, and the Mac runner with them. On `main`, the Mac runner
+  runs the full suite.
+- **`BOTTO_E2E_FOREGROUND=1`** turns background mode off for every launch in a
+  run except `background.spec.ts`'s background case. It exists for the
+  normal-launch case in that spec, which otherwise runs only in CI, and for
+  the parity menu bar shots (`BOTTO_PARITY_SHOTS`), which read the screen and
+  run nowhere else. Agents never set it on a Mac someone is using.
+
+omarsree has no Xvfb, so it doesn't run the e2e suite.
 
 ## Rich replies and previews
 
