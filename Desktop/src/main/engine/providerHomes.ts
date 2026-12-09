@@ -1,7 +1,9 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
-import { copyFile, lstat, mkdir, open, readdir, rm, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { chmod, copyFile, link, lstat, mkdir, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import type { Readable } from "node:stream";
+import { createZstdDecompress } from "node:zlib";
 
 /**
  * Botto's own Claude and Codex homes (ADR 0020). The engine runs every
@@ -49,33 +51,39 @@ export async function botWorkspaces(botsFolder: string, extra: readonly string[]
   }
   return [...new Set([...names, ...extra.filter((path) => isAbsolute(path))])].sort();
 }
-
-/** Claude Code's folder name for a working directory under `projects/`. Longer names are hashed by Claude and skipped here. */
-export function claudeProjectFolder(workspace: string): string | undefined {
-  const name = workspace.replace(/[^a-zA-Z0-9]/g, "-");
-  return name.length <= 200 ? name : undefined;
+/** Claude Code's folder name for a working directory under `projects/`, before it shortens long ones. */
+export function claudeProjectFolder(workspace: string): string {
+  return workspace.replace(/[^a-zA-Z0-9]/g, "-");
 }
 
 export interface SessionCopy {
   /** Files copied into Botto's homes this time. */
   readonly copied: { readonly claude: number; readonly codex: number };
-  /** Set once every session is in Botto's homes; later starts skip the copy. */
+  /** Whether every session found is now in Botto's homes. Otherwise the copy runs again next start. */
   readonly complete: boolean;
   /** Why a file didn't copy, without its contents. */
   readonly problems: readonly string[];
 }
 
-/** Written into a home once its copy has finished, so it runs once. */
+/** Written into a home once its copy has finished cleanly, so it runs once. */
 export const copyMarker = ".botto-session-copy.json";
 
 /**
  * Copies a bot's existing Claude and Codex sessions from the person's own
  * homes into Botto's, so threads started before Botto had its own homes
- * resume there. Only reads the person's homes. Never overwrites a file in
- * Botto's homes, checks each copy against its source, and removes a copy that
- * doesn't match. Sign-in files are never copied: only Claude's `projects/`
- * folders for the bot workspaces and Codex rollouts whose `cwd` is in one.
- * Each home is copied once; a home that had a problem tries again next start.
+ * resume there (ADR 0020). Only reads the person's homes.
+ *
+ * - Claude: each transcript in a bot workspace's `projects/` folder that ran
+ *   in that workspace, with its own folder (subagents, tool results) and task
+ *   list; the folder's memory only when every transcript in it is the bot's.
+ * - Codex: each rollout, active or archived, plain or zstd, that ran in a bot
+ *   workspace.
+ *
+ * Sign-in and settings files are never copied, and links are not followed. A
+ * copy is checked against its source before it appears under its own name,
+ * never replaces a file, and is readable only by this user. A home whose copy
+ * had any problem, an unreadable file included, tries again next start; one
+ * that finished cleanly gets a marker and isn't copied again.
  */
 export async function copyBotSessions(input: {
   readonly homes: ProviderHomes;
@@ -89,19 +97,19 @@ export async function copyBotSessions(input: {
     const home = input.homes[provider];
     const source = input.sources[provider];
     if (await exists(join(home, copyMarker))) continue;
-    if (samePath(home, source)) continue;
+    if (await samePath(home, source)) continue;
     const before = problems.length;
     const files = provider === "claude"
       ? await claudeSessionFiles(source, input.workspaces, problems)
       : await codexSessionFiles(source, input.workspaces, problems);
     for (const file of files) {
-      const outcome = await copyChecked(join(source, file), join(home, file));
+      const outcome = await copyChecked(join(source, file), home, file);
       if (outcome === "copied") copied[provider] += 1;
       else if (outcome !== "present") problems.push(`${provider}: ${file}: ${outcome}`);
     }
     if (problems.length === before) {
       await mkdir(home, { recursive: true, mode: 0o700 });
-      await writeFile(join(home, copyMarker), `${JSON.stringify({ version: 1, from: source, at: new Date().toISOString() })}\n`);
+      await writeFile(join(home, copyMarker), `${JSON.stringify({ version: 2, from: source, at: new Date().toISOString() })}\n`, { mode: 0o600 });
     } else {
       complete = false;
     }
@@ -109,53 +117,127 @@ export async function copyBotSessions(input: {
   return { copied, complete, problems };
 }
 
-/** Paths relative to the Claude home: every regular file in a bot workspace's `projects/` folder. */
+/** Paths relative to the Claude home of a bot workspace's transcripts and what belongs to them. */
 async function claudeSessionFiles(source: string, workspaces: readonly string[], problems: string[]): Promise<string[]> {
-  const files: string[] = [];
-  for (const workspace of workspaces) {
-    const folder = claudeProjectFolder(workspace);
-    if (folder === undefined) {
-      problems.push(`claude: ${workspace}: path too long to find its sessions`);
-      continue;
-    }
-    await walk(join(source, "projects", folder), (path) => files.push(relative(source, path)), problems);
+  const projects = join(source, "projects");
+  let folders: string[];
+  try {
+    folders = (await readdir(projects, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") problems.push(`claude: projects: ${code(error)}`);
+    return [];
   }
-  return files;
+  const files = new Set<string>();
+  for (const workspace of workspaces) {
+    const name = claudeProjectFolder(workspace);
+    // Claude shortens a name over 200 characters and adds a hash, so a long one is found by its start.
+    const matching = name.length <= 200 ? folders.filter((folder) => folder === name) : folders.filter((folder) => folder.startsWith(`${name.slice(0, 200)}-`));
+    for (const folder of matching) {
+      const directory = join(projects, folder);
+      let entries;
+      try {
+        entries = await readdir(directory, { withFileTypes: true });
+      } catch (error) {
+        problems.push(`claude: projects/${folder}: ${code(error)}`);
+        continue;
+      }
+      let foreign = false;
+      const sessions: string[] = [];
+      for (const entry of entries) {
+        if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
+        const cwd = await firstLineValue(join(directory, entry.name), "plain", (line) => typeof line["cwd"] === "string" ? line["cwd"] : undefined, true);
+        if (cwd === "unreadable") problems.push(`claude: projects/${folder}/${entry.name}: unreadable`);
+        else if (cwd !== undefined && inWorkspace(cwd, [workspace])) sessions.push(entry.name.slice(0, -".jsonl".length));
+        else if (cwd !== undefined) foreign = true;
+      }
+      /** A file, or every file in a folder, links not followed. */
+      const add = async (path: string) => {
+        const full = join(source, path);
+        const stats = await lstat(full).catch(() => undefined);
+        if (stats?.isFile()) files.add(path);
+        else if (stats?.isDirectory()) await walk(full, (found) => files.add(relative(source, found)), problems);
+      };
+      for (const session of sessions) {
+        await add(join("projects", folder, `${session}.jsonl`));
+        await add(join("projects", folder, session));
+        await add(join("tasks", session));
+      }
+      // Claude keeps memory per folder; it is the bot's only if nobody else's transcripts share the folder.
+      if (sessions.length > 0 && !foreign) await add(join("projects", folder, "memory"));
+    }
+  }
+  return [...files].sort();
 }
 
-/** Paths relative to the Codex home: rollouts under `sessions/` that a bot workspace started. */
+/** Paths relative to the Codex home: rollouts, active or archived, that a bot workspace started. */
 async function codexSessionFiles(source: string, workspaces: readonly string[], problems: string[]): Promise<string[]> {
   const candidates: string[] = [];
-  await walk(join(source, "sessions"), (path) => {
-    if (/^rollout-.*\.jsonl$/.test(path.slice(path.lastIndexOf(sep) + 1))) candidates.push(path);
-  }, problems);
+  for (const folder of ["sessions", "archived_sessions"]) {
+    await walk(join(source, folder), (path) => {
+      if (/^rollout-.*\.jsonl(\.zst)?$/.test(basename(path))) candidates.push(path);
+    }, problems);
+  }
   const files: string[] = [];
   for (const path of candidates) {
-    const cwd = await rolloutCwd(path);
-    if (cwd !== undefined && workspaces.some((workspace) => cwd === workspace || cwd.startsWith(workspace + sep))) {
+    const cwd = await firstLineValue(path, path.endsWith(".zst") ? "zstd" : "plain", (line) => {
+      const payload = line["payload"] as { cwd?: unknown } | undefined;
+      return line["type"] === "session_meta" && typeof payload?.cwd === "string" ? payload.cwd : undefined;
+    });
+    if (cwd === "unreadable") problems.push(`codex: ${relative(source, path)}: unreadable`);
+    else if (cwd !== undefined && inWorkspace(cwd, workspaces)) {
       files.push(relative(source, path));
     }
   }
   return files;
 }
 
-/** The working directory in a rollout's first line, `session_meta`. */
-async function rolloutCwd(path: string): Promise<string | undefined> {
-  let handle;
+/**
+ * The first value `pick` finds in a JSON Lines file's leading lines: its
+ * first line only, or with `scan` its first lines up to a bound. "unreadable"
+ * when the file can't be read; undefined when no line has one.
+ */
+async function firstLineValue(
+  path: string,
+  encoding: "plain" | "zstd",
+  pick: (line: Record<string, unknown>) => string | undefined,
+  scan = false,
+): Promise<string | undefined | "unreadable"> {
+  const limit = 8 * 1024 * 1024;
+  let stream: Readable | undefined;
   try {
-    handle = await open(path, "r");
-    const buffer = Buffer.alloc(256 * 1024);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const text = buffer.subarray(0, bytesRead).toString("utf8");
-    const newline = text.indexOf("\n");
-    const first: unknown = JSON.parse(newline === -1 ? text : text.slice(0, newline));
-    if (!first || typeof first !== "object") return undefined;
-    const { type, payload } = first as { type?: unknown; payload?: { cwd?: unknown } };
-    return type === "session_meta" && typeof payload?.cwd === "string" ? payload.cwd : undefined;
+    const file = createReadStream(path);
+    stream = encoding === "zstd" ? file.pipe(createZstdDecompress()) : file;
+    file.on("error", (error) => stream?.destroy(error));
+    let pending = "";
+    let read = 0;
+    let lines = 0;
+    for await (const chunk of stream) {
+      const text = typeof chunk === "string" ? chunk : (chunk as Buffer).toString("utf8");
+      read += text.length;
+      pending += text;
+      let newline: number;
+      while ((newline = pending.indexOf("\n")) !== -1) {
+        const value = parsedValue(pending.slice(0, newline), pick);
+        pending = pending.slice(newline + 1);
+        lines += 1;
+        if (value !== undefined || !scan || lines >= 500) return value;
+      }
+      if (read > limit) return undefined;
+    }
+    return parsedValue(pending, pick);
+  } catch {
+    return "unreadable";
+  } finally {
+    stream?.destroy();
+  }
+}
+
+function parsedValue(text: string, pick: (line: Record<string, unknown>) => string | undefined): string | undefined {
+  try {
+    const value: unknown = JSON.parse(text);
+    return value && typeof value === "object" && !Array.isArray(value) ? pick(value as Record<string, unknown>) : undefined;
   } catch {
     return undefined;
-  } finally {
-    await handle?.close();
   }
 }
 
@@ -165,7 +247,7 @@ async function walk(folder: string, found: (path: string) => void, problems: str
   try {
     entries = await readdir(folder, { withFileTypes: true });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") problems.push(`${folder}: ${(error as NodeJS.ErrnoException).code ?? "unreadable"}`);
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") problems.push(`${basename(folder)}: ${code(error)}`);
     return;
   }
   for (const entry of entries) {
@@ -175,21 +257,40 @@ async function walk(folder: string, found: (path: string) => void, problems: str
   }
 }
 
-/** Copies one file unless the target exists, then checks the copy matches. */
-async function copyChecked(from: string, to: string): Promise<"copied" | "present" | string> {
+/**
+ * Copies one file into `home` under `file`, unless it is there already: to a
+ * private temporary name first, checked against the source, then linked into
+ * place, which never replaces a file. An interrupted copy leaves at most the
+ * temporary file, never a partial session under its real name.
+ */
+async function copyChecked(from: string, home: string, file: string): Promise<"copied" | "present" | string> {
+  const to = join(home, file);
   if (await exists(to)) return "present";
+  const directory = dirname(to);
+  const temporary = join(directory, `.${basename(to)}.botto-copy-${process.pid}-${randomBytes(4).toString("hex")}`);
   try {
-    await mkdir(dirname(to), { recursive: true, mode: 0o700 });
-    await copyFile(from, to, constants.COPYFILE_EXCL);
+    const stats = await lstat(from);
+    if (!stats.isFile()) return "not a file";
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    await copyFile(from, temporary, constants.COPYFILE_EXCL);
+    await chmod(temporary, 0o600);
+    // A session still being written can grow while it copies; the copy must match what is there now.
+    if ((await digest(from)) !== (await digest(temporary))) return "changed while copying";
+    await link(temporary, to);
+    return "copied";
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    return code === "EEXIST" ? "present" : `didn't copy (${code ?? "error"})`;
+    return (error as NodeJS.ErrnoException).code === "EEXIST" ? "present" : `didn't copy (${code(error)})`;
+  } finally {
+    await rm(temporary, { force: true });
   }
-  // A session still being written can grow while it copies; the copy must match what was read.
-  const [source, copy] = await Promise.all([digest(from), digest(to)]);
-  if (source === copy) return "copied";
-  await rm(to, { force: true });
-  return "changed while copying";
+}
+
+function inWorkspace(cwd: string, workspaces: readonly string[]): boolean {
+  return workspaces.some((workspace) => cwd === workspace || cwd.startsWith(workspace + sep));
+}
+
+function code(error: unknown): string {
+  return (error as NodeJS.ErrnoException).code ?? "error";
 }
 
 function digest(path: string): Promise<string> {
@@ -208,8 +309,10 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-function samePath(left: string, right: string): boolean {
-  return relative(left, right) === "";
+/** Whether two folders are one, links followed, so Botto never copies a home onto itself. */
+async function samePath(left: string, right: string): Promise<boolean> {
+  const real = (path: string) => realpath(path).catch(() => resolve(path));
+  return (await real(left)) === (await real(right));
 }
 
 /** Makes both homes, private to this user, before the engine starts. Codex refuses a `CODEX_HOME` that doesn't exist. */

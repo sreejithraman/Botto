@@ -40,19 +40,37 @@ Claude and Codex, kept in the engine data folder:
   homes holding one token could sign the person out of their own Claude Code
   or Codex. A provider card's sign-in command names Botto's home, for example
   `CLAUDE_CONFIG_DIR=… claude auth login`. The host reports that home on each
-  `ProviderStatus`.
+  `ProviderStatus`: Codex's shadow home when one is set (its sign-in lives
+  there), else the instance's `homePath` or its own variable, else Botto's.
 - **Earlier bot threads keep their sessions.** T3 resumes a provider session
   by its ID inside the provider's home. Without the session file there,
-  Claude's first reply in an old thread fails and asks for the message again.
-  Before the engine starts, Botto copies a bot's earlier sessions into its own
-  homes:
-  - Claude: each bot workspace's `projects/` folder.
-  - Codex: the rollouts whose working directory is a bot workspace.
+  Claude's first reply in an old thread fails and asks for the message again,
+  and Codex can't continue the thread natively. Before the engine starts,
+  Botto copies a bot's earlier sessions into its own homes:
+  - Claude: each transcript in a bot workspace's `projects/` folder whose
+    `cwd` is that workspace, with its own folder (subagents, tool results)
+    and its task list. The folder's memory is copied only when every
+    transcript in it is the bot's. Claude can give two paths one folder name,
+    so the folder name alone isn't proof.
+  - Codex: each rollout, active (`sessions/`) or archived
+    (`archived_sessions/`), plain or zstd-compressed, whose `session_meta`
+    working directory is in a bot workspace.
 
-  The copy reads the person's homes and never changes them. It never
-  overwrites a file already in Botto's homes, and it checks every copy against
-  its source. A marker file in each home ends the copy once it has finished
-  cleanly. Until then, the copy runs again at each start.
+  The copy reads the person's homes and never changes them, and never follows
+  a link. Each file is copied under a temporary name, checked against its
+  source, made readable only by this user, and only then linked into place.
+  It never replaces a file already in Botto's homes, and an interrupted copy
+  never leaves a partial session under its real name. A home whose copy had
+  any problem, including a file it couldn't read, tries again at the next
+  start. Once a home's copy finishes cleanly, a marker file stops it running
+  again.
+- **The engine starts regardless.** If a home can't be made or the copy
+  fails, the server log says so and the engine starts anyway, so paired
+  phones keep reaching it. A provider never falls back to the person's own
+  home.
+- **Codex's state database stays in Botto's home.** The engine doesn't get
+  an inherited `CODEX_SQLITE_HOME`, which would point Codex back at the
+  person's own database.
 
 ## Consequences
 

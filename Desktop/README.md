@@ -158,7 +158,7 @@ don't use the person's own skills, MCP servers or instructions. The homes are
 `providers/claude` and `providers/codex` in the engine data folder. The
 supervisor (`src/main/engine/providerHomes.ts`) creates them, private to this
 user, and passes them to `t3 serve` as `CLAUDE_CONFIG_DIR` and `CODEX_HOME`,
-whatever the launching shell set. A `homePath` set for a provider in T3's
+whatever the launching shell set. It drops an inherited `CODEX_SQLITE_HOME`. A `homePath` set for a provider in T3's
 settings wins over them.
 
 - **Signing in.** Each home has its own sign-in. Botto never copies the
@@ -169,13 +169,19 @@ settings wins over them.
 - **Earlier threads.** Before each start, Botto copies a bot's earlier
   sessions from the person's own homes into Botto's, so threads from before
   this change resume:
-  - Claude: the `projects/` folder of each bot in `~/.botto/bots`.
-  - Codex: the rollouts that ran in one of those bots.
+  - Claude: each transcript in the `projects/` folder of a bot in
+    `~/.botto/bots` that ran in that bot's workspace, with its subagents, tool
+    results and task list.
+  - Codex: the active or archived rollouts, plain or zstd, that ran in one of
+    those bots.
 
-  It only reads the person's homes, never overwrites a file in its own, and
-  checks each copy. Once a home's copy has finished cleanly, its
+  It only reads the person's homes and doesn't follow links. It checks each
+  copy under a temporary name before linking it into place, never replaces a
+  file, and makes every copy private to this user. A home that hit any problem
+  tries again next start. Once a home's copy has finished cleanly, its
   `.botto-session-copy.json` marker stops it running again. A side-by-side
-  engine copies only `BOTTO_DESKTOP_WORKSPACE_ROOT`'s sessions.
+  engine copies only `BOTTO_DESKTOP_WORKSPACE_ROOT`'s sessions. Neither the
+  homes nor the copy can stop the engine starting.
 - **Where earlier threads still appear.** The originals stay where they were,
   so threads from before this change still show in Claude and Codex. Only new
   turns and new threads stay out of them.

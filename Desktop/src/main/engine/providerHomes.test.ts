@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { zstdCompressSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -61,7 +62,6 @@ describe("Botto's provider homes", () => {
 
   it("name Claude's project folder the way Claude Code does", () => {
     expect(claudeProjectFolder("/Users/sree/.botto/bots/main")).toBe("-Users-sree--botto-bots-main");
-    expect(claudeProjectFolder(`/${"a".repeat(250)}`)).toBeUndefined();
   });
 
   it("find each bot in the bots folder, and an extra root", async () => {
@@ -79,17 +79,25 @@ describe("copying a bot's earlier sessions into Botto's homes", () => {
   let sources: { claude: string; codex: string };
   let homes: { claude: string; codex: string };
   let main: string;
+  let folder: string;
+
+  /** A Claude transcript as Claude writes one: header lines without `cwd`, then turns with it. */
+  const transcript = (cwd: string, text: string) =>
+    `{"type":"custom-title"}\n{"type":"queue-operation"}\n${JSON.stringify({ type: "user", cwd, text })}\n`;
 
   beforeEach(() => {
     sources = { claude: join(root, "personal", ".claude"), codex: join(root, "personal", ".codex") };
     homes = providerHomes(join(root, "engine"));
     main = join(root, "bots", "main");
-    const project = join(sources.claude, "projects", claudeProjectFolder(main)!);
-    write(join(project, "s1.jsonl"), "{\"session\":1}\n");
+    folder = claudeProjectFolder(main);
+    const project = join(sources.claude, "projects", folder);
+    write(join(project, "s1.jsonl"), transcript(main, "hello"));
     write(join(project, "s1", "subagents", "a.jsonl"), "{\"agent\":1}\n");
     write(join(project, "memory", "MEMORY.md"), "remember\n");
+    write(join(sources.claude, "tasks", "s1", "1.json"), "{\"task\":1}\n");
     // Not a bot's: someone's own project, sign-in, settings and history stay where they are.
-    write(join(sources.claude, "projects", "-Users-a-code", "own.jsonl"), "{}\n");
+    write(join(sources.claude, "projects", "-Users-a-code", "own.jsonl"), transcript("/Users/a/code", "mine"));
+    write(join(sources.claude, "tasks", "own", "1.json"), "{}\n");
     write(join(sources.claude, ".credentials.json"), "SECRET");
     write(join(sources.claude, "settings.json"), "{}");
     write(join(sources.claude, "CLAUDE.md"), "personal instructions");
@@ -99,81 +107,117 @@ describe("copying a bot's earlier sessions into Botto's homes", () => {
     // A sibling whose name only starts like the bot's.
     write(join(sources.codex, "sessions", "2026", "12", "04", "rollout-2026-12-04T10-00-00-ddd.jsonl"), rollout(`${main}-other`, "ddd"));
     write(join(sources.codex, "sessions", "2026", "12", "05", "rollout-2026-12-05T10-00-00-eee.jsonl"), "not json\n");
+    // Codex compresses older rollouts and moves archived ones; an archived Space must still resume.
+    const compressed = join(sources.codex, "sessions", "2026", "11", "30", "rollout-2026-11-30T10-00-00-fff.jsonl.zst");
+    mkdirSync(dirname(compressed), { recursive: true });
+    writeFileSync(compressed, zstdCompressSync(Buffer.from(rollout(main, "fff"))));
+    write(join(sources.codex, "archived_sessions", "rollout-2026-11-29T10-00-00-ggg.jsonl"), rollout(main, "ggg"));
+    write(join(sources.codex, "archived_sessions", "rollout-2026-11-28T10-00-00-hhh.jsonl"), rollout("/Users/a/code", "hhh"));
     write(join(sources.codex, "auth.json"), "SECRET");
     write(join(sources.codex, "config.toml"), "model = \"x\"");
   });
+
+  const withoutMarker = (folder: string) => {
+    const files = tree(folder);
+    delete files[copyMarker];
+    return files;
+  };
 
   it("copies only the bot's sessions, never sign-in or personal settings, and leaves the originals as they were", async () => {
     const before = { claude: tree(sources.claude), codex: tree(sources.codex) };
     const result = await copyBotSessions({ homes, sources, workspaces: [main] });
 
-    expect(result).toEqual({ copied: { claude: 3, codex: 2 }, complete: true, problems: [] });
-    const folder = claudeProjectFolder(main)!;
-    const claude = tree(homes.claude);
-    delete claude[copyMarker];
-    expect(claude).toEqual({
-      [`projects/${folder}/s1.jsonl`]: "{\"session\":1}\n",
+    expect(result).toEqual({ copied: { claude: 4, codex: 4 }, complete: true, problems: [] });
+    expect(withoutMarker(homes.claude)).toEqual({
+      [`projects/${folder}/s1.jsonl`]: transcript(main, "hello"),
       [`projects/${folder}/s1/subagents/a.jsonl`]: "{\"agent\":1}\n",
       [`projects/${folder}/memory/MEMORY.md`]: "remember\n",
+      "tasks/s1/1.json": "{\"task\":1}\n",
     });
-    const codex = tree(homes.codex);
-    delete codex[copyMarker];
-    expect(Object.keys(codex).sort()).toEqual([
+    expect(Object.keys(withoutMarker(homes.codex)).sort()).toEqual([
+      "archived_sessions/rollout-2026-11-29T10-00-00-ggg.jsonl",
+      "sessions/2026/11/30/rollout-2026-11-30T10-00-00-fff.jsonl.zst",
       "sessions/2026/12/01/rollout-2026-12-01T10-00-00-aaa.jsonl",
       "sessions/2026/12/02/rollout-2026-12-02T10-00-00-bbb.jsonl",
     ]);
     expect({ claude: tree(sources.claude), codex: tree(sources.codex) }).toEqual(before);
   });
 
+  it("makes every copy readable only by this user, with no temporary files left", async () => {
+    await copyBotSessions({ homes, sources, workspaces: [main] });
+    const copy = join(homes.claude, "projects", folder, "s1.jsonl");
+    expect(statSync(copy).mode & 0o777).toBe(0o600);
+    expect(Object.keys(tree(homes.claude)).filter((name) => name.includes("botto-copy"))).toEqual([]);
+  });
+
+  it("leaves a folder's memory behind when someone else's transcripts share the folder", async () => {
+    // `/x/bots/main` and `/x/bots-main` are one Claude folder name.
+    write(join(sources.claude, "projects", folder, "other.jsonl"), transcript(`${root}/bots-main`, "not the bot"));
+    await copyBotSessions({ homes, sources, workspaces: [main] });
+    expect(Object.keys(withoutMarker(homes.claude)).sort()).toEqual([`projects/${folder}/s1.jsonl`, `projects/${folder}/s1/subagents/a.jsonl`, "tasks/s1/1.json"]);
+  });
+
+  it("finds a long workspace's folder, which Claude shortens and hashes", async () => {
+    const long = join(root, "bots", "a".repeat(220));
+    const name = `${claudeProjectFolder(long).slice(0, 200)}-1a2b3c`;
+    write(join(sources.claude, "projects", name, "long.jsonl"), transcript(long, "hi"));
+    await copyBotSessions({ homes, sources, workspaces: [long] });
+    expect(existsSync(join(homes.claude, "projects", name, "long.jsonl"))).toBe(true);
+  });
+
   it("runs once: a second start copies nothing, even a session added since", async () => {
     await copyBotSessions({ homes, sources, workspaces: [main] });
-    write(join(sources.claude, "projects", claudeProjectFolder(main)!, "s2.jsonl"), "{}\n");
+    write(join(sources.claude, "projects", folder, "s2.jsonl"), transcript(main, "later"));
     expect(await copyBotSessions({ homes, sources, workspaces: [main] })).toEqual({ copied: { claude: 0, codex: 0 }, complete: true, problems: [] });
-    expect(existsSync(join(homes.claude, "projects", claudeProjectFolder(main)!, "s2.jsonl"))).toBe(false);
+    expect(existsSync(join(homes.claude, "projects", folder, "s2.jsonl"))).toBe(false);
   });
 
   it("never overwrites a session already in Botto's home", async () => {
-    const kept = join(homes.claude, "projects", claudeProjectFolder(main)!, "s1.jsonl");
-    write(kept, "{\"session\":1}\n{\"newer turn\":true}\n");
+    const kept = join(homes.claude, "projects", folder, "s1.jsonl");
+    write(kept, "{\"newer turn\":true}\n");
     const result = await copyBotSessions({ homes, sources, workspaces: [main] });
-    expect(result.copied.claude).toBe(2);
-    expect(readFileSync(kept, "utf8")).toBe("{\"session\":1}\n{\"newer turn\":true}\n");
+    expect(result.copied.claude).toBe(3);
+    expect(readFileSync(kept, "utf8")).toBe("{\"newer turn\":true}\n");
   });
 
   it("doesn't follow links out of a bot's project folder", async () => {
-    const project = join(sources.claude, "projects", claudeProjectFolder(main)!);
+    const project = join(sources.claude, "projects", folder);
     symlinkSync(join(sources.claude, ".credentials.json"), join(project, "linked.jsonl"));
+    symlinkSync(join(sources.claude, ".credentials.json"), join(project, "s1", "linked.json"));
     await copyBotSessions({ homes, sources, workspaces: [main] });
-    expect(existsSync(join(homes.claude, "projects", claudeProjectFolder(main)!, "linked.jsonl"))).toBe(false);
+    expect(Object.keys(tree(homes.claude)).filter((name) => name.includes("linked"))).toEqual([]);
   });
 
-  it("tries again next start when a file couldn't be read, and still copies the rest", async () => {
-    const blocked = join(sources.claude, "projects", claudeProjectFolder(main)!, "s1.jsonl");
+  it("keeps trying, and copies the rest, while a session can't be read", async () => {
+    const blocked = join(sources.codex, "archived_sessions", "rollout-2026-11-29T10-00-00-ggg.jsonl");
     chmodSync(blocked, 0o000);
     try {
       const first = await copyBotSessions({ homes, sources, workspaces: [main] });
       expect(first.complete).toBe(false);
-      expect(first.problems).toEqual([`claude: projects/${claudeProjectFolder(main)}/s1.jsonl: didn't copy (EACCES)`]);
-      expect(first.copied).toEqual({ claude: 2, codex: 2 });
-      expect(existsSync(join(homes.claude, copyMarker))).toBe(false);
-      expect(existsSync(join(homes.codex, copyMarker))).toBe(true);
+      expect(first.problems).toEqual(["codex: archived_sessions/rollout-2026-11-29T10-00-00-ggg.jsonl: unreadable"]);
+      expect(first.copied).toEqual({ claude: 4, codex: 3 });
+      expect(existsSync(join(homes.claude, copyMarker))).toBe(true);
+      expect(existsSync(join(homes.codex, copyMarker))).toBe(false);
     } finally {
       chmodSync(blocked, 0o644);
     }
     const second = await copyBotSessions({ homes, sources, workspaces: [main] });
-    expect(second).toEqual({ copied: { claude: 1, codex: 0 }, complete: true, problems: [] });
+    expect(second).toEqual({ copied: { claude: 0, codex: 1 }, complete: true, problems: [] });
   });
 
-  it("does nothing when Botto's home is the source", async () => {
-    expect(await copyBotSessions({ homes: sources, sources, workspaces: [main] })).toEqual({ copied: { claude: 0, codex: 0 }, complete: true, problems: [] });
+  it("does nothing when Botto's home is the source, even through a link", async () => {
+    mkdirSync(join(root, "engine", "providers"), { recursive: true });
+    symlinkSync(sources.claude, homes.claude);
+    const result = await copyBotSessions({ homes, sources, workspaces: [main] });
+    expect(result.copied.claude).toBe(0);
     expect(existsSync(join(sources.claude, copyMarker))).toBe(false);
   });
 
   it("says in the server log what it copied, without file names", async () => {
     const home = join(root, "home");
-    const bots = join(home, ".botto", "bots", "main");
-    mkdirSync(bots, { recursive: true });
-    write(join(home, ".claude", "projects", claudeProjectFolder(bots)!, "s.jsonl"), "{}\n");
+    const bot = join(home, ".botto", "bots", "main");
+    mkdirSync(bot, { recursive: true });
+    write(join(home, ".claude", "projects", claudeProjectFolder(bot), "s.jsonl"), transcript(bot, "hi"));
     const prepare = bringBotSessions({}, home);
     expect(await prepare(homes)).toEqual(["Copied 1 Claude and 0 Codex session files into Botto’s provider homes."]);
     expect(await prepare(homes)).toEqual([]);
@@ -184,7 +228,7 @@ describe("copying a bot's earlier sessions into Botto's homes", () => {
     for (const name of ["main", "pip"]) {
       const bot = join(home, ".botto", "bots", name);
       mkdirSync(bot, { recursive: true });
-      write(join(home, ".claude", "projects", claudeProjectFolder(bot)!, `${name}.jsonl`), "{}\n");
+      write(join(home, ".claude", "projects", claudeProjectFolder(bot), `${name}.jsonl`), transcript(bot, "hi"));
     }
     const pip = join(home, ".botto", "bots", "pip");
     expect(await bringBotSessions({ BOTTO_DESKTOP_ENGINE_DATA: join(root, "engine") }, home)(homes)).toEqual([]);

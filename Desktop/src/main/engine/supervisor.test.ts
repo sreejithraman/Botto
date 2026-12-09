@@ -348,10 +348,28 @@ exit 4
   });
 
   it("starts the engine when bringing earlier sessions in fails, and says so", async () => {
-    const { engine } = supervisor({ prepareProviderHomes: () => Promise.reject(new Error("disk full")) });
+    const { engine } = supervisor({ prepareProviderHomes: () => Promise.reject(Object.assign(new Error("no space"), { code: "ENOSPC" })) });
     await engine.start();
     await until(() => engine.engine.state === "running");
-    expect(engine.log).toContain("Couldn’t bring earlier sessions into Botto’s provider homes: disk full");
+    expect(engine.log).toContain("Couldn’t prepare Botto’s provider homes (ENOSPC). Claude and Codex may not work until this is fixed.");
+  });
+
+  it("starts the engine, so paired phones still reach it, when a provider home can't be made", async () => {
+    const base = join(root, "data", "t3-server");
+    mkdirSync(base, { recursive: true });
+    writeFileSync(join(base, "providers"), "a file where the homes go");
+    const { engine } = supervisor();
+    await engine.start();
+    await until(() => engine.engine.state === "running");
+    expect(engine.log.some((line) => line.startsWith("Couldn’t prepare Botto’s provider homes"))).toBe(true);
+  });
+
+  it("keeps Codex's state database in Botto's home, not one the shell pointed at", async () => {
+    executable(join(bin, "t3"), `#!/bin/sh\nenv > "$FAKE_DIR/env"\necho "Pairing URL: http://127.0.0.1:1/pair#token=x"\nexec /bin/sleep 60\n`);
+    const { engine } = supervisor({ env: { CODEX_SQLITE_HOME: "/Users/a/.codex" } });
+    await engine.start();
+    await until(() => engine.engine.state === "running");
+    expect(readFileSync(join(root, "env"), "utf8")).not.toMatch(/CODEX_SQLITE_HOME/);
   });
 
   describe("pairing links", () => {

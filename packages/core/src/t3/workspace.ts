@@ -15,7 +15,7 @@ import type {
 import { BottoServiceError, type BottoServiceErrorCode } from "../contract/index.ts";
 import { operationID } from "../domain/index.ts";
 import { date } from "../domain/index.ts";
-import { asObject, type JsonObject, type Method, type ModelSelection, type Payload, type Reply, type Subscription, text } from "../t3/wire.ts";
+import { asObject, type JsonObject, list, type Method, type ModelSelection, type Payload, type Reply, type Subscription, text } from "../t3/wire.ts";
 import type { Manifest } from "../domain/index.ts";
 
 const soul = "# Soul\n\nBe a thoughtful, clear collaborator.\n";
@@ -452,8 +452,11 @@ function outputFile(relativePath: string): OutputFile {
 }
 
 /**
- * Each provider's state, and its home: the `homePath` set for its instance in
- * T3's settings, else the host's home for its driver (`homes`, ADR 0020).
+ * Each provider's state, and the home its sign-in lives in (ADR 0020): what
+ * T3's settings give its instance (Codex's shadow home first, then `homePath`,
+ * then the instance's own variable), else the host's home for its driver.
+ * None when the instance names a relative path, which T3 resolves where the
+ * engine runs.
  */
 export function providerStatuses(
   providers: Reply<"server.refreshProviders">["providers"],
@@ -468,10 +471,26 @@ export function providerStatuses(
     else if (!installed) state = "notInstalled";
     else if (auth.status === "unauthenticated") state = "needsSignIn";
     else state = models.length > 0 && status !== "error" ? "ready" : "notWorking";
-    const configured = asObject(asObject(instances?.[id])?.["config"])?.["homePath"];
-    const home = (typeof configured === "string" ? configured.trim() : "") || (Object.hasOwn(homes, driver) ? homes[driver] : undefined);
+    const home = signInHome(asObject(instances?.[id]), driver, homes);
     return home ? { id, driver, state, home } : { id, driver, state };
   });
+}
+
+const homeVariables: Readonly<Record<string, string>> = { claudeAgent: "CLAUDE_CONFIG_DIR", codex: "CODEX_HOME" };
+
+function signInHome(instance: JsonObject | undefined, driver: string, homes: Readonly<Record<string, string>>): string | undefined {
+  const config = asObject(instance?.["config"]);
+  const setting = (key: string) => {
+    const value = config?.[key];
+    return typeof value === "string" ? value.trim() : "";
+  };
+  const variable = list(instance?.["environment"]).flatMap((entry) => {
+    const item = asObject(entry);
+    return item?.["name"] === homeVariables[driver] && typeof item?.["value"] === "string" ? [item["value"].trim()] : [];
+  })[0] ?? "";
+  const configured = (driver === "codex" ? setting("shadowHomePath") : "") || setting("homePath") || variable;
+  if (configured) return configured.startsWith("/") || configured === "~" || configured.startsWith("~/") ? configured : undefined;
+  return Object.hasOwn(homes, driver) ? homes[driver] : undefined;
 }
 
 const everyDay = [0, 1, 2, 3, 4, 5, 6];

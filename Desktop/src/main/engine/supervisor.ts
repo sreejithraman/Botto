@@ -106,6 +106,8 @@ export class EngineSupervisor {
     childEnv["PATH"] = this.searchDirectories.join(delimiter);
     childEnv["NO_COLOR"] = "1";
     // Every provider the engine starts uses Botto's homes, whatever the person's own shell set.
+    // Codex keeps its state database in CODEX_HOME unless this points it at the person's own.
+    delete childEnv["CODEX_SQLITE_HOME"];
     Object.assign(childEnv, providerHomeEnv(this.providerHomes));
     this.childEnv = childEnv;
   }
@@ -397,12 +399,18 @@ export class EngineSupervisor {
     });
   }
 
+  /**
+   * Makes the homes and brings earlier sessions in. Neither stops the engine
+   * starting, so paired phones still reach it; a provider whose home is
+   * missing fails on its own, and never falls back to the person's home.
+   */
   private async prepareProviderHomes(): Promise<void> {
-    await makeProviderHomes(this.providerHomes);
     try {
+      await makeProviderHomes(this.providerHomes);
       for (const line of (await this.options.prepareProviderHomes?.(this.providerHomes)) ?? []) this.serverLog.append(line);
     } catch (error) {
-      this.serverLog.append(`Couldn’t bring earlier sessions into Botto’s provider homes: ${error instanceof Error ? error.message : String(error)}`);
+      const code = (error as NodeJS.ErrnoException).code;
+      this.serverLog.append(`Couldn’t prepare Botto’s provider homes${code ? ` (${code})` : ""}. Claude and Codex may not work until this is fixed.`);
     }
     this.emitLog();
   }

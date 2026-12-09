@@ -27,6 +27,24 @@ describe("providerStatuses: each provider's home (W139)", () => {
     expect(providerStatuses([provider("claudeAgent", "claudeAgent")], homes, settings)[0]?.home).toBe("~/.claude");
   });
 
+  it("is Codex's shadow home when one is set, since its sign-in lives there", () => {
+    const settings = { providerInstances: { codex: { driver: "codex", config: { homePath: "/shared", shadowHomePath: "/Users/a/.codex-work" } } } };
+    expect(providerStatuses([provider("codex", "codex")], homes, settings)[0]?.home).toBe("/Users/a/.codex-work");
+  });
+
+  it("is the instance's own variable when its settings set no home", () => {
+    const settings = { providerInstances: { work: { driver: "claudeAgent", environment: [
+      { name: "OTHER", value: "/x", sensitive: false },
+      { name: "CLAUDE_CONFIG_DIR", value: "/Users/a/.claude-work", sensitive: false },
+    ] } } };
+    expect(providerStatuses([provider("work", "claudeAgent")], homes, settings)[0]?.home).toBe("/Users/a/.claude-work");
+  });
+
+  it("is none for a relative path, which only the engine can resolve", () => {
+    const settings = { providerInstances: { claudeAgent: { driver: "claudeAgent", config: { homePath: "claude-home" } } } };
+    expect(providerStatuses([provider("claudeAgent", "claudeAgent")], homes, settings)[0]).not.toHaveProperty("home");
+  });
+
   it("is absent for a driver the host names no home for, or with no homes", () => {
     expect(providerStatuses([provider("cursor", "cursor")], homes)[0]).toEqual({ id: "cursor", driver: "cursor", state: "needsSignIn" });
     expect(providerStatuses([provider("claudeAgent", "claudeAgent")])[0]).not.toHaveProperty("home");
