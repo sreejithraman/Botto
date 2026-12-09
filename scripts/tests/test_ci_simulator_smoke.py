@@ -62,7 +62,10 @@ case "$2" in
       touch "$RUNNER_TEMP/ipad-shutdown-timed-out"
       exit 124
     fi
-    if [[ "${SMOKE_DELAYED_IPAD_SHUTDOWN:-}" == yes && "$3" == owned-ipad ]]; then
+    if [[ "$3" == owned-ipad && ( "${SMOKE_DELAYED_IPAD_SHUTDOWN:-}" == yes || "${SMOKE_IPAD_SHUTDOWN_TIMEOUT:-}" == yes ) ]]; then
+      if [[ -n "${SMOKE_IPAD_SHUTDOWN_DELAY:-}" && ! -f "$RUNNER_TEMP/ipad-shutdown-requested" ]]; then
+        /bin/sleep "$SMOKE_IPAD_SHUTDOWN_DELAY"
+      fi
       touch "$RUNNER_TEMP/ipad-shutdown-requested"
     fi
     if [[ "$SMOKE_SHUTDOWN_UNCONFIRMED" == yes ]]; then exit 124; fi
@@ -320,7 +323,8 @@ exec {shutil.which("python3")} "$@"
         self.assertLessEqual(max(deadlines) - first_poll_time, 45)
 
     def test_ipad_recovery_reissues_a_timed_out_shutdown_before_polling(self):
-        result = self.run_smoke(family="iPad", smoke_seconds=9, timeout=18, SMOKE_SETUP_FAILURE="bootstatus",
+        calls = self.log_watchdog_calls()
+        result = self.run_smoke(family="iPad", smoke_seconds=60, SMOKE_SETUP_FAILURE="bootstatus",
                                 SMOKE_DELAYED_IPAD_SHUTDOWN="yes", SMOKE_IPAD_SHUTDOWN_TIMEOUT="yes")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         commands = self.commands()
@@ -337,6 +341,27 @@ exec {shutil.which("python3")} "$@"
         self.assertTrue((evidence / "setup-retry-shutdown-again.log").is_file())
         self.assertIn("iPad setup-retry-shutdown failed (exit 124)", result.stdout)
         self.assertIn("iPad setup-retry-shutdown-again completed", result.stdout)
+        shutdown_calls = [line.split() for line in calls.read_text().splitlines() if "simctl shutdown owned-ipad" in line]
+        reissue = shutdown_calls[1]
+        reissue_deadline = int(reissue[reissue.index("--deadline") + 1])
+        reissue_phase = next(line for line in (evidence / "phases.log").read_text().splitlines()
+                             if "setup-retry-shutdown-again started" in line)
+        reissue_start = datetime.fromisoformat(reissue_phase.split()[0]).timestamp()
+        self.assertGreaterEqual(reissue_deadline - reissue_start, 40)
+        self.assertLessEqual(reissue_deadline - reissue_start, 45)
+
+    def test_ipad_recovery_confirms_shutdown_after_a_slow_reissue_within_the_smoke_deadline(self):
+        result = self.run_smoke(family="iPad", smoke_seconds=13, timeout=20, SMOKE_SETUP_FAILURE="bootstatus",
+                                SMOKE_IPAD_SHUTDOWN_TIMEOUT="yes", SMOKE_IPAD_SHUTDOWN_DELAY="8")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        commands = self.commands()
+        shutdown = commands.index("simctl shutdown owned-ipad")
+        self.assertEqual(commands[shutdown:shutdown + 4], [
+            "simctl shutdown owned-ipad",
+            "simctl shutdown owned-ipad",
+            "simctl list devices available -j",
+            "simctl boot owned-ipad",
+        ])
 
     def test_second_install_timeout_fails_before_maestro(self):
         result = self.run_smoke(family="iPad", smoke_seconds=60, SMOKE_SETUP_FAILURE="install",

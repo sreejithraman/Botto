@@ -90,7 +90,7 @@ wait_for_ipad_shutdown() {
   # Use the shorter deadline for every state command in this recovery.
   local MOBILE_SMOKE_DEADLINE=$deadline
   if (( shutdown_status == 124 )); then
-    run_smoke_phase setup-retry-shutdown-again 15 xcrun simctl shutdown "$udid" || true
+    run_smoke_phase setup-retry-shutdown-again "$(( deadline - now ))" xcrun simctl shutdown "$udid" || true
     now=${EPOCHSECONDS:-$(date +%s)}
   fi
   while (( now < deadline )); do
