@@ -8,7 +8,6 @@ import { afterLoading } from "./afterLoading.ts";
 import { appEntryURL, isAppSchemeURL, registerAppScheme, serveApp } from "./appProtocol.ts";
 import { engineLocation } from "./engine/config.ts";
 import { stopEngineWhenAppEnds } from "./engine/lifetime.ts";
-import { bringBotSessions } from "./engine/providerHomes.ts";
 import { engineSettingsFile } from "./engine/settings.ts";
 import { EngineSupervisor } from "./engine/supervisor.ts";
 import { exposeBridge } from "./ipc.ts";
@@ -18,7 +17,7 @@ import { showMenuBarItem } from "./menuBar/index.ts";
 import { quitTrace } from "./quitTrace.ts";
 import { watchForStalledQuit } from "./quitWatchdog.ts";
 import { hardenWebContents } from "./security.ts";
-import { createService, savedPairingWorkspace, serviceSettings } from "./serviceHost.ts";
+import { createService, serviceSettings } from "./serviceHost.ts";
 import { fileCopies } from "./share.ts";
 import { createMainWindow } from "./window.ts";
 
@@ -65,7 +64,6 @@ async function start(): Promise<void> {
         // Packaged, T3Engine/ sits in the app's Resources; from the repo, `npm run engine:stage` puts it in resources/.
         resources: app.isPackaged ? process.resourcesPath : join(app.getAppPath(), "resources"),
         settings: engineSettingsFile(app.getPath("userData"), userData ? undefined : platform.previousEngineSettings),
-        prepareProviderHomes: bringBotSessions(process.env, homedir(), savedPairingWorkspace),
       });
     }
     host = createService(settings, engine);

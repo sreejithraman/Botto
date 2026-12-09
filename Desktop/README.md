@@ -158,35 +158,25 @@ don't use the person's own skills, MCP servers or instructions. The homes are
 `providers/claude` and `providers/codex` in the engine data folder. The
 supervisor (`src/main/engine/providerHomes.ts`) creates them, private to this
 user, and passes them to `t3 serve` as `CLAUDE_CONFIG_DIR` and `CODEX_HOME`,
-whatever the launching shell set. It drops an inherited `CODEX_SQLITE_HOME`. A `homePath` set for a provider in T3's
-settings wins over them.
+whatever the launching shell set, and drops an inherited `CODEX_SQLITE_HOME`.
+A `homePath` set for a provider in T3's settings wins over them.
 
 - **Signing in.** Each home has its own sign-in. Botto never copies the
   person's sign-in into its homes. The provider guide's command names
   Botto's home, for example
   `CLAUDE_CONFIG_DIR=/Users/you/.botto/t3-server/providers/claude claude auth login`.
-  Claude keys its Keychain sign-in to that exact path.
-- **Earlier threads.** Before each start, Botto copies a bot's earlier
-  sessions from the person's own homes into Botto's, so threads from before
-  this change resume:
-  - Claude: each transcript in the `projects/` folder of a bot in
-    `~/.botto/bots`, or of the workspace the saved pairing opens, that ran in
-    that workspace, with its subagents, tool
-    results and task list.
-  - Codex: the active or archived rollouts, plain or zstd, that ran in one of
-    those workspaces.
-
-  It only reads the person's homes and doesn't follow links. It checks each
-  copy under a temporary name before linking it into place, never replaces a
-  file, and makes every copy private to this user. A home that hit any problem
-  tries again next start. Each home's `.botto-session-copy.json` marker lists
-  the workspaces whose copy finished cleanly, which aren't copied again. A
-  side-by-side engine copies only `BOTTO_DESKTOP_WORKSPACE_ROOT`'s and its
-  saved pairing's sessions. Neither the
-  homes nor the copy can stop the engine starting.
-- **Where earlier threads still appear.** The originals stay where they were,
-  so threads from before this change still show in Claude and Codex. Only new
-  turns and new threads stay out of them.
+  Claude keys its Keychain sign-in to that exact path. When T3's settings
+  choose a home Botto can't name, or before the engine has reported the
+  provider, the guide offers no Terminal command.
+- **Earlier threads.** Botto doesn't copy or move anything from the person's
+  own homes. A bot thread from before this change can't resume its old
+  native session in Botto's home. For Claude, the first reply fails with
+  T3's "Send the message again to continue in a new Claude session with this
+  thread's history", and sending again does that. Its old sessions stay in `~/.claude` and
+  `~/.codex`, untouched, and still show in Claude and Codex. Only new turns
+  and new threads stay out of them.
+- **If a home can't be made**, the server log says so and the engine starts
+  anyway; that provider fails rather than fall back to the person's home.
 
 ## Running on the fake
 

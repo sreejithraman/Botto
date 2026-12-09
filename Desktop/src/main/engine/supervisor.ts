@@ -43,12 +43,6 @@ export interface EngineSupervisorOptions {
   };
   /** This user's ID, to recognise an engine this user's earlier Botto left behind. */
   readonly uid?: number;
-  /**
-   * Runs before each start, once Botto's provider homes exist: brings a bot's
-   * earlier sessions in. Returns lines for the server log. A failure is logged
-   * and the engine starts anyway.
-   */
-  readonly prepareProviderHomes?: (homes: ProviderHomes) => Promise<readonly string[]>;
 }
 
 /**
@@ -352,7 +346,7 @@ export class EngineSupervisor {
       if (note) this.serverLog.append(note);
       this.emitLog();
       mkdirSync(this.baseDirectory, { recursive: true, mode: 0o700 });
-      await this.prepareProviderHomes();
+      await this.makeProviderHomes();
       if (this.server || this.closed) return;
       command = new EngineCommand({
         executable: executable.path,
@@ -400,19 +394,18 @@ export class EngineSupervisor {
   }
 
   /**
-   * Makes the homes and brings earlier sessions in. Neither stops the engine
-   * starting, so paired phones still reach it; a provider whose home is
-   * missing fails on its own, and never falls back to the person's home.
+   * Makes the homes. Failing doesn't stop the engine starting, so paired
+   * phones still reach it; a provider whose home is missing fails on its own,
+   * and never falls back to the person's home.
    */
-  private async prepareProviderHomes(): Promise<void> {
+  private async makeProviderHomes(): Promise<void> {
     try {
       await makeProviderHomes(this.providerHomes);
-      for (const line of (await this.options.prepareProviderHomes?.(this.providerHomes)) ?? []) this.serverLog.append(line);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      this.serverLog.append(`Couldn’t prepare Botto’s provider homes${code ? ` (${code})` : ""}. Claude and Codex may not work until this is fixed.`);
+      this.serverLog.append(`Couldn’t make Botto’s provider homes${code ? ` (${code})` : ""}. Claude and Codex may not work until this is fixed.`);
+      this.emitLog();
     }
-    this.emitLog();
   }
 
   /** Stops every command Botto started, the server's leftovers included. */

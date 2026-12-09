@@ -46,40 +46,17 @@ Claude and Codex, kept in the engine data folder:
   relative path, or managed Codex), the status says `homeUnknown` and the
   guide offers no Terminal command, since a plain one would sign in to the
   wrong home.
-- **Earlier bot threads keep their sessions.** T3 resumes a provider session
-  by its ID inside the provider's home. Without the session file there,
-  Claude's first reply in an old thread fails and asks for the message again,
-  and Codex can't continue the thread natively. Before the engine starts,
-  Botto copies a bot's earlier sessions into its own homes. The bot
-  workspaces are every folder in `~/.botto/bots` (a link to a folder counts)
-  and the workspace the saved pairing opens, wherever it is:
-  - Claude: each transcript in a bot workspace's `projects/` folder whose
-    `cwd` is that workspace and whose name is a plain session ID, with its own
-    folder (subagents, tool results) and its task list. The folder's memory is copied only when every
-    transcript in it is known to be the bot's. Claude can give two paths one
-    folder name, so the folder name alone isn't proof.
-  - Codex: each rollout, active (`sessions/`) or archived
-    (`archived_sessions/`), plain or zstd-compressed, whose `session_meta`
-    working directory is in a bot workspace.
-
-  A workspace reached through a link is looked for under its real path too,
-  since that is the path a provider records. The copy reads the person's
-  homes and never changes them, and never follows a link inside the folders
-  it reads; a `projects/` or `sessions/` folder the person moved behind a link
-  is still read, and only transcripts and rollouts are taken from it. Each
-  file is copied under a temporary name, checked against its source, made
-  readable only by this user, and only then linked into place.
-  It never replaces a file already in Botto's homes, and an interrupted copy
-  never leaves a partial session under its real name. A home whose copy had
-  any problem, including a file it couldn't read, tries again at the next
-  start, and so does one whose session folder sits behind a link (anywhere on
-  its path) that leads nowhere yet, such as a volume that isn't mounted. A
-  marker file lists the source home and its session folders, with links
-  resolved, and the workspaces
-  whose copy from it finished cleanly; those aren't copied again, and a
-  workspace Botto learns of later, or a different source home, still is.
-- **The engine starts regardless.** If a home can't be made or the copy
-  fails, the server log says so and the engine starts anyway, so paired
+- **Earlier bot threads start a new native session.** T3 resumes a
+  provider session by its ID inside the provider's home, and a bot thread's
+  earlier sessions stay in the person's own homes, untouched; Botto doesn't
+  copy or move them. Botto Desktop isn't released yet, so a clean break is
+  preferred over a migration. In Botto's home, the first message in an
+  earlier Claude thread fails with T3's "Send the message again to continue
+  in a new Claude session with this thread's history", and sending it again
+  does that. An earlier Codex thread can't resume its old native session
+  there either. T3 keeps every thread's conversation, so each stays readable.
+- **The engine starts regardless.** If a home can't be made, the server log
+  says so and the engine starts anyway, so paired
   phones keep reaching it. A provider never falls back to the person's own
   home.
 - **Codex's state database stays in Botto's home.** The engine doesn't get
@@ -88,15 +65,15 @@ Claude and Codex, kept in the engine data folder:
 
 ## Consequences
 
-- New bot threads no longer appear in Claude or Codex. Threads from before
-  this change still appear there, because their originals stay where they
-  were. Only the copies carry on in Botto's homes.
+- New bot threads no longer appear in Claude or Codex. Sessions from before
+  this change still appear there, because they stay where they were; their
+  threads carry on in Botto's homes in new native sessions.
 - After updating, someone who used Botto with their own sign-in signs in once
   more, to Botto's homes. Until they do, the bot shows the provider guide
   rather than answering.
-- If the SwiftUI Mac app continues a thread after Desktop has, the two homes
-  hold different copies of that thread's session. T3 keeps the conversation
-  itself, so the thread stays readable and can continue.
+- The SwiftUI Mac app keeps using the person's own homes, so a thread
+  continued in both apps has a native session in each home. T3 keeps the
+  conversation itself, so the thread stays readable and can continue.
 - Codex set up through T3's own ChatGPT sign-in (`setupMode: managed`) follows
   T3's rules for its home, not Botto's variables, and signs in through T3. A
   person can turn that on in T3's settings; Botto doesn't offer it. For that

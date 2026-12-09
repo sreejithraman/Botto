@@ -2,12 +2,10 @@ import { app, autoUpdater as nativeUpdater, safeStorage } from "electron";
 import updater from "electron-updater";
 import { validateAvatar } from "open-bot-avatar";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
 import type { BottoService } from "@botto/core/contract";
-import { readSavedPairing } from "@botto/core/pairing";
 import { EngineBottoService, type EngineServiceOptions } from "../core/engineService.ts";
 import { FakeBottoService } from "@botto/core/fake";
 import { isFakeSeedName } from "@botto/core/fake";
@@ -132,7 +130,11 @@ export function createService(settings: ServiceSettings, engine?: EngineSupervis
         },
         engine: supervisedEngine(engine),
         providerHomes: homesByDriver(engine.providerHomes),
-        credentials: localPairing(),
+        credentials: encryptedFileCredentials(
+          join(app.getPath("userData"), "local-pairing.bin"),
+          safeStorageCipher,
+          platform.hasSecretStore(),
+        ),
         ...(settings.workspaceRoot ? { workspaceRoot: settings.workspaceRoot } : {}),
         clientLabel: "Botto for Mac",
         ...(notifications ? { notifications } : {}),
@@ -143,39 +145,6 @@ export function createService(settings: ServiceSettings, engine?: EngineSupervis
         ...(updateOwnsQuit ? { updateOwnsQuit } : {}),
       };
     }
-  }
-}
-
-/** The saved local pairing, sealed with the Keychain. */
-function localPairing() {
-  return encryptedFileCredentials(join(app.getPath("userData"), "local-pairing.bin"), safeStorageCipher, currentPlatform().hasSecretStore());
-}
-
-/**
- * The workspace the saved local pairing opens, for the engine to bring its
- * sessions into Botto's provider homes before it starts (ADR 0020). Only the
- * path leaves this function. It only reads, never re-sealing the pairing, and
- * gives up after a few seconds so a slow Keychain can't hold the engine back.
- */
-export async function savedPairingWorkspace(): Promise<string | undefined> {
-  const read = async () => {
-    if (!currentPlatform().hasSecretStore() || !(await safeStorage.isAsyncEncryptionAvailable())) return undefined;
-    const sealed = await readFile(join(app.getPath("userData"), "local-pairing.bin")).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return undefined;
-      throw new Error(`The saved pairing couldn’t be read (${error.code ?? "error"}).`);
-    });
-    if (!sealed) return undefined;
-    const { result } = await safeStorage.decryptStringAsync(sealed);
-    return readSavedPairing(result)?.workspaceRoot;
-  };
-  let timer: NodeJS.Timeout | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("The saved pairing took too long to read.")), 5_000);
-  });
-  try {
-    return await Promise.race([read(), deadline]);
-  } finally {
-    clearTimeout(timer);
   }
 }
 
