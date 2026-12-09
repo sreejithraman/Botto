@@ -150,6 +150,8 @@ def workflow_jobs(text):
     jobs, name, in_labels = {}, None, False
     for line in text.split("\njobs:\n", 1)[1].splitlines():
         value = line.split(":", 1)[1].split(" #", 1)[0].strip() if ":" in line else ""
+        if in_labels and (not line.strip() or line.strip().startswith("#")):
+            continue
         if in_labels and line.startswith("      - "):
             jobs[name]["runs_on"].append(line.strip()[2:].split(" #", 1)[0].strip().lower())
             continue
@@ -212,9 +214,10 @@ class MacOSRunnerShareTests(unittest.TestCase):
     def test_a_third_lane_is_caught_in_every_label_form(self):
         for runs_on in ("    runs-on: xcode-27\n", "    runs-on: [self-hosted, macOS]\n",
                         "    runs-on:\n      - self-hosted\n      - macos\n",
-                        "    runs-on: [xcode-27]  # extra lane\n"):
+                        "    runs-on: [xcode-27]  # extra lane\n",
+                        "    runs-on:\n      - self-hosted\n\n      # Apple silicon\n      - macos\n"):
             with self.subTest(runs_on=runs_on):
-                self.assertTrue(macos_runner_problems(self.with_extra_job(runs_on)))
+                self.assertIn("3 macOS lanes", " ".join(macos_runner_problems(self.with_extra_job(runs_on))))
 
     def test_a_linux_job_with_a_block_label_list_is_not_a_lane(self):
         text = self.with_extra_job("    runs-on:\n      - self-hosted\n      - linux\n")
