@@ -28,7 +28,9 @@ case "$2" in
     state=Shutdown
     if [[ "$SMOKE_SHUTDOWN_UNCONFIRMED" == yes && -f "$RUNNER_TEMP/booted" ]]; then state=Booted; fi
     ipad_state=$state
-    if [[ "${SMOKE_DELAYED_IPAD_SHUTDOWN:-}" == yes && -f "$RUNNER_TEMP/ipad-shutdown-requested" && ! -f "$RUNNER_TEMP/ipad-polled" ]]; then
+    if [[ -f "$RUNNER_TEMP/ipad-shutdown-timed-out" && ! -f "$RUNNER_TEMP/ipad-shutdown-requested" ]]; then
+      ipad_state=Booted
+    elif [[ "${SMOKE_DELAYED_IPAD_SHUTDOWN:-}" == yes && -f "$RUNNER_TEMP/ipad-shutdown-requested" && ! -f "$RUNNER_TEMP/ipad-polled" ]]; then
       ipad_state=Booted
       touch "$RUNNER_TEMP/ipad-polled"
     fi
@@ -56,6 +58,10 @@ case "$2" in
     fi
     ;;
   shutdown)
+    if [[ "${SMOKE_IPAD_SHUTDOWN_TIMEOUT:-}" == yes && "$3" == owned-ipad && ! -f "$RUNNER_TEMP/ipad-shutdown-timed-out" ]]; then
+      touch "$RUNNER_TEMP/ipad-shutdown-timed-out"
+      exit 124
+    fi
     if [[ "${SMOKE_DELAYED_IPAD_SHUTDOWN:-}" == yes && "$3" == owned-ipad ]]; then
       touch "$RUNNER_TEMP/ipad-shutdown-requested"
     fi
@@ -312,6 +318,25 @@ exec {shutil.which("python3")} "$@"
                           if "setup-retry-shutdown-state-1 started" in line)
         first_poll_time = datetime.fromisoformat(first_poll.split()[0]).timestamp()
         self.assertLessEqual(max(deadlines) - first_poll_time, 45)
+
+    def test_ipad_recovery_reissues_a_timed_out_shutdown_before_polling(self):
+        result = self.run_smoke(family="iPad", smoke_seconds=9, timeout=18, SMOKE_SETUP_FAILURE="bootstatus",
+                                SMOKE_DELAYED_IPAD_SHUTDOWN="yes", SMOKE_IPAD_SHUTDOWN_TIMEOUT="yes")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        commands = self.commands()
+        shutdown = commands.index("simctl shutdown owned-ipad")
+        self.assertEqual(commands[shutdown:shutdown + 5], [
+            "simctl shutdown owned-ipad",
+            "simctl shutdown owned-ipad",
+            "simctl list devices available -j",
+            "simctl list devices available -j",
+            "simctl boot owned-ipad",
+        ])
+        evidence = self.runner / "mobile-smoke/iPad"
+        self.assertTrue((evidence / "setup-retry-shutdown.log").is_file())
+        self.assertTrue((evidence / "setup-retry-shutdown-again.log").is_file())
+        self.assertIn("iPad setup-retry-shutdown failed (exit 124)", result.stdout)
+        self.assertIn("iPad setup-retry-shutdown-again completed", result.stdout)
 
     def test_second_install_timeout_fails_before_maestro(self):
         result = self.run_smoke(family="iPad", smoke_seconds=60, SMOKE_SETUP_FAILURE="install",
