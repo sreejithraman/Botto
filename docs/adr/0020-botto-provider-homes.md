@@ -50,10 +50,12 @@ Claude and Codex, kept in the engine data folder:
   by its ID inside the provider's home. Without the session file there,
   Claude's first reply in an old thread fails and asks for the message again,
   and Codex can't continue the thread natively. Before the engine starts,
-  Botto copies a bot's earlier sessions into its own homes:
+  Botto copies a bot's earlier sessions into its own homes. The bot
+  workspaces are every folder in `~/.botto/bots` and the workspace the saved
+  pairing opens, wherever it is:
   - Claude: each transcript in a bot workspace's `projects/` folder whose
-    `cwd` is that workspace, with its own folder (subagents, tool results)
-    and its task list. The folder's memory is copied only when every
+    `cwd` is that workspace and whose name is a plain session ID, with its own
+    folder (subagents, tool results) and its task list. The folder's memory is copied only when every
     transcript in it is known to be the bot's. Claude can give two paths one
     folder name, so the folder name alone isn't proof.
   - Codex: each rollout, active (`sessions/`) or archived
@@ -66,8 +68,8 @@ Claude and Codex, kept in the engine data folder:
   It never replaces a file already in Botto's homes, and an interrupted copy
   never leaves a partial session under its real name. A home whose copy had
   any problem, including a file it couldn't read, tries again at the next
-  start. Once a home's copy finishes cleanly, a marker file stops it running
-  again.
+  start. A marker file lists the workspaces whose copy finished cleanly; those
+  aren't copied again, and a workspace Botto learns of later still is.
 - **The engine starts regardless.** If a home can't be made or the copy
   fails, the server log says so and the engine starts anyway, so paired
   phones keep reaching it. A provider never falls back to the person's own

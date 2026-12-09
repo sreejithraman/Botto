@@ -5,7 +5,8 @@ import { zstdCompressSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
-  botWorkspaces, bringBotSessions, claudeProjectFolder, copyBotSessions, copyMarker, personalHomes, providerHomeEnv, providerHomes,
+  botWorkspaces, bringBotSessions, claudeProjectFolder, copyBotSessions, copyMarker, jsonLinesValue, personalHomes, providerHomeEnv,
+  providerHomes,
 } from "./providerHomes.ts";
 
 let root: string;
@@ -282,6 +283,24 @@ describe("copying a bot's earlier sessions into Botto's homes", () => {
     expect(existsSync(join(sources.claude, copyMarker))).toBe(false);
   });
 
+  it("brings a workspace it learns of later, though the first one is done", async () => {
+    await copyBotSessions({ homes, sources, workspaces: [main] });
+    const later = join(root, "elsewhere", "bot");
+    write(join(sources.claude, "projects", claudeProjectFolder(later), "s9.jsonl"), transcript(later, "hi"));
+    const result = await copyBotSessions({ homes, sources, workspaces: [main, later] });
+    expect(result).toEqual({ copied: { claude: 1, codex: 0 }, complete: true, problems: [] });
+    expect(existsSync(join(homes.claude, "projects", claudeProjectFolder(later), "s9.jsonl"))).toBe(true);
+    expect(JSON.parse(readFileSync(join(homes.claude, copyMarker), "utf8")).workspaces).toEqual([main, later]);
+  });
+
+  it("never takes a transcript named . or .. for a session, so nothing outside its folder comes along", async () => {
+    write(join(sources.claude, "projects", folder, "..jsonl"), transcript(main, "dot"));
+    write(join(sources.claude, "projects", folder, "...jsonl"), transcript(main, "dot dot"));
+    await copyBotSessions({ homes, sources, workspaces: [main] });
+    const copied = Object.keys(withoutMarker(homes.claude)).sort();
+    expect(copied).toEqual([`projects/${folder}/s1.jsonl`, `projects/${folder}/s1/subagents/a.jsonl`, "tasks/s1/1.json"]);
+  });
+
   it("says in the server log what it copied, without file names", async () => {
     const home = join(root, "home");
     const bot = join(home, ".botto", "bots", "main");
@@ -305,5 +324,58 @@ describe("copying a bot's earlier sessions into Botto's homes", () => {
     rmSync(homes.codex, { recursive: true, force: true });
     await bringBotSessions({ BOTTO_DESKTOP_ENGINE_DATA: join(root, "engine"), BOTTO_DESKTOP_WORKSPACE_ROOT: pip }, home)(homes);
     expect(Object.keys(tree(join(homes.claude, "projects")))).toEqual([`${claudeProjectFolder(pip)}/pip.jsonl`]);
+  });
+
+  it("brings the workspace the saved pairing opens, wherever it is", async () => {
+    const home = join(root, "home");
+    const saved = join(home, "Work", "bot");
+    write(join(home, ".claude", "projects", claudeProjectFolder(saved), "w.jsonl"), transcript(saved, "hi"));
+    await bringBotSessions({}, home, async () => "~/Work/bot")(homes);
+    expect(Object.keys(tree(join(homes.claude, "projects")))).toEqual([`${claudeProjectFolder(saved)}/w.jsonl`]);
+  });
+
+  it("still copies the bots when the saved pairing can't be read", async () => {
+    const home = join(root, "home");
+    const bot = join(home, ".botto", "bots", "main");
+    mkdirSync(bot, { recursive: true });
+    write(join(home, ".claude", "projects", claudeProjectFolder(bot), "s.jsonl"), transcript(bot, "hi"));
+    const lines = await bringBotSessions({}, home, () => Promise.reject(new Error("locked")))(homes);
+    expect(lines).toEqual(["Copied 1 Claude and 0 Codex session files into Botto’s provider homes."]);
+  });
+});
+
+describe("reading the first value in a JSON Lines file", () => {
+  const cwd = (line: Record<string, unknown>) => typeof line["cwd"] === "string" ? line["cwd"] : undefined;
+  const line = JSON.stringify({ cwd: "/bots/main", pad: "x".repeat(100) });
+  const file = (name: string, text: string | Buffer) => {
+    const path = join(root, name);
+    writeFileSync(path, text);
+    return path;
+  };
+
+  it("reads a line exactly at the cap, and refuses one byte more without parsing it", async () => {
+    for (const ending of ["\n", ""]) {
+      const path = file("cap.jsonl", `${line}${ending}`);
+      expect(await jsonLinesValue(path, "plain", cwd, { lineLimit: line.length })).toEqual({ kind: "found", value: "/bots/main" });
+      expect(await jsonLinesValue(path, "plain", cwd, { lineLimit: line.length - 1 })).toEqual({ kind: "tooLong" });
+    }
+  });
+
+  it("reads Windows line endings, counting the carriage return toward the cap", async () => {
+    const path = file("crlf.jsonl", `{"type":"x"}\r\n${line}\r\n`);
+    expect(await jsonLinesValue(path, "plain", cwd, { scan: true })).toEqual({ kind: "found", value: "/bots/main" });
+    expect(await jsonLinesValue(path, "plain", cwd, { scan: true, lineLimit: line.length })).toEqual({ kind: "tooLong" });
+  });
+
+  it("closes the file when a line is too long or the compressed data is broken", async () => {
+    const big = file("big.jsonl.zst", zstdCompressSync(Buffer.from(`${"x".repeat(4 * 1024 * 1024)}\n`)));
+    const broken = file("broken.jsonl.zst", Buffer.alloc(4096, 7));
+    const open = () => readdirSync("/dev/fd").length;
+    const before = open();
+    expect(await jsonLinesValue(big, "zstd", cwd, { lineLimit: 1024 })).toEqual({ kind: "tooLong" });
+    expect(await jsonLinesValue(broken, "zstd", cwd, { scan: true })).toEqual({ kind: "unreadable" });
+    expect(await jsonLinesValue(join(root, "missing.jsonl"), "plain", cwd)).toEqual({ kind: "unreadable" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(open()).toBeLessThanOrEqual(before);
   });
 });

@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
 import type { BottoService } from "@botto/core/contract";
+import { readSavedPairing } from "@botto/core/pairing";
 import { EngineBottoService, type EngineServiceOptions } from "../core/engineService.ts";
 import { FakeBottoService } from "@botto/core/fake";
 import { isFakeSeedName } from "@botto/core/fake";
@@ -130,11 +131,7 @@ export function createService(settings: ServiceSettings, engine?: EngineSupervis
         },
         engine: supervisedEngine(engine),
         providerHomes: homesByDriver(engine.providerHomes),
-        credentials: encryptedFileCredentials(
-          join(app.getPath("userData"), "local-pairing.bin"),
-          safeStorageCipher,
-          platform.hasSecretStore(),
-        ),
+        credentials: localPairing(),
         ...(settings.workspaceRoot ? { workspaceRoot: settings.workspaceRoot } : {}),
         clientLabel: "Botto for Mac",
         ...(notifications ? { notifications } : {}),
@@ -146,6 +143,20 @@ export function createService(settings: ServiceSettings, engine?: EngineSupervis
       };
     }
   }
+}
+
+/** The saved local pairing, sealed with the Keychain. */
+function localPairing() {
+  return encryptedFileCredentials(join(app.getPath("userData"), "local-pairing.bin"), safeStorageCipher, currentPlatform().hasSecretStore());
+}
+
+/**
+ * The workspace the saved local pairing opens, for the engine to bring its
+ * sessions into Botto's provider homes before it starts (ADR 0020). Only the
+ * path leaves this function.
+ */
+export async function savedPairingWorkspace(): Promise<string | undefined> {
+  return readSavedPairing(await localPairing().load())?.workspaceRoot;
 }
 
 /** Electron `safeStorage` (the Keychain on macOS), through its asynchronous API so a slow Keychain never stalls the main process. */

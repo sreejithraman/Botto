@@ -170,17 +170,19 @@ settings wins over them.
   sessions from the person's own homes into Botto's, so threads from before
   this change resume:
   - Claude: each transcript in the `projects/` folder of a bot in
-    `~/.botto/bots` that ran in that bot's workspace, with its subagents, tool
+    `~/.botto/bots`, or of the workspace the saved pairing opens, that ran in
+    that workspace, with its subagents, tool
     results and task list.
   - Codex: the active or archived rollouts, plain or zstd, that ran in one of
-    those bots.
+    those workspaces.
 
   It only reads the person's homes and doesn't follow links. It checks each
   copy under a temporary name before linking it into place, never replaces a
   file, and makes every copy private to this user. A home that hit any problem
-  tries again next start. Once a home's copy has finished cleanly, its
-  `.botto-session-copy.json` marker stops it running again. A side-by-side
-  engine copies only `BOTTO_DESKTOP_WORKSPACE_ROOT`'s sessions. Neither the
+  tries again next start. Each home's `.botto-session-copy.json` marker lists
+  the workspaces whose copy finished cleanly, which aren't copied again. A
+  side-by-side engine copies only `BOTTO_DESKTOP_WORKSPACE_ROOT`'s and its
+  saved pairing's sessions. Neither the
   homes nor the copy can stop the engine starting.
 - **Where earlier threads still appear.** The originals stay where they were,
   so threads from before this change still show in Claude and Codex. Only new

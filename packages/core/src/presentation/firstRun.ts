@@ -58,13 +58,17 @@ export function guideWithHome(guide: ProviderGuide, home: string | undefined): P
   return { ...guide, signInCommand: `${guide.homeVariable}=${shellWord(home)} ${guide.signInCommand}` };
 }
 
-/** The guide for one account: no Terminal sign-in when its home is one Botto can't name. */
+/**
+ * The guide for one account. No Terminal sign-in until the host has reported
+ * the account, or when its home is one Botto can't name: a plain command
+ * could sign in to the person's own home instead of the one the engine uses.
+ */
 function guideForAccount(guide: ProviderGuide, account: ProviderStatus | undefined): ProviderGuide {
-  if (account?.homeUnknown) {
+  if (!account || account.homeUnknown) {
     const { signInCommand: _, ...rest } = guide;
     return rest;
   }
-  return guideWithHome(guide, account?.home);
+  return guideWithHome(guide, account.home);
 }
 
 /** One shell word: plain when safe, else single-quoted. A leading `~/` stays outside the quotes so the shell expands it. */

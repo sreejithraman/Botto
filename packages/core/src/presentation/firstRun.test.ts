@@ -221,7 +221,14 @@ describe("signing in to Botto's provider homes (W139)", () => {
 
   it("keeps the plain command for a host that names no home", () => {
     expect(guideWithHome(claude, undefined).signInCommand).toBe("claude auth login");
-    expect(guideForInstance("claudeAgent")?.signInCommand).toBe("claude auth login");
+    const providers: ProviderStatus[] = [{ id: "claudeAgent", driver: "claudeAgent", state: "needsSignIn" }];
+    expect(guideForInstance("claudeAgent", providers)?.signInCommand).toBe("claude auth login");
+  });
+
+  it("names the provider but offers no command before the host reports it", () => {
+    const guide = guideForInstance("claudeAgent");
+    expect(guide?.name).toBe("Claude");
+    expect(guide?.signInCommand).toBeUndefined();
   });
 
   it("offers no Terminal sign-in for a home Botto can't name", () => {

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
-import { chmod, copyFile, link, lstat, mkdir, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, link, lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
 import { createZstdDecompress } from "node:zlib";
@@ -96,12 +96,14 @@ export async function copyBotSessions(input: {
   for (const provider of ["claude", "codex"] as const) {
     const home = input.homes[provider];
     const source = input.sources[provider];
-    if (await exists(join(home, copyMarker))) continue;
+    const done = await copiedWorkspaces(home);
+    const workspaces = [...new Set(input.workspaces)].filter((workspace) => !done.includes(workspace));
+    if (workspaces.length === 0) continue;
     if (await samePath(home, source)) continue;
     const before = problems.length;
     const files = provider === "claude"
-      ? await claudeSessionFiles(source, input.workspaces, problems)
-      : await codexSessionFiles(source, input.workspaces, problems);
+      ? await claudeSessionFiles(source, workspaces, problems)
+      : await codexSessionFiles(source, workspaces, problems);
     for (const file of files) {
       const outcome = await copyChecked(join(source, file), home, file);
       if (outcome === "copied") copied[provider] += 1;
@@ -109,13 +111,35 @@ export async function copyBotSessions(input: {
     }
     if (problems.length === before) {
       await mkdir(home, { recursive: true, mode: 0o700 });
-      await writeFile(join(home, copyMarker), `${JSON.stringify({ version: 2, from: source, at: new Date().toISOString() })}\n`, { mode: 0o600 });
+      const marker = { version: 3, from: source, workspaces: [...done, ...workspaces], at: new Date().toISOString() };
+      const temporary = join(home, `${copyMarker}.${process.pid}-${randomBytes(6).toString("hex")}`);
+      await writeFile(temporary, `${JSON.stringify(marker)}\n`, { mode: 0o600, flag: "wx" });
+      await rename(temporary, join(home, copyMarker));
     } else {
       complete = false;
     }
   }
   return { copied, complete, problems };
 }
+
+/**
+ * The workspaces a home already holds every session of. The marker counts a
+ * workspace only once all its files copied, so a workspace Botto learns of
+ * later (or a failed copy) is still brought next start. An older or unreadable
+ * marker counts none: copying again never overwrites.
+ */
+async function copiedWorkspaces(home: string): Promise<readonly string[]> {
+  try {
+    const marker = JSON.parse(await readFile(join(home, copyMarker), "utf8")) as { version?: unknown; workspaces?: unknown };
+    if (marker.version !== 3 || !Array.isArray(marker.workspaces)) return [];
+    return marker.workspaces.filter((workspace): workspace is string => typeof workspace === "string");
+  } catch {
+    return [];
+  }
+}
+
+/** A Claude session ID: one plain path segment, never `.` or `..`, so its companions stay inside their folders. */
+const sessionID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
 /** Paths relative to the Claude home of a bot workspace's transcripts and what belongs to them. */
 async function claudeSessionFiles(source: string, workspaces: readonly string[], problems: string[]): Promise<string[]> {
@@ -146,9 +170,10 @@ async function claudeSessionFiles(source: string, workspaces: readonly string[],
       const sessions: string[] = [];
       for (const entry of entries) {
         if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
-        const cwd = await jsonLinesValue(join(directory, entry.name), "plain", (line) => typeof line["cwd"] === "string" ? line["cwd"] : undefined, true);
-        if (cwd.kind === "found" && inWorkspace(cwd.value, [workspace])) {
-          sessions.push(entry.name.slice(0, -".jsonl".length));
+        const cwd = await jsonLinesValue(join(directory, entry.name), "plain", (line) => typeof line["cwd"] === "string" ? line["cwd"] : undefined, { scan: true });
+        const id = entry.name.slice(0, -".jsonl".length);
+        if (cwd.kind === "found" && inWorkspace(cwd.value, [workspace]) && sessionID.test(id)) {
+          sessions.push(id);
           continue;
         }
         allBots = false;
@@ -156,6 +181,8 @@ async function claudeSessionFiles(source: string, workspaces: readonly string[],
       }
       /** A file, or every file in a folder, links not followed. A path that can't be checked is a problem, so the copy tries again. */
       const add = async (path: string) => {
+        const [top, inner] = path.split(sep);
+        if ((top !== "projects" && top !== "tasks") || !inner || path.split(sep).includes("..")) return;
         const full = join(source, path);
         let stats;
         try {
@@ -200,7 +227,7 @@ async function codexSessionFiles(source: string, workspaces: readonly string[], 
   return files;
 }
 
-type LineValue =
+export type LineValue =
   | { readonly kind: "found"; readonly value: string }
   /** The lines read hold no value: the first line, or with `scan` every line. */
   | { readonly kind: "none" }
@@ -215,13 +242,12 @@ type LineValue =
  * right; a line past the cap is never parsed. Stops at the value, closing the
  * file (and its decompressor) on every exit.
  */
-async function jsonLinesValue(
+export async function jsonLinesValue(
   path: string,
   encoding: "plain" | "zstd",
   pick: (line: Record<string, unknown>) => string | undefined,
-  scan = false,
+  { scan = false, lineLimit = 64 * 1024 * 1024 }: { readonly scan?: boolean; readonly lineLimit?: number } = {},
 ): Promise<LineValue> {
-  const lineLimit = 64 * 1024 * 1024;
   const file = createReadStream(path);
   const decompressor = encoding === "zstd" ? createZstdDecompress() : undefined;
   const stream: Readable = decompressor ? file.pipe(decompressor) : file;
@@ -350,12 +376,20 @@ export async function makeProviderHomes(homes: ProviderHomes): Promise<void> {
  * workspaces' sessions from the person's own homes, and says what happened
  * in a line for the server log. File names and contents stay out of it.
  * The real engine brings every bot in `~/.botto/bots`; a side-by-side engine
- * (`BOTTO_DESKTOP_ENGINE_DATA`) only the workspace it was given.
+ * (`BOTTO_DESKTOP_ENGINE_DATA`) only the workspace it was given. Either also
+ * brings the workspace its saved pairing opens, wherever that is.
  */
-export function bringBotSessions(env: NodeJS.ProcessEnv, home: string): (homes: ProviderHomes) => Promise<readonly string[]> {
+export function bringBotSessions(
+  env: NodeJS.ProcessEnv,
+  home: string,
+  savedWorkspace: () => Promise<string | undefined> = async () => undefined,
+): (homes: ProviderHomes) => Promise<readonly string[]> {
   return async (homes) => {
-    const extra = env["BOTTO_DESKTOP_WORKSPACE_ROOT"];
-    const given = extra && isAbsolute(extra) ? [extra] : [];
+    const given = [env["BOTTO_DESKTOP_WORKSPACE_ROOT"], await savedWorkspace().catch(() => undefined)]
+      .flatMap((workspace) => {
+        const path = workspace && (workspace === "~" || workspace.startsWith("~/") ? join(home, workspace.slice(1)) : workspace);
+        return path && isAbsolute(path) ? [resolve(path)] : [];
+      });
     const workspaces = env["BOTTO_DESKTOP_ENGINE_DATA"] === undefined ? await botWorkspaces(join(home, ".botto", "bots"), given) : given;
     const result = await copyBotSessions({ homes, sources: personalHomes(env, home), workspaces });
     const lines: string[] = [];
