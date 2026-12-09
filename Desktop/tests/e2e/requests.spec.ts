@@ -5,7 +5,7 @@
 import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
 
 import type { PendingRequest } from "@botto/core/contract";
-import { expect, test, withFake } from "./fixtures.ts";
+import { captureEvidence, expect, test, withFake } from "./fixtures.ts";
 
 const always: PendingRequest = {
   id: "request-folder",
@@ -26,7 +26,7 @@ async function shoot(page: Page, testInfo: TestInfo, name: string): Promise<void
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     await page.waitForTimeout(150);
-    await page.screenshot({ path: testInfo.outputPath(`${name}-${colorScheme}.png`), animations: "disabled" });
+    await captureEvidence(page, { path: testInfo.outputPath(`${name}-${colorScheme}.png`), animations: "disabled" });
   }
   await page.emulateMedia({ colorScheme: "light" });
 }

@@ -93,20 +93,21 @@ export const test = base.extend<BottoFixtures>({
 export { expect } from "@playwright/test";
 export { closeBotto };
 
-/** Capture the rendered page for the test report. */
-export async function captureEvidence(page: Page, options: Parameters<Page["screenshot"]>[0]): Promise<Buffer> {
+/** Capture the rendered page or element for the test report. */
+export async function captureEvidence(target: Page | Locator, options: Parameters<Page["screenshot"]>[0]): Promise<Buffer> {
   try {
-    return await page.screenshot(options);
+    return await target.screenshot(options);
   } catch (error) {
     // Chromium can return an empty surface on Xvfb. Wait for a paint before trying once more.
     if (process.env["BOTTO_E2E_CI_SUITE"] !== "linux" || !(error instanceof Error)
         || !error.message.includes("Protocol error (Page.captureScreenshot): Unable to capture screenshot")) {
       throw error;
     }
+    const page = "page" in target ? target.page() : target;
     await page.evaluate(() => new Promise<void>((resolve) => {
       requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
     }));
-    return page.screenshot(options);
+    return target.screenshot(options);
   }
 }
 
@@ -188,8 +189,7 @@ export async function shootThemes(page: Page, testInfo: TestInfo, name: string, 
     await page.evaluate((value) => (document.documentElement.dataset["theme"] = value), theme);
     await page.waitForTimeout(150);
     const path = testInfo.outputPath(`${name}-${theme}.png`);
-    if (target) await target.screenshot({ path, animations: "disabled" });
-    else await page.screenshot({ path, animations: "disabled" });
+    await captureEvidence(target ?? page, { path, animations: "disabled" });
   }
   await page.evaluate(() => delete document.documentElement.dataset["theme"]);
 }

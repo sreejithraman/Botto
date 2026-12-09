@@ -7,12 +7,12 @@
 import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
 import { pendingRequest } from "@botto/core/domain";
 
-import { expect, shootThemes, test, withFake } from "./fixtures.ts";
+import { captureEvidence, expect, shootThemes, test, withFake } from "./fixtures.ts";
 
 async function shootBoth(page: Page, testInfo: TestInfo, name: string): Promise<void> {
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
-    await page.screenshot({ path: testInfo.outputPath(`${name}-${colorScheme}.png`), animations: "disabled" });
+    await captureEvidence(page, { path: testInfo.outputPath(`${name}-${colorScheme}.png`), animations: "disabled" });
   }
   await page.emulateMedia({ colorScheme: "light" });
 }

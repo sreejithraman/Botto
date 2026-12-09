@@ -3,9 +3,9 @@
 import type { ElectronApplication, Page } from "@playwright/test";
 
 import type { FakeBottoService } from "@botto/core/fake";
-import { expect, test, withFake } from "./fixtures.ts";
+import { captureEvidence, expect, test, withFake } from "./fixtures.ts";
 
-const shoot = (page: Page, path: string) => page.screenshot({ path, animations: "disabled" });
+const shoot = (page: Page, path: string) => captureEvidence(page, { path, animations: "disabled" });
 
 // The sidebar: closed, a rail of the Main Space and the pinned Spaces; open, Home, then every Space.
 const aside = (page: Page) => page.getByRole("complementary", { name: "Sidebar" });

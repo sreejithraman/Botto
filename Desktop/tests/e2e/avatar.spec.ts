@@ -566,7 +566,8 @@ test.describe("bot avatar", () => {
   });
 
   for (const texture of textureIds) {
-    test(`draws every shape at list-row, message and toolbar sizes in ${texture}`, async ({ page }, testInfo) => {
+    const tags = texture === "fluffy" ? ["@macos"] : [];
+    test(`draws every shape at list-row, message and toolbar sizes in ${texture}`, { tag: tags }, async ({ page }, testInfo) => {
       for (const theme of ["light", "dark"] as const) {
         await page.goto(`${gallery}?mode=sizes&texture=${texture}&theme=${theme}`);
         await expect(page.locator(".botto-avatar")).toHaveCount(shapeCount * 4);
