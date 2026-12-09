@@ -41,7 +41,7 @@ function answerCalls(service: FakeBottoService) {
   return service.mutationLog().filter(({ method }) => method === "respondToRequest").map(({ args }) => args[0]);
 }
 
-test("shows only the offered choices and answers with the selected choice", async () => {
+test("shows the offered choices and answers with exactly the selected choice", async () => {
   const service = new FakeBottoService();
   service.ask(garden.id, {
     id: "color", kind: "question", title: "Sample color", detail: "Which sample color?",
