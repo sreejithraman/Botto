@@ -150,8 +150,12 @@ def workflow_jobs(text):
         if line.startswith("  ") and not line.startswith("   ") and line.rstrip().endswith(":"):
             name = line.strip()[:-1]
             jobs[name] = {"needs": [], "runs_on": None, "matrix": False, "max_parallel": None, "if": ""}
-        elif name and line.startswith("    runs-on: "):
-            jobs[name]["runs_on"] = line.split(": ", 1)[1]
+        elif name and line.startswith("    runs-on:"):
+            # Labels as a list: the inline [a, b] form or an indented list after the key.
+            value = line.split(":", 1)[1].split("#", 1)[0].strip()
+            jobs[name]["runs_on"] = [item.strip() for item in value.strip("[]").split(",") if item.strip()]
+        elif name and line.startswith("      - ") and jobs[name]["runs_on"] == []:
+            jobs[name]["runs_on"].append(line.strip()[2:].strip())
         elif name and line.startswith("    needs: "):
             value = line.split(": ", 1)[1].split("#", 1)[0].strip()
             jobs[name]["needs"] = [item.strip() for item in value.strip("[]").split(",")]
@@ -164,11 +168,16 @@ def workflow_jobs(text):
     return jobs
 
 
+SELECTION = {"native": "native", "mobile-ios": "mobile", "desktop": "desktop", "desktop-engine": "desktop"}
+
+
 class MacOSRunnerShareTests(unittest.TestCase):
     def test_one_run_holds_at_most_two_macos_runners(self):
         # The account's macOS runners are shared across repositories, so each run uses two lanes.
         jobs = workflow_jobs(WORKFLOW.read_text())
-        macos = {name: job for name, job in jobs.items() if job["runs_on"] == "xcode-27"}
+        self.assertTrue(all(job["runs_on"] for job in jobs.values()), "every job needs a parsed runs-on")
+        macos = {name: job for name, job in jobs.items()
+                 if any("xcode" in label or "macos" in label for label in job["runs_on"])}
         self.assertEqual(set(macos), {"native", "mobile-ios", "desktop", "desktop-engine"})
         successors = {name: [other for other, job in macos.items() if name in job["needs"]] for name in macos}
         for name, job in macos.items():
@@ -178,7 +187,10 @@ class MacOSRunnerShareTests(unittest.TestCase):
                 self.assertLessEqual(len(successors[name]), 1, "a macOS job may start only one lane successor")
                 self.assertLessEqual(sum(other in macos for other in job["needs"]), 1)
                 if any(other in macos for other in job["needs"]):
-                    # A lane's later job still runs and reports after an earlier failure or skip.
-                    self.assertTrue(job["if"].startswith("${{ !cancelled() && "), job["if"])
+                    # A lane's later job keeps its own selection and still runs after an earlier
+                    # failure or skip.
+                    self.assertIn("changes", job["needs"])
+                    self.assertEqual(job["if"], "${{ !cancelled() && needs.changes.outputs.%s == 'true' }}"
+                                     % SELECTION[name])
         lanes = [name for name, job in macos.items() if not any(other in macos for other in job["needs"])]
         self.assertLessEqual(len(lanes), 2, lanes)
