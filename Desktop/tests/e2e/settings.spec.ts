@@ -303,7 +303,7 @@ test("can't check for updates in a build that can't update itself", async ({ app
   await shootBoth(page, updates, testInfo, "settings-updates-unavailable");
 });
 
-test("offers a code for a route found after Settings opened", async ({ app, page }) => {
+test("offers a code for a route found after Settings opened", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await withFake(app, (fake) => fake.setPairingRoutes({ lan: "http://192.168.1.20:3774" }));
   await openSettings(app, page);
   const notifications = group(page, "Phone notifications");

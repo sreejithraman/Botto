@@ -152,7 +152,7 @@ test("a rename and a look change survive a reload", { tag: "@macos" }, async ({ 
   ).toHaveAttribute("aria-checked", "true");
 });
 
-test("personality and memory save themselves a moment after typing stops", async ({ app, page }, testInfo) => {
+test("personality and memory save themselves a moment after typing stops", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   await openBotPage(page);
   await retype(page, personality(page), "Cheerful and brief. Always offers one next step.");
   const soulStatus = section(page, "Personality").getByRole("status");
@@ -692,7 +692,7 @@ test("a scheduled routine can run in an existing Space", { tag: "@reduce-motion-
     .toMatchObject({ spaceId: "thread-garden" });
 });
 
-test("the default model is chosen from a menu", async ({ app, page }, testInfo) => {
+test("the default model is chosen from a menu", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   await openBotPage(page);
   const model = section(page, "Default model");
   await tabTo(page, model.getByRole("button", { name: "Default model: Claude Opus" }));

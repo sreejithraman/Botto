@@ -87,7 +87,7 @@ async function openPicker(page: Page, title: string): Promise<void> {
   await expect(picker(page).getByText(title, { exact: true })).toBeVisible();
 }
 
-test("Redraw, Describe it… and Use first letter change a Space's icon", async ({ app, page }, testInfo) => {
+test("Redraw, Describe it… and Use first letter change a Space's icon", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   await seedLisbonIcon(app);
   const gate = await gateRedraws(app);
   // From the Space's header badge, so Done can be shown returning focus to it.
@@ -247,7 +247,7 @@ test("a drawing that finishes after its picker closed leaves another Space's pic
   expect(await icon(app, "thread-taxes")).toBeUndefined();
 });
 
-test("a drawing keeps the colour staged on the first letter", async ({ app, page }, testInfo) => {
+test("a drawing keeps the colour staged on the first letter", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   const gate = await gateRedraws(app);
   await openPicker(page, "Tax documents");
   // Slate is the colour Tax documents' letter takes from its ID.
@@ -290,7 +290,7 @@ test("a drawing keeps the colour staged on the first letter", async ({ app, page
   await expect.poll(() => icon(app, "thread-taxes")).toMatchObject({ origin: "auto", color: "#3F8A68" });
 });
 
-test("retrying Redraw uses the current staged colour", async ({ app, page }) => {
+test("retrying Redraw uses the current staged colour", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   const gate = await gateRedraws(app);
   await openPicker(page, "Tax documents");
   const dialog = picker(page);
@@ -309,7 +309,7 @@ test("retrying Redraw uses the current staged colour", async ({ app, page }) => 
   ]);
 });
 
-test("reopening a Space's picker during its drawing shows the drawing and blocks other changes", async ({ app, page }, testInfo) => {
+test("reopening a Space's picker during its drawing shows the drawing and blocks other changes", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   const gate = await gateRedraws(app);
   await openPicker(page, "Tax documents");
   await picker(page).getByRole("button", { name: "Plum" }).click();
@@ -351,7 +351,7 @@ test("reopening a Space's picker during its drawing shows the drawing and blocks
   expect(await gate.evaluate((g) => g.calls())).toEqual([["thread-taxes", "a folder", "#85558F"]]);
 });
 
-test("a drawing that finishes while its picker is closed shows on reopening", async ({ app, page }) => {
+test("a drawing that finishes while its picker is closed shows on reopening", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   const gate = await gateRedraws(app);
   await openPicker(page, "Tax documents");
   const dialog = picker(page);

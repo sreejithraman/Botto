@@ -1085,7 +1085,7 @@ test("keeps saying a move that left its Space's key alone when a later pin lands
   await expect(moveStatus(page)).toHaveText("Lisbon trip moved to place 3 of 4 pinned. Tax documents pinned at place 4 of 4.");
 });
 
-test("keeps the sidebar's controls in reach in the narrowest window", async ({ page }, testInfo) => {
+test("keeps the sidebar's controls in reach in the narrowest window", { tag: "@reduce-motion-on-linux" }, async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 720, height: 560 });
   await showSidebar(page);
   const surface = (await aside(page).boundingBox())!;
@@ -1141,7 +1141,7 @@ test("keeps a Space's face clear of the offline banner, however many lines it ta
   await shoot(page, testInfo.outputPath("shell-space-offline-problem.png"));
 });
 
-test("gives a Space's content the full reading column", async ({ page }) => {
+test("gives a Space's content the full reading column", { tag: "@reduce-motion-on-linux" }, async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 800 });
   await showSidebar(page);
   for (const name of ["Lisbon trip", "Tax documents"]) {
@@ -1250,7 +1250,7 @@ test("says why a reconnect failed", async ({ app, page }) => {
   await expect(banner).toContainText("The engine refused the pairing.");
 });
 
-test("says a Space didn't open, and opens it on Try again", async ({ app, page }) => {
+test("says a Space didn't open, and opens it on Try again", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   await withFake(app, (fake) => fake.failNext("selectSpace", { code: "failed", message: "The engine didn’t answer." }));
   await showSidebar(page);
   await row(page, "Garden plan, needs you, unread").click();
@@ -1432,7 +1432,7 @@ test("opens the bot's own menu from the rail's Main Space, its More button and t
   await expect(page.getByRole("main", { name: "Pip’s page" })).toBeFocused();
 });
 
-test("offers to pair another phone once one is paired", async ({ app, page }) => {
+test("offers to pair another phone once one is paired", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   const menu = page.getByRole("menu", { name: "More for Pip" });
   await row(page, "Pip, Main Space").click({ button: "right" });
   await menu.getByRole("menuitem", { name: "Pair a Phone…" }).click();

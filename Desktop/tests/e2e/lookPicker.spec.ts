@@ -143,7 +143,7 @@ test.describe("a fresh install", () => {
   });
 });
 
-test("keeps one Tab stop per choice group, even when nothing in a group is checked", async ({ page }) => {
+test("keeps one Tab stop per choice group, even when nothing in a group is checked", { tag: "@reduce-motion-on-linux" }, async ({ page }) => {
   await page.goto(lab);
   const stops = (name: string) => page.getByRole("radiogroup", { name }).locator('[role="radio"][tabindex="0"]');
 

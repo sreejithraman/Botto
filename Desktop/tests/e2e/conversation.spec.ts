@@ -326,7 +326,7 @@ for (const required of [undefined, true] as const) {
   });
 }
 
-test("answers a free-text question in place, and withdraws one whose ID shows twice", async ({ app, page }, testInfo) => {
+test("answers a free-text question in place, and withdraws one whose ID shows twice", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   const room = await open(page, "Lisbon trip");
   await withFake(app, (fake) =>
     fake.ask("thread-lisbon", {

@@ -244,7 +244,7 @@ test("Home offers Main Space recovery again after visiting another Space", { tag
   await expect(recovery).toBeVisible();
 });
 
-test("Home keeps an in-place answer open through reconnect when Main is missing", async ({ app, page }) => {
+test("Home keeps an in-place answer open through reconnect when Main is missing", { tag: "@macos" }, async ({ app, page }) => {
   await expect(cardNames(page).first()).toHaveText("Pip");
   await withFake(app, (fake) => fake.reserveMainSpace());
   const retry = home(page).getByRole("button", { name: "Try again" });
@@ -264,7 +264,7 @@ test("Home keeps an in-place answer open through reconnect when Main is missing"
   await expect(request).toHaveCount(0);
 });
 
-test("Home shows a new reply as unread even when the Space is open for an in-place answer", async ({ app, page }) => {
+test("Home shows a new reply as unread even when the Space is open for an in-place answer", { tag: "@reduce-motion-on-linux" }, async ({ app, page }) => {
   const request = home(page).getByRole("article", { name: "Order seed trays" });
   await request.getByRole("button", { name: /^Answer here/u }).click();
   await expect(request.getByRole("button", { name: "Allow" })).toBeVisible();

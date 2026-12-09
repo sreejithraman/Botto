@@ -351,7 +351,7 @@ test("previews refuse files they can't show safely", async ({ page }) => {
   for (const result of Object.values(results)) expect(result).toMatchObject({ ok: false, error: { code: "invalid" } });
 });
 
-test("files open from the keyboard, a failed download says so with one fix, and Save writes the file", async ({ app, page }, testInfo) => {
+test("files open from the keyboard, a failed download says so with one fix, and Save writes the file", { tag: "@reduce-motion-on-linux" }, async ({ app, page }, testInfo) => {
   const room = await openKitchen(page);
   const cards = room.getByRole("list", { name: "Files in this reply" });
   await expect(cards).toMatchAriaSnapshot(`
