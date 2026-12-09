@@ -25,8 +25,13 @@ export function backgroundLaunchProblem(env: NodeJS.ProcessEnv, personal: () => 
   if (env[backgroundVariable] !== "1") return undefined;
   const folder = env["BOTTO_DESKTOP_USER_DATA"];
   const theirs = personal();
-  if (folder && isAbsolute(folder) && differentFolders(folder, theirs)) return undefined;
+  if (folder && isAbsolute(folder) && !hasDotSegments(folder) && differentFolders(folder, theirs)) return undefined;
   return `A background launch (${backgroundVariable}=1) needs its own settings folder: set BOTTO_DESKTOP_USER_DATA to an absolute path other than ${theirs}.`;
+}
+
+/** Whether a path steps through `.` or `..`, which the file system resolves after links and `resolve()` before them. */
+function hasDotSegments(path: string): boolean {
+  return path.split(/[\\/]/u).some((segment) => segment === "." || segment === "..");
 }
 
 /** Whether two folders are surely different. One that can't be read (`realpath` fails) counts as the same. */
@@ -60,7 +65,7 @@ export interface PresentedApp extends Pick<App, "focus" | "setActivationPolicy">
 
 /** How Botto's windows and Botto itself come forward. */
 export interface Presentation {
-  /** Whether this is a background launch. */
+  /** Whether this is a background launch: Botto then also keeps out of the menu bar. */
   readonly background: boolean;
   /** Shows a new window once it can draw. */
   show(window: PresentedWindow): void;

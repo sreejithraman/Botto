@@ -194,7 +194,7 @@ The fake simulates the engine too. For the fake:
 
 Set `BOTTO_DESKTOP_BACKGROUND=1` for any launch that isn't the person's own: a
 test, or an agent's proof run. On macOS, Botto then becomes an accessory app
-that never activates: no Dock icon, no menu bar, no `app.focus` and no window
+that never activates: no Dock icon, no menu bar or menu bar item, no `app.focus` and no window
 `focus()`. Each window, previews included, shows with `showInactive()`, fully
 transparent and click-through. It still draws, counts as visible, and takes
 Playwright's input, and screenshots read its pixels. Nothing comes in front of

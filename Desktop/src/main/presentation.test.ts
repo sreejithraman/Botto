@@ -126,7 +126,7 @@ describe("a background launch's settings folder", () => {
   it("must be its own, so it never shares the person's single-instance lock", () => {
     expect(problem(join(root, "proof"))).toBeUndefined();
     expect(problem(join(root, "proof", "deeper"))).toBeUndefined();
-    for (const folder of [undefined, "", "proof", "./proof", personal, `${personal}/`, `${personal}/../Botto`, join(root, "Application Support", "botto"), join(root, "alias")]) {
+    for (const folder of [undefined, "", "proof", "./proof", `${root}/alias/../Botto`, `${root}/./proof`, personal, `${personal}/`, `${personal}/../Botto`, join(root, "Application Support", "botto"), join(root, "alias")]) {
       expect(problem(folder), String(folder)).toMatch(/BOTTO_DESKTOP_USER_DATA/u);
     }
   });

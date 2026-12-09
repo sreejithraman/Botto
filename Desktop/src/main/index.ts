@@ -13,8 +13,8 @@ import { EngineSupervisor } from "./engine/supervisor.ts";
 import { exposeBridge } from "./ipc.ts";
 import { guardLeaving } from "./leaveGuard.ts";
 import { createPreviewHost, hostResolverRules } from "./preview.ts";
-import { backgroundLaunchProblem, windowPresentation } from "./presentation.ts";
-import { showMenuBarItem } from "./menuBar/index.ts";
+import { backgroundLaunchProblem, type Presentation, windowPresentation } from "./presentation.ts";
+import { showMenuBarItem, unseenStatusItem } from "./menuBar/index.ts";
 import { quitTrace } from "./quitTrace.ts";
 import { watchForStalledQuit } from "./quitWatchdog.ts";
 import { hardenWebContents } from "./security.ts";
@@ -53,14 +53,13 @@ if (backgroundProblem) {
 } else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  void start();
+  // Before Electron is ready, so a background launch never shows in the Dock.
+  void start(windowPresentation(process.env, currentPlatform(), app));
 }
 
-async function start(): Promise<void> {
+async function start(presentation: Presentation): Promise<void> {
   await app.whenReady();
   const platform = currentPlatform();
-  // Before any window: a background launch (tests, agents' proof runs) never takes focus.
-  const presentation = windowPresentation(process.env, platform, app);
   let host;
   let engine: EngineSupervisor | undefined;
   try {
@@ -159,7 +158,7 @@ async function start(): Promise<void> {
         forward();
       },
       quit: () => app.quit(),
-    });
+    }, presentation.background ? unseenStatusItem : undefined);
     menuBar.catch((error: unknown) => console.error("The menu bar item didn't start:", error));
     // Once Quit is agreed, nothing in the menu can act, so it goes before the engine stops.
     app.once("will-quit", () => void menuBar.then((remove) => remove(), () => undefined));
