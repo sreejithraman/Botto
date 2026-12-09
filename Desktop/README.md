@@ -23,8 +23,8 @@ Run these in `Desktop/` with Node 22.12 or later.
 | `npm start` | Run the built app. |
 | `npm run typecheck` | Check the contract, main, renderer and tests separately. |
 | `npm test` | Vitest unit tests. |
-| `npm run test:e2e` | Build, then drive the app with Playwright's Electron runner. On a Mac someone is using, run it on omarsree or in CI instead ([Tests and proof launches](#tests-and-proof-launches)). |
-| `npm run test:e2e:macos` | Build, then run only the `@macos` cases: the e2e run for a Mac someone is using. |
+| `npm run test:e2e` | Build, then drive the app with Playwright's Electron runner, in background mode ([Tests and proof launches](#tests-and-proof-launches)). |
+| `npm run test:e2e:macos` | Build, then run only the `@macos` cases, the ones CI's Linux suite skips. |
 | `npm run package` | Build an ad-hoc signed `dist/mac-*/Botto.app`, with the pinned engine in `Contents/Resources/T3Engine`. |
 | `npm run package:smoke` | Launch the packaged app and check it starts. |
 | `npm run package:engine-check` | Check that Quit and SIGTERM stop the packaged app's engine, and only its engine. |
@@ -210,19 +210,21 @@ BOTTO_DESKTOP_BACKGROUND=1 BOTTO_DESKTOP_USER_DATA="$(mktemp -d)" \
 The Playwright fixtures set the flag on every launch. Playwright gives each
 page Chromium's focus emulation, so `document.hasFocus()`, `toBeFocused` and
 Tab order hold in an inactive window. `tests/e2e/background.spec.ts` checks
-both launches. Its normal-launch case takes focus, so it runs in CI, or
-locally with `BOTTO_E2E_FOREGROUND=1`, which also turns the flag off for a
-whole run.
+both launches.
 
 Where the e2e suite runs:
 
-- **The full suite** runs in CI: Linux under `xvfb-run` on pull requests, and
-  the Mac runner on `main`. Run it yourself on omarsree (T3 environment
-  `884aad4c-c48d-4cf4-92a6-c0c6d00edfc6`) as CI's Linux job does:
-  `BOTTO_E2E_CI_SUITE=linux xvfb-run -a -s '-screen 0 1600x1000x24' npm run test:e2e`.
-  omarsree needs Xvfb (`xorg-server-xvfb`) installed first.
-- **A Mac someone is using** runs only the `@macos` cases, with
-  `npm run test:e2e:macos`, in background mode.
+- **A Mac someone is using** runs the full suite in background mode with
+  `npm run test:e2e`, or only the `@macos` cases with
+  `npm run test:e2e:macos`. Nothing comes forward or takes focus.
+- **CI** runs both suites on pull requests: Linux under `xvfb-run` without
+  the `@macos` cases, and the Mac runner with them. On `main`, the Mac runner
+  runs the full suite.
+- **`BOTTO_E2E_FOREGROUND=1`** turns background mode off for a run. It exists
+  only for the normal-launch case in `background.spec.ts`, which takes focus
+  and otherwise runs only in CI. Agents never set it on a Mac someone is using.
+
+omarsree has no Xvfb, so it doesn't run the e2e suite.
 
 ## Rich replies and previews
 

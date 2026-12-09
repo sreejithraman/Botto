@@ -15,9 +15,10 @@ release's `SHA256SUMS` before extracting it. The real-provider run checks the
 executable's version against the repository pin.
 
 Never take over the Mac you run on. Launch the app for a proof with
-`BOTTO_DESKTOP_BACKGROUND=1`, which the Playwright fixtures set too. Run the
-full e2e suite in CI or on omarsree under `xvfb-run`, and only the `@macos`
-cases (`npm run test:e2e:macos`) on a Mac someone is using. See
+`BOTTO_DESKTOP_BACKGROUND=1`. The Playwright fixtures set it too, so
+`npm run test:e2e` (full suite) and `npm run test:e2e:macos` (`@macos` cases)
+run unseen on a Mac someone is using. Never set `BOTTO_E2E_FOREGROUND=1`
+there: it exists only for the normal-launch case, which CI runs. See
 [Tests and proof launches](../../../../Desktop/README.md#tests-and-proof-launches).
 
 | Target | Command | What it proves |
