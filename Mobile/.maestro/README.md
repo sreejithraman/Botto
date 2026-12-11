@@ -8,6 +8,8 @@ The Settings demo flow can use the same build to switch to Milo and back.
 Run `iphone-spaces.yaml` on iPhone 17 Pro and iPhone SE in light and dark. Save the captures
 at their original resolution. Compare the system badges, tab placement, More list, single-line
 panel rows and message pill placement with W6 A·5 and the W19 #154 captures.
+Check that the Lisbon composer shows exactly `Keep this draft` in each
+`lisbon-draft-*` capture. The replay matcher sees the field label only.
 
 
 ## Welcome and pairing

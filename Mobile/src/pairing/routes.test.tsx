@@ -296,6 +296,33 @@ test("preserves the fresh Space draft when the same project is re-paired", async
 });
 
 
+test("retrying the workspace read keeps the Space opened from the offline directory", async () => {
+  const service = new FakeBottoService();
+  mockSavedConnection(service);
+  workspaceDirectory.setActiveScope(configuration.id);
+  workspaceDirectory.save(configuration.id, await service.snapshot());
+  jest.spyOn(service, "snapshot").mockRejectedValueOnce(new Error("Unavailable"));
+  await renderRouter();
+  await fireEvent.press(await screen.findByRole("button", { name: "Spaces" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Lisbon trip" }));
+  expect(await screen.findByText("Plan three days in Lisbon.")).toBeVisible();
+  await fireEvent.press(screen.getByTestId("t3-chat-header"));
+  await fireEvent.press(await screen.findByRole("button", { name: "Try again" }));
+  expect(await screen.findByLabelText("Name")).toHaveDisplayValue("Pip");
+  await fireEvent.press(screen.getByRole("button", { name: "Done" }));
+  expect(await screen.findByText("Plan three days in Lisbon.")).toBeVisible();
+});
+
+test("an unconfirmed Forget leaves the mounted workspace able to cache new messages", async () => {
+  mockSavedConnection(new FakeBottoService());
+  await renderRouter(undefined, { initialUrl: "/settings" });
+  await fireEvent.press(await screen.findByRole("button", { name: "Forget on this device" }));
+  expect(await screen.findByText(/couldn’t confirm that saved setup was removed/)).toBeVisible();
+  const history = { messages: [], status: "idle", hasEarlierMessages: false } as const;
+  await spaceCache.save(configuration.id, "thread-garden", history);
+  expect(await spaceCache.load(configuration.id, "thread-garden")).toEqual(history);
+});
+
 test("Forget from Settings retires the paired service and returns to Welcome", async () => {
   const service = new FakeBottoService();
   const disconnect = jest.spyOn(service, "disconnect");
@@ -310,11 +337,18 @@ test("Forget from Settings retires the paired service and returns to Welcome", a
   const history = { messages: [], status: "working", hasEarlierMessages: false } as const;
   await spaceCache.save(configuration.id, "thread-garden", history);
   expect(await spaceCache.load(configuration.id, "thread-garden")).toEqual(history);
-  await fireEvent.press(await screen.findByRole("button", { name: "Forget on this device" }));
+  jest.spyOn(spaceCache, "forget").mockRejectedValueOnce(new Error("SQLite busy"));
+  const forget = () => fireEvent.press(screen.getByRole("button", { name: "Forget on this device" }));
+  await forget();
+  expect(await screen.findByText("Couldn’t remove cached messages. Try again.")).toBeVisible();
+  expect(credentialStore.clear).not.toHaveBeenCalled();
+  expect(disconnect).not.toHaveBeenCalled();
+  expect(await spaceCache.load(configuration.id, "thread-garden")).toEqual(history);
+  await forget();
   expect(await screen.findByRole("button", { name: "Pair with your Mac" })).toBeVisible();
   expect(credentialStore.clear).toHaveBeenCalledTimes(1);
   expect(disconnect).toHaveBeenCalledTimes(1);
-  expect(await spaceCache.load(configuration.id, "thread-garden")).toBeUndefined();
+  expect(mockHistory.db.prepare("SELECT 1 FROM space_history WHERE scope = ?").get(configuration.id)).toBeUndefined();
   workspaceDirectory.save(configuration.id, directory!);
   expect(workspaceDirectory.load(configuration.id)).toBeUndefined();
 });

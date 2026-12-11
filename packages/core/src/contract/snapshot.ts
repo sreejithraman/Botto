@@ -53,7 +53,7 @@ export function applyEvent(snapshot: ServiceSnapshot, event: BottoEvent): Servic
 export function watchSnapshot(
   service: BottoService,
   receive: (snapshot: ServiceSnapshot, change?: BottoEvent["type"]) => void,
-  failed: (error: unknown) => void,
+  failed: (error: unknown) => ServiceSnapshot | void,
 ): () => void {
   let active = true;
   let current: ServiceSnapshot | undefined;
@@ -79,8 +79,12 @@ export function watchSnapshot(
     receive(current);
   }, (error: unknown) => {
     if (!active) return;
-    stop();
-    failed(error);
+    // A client with offline data can keep listening after a failed initial read.
+    const fallback = failed(error);
+    if (!fallback) return stop();
+    current = pending.reduce(applyEvent, fallback);
+    pending.length = 0;
+    if (current !== fallback) receive(current);
   });
   return stop;
 }

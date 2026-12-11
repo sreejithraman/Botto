@@ -68,7 +68,6 @@ export function createSpaceCache(open: () => Promise<SpaceCacheDatabase>) {
       ));
     },
 
-    /** Call after retiring this scope's screens and service when forgetting a pairing. */
     forget(scope: string): Promise<void> {
       return write((db) => db.runAsync("DELETE FROM space_history WHERE scope = ?", scope));
     },

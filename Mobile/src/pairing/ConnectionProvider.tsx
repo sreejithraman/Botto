@@ -40,16 +40,39 @@ export function ConnectionProvider({ credentials, runtime, importLegacyData, chi
   const active = useRef(false);
   const pairing = useRef(false);
   const clearing = useRef(false);
+  const savedID = session.saved?.id;
   const shellCredentials = useMemo<CredentialStore>(() => ({
-    load: () => credentials.load(),
+    async load() {
+      // The notification coordinator reads back the deletion before retiring the service.
+      let removed = false;
+      try {
+        const saved = await credentials.load();
+        removed = saved === undefined;
+        return saved;
+      } finally {
+        if (!removed) workspaceDirectory.setActiveScope(mounted.current?.configuration.id);
+      }
+    },
     save: (value) => credentials.save(value),
     async clear() {
       if (pairing.current || restoring.current || clearing.current) throw new PhonePairingError("inProgress");
       clearing.current = true;
-      try { await credentials.clear(); }
-      finally { clearing.current = false; }
+      const scope = mounted.current?.configuration.id ?? savedID;
+      try {
+        // Keep the pairing available for retry until its transcript is gone.
+        workspaceDirectory.setActiveScope(undefined);
+        if (scope) await spaceCache.forget(scope).catch(() => {
+          throw new Error("Couldn’t remove cached messages. Try again.");
+        });
+        await credentials.clear();
+      } catch (error) {
+        workspaceDirectory.setActiveScope(mounted.current?.configuration.id);
+        throw error;
+      } finally {
+        clearing.current = false;
+      }
     },
-  }), [credentials]);
+  }), [credentials, savedID]);
 
   const mount = useCallback((next: MountedConnection | undefined) => {
     const previous = mounted.current;
@@ -148,17 +171,13 @@ export function ConnectionProvider({ credentials, runtime, importLegacyData, chi
     }
   }
 
-  const savedID = session.saved?.id;
   const didForget = useCallback(() => {
     const scope = mounted.current?.configuration.id ?? savedID;
     mount(undefined);
     setSession({ loading: false });
     workspaceDirectory.forget();
     void artifactCaptures.forget(scope).catch(() => {});
-    if (scope) {
-      void spaceCache.forget(scope).catch(() => {});
-      forgetSpaceDrafts(scope);
-    }
+    if (scope) forgetSpaceDrafts(scope);
   }, [mount, savedID]);
 
   return (

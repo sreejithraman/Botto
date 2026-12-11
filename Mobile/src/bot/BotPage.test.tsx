@@ -29,12 +29,14 @@ async function openPage(service: FakeBottoService, onClose?: () => void) {
   }, { initialUrl: "/bot" });
 }
 
-test("retries the workspace read from the bot page", async () => {
-  const service = new FakeBottoService();
+test("recovers from a failed workspace read when the service reconnects", async () => {
+  const service = new FakeBottoService({ connected: false });
   jest.spyOn(service, "snapshot").mockRejectedValueOnce(new Error("Offline"));
   await openPage(service);
-  await fireEvent.press(await screen.findByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("button", { name: "Try again" })).toBeVisible();
+  await act(() => service.connect());
   expect(await screen.findByLabelText("Name")).toHaveDisplayValue("Pip");
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 });
 
 test("loads the brain, saves Personality and Memory, and reads the changes from the service", async () => {
