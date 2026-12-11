@@ -30,7 +30,8 @@ async function openPage(service: FakeBottoService, onClose?: () => void) {
 }
 
 test("recovers from a failed workspace read when the service reconnects", async () => {
-  const service = new FakeBottoService({ connected: false });
+  const service = new FakeBottoService();
+  await service.disconnect();
   jest.spyOn(service, "snapshot").mockRejectedValueOnce(new Error("Offline"));
   await openPage(service);
   expect(await screen.findByRole("button", { name: "Try again" })).toBeVisible();

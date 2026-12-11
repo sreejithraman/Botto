@@ -45,9 +45,8 @@ function ConnectedShell() {
   const notificationSetup = mounted?.t3?.projectID ? mounted : connection.saved;
   const notifications = useMemo(() => ({
     configuration: notificationSetup,
-    credentials: connection.credentials,
-    onForget: connection.didForget,
-  }), [notificationSetup, connection.credentials, connection.didForget]);
+    forget: connection.forget,
+  }), [notificationSetup, connection.forget]);
 
   const service = connection.mounted?.service;
   const settings = {

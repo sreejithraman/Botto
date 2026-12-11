@@ -1,4 +1,4 @@
-import { emptySnapshot, watchSnapshot, type Bot, type BottoService, type Connection, type Conversation, type Space } from "@botto/core/contract";
+import { watchSnapshot, type Bot, type BottoService, type Connection, type Conversation, type Space } from "@botto/core/contract";
 import { initialSpace, shelf } from "@botto/core/domain";
 import { FakeBottoService } from "@botto/core/fake";
 import { router } from "expo-router";
@@ -42,7 +42,7 @@ function useShellState(service: BottoService, workspaceScope: string, cacheDirec
   const freshLock = fresh.lock;
   const iconChanges = useMemo(() => createSpaceIconChanges(service), [service, workspaceScope]);
   const [attempt, setAttempt] = useState(0);
-  const retryWorkspace = () => setAttempt((value) => value + 1);
+  const retryWorkspace = useCallback(() => setAttempt((value) => value + 1), []);
   const [loaded, setLoaded] = useState<{ service: BottoService; workspace: Workspace }>();
   const ready = loaded?.service === service;
   const workspace = ready ? loaded.workspace : emptyWorkspace;
@@ -186,15 +186,10 @@ function useShellState(service: BottoService, workspaceScope: string, cacheDirec
 
   useEffect(() => {
     let cached = initialDirectory;
-    let readFailed = false;
-    return watchSnapshot(service, ({ bot, spaces, connection }, change) => {
+    let stop = watchSnapshot(service, ({ bot, spaces, connection }, change) => {
       if (change && change !== "bot" && change !== "spaces" && change !== "connection") return;
       // A connected directory is authoritative, even when it is empty.
-      if (readFailed && connection.state !== "connected") return;
-      if (connection.state === "connected") {
-        readFailed = false;
-        cached = undefined;
-      }
+      if (connection.state === "connected") cached = undefined;
       const directory = cached && !spaces.length ? cached : { bot, spaces };
       setLoaded({ service, workspace: { ...directory, connection } });
       if (launchPending.current && !change && directory.spaces.length) {
@@ -202,11 +197,14 @@ function useShellState(service: BottoService, workspaceScope: string, cacheDirec
         if (connection.state === "connected") launchPending.current = false;
       }
     }, () => {
-      readFailed = true;
       setLoaded({ service, workspace: { ...(cached ?? emptyWorkspace), error: "Couldn’t load Spaces." } });
-      return { ...emptySnapshot, ...cached };
+      // A reconnect can omit unchanged Spaces. Retry the full read before trusting the cache.
+      stop = service.subscribe((event) => {
+        if (event.type === "connection" && event.connection.state === "connected") retryWorkspace();
+      });
     });
-  }, [attempt, commitSpace, initialDirectory, service]);
+    return () => stop();
+  }, [attempt, commitSpace, initialDirectory, retryWorkspace, service]);
 
   const { bot, spaces, connection } = workspace;
   useEffect(() => {

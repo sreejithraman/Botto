@@ -1,5 +1,4 @@
 import type { ConnectionConfiguration } from "@botto/core/pairing";
-import type { CredentialStore } from "@botto/core/t3";
 import * as Notifications from "expo-notifications";
 import {
   createContext, type PropsWithChildren, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef,
@@ -12,9 +11,7 @@ import { NotificationNavigation, type NotificationWorkspace } from "./navigation
 
 export interface NotificationConnection {
   readonly configuration?: ConnectionConfiguration;
-  readonly credentials: CredentialStore;
-  /** The setup owner can leave the old service once its credential has been cleared. */
-  onForget(): void;
+  forget(): Promise<void>;
 }
 
 function apnsToken(token: Notifications.DevicePushToken): string | undefined {
@@ -172,19 +169,11 @@ export function NotificationsProvider({ connection, workspace, children }: Props
   const service = workspace.service;
   const forgetConnection = useCallback(async () => {
     if (!connection) return false;
-    const currentConnection = () => {
-      const live = current.current.connection;
-      return live?.credentials === connection.credentials && live.configuration === connection.configuration &&
-        current.current.workspace.service === service ? live : undefined;
-    };
-    const forgotten = await coordinator.forgetConnection(
-      connection.credentials, Boolean(connection.configuration), () => Boolean(currentConnection()),
-    );
-    const owner = currentConnection();
-    if (!forgotten || !owner) return false;
-    navigation.cancel();
-    owner.onForget();
-    return true;
+    const isCurrent = () => current.current.connection?.forget === connection.forget &&
+      current.current.workspace.service === service;
+    const forgotten = await coordinator.forgetConnection(connection.forget, Boolean(connection.configuration), isCurrent);
+    if (forgotten) navigation.cancel();
+    return forgotten;
   }, [connection, coordinator, navigation, service]);
 
   const context = useMemo(() => ({ connection, coordinator, scope, forgetConnection, showSpace }),

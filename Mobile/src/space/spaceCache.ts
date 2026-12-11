@@ -9,6 +9,7 @@ const databaseName = "space-history.db";
 
 interface SpaceCacheDatabase {
   execAsync(sql: string): Promise<void>;
+  withTransactionAsync(task: () => Promise<void>): Promise<void>;
   getFirstAsync<T>(sql: string, ...values: string[]): Promise<T | null>;
   runAsync(sql: string, ...values: string[]): Promise<unknown>;
 }
@@ -68,8 +69,14 @@ export function createSpaceCache(open: () => Promise<SpaceCacheDatabase>) {
       ));
     },
 
-    forget(scope: string): Promise<void> {
-      return write((db) => db.runAsync("DELETE FROM space_history WHERE scope = ?", scope));
+    forget(scope: string, clearPairing: () => Promise<void>): Promise<void> {
+      // All writes share this queue. Roll back the deletion if Keychain removal is unconfirmed.
+      return write((db) => db.withTransactionAsync(async () => {
+        await db.runAsync("DELETE FROM space_history WHERE scope = ?", scope).catch(() => {
+          throw new Error("Couldn’t remove cached messages. Try again.");
+        });
+        await clearPairing();
+      }));
     },
   };
 }

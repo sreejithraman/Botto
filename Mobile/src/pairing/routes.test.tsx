@@ -159,11 +159,19 @@ test("a reviewed link mounts the new paired service and opens first run", async 
 });
 
 
-test("an older saved setup offers pairing and can be forgotten without connecting", async () => {
+test.each(["older", "unreadable"])("Forget removes only the %s setup’s cached data without connecting", async (kind) => {
   const runtime = pairingFixture();
   jest.spyOn(runtime, "service");
   jest.mocked(createPairingRuntime).mockReturnValue(runtime);
-  jest.mocked(credentialStore.load).mockResolvedValue(encodeConnectionConfiguration({ ...configuration, t3: undefined }));
+  jest.mocked(credentialStore.load).mockResolvedValue(kind === "older"
+    ? encodeConnectionConfiguration({ ...configuration, t3: undefined }) : "corrupt");
+  const history = { messages: [], status: "idle", hasEarlierMessages: false } as const;
+  workspaceDirectory.setActiveScope("other");
+  await spaceCache.save("other", "room", history);
+  workspaceDirectory.setActiveScope(configuration.id);
+  workspaceDirectory.save(configuration.id, await new FakeBottoService().snapshot());
+  await spaceCache.save(configuration.id, "room", history);
+  workspaceDirectory.setActiveScope(undefined);
   const draftKey = JSON.stringify(["space-draft", configuration.id, "thread-garden"]);
   setSpaceDraft(configuration.id, "thread-garden", "Saved with the setup");
   expect(Storage.getItemSync(draftKey)).not.toBeNull();
@@ -172,14 +180,15 @@ test("an older saved setup offers pairing and can be forgotten without connectin
   });
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   await renderRouter();
-  expect(await screen.findByRole("button", { name: "Pair with your Mac" })).toBeVisible();
-  await fireEvent.press(screen.getByRole("button", { name: "Forget saved setup" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Forget saved setup" }));
   const confirm = alert.mock.lastCall?.[2]?.find(({ style }) => style === "destructive")?.onPress;
   expect(confirm).toBeDefined();
   await act(async () => { await confirm?.(); });
   expect(screen.queryByRole("button", { name: "Forget saved setup" })).toBeNull();
   expect(credentialStore.clear).toHaveBeenCalledTimes(1);
   expect(Storage.getItemSync(draftKey)).toBeNull();
+  expect(await spaceCache.load(configuration.id, "room")).toBeUndefined();
+  expect(await spaceCache.load("other", "room")).toEqual(history);
   expect(runtime.service).not.toHaveBeenCalled();
 });
 
@@ -313,21 +322,32 @@ test("retrying the workspace read keeps the Space opened from the offline direct
   expect(await screen.findByText("Plan three days in Lisbon.")).toBeVisible();
 });
 
-test("an unconfirmed Forget leaves the mounted workspace able to cache new messages", async () => {
+test.each(["clear", "readback"])("a failed %s keeps the offline transcript and permits new writes", async (step) => {
   mockSavedConnection(new FakeBottoService());
+  if (step === "clear") jest.mocked(credentialStore.clear).mockRejectedValueOnce(new Error("Keychain locked"));
   await renderRouter(undefined, { initialUrl: "/settings" });
-  await fireEvent.press(await screen.findByRole("button", { name: "Forget on this device" }));
-  expect(await screen.findByText(/couldn’t confirm that saved setup was removed/)).toBeVisible();
+  const button = await screen.findByRole("button", { name: "Forget on this device" });
   const history = { messages: [], status: "idle", hasEarlierMessages: false } as const;
-  await spaceCache.save(configuration.id, "thread-garden", history);
-  expect(await spaceCache.load(configuration.id, "thread-garden")).toEqual(history);
+  await spaceCache.save(configuration.id, "room", history);
+  await fireEvent.press(button);
+  expect(await screen.findByText(step === "clear" ? "Keychain locked" : /couldn’t confirm that saved setup was removed/)).toBeVisible();
+  expect(await spaceCache.load(configuration.id, "room")).toEqual(history);
+  await spaceCache.save(configuration.id, "room", { ...history, status: "working" });
+  expect((await spaceCache.load(configuration.id, "room"))?.status).toBe("working");
 });
 
 test("Forget from Settings retires the paired service and returns to Welcome", async () => {
   const service = new FakeBottoService();
   const disconnect = jest.spyOn(service, "disconnect");
   mockSavedConnection(service);
+  jest.mocked(credentialStore.load).mockResolvedValue(encodeConnectionConfiguration({
+    ...configuration, t3: { ...configuration.t3!, projectID: undefined },
+  }));
+  const legacy = Promise.withResolvers<Awaited<ReturnType<typeof importLegacyData>>>();
+  jest.mocked(importLegacyData).mockReturnValueOnce(legacy.promise);
+  const clearing = Promise.withResolvers<void>();
   jest.mocked(credentialStore.clear).mockImplementationOnce(async () => {
+    await clearing.promise;
     jest.mocked(credentialStore.load).mockResolvedValue(undefined);
   });
   await renderRouter(undefined, { initialUrl: "/settings" });
@@ -337,14 +357,23 @@ test("Forget from Settings retires the paired service and returns to Welcome", a
   const history = { messages: [], status: "working", hasEarlierMessages: false } as const;
   await spaceCache.save(configuration.id, "thread-garden", history);
   expect(await spaceCache.load(configuration.id, "thread-garden")).toEqual(history);
-  jest.spyOn(spaceCache, "forget").mockRejectedValueOnce(new Error("SQLite busy"));
+  mockHistory.db.exec("CREATE TRIGGER busy BEFORE DELETE ON space_history BEGIN SELECT RAISE(ABORT, 'busy'); END");
   const forget = () => fireEvent.press(screen.getByRole("button", { name: "Forget on this device" }));
-  await forget();
-  expect(await screen.findByText("Couldn’t remove cached messages. Try again.")).toBeVisible();
+  try {
+    await forget();
+    expect(await screen.findByText("Couldn’t remove cached messages. Try again.")).toBeVisible();
+  } finally {
+    mockHistory.db.exec("DROP TRIGGER busy");
+  }
   expect(credentialStore.clear).not.toHaveBeenCalled();
   expect(disconnect).not.toHaveBeenCalled();
   expect(await spaceCache.load(configuration.id, "thread-garden")).toEqual(history);
   await forget();
+  expect(credentialStore.clear).toHaveBeenCalledTimes(1);
+  // The project ID arrives during removal, without changing the mounted pairing.
+  await act(async () => legacy.resolve({ settings: {}, drafts: [] }));
+  expect(screen.getByText("studio.example")).toBeVisible();
+  await act(async () => clearing.resolve());
   expect(await screen.findByRole("button", { name: "Pair with your Mac" })).toBeVisible();
   expect(credentialStore.clear).toHaveBeenCalledTimes(1);
   expect(disconnect).toHaveBeenCalledTimes(1);

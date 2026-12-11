@@ -2,7 +2,7 @@ import {
   decodeConnectionConfiguration, finalizePairing, PhonePairingError, type ConnectionConfiguration,
 } from "@botto/core/pairing";
 import type { CredentialStore } from "@botto/core/t3";
-import { createContext, type PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, type PropsWithChildren, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { LegacyData } from "../../modules/botto-continuity";
 import { forgetSpaceDrafts } from "../space/drafts";
 import { spaceCache } from "../space/spaceCache";
@@ -20,11 +20,10 @@ interface Session {
 }
 
 interface Connection extends Session {
-  readonly credentials: CredentialStore;
   readonly runtime: PairingRuntime;
   readonly retry: () => void;
   readonly pair: (candidate: ConnectionConfiguration, signal: AbortSignal) => Promise<void>;
-  readonly didForget: () => void;
+  readonly forget: () => Promise<void>;
 }
 
 const ConnectionContext = createContext<Connection | undefined>(undefined);
@@ -41,39 +40,6 @@ export function ConnectionProvider({ credentials, runtime, importLegacyData, chi
   const pairing = useRef(false);
   const clearing = useRef(false);
   const savedID = session.saved?.id;
-  const shellCredentials = useMemo<CredentialStore>(() => ({
-    async load() {
-      // The notification coordinator reads back the deletion before retiring the service.
-      let removed = false;
-      try {
-        const saved = await credentials.load();
-        removed = saved === undefined;
-        return saved;
-      } finally {
-        if (!removed) workspaceDirectory.setActiveScope(mounted.current?.configuration.id);
-      }
-    },
-    save: (value) => credentials.save(value),
-    async clear() {
-      if (pairing.current || restoring.current || clearing.current) throw new PhonePairingError("inProgress");
-      clearing.current = true;
-      const scope = mounted.current?.configuration.id ?? savedID;
-      try {
-        // Keep the pairing available for retry until its transcript is gone.
-        workspaceDirectory.setActiveScope(undefined);
-        if (scope) await spaceCache.forget(scope).catch(() => {
-          throw new Error("Couldn’t remove cached messages. Try again.");
-        });
-        await credentials.clear();
-      } catch (error) {
-        workspaceDirectory.setActiveScope(mounted.current?.configuration.id);
-        throw error;
-      } finally {
-        clearing.current = false;
-      }
-    },
-  }), [credentials, savedID]);
-
   const mount = useCallback((next: MountedConnection | undefined) => {
     const previous = mounted.current;
     mounted.current = next;
@@ -171,17 +137,33 @@ export function ConnectionProvider({ credentials, runtime, importLegacyData, chi
     }
   }
 
-  const didForget = useCallback(() => {
-    const scope = mounted.current?.configuration.id ?? savedID;
-    mount(undefined);
-    setSession({ loading: false });
-    workspaceDirectory.forget();
-    void artifactCaptures.forget(scope).catch(() => {});
-    if (scope) forgetSpaceDrafts(scope);
-  }, [mount, savedID]);
+  const forget = useCallback(async () => {
+    if (pairing.current || restoring.current || clearing.current) throw new PhonePairingError("inProgress");
+    const scope = mounted.current?.configuration.id ?? savedID ?? workspaceDirectory.storedScope();
+    clearing.current = true;
+    workspaceDirectory.setActiveScope(undefined);
+    try {
+      async function clearPairing() {
+        await credentials.clear();
+        if (await credentials.load() !== undefined) {
+          throw new Error("Botto couldn’t confirm that saved setup was removed. Try again.");
+        }
+      }
+      if (scope) await spaceCache.forget(scope, clearPairing);
+      else await clearPairing();
+      mount(undefined);
+      setSession({ loading: false });
+      workspaceDirectory.forget();
+      void artifactCaptures.forget(scope).catch(() => {});
+      if (scope) forgetSpaceDrafts(scope);
+    } finally {
+      workspaceDirectory.setActiveScope(mounted.current?.configuration.id);
+      clearing.current = false;
+    }
+  }, [credentials, mount, savedID]);
 
   return (
-    <ConnectionContext value={{ ...session, credentials: shellCredentials, runtime, retry, pair, didForget }}>
+    <ConnectionContext value={{ ...session, runtime, retry, pair, forget }}>
       {children}
     </ConnectionContext>
   );

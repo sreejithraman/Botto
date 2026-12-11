@@ -27,7 +27,7 @@ test("reads a durable, bounded window per pairing and Space, with previously obs
     });
     expect((await reopened.load("paired-workspace-b", "same-thread-id"))?.messages).toEqual([messages[0]]);
     expect(await reopened.load("paired-workspace-a", "another-thread-id")).toBeUndefined();
-    await reopened.forget("paired-workspace-a");
+    await reopened.forget("paired-workspace-a", async () => {});
     await first.save("paired-workspace-a", "same-thread-id", history);
     expect(await reopened.load("paired-workspace-a", "same-thread-id")).toBeUndefined();
     expect(await reopened.load("paired-workspace-b", "same-thread-id")).toBeDefined();
