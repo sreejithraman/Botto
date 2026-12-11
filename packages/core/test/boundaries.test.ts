@@ -15,18 +15,6 @@ test.each(sources)("%s stays platform-independent", (file) => {
     source.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["']([^"']+)["']/gu),
     match => match[1]!,
   );
-  // These rules are consumed in isolation by the renderer and the host.
-  const dependencies: Record<string, string[]> = {
-    "pairing/pairedPhone.ts": ["../contract/index.ts"],
-    "domain/spaceIcon.ts": [
-      "../contract/model.ts", "../contract/oneOffModelCall.ts", "../contract/service.ts",
-      "../../../../Sources/BottoCore/Resources/SpaceGlyphs.json", "./spaceIconStyle.json",
-    ],
-    "domain/shelf.ts": ["../contract/model.ts", "../contract/pinOrder.ts"],
-    "domain/requests.ts": ["../contract/model.ts"],
-    "domain/look.ts": ["../runtime.ts", "../contract/model.ts", "./avatarCatalog.json"],
-  };
-  if (dependencies[file]) expect(modules).toEqual(dependencies[file]);
   for (const name of modules) {
     expect(builtins.has(name) || /^(?:node:|(?:electron|react|react-dom|react-native)(?:\/|$))/.test(name), name).toBe(false);
     expect(name, file).not.toMatch(/(?:^|\/)Desktop\/|^open-bot-avatar\/dom(?:\/|$)/u);

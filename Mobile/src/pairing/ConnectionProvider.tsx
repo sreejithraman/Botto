@@ -4,6 +4,8 @@ import {
 import type { CredentialStore } from "@botto/core/t3";
 import { createContext, type PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { LegacyData } from "../../modules/botto-continuity";
+import { forgetSpaceDrafts } from "../space/drafts";
+import { spaceCache } from "../space/spaceCache";
 import { artifactCaptures } from "../space/files/artifactCaptures";
 import { workspaceDirectory } from "../space/workspaceDirectory";
 import { openPairing, type MountedConnection, type PairingRuntime } from "./connection";
@@ -153,6 +155,10 @@ export function ConnectionProvider({ credentials, runtime, importLegacyData, chi
     setSession({ loading: false });
     workspaceDirectory.forget();
     void artifactCaptures.forget(scope).catch(() => {});
+    if (scope) {
+      void spaceCache.forget(scope).catch(() => {});
+      forgetSpaceDrafts(scope);
+    }
   }, [mount, savedID]);
 
   return (

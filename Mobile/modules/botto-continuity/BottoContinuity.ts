@@ -1,4 +1,4 @@
-import { decodeConnectionConfiguration, encodeConnectionConfiguration } from "@botto/core/pairing";
+import { decodeConnectionConfiguration } from "@botto/core/pairing";
 import type { CredentialStore } from "@botto/core/t3";
 import { requireNativeModule } from "expo";
 
@@ -27,9 +27,8 @@ interface NativeContinuity {
 const native = requireNativeModule<NativeContinuity>("BottoContinuity");
 
 function connectionBytes(value: string): string {
-  const configuration = decodeConnectionConfiguration(value);
-  if (!configuration) throw new Error("Botto couldn’t read the saved connection configuration.");
-  return encodeConnectionConfiguration(configuration);
+  if (!decodeConnectionConfiguration(value)) throw new Error("Botto couldn’t read the saved connection configuration.");
+  return value;
 }
 
 export const credentialStore: CredentialStore = {

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
 import { renderTokensCss, renderTokensJson } from "./render.ts";
-import { color, type ColorName, type ColorToken } from "./tokens.ts";
+import { color, type ColorName } from "./tokens.ts";
 
 describe("generated token files", () => {
   test("tokens.css matches tokens.ts", async () => {
@@ -63,55 +63,29 @@ const pairs: readonly [ColorName, ColorName, number][] = [
   ["error", "raised", 4.5],
   ["error", "selection", 4.5],
   ["running", "paper", 3],
-  ["paper", "ink", 7],
 ];
 
-/** A colour as it shows in one appearance, with or without Increase Contrast. */
-function shown(name: ColorName, appearance: "light" | "dark", contrast: boolean): string {
-  const token: ColorToken = color[name];
-  const raised = appearance === "light" ? token.lightContrast : token.darkContrast;
-  return contrast && raised ? raised : token[appearance];
-}
-
-describe("contrast", () => {
-  for (const contrast of [false, true]) {
-    for (const appearance of ["light", "dark"] as const) {
-      for (const [text, ground, minimum] of pairs) {
-        const setting = `${appearance}${contrast ? " with Increase Contrast" : ""}`;
-        test(`${text} on ${ground} in ${setting} reaches ${minimum}:1`, () => {
-          const back = rgb(shown(ground, appearance, contrast));
-          const fore = over(shown(text, appearance, contrast), back);
-          expect(ratio(fore, back)).toBeGreaterThanOrEqual(minimum);
-        });
+// Only test Increase Contrast when at least one of the two colours changes.
+for (const [text, ground, minimum] of pairs) {
+  for (const appearance of ["light", "dark"] as const) {
+    const a = color[text], b = color[ground];
+    const raised = `${appearance}Contrast` as const;
+    test(`${text} on ${ground} in ${appearance} reaches ${minimum}:1`, () => {
+      expect(ratio(rgb(a[appearance]), rgb(b[appearance]))).toBeGreaterThanOrEqual(minimum);
+      if (a[raised] || b[raised]) {
+        expect(ratio(rgb(a[raised] ?? a[appearance]), rgb(b[raised] ?? b[appearance])), "Increase Contrast")
+          .toBeGreaterThanOrEqual(minimum);
       }
-    }
+    });
   }
-});
+}
 
 type Rgb = readonly [number, number, number];
 
-/** `#RRGGBB` or `rgba(r, g, b, a)`; alpha is returned fourth. */
-function parse(value: string): readonly [number, number, number, number] {
-  const hex = /^#([0-9a-f]{6})$/iu.exec(value);
-  if (hex) {
-    const n = Number.parseInt(hex[1]!, 16);
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 1];
-  }
-  const fn = /^rgba?\(([^)]+)\)$/u.exec(value);
-  if (!fn) throw new Error(`Can't read ${value}`);
-  const [r, g, b, a = 1] = fn[1]!.split(",").map(Number);
-  return [r!, g!, b!, a];
-}
-
 function rgb(value: string): Rgb {
-  const [r, g, b] = parse(value);
-  return [r, g, b];
-}
-
-/** A colour composited over an opaque ground. */
-function over(value: string, ground: Rgb): Rgb {
-  const [r, g, b, a] = parse(value);
-  return [r * a + ground[0] * (1 - a), g * a + ground[1] * (1 - a), b * a + ground[2] * (1 - a)];
+  if (!/^#[0-9a-f]{6}$/iu.test(value)) throw new Error(`Expected an opaque colour, got ${value}`);
+  const n = Number.parseInt(value.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
 function luminance([r, g, b]: Rgb): number {

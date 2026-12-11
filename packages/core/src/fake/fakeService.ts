@@ -1,6 +1,7 @@
 import {
   attachmentByteLimit, attachmentUploadIssue, checkAttachmentUploadCancellation, type AttachmentUploadOptions,
 } from "../contract/attachmentUpload.ts";
+import { ServiceUpdates } from "../updates.ts";
 import { runtime } from "../runtime.ts";
 import type {
   Attachment,
@@ -271,11 +272,9 @@ export class FakeBottoService implements BottoService, FakeControls {
   private turnFailures: (RunFailure & { readonly text: string })[] = [];
   /** Attachments of queued messages, by queued message ID. */
   private queuedAttachments = new Map<string, readonly Attachment[]>();
-  /**
-   * What the windows were last told, per event type, as JSON. `sync` sends only
-   * what differs, so the windows match the host whenever the fake is connected.
-   */
-  private readonly delivered = new Map<BottoEvent["type"], string>();
+  private readonly publisher = new ServiceUpdates((event) => {
+    for (const listener of this.listeners) listener(clone(event));
+  });
   private readonly waitForAttachmentUpload: FakeOptions["waitForAttachmentUpload"];
   private readonly drawSpaceIcon: FakeOptions["drawSpaceIcon"];
   private readonly iconDrawings = new Map<string, object>();
@@ -362,7 +361,7 @@ export class FakeBottoService implements BottoService, FakeControls {
   reset(seed: FakeSeedName | FakeSeed = "default"): void {
     this.load(seed);
     // A new world: windows may hold any earlier state, so tell them everything.
-    this.delivered.clear();
+    this.publisher.reset();
     this.sync();
   }
 
@@ -671,17 +670,21 @@ export class FakeBottoService implements BottoService, FakeControls {
   // Connection
 
   async snapshot(): Promise<ServiceSnapshot> {
+    return clone(this.current());
+  }
+
+  private current(): ServiceSnapshot {
     this.ensureLook();
     // Like the engine, a window that loads without a connection gets no open Space.
     const conversation = this.connection.state === "connected" ? this.openConversation() : undefined;
-    return clone({
+    return {
       engine: this.engine,
       connection: this.connection,
       spaces: this.listedSpaces(),
       ...(this.bot ? { bot: this.shownBot(this.bot) } : {}),
       ...(this.selectedSpaceId && conversation ? { selectedSpaceId: this.selectedSpaceId } : {}),
       ...(conversation ? { conversation } : {}),
-    });
+    };
   }
 
   async connect(_options?: { readonly pairAgain?: boolean }): Promise<void> {
@@ -1588,51 +1591,27 @@ export class FakeBottoService implements BottoService, FakeControls {
     return fresh ? { ...rest, needsSetup: true } : rest;
   }
 
-  /**
-   * Tells the windows whatever changed since they were last told. A dropped
-   * connection tells them nothing but that and the engine; reconnecting catches them up.
-   */
   private sync(): void {
-    // The engine runs whether or not Botto is connected to it.
-    this.deliver({ type: "engine", engine: this.engine });
-    this.deliver({ type: "engineLog", lines: this.engineLines });
-    this.deliver({ type: "connection", connection: this.connection });
+    if (this.muted) return;
+    this.publisher.send({ type: "engine", engine: this.engine });
+    this.publisher.send({ type: "engineLog", lines: this.engineLines });
     if (this.connection.state !== "connected") {
-      // Like the engine, a window without a connection has no open Space; reconnecting opens it again.
-      if (this.deliver({ type: "selection", spaceId: null })) {
-        this.delivered.delete("conversation");
-        this.delivered.delete("workflowRoutineActivity");
-      }
+      // Work continues on the fake host. Don't reveal it until reconnect.
+      this.publisher.send({ type: "connection", connection: this.connection });
+      this.publisher.send({ type: "selection", spaceId: null });
       return;
     }
-    this.ensureLook();
-    const spaceId = this.selectedSpaceId ?? null;
-    this.deliver({ type: "bot", bot: this.bot ? this.shownBot(this.bot) : null });
-    this.deliver({ type: "spaces", spaces: this.listedSpaces() });
-    if (this.deliver({ type: "selection", spaceId })) {
-      // A window drops the open conversation when the selection changes; send it again.
-      this.delivered.delete("conversation");
-      this.delivered.delete("workflowRoutineActivity");
-    }
-    const conversation = this.openConversation();
-    if (conversation) this.deliver({ type: "conversation", conversation });
-    if (spaceId !== null) {
-      this.deliver({ type: "workflowRoutineActivity", spaceId, activity: this.workflowActivity.get(spaceId) ?? [] });
+    const snapshot = this.current();
+    this.publisher.publish(snapshot);
+    const spaceId = snapshot.selectedSpaceId;
+    if (spaceId !== undefined) {
+      this.publisher.send({ type: "workflowRoutineActivity", spaceId, activity: this.workflowActivity.get(spaceId) ?? [] });
     }
   }
 
   private listedSpaces(): Space[] {
     return this.spaces.filter((space) => !this.away.has(space.id)).sort(compareSpaces).map((space) =>
       this.connection.state === "connected" && this.iconDrawings.has(space.id) ? { ...space, isDrawingIcon: true } : space);
-  }
-
-  private deliver(event: BottoEvent): boolean {
-    if (this.muted) return false;
-    const key = JSON.stringify(event);
-    if (this.delivered.get(event.type) === key) return false;
-    this.delivered.set(event.type, key);
-    for (const listener of this.listeners) listener(clone(event));
-    return true;
   }
 
   private makeID(prefix: string): string {

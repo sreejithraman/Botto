@@ -340,8 +340,6 @@ export type BottoEvent =
       readonly activity: readonly WorkflowRoutineActivity[];
     };
 
-export type BottoEventType = BottoEvent["type"];
-
 export type BottoServiceErrorCode =
   /** Not connected, or the connection ended during the call. */
   | "disconnected"

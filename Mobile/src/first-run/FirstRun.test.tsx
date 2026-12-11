@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { FakeBottoService, fakeSeeds } from "@botto/core/fake";
 import { useEffect, useState } from "react";
-import type { Bot, BottoEvent, Space } from "@botto/core/contract";
+import { emptySnapshot, watchSnapshot, type BottoEvent } from "@botto/core/contract";
 import { useFirstRun } from "./FirstRun";
 
 jest.mock("../avatar", () => ({ BotAvatar: () => null }));
@@ -9,15 +9,8 @@ jest.mock("../avatar", () => ({ BotAvatar: () => null }));
 const fresh = { ...fakeSeeds.default.bot!, name: "Botto", look: undefined, needsSetup: true as const };
 
 function Workspace({ service, open }: { service: FakeBottoService; open: (id: string) => void }) {
-  const [bot, setBot] = useState<Bot>();
-  const [spaces, setSpaces] = useState<readonly Space[]>([]);
-  useEffect(() => {
-    void service.snapshot().then((value) => { setBot(value.bot); setSpaces(value.spaces); });
-    return service.subscribe((event) => {
-      if (event.type === "bot") setBot(event.bot ?? undefined);
-      if (event.type === "spaces") setSpaces(event.spaces);
-    });
-  }, [service]);
+  const [{ bot, spaces }, setSnapshot] = useState(emptySnapshot);
+  useEffect(() => watchSnapshot(service, (snapshot) => setSnapshot(snapshot), (error) => { throw error; }), [service]);
   return useFirstRun({ service, bot, spaces, openMain: open, openSettings: jest.fn() });
 }
 

@@ -23,7 +23,6 @@ interface Props {
   readonly workspaceScope: string;
   readonly selectedSpace: Space;
   readonly bot?: Bot;
-  readonly botName: string;
   readonly tone: "light" | "dark";
   readonly service: BottoService;
   readonly conversation?: Conversation;
@@ -61,14 +60,14 @@ function publish(key: string, patch: Partial<Operation>) {
 type Delivery = "queue" | "steer" | "stop";
 
 export function SpaceComposer({
-  workspaceScope, selectedSpace, bot, botName, tone, service, conversation, connection, active,
+  workspaceScope, selectedSpace, bot, tone, service, conversation, connection, active,
   attachmentVisible: visible = active, canOpenSpace, feedback, recordSentAttachmentPreviews,
 }: Props) {
   const covered = useCovered();
   const attachmentVisible = visible && !covered;
   const spaceId = selectedSpace.id;
   const { draft, edit, pasteText, caretAt, beginSend, finishSend } = useSpaceDraft(workspaceScope, spaceId);
-  const label = `Message ${botName}`;
+  const label = `Message ${bot?.name ?? "Botto"}`;
   const key = JSON.stringify([workspaceScope, spaceId]);
   const { busy, stopping, notice, editing } = useSyncExternalStore(subscribe, () => operations.get(key) ?? idle);
   const [imports] = useState(() => new AttachmentImports());

@@ -114,9 +114,6 @@ function WorkspaceNavigator() {
         <Stack.Protected guard={canOpenWorkspace && !wide}>
           <Stack.Screen name="(tabs)" options={{ animation: "none" }} />
         </Stack.Protected>
-        <Stack.Protected guard={process.env.EXPO_PUBLIC_BOTTO_INTERNAL_TOOLS === "1"}>
-          <Stack.Screen name="tab-spike" />
-        </Stack.Protected>
       </Stack>
       <SpacesPanel />
     </FirstRunContext>

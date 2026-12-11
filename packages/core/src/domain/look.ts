@@ -5,9 +5,6 @@
  * parsing it relies on (`BotAvatarColors.swift`); both pass the same cases in
  * `Tests/BottoCoreTests/Fixtures/look-v2-fixtures.json`.
  *
- * `avatarCatalog.json` is a byte-for-byte copy of
- * `Sources/BottoCore/Resources/BottoAvatarCatalog.json` (a test checks it).
- *
  * Pure and DOM-free: the window uses it to draw and roll, and the services to
  * validate and save. It imports only the contract and the catalog. The
  * engine's own definition check (open-bot-avatar's `validateAvatar`) is passed
@@ -15,7 +12,7 @@
  */
 import { runtime } from "../runtime.ts";
 import type { AvatarDefinition, BotLook, LookOrigin, TextureId } from "../contract/model.ts";
-import data from "./avatarCatalog.json" with { type: "json" };
+import data from "../../../../Sources/BottoCore/Resources/BottoAvatarCatalog.json" with { type: "json" };
 
 /** A full engine check of a definition: the validated definition, or undefined when the engine rejects it. */
 export type ValidateDefinition = (definition: unknown) => AvatarDefinition | undefined;

@@ -45,24 +45,6 @@ export async function openPairing(
   saved: ConnectionConfiguration | undefined,
   signal: AbortSignal,
 ): Promise<MountedConnection> {
-  return connect(runtime, candidate, signal, async (service) => {
-    const confirmation = service.pairingConfirmation();
-    if (!confirmation) throw new PhonePairingError("invalidWorkspace");
-    const configuration = finalizePairing(candidate, confirmation, saved);
-    checkCancellation(signal);
-    // Saving is the commit point. If the app backgrounds during the write, the
-    // saved configuration and mounted setup still have to switch together.
-    await credentials.save(encodeConnectionConfiguration(configuration));
-    return configuration;
-  });
-}
-
-async function connect(
-  runtime: PairingRuntime,
-  candidate: ConnectionConfiguration,
-  signal: AbortSignal,
-  confirm: (service: RemoteService) => ConnectionConfiguration | Promise<ConnectionConfiguration>,
-): Promise<MountedConnection> {
   checkCancellation(signal);
   const service = runtime.service(candidate);
   const cancel = () => { void service.disconnect(); };
@@ -71,7 +53,12 @@ async function connect(
     await service.connect();
     checkCancellation(signal);
     signal.removeEventListener("abort", cancel);
-    return { configuration: await confirm(service), service };
+    const confirmation = service.pairingConfirmation();
+    if (!confirmation) throw new PhonePairingError("invalidWorkspace");
+    const configuration = finalizePairing(candidate, confirmation, saved);
+    // Saving commits the pairing even if the app backgrounds during the write.
+    await credentials.save(encodeConnectionConfiguration(configuration));
+    return { configuration, service };
   } catch (error) {
     await service.disconnect();
     throw error;

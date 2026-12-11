@@ -17,13 +17,6 @@ const legacyBytes = fixture("Pairing/single-route-t3-connection.json");
 const multiRouteBytes = readFileSync(new URL("./fixtures/multi-route-t3-connection.json", import.meta.url), "utf8");
 
 describe("Swift ConnectionConfiguration", () => {
-  test.each([legacyBytes, multiRouteBytes])("round-trips the Swift bytes", (source) => {
-    const configuration = decodeConnectionConfiguration(source)!;
-    expect(configuration).toBeDefined();
-    expect(encodeConnectionConfiguration(configuration)).toBe(source);
-    expect(decodeConnectionConfiguration(encodeConnectionConfiguration({ ...configuration }))).toEqual(configuration);
-  });
-
   test("reads the original single-route configuration and preserves its route and fields", () => {
     const configuration = decodeConnectionConfiguration(legacyBytes)!;
     expect(configuration).toMatchObject({

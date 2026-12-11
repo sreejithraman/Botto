@@ -1,11 +1,10 @@
 import {
-  applyEvent, emptySnapshot, type Bot, type BottoEvent, type BottoService, type ConnectionState,
-  type Conversation, type ServiceSnapshot, type WorkflowRoutineActivity,
+  applyEvent, emptySnapshot, type BottoEvent, type BottoService, type ConnectionState,
+  type Conversation, type WorkflowRoutineActivity,
 } from "@botto/core/contract";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { spaceCache } from "./spaceCache";
 import { spaceHistory, type SpaceHistory } from "./spaceHistory";
-import { workspaceDirectory } from "./workspaceDirectory";
 
 interface Opening {
   readonly service: BottoService;
@@ -15,14 +14,6 @@ interface Opening {
   readonly failed: boolean;
 }
 
-function observe(snapshot: ServiceSnapshot, event: BottoEvent): ServiceSnapshot {
-  if (event.type === "connection" && event.connection.state !== "connected" &&
-      event.connection.state !== snapshot.connection.state) {
-    return applyEvent(applyEvent(snapshot, { type: "selection", spaceId: null }), event);
-  }
-  return applyEvent(snapshot, event);
-}
-
 export function useSpaceReader(
   service: BottoService, workspaceScope: string, spaceId: string, focused: boolean, canOpenSpace?: () => boolean,
   onLiveConversation?: (conversation: Conversation | undefined, connection?: ConnectionState, unavailable?: boolean) => void,
@@ -30,21 +21,18 @@ export function useSpaceReader(
 ) {
   const [saved, setSaved] = useState<SpaceHistory>();
   const [cacheReady, setCacheReady] = useState(false);
-  const [bot, setBot] = useState<{ service: BottoService; value?: Bot }>();
   const [opening, setOpening] = useState<Opening>();
   const retry = useRef<() => void>(undefined);
 
   useEffect(() => {
     let current = true;
-    const cachedBot = workspaceDirectory.load(workspaceScope)?.bot;
-    if (cachedBot) setBot((existing) => existing?.service === service ? existing : { service, value: cachedBot });
     void spaceCache.load(workspaceScope, spaceId).then((history) => {
       if (current) setSaved((existing) => existing ?? history);
     }, () => {}).finally(() => {
       if (current) setCacheReady(true);
     });
     return () => { current = false; };
-  }, [service, workspaceScope, spaceId]);
+  }, [workspaceScope, spaceId]);
 
   useEffect(() => {
     if (!focused) {
@@ -120,7 +108,7 @@ export function useSpaceReader(
         const result = await service.selectSpace(spaceId);
         if (!watching || pending !== attempt || latest) return;
         if (result?.spaceId !== spaceId || attempt.superseded) throw new Error("Missing conversation");
-        snapshot = observe(observe(snapshot, { type: "selection", spaceId }), { type: "conversation", conversation: result });
+        snapshot = { ...snapshot, selectedSpaceId: spaceId, conversation: result };
       } catch {
         if (watching && pending === attempt && !latest) failed = true;
       } finally {
@@ -139,16 +127,15 @@ export function useSpaceReader(
       const initial = await service.snapshot().catch(() => undefined);
       if (!watching) return;
       eventsBeforeSnapshot = undefined;
-      snapshot = events.reduce(observe, initial ?? emptySnapshot);
+      snapshot = events.reduce(applyEvent, initial ?? emptySnapshot);
       connectionKnown = initial !== undefined || events.some((event) => event.type === "connection");
       failed = !connectionKnown;
-      if (snapshot.bot || snapshot.connection.state === "connected") setBot({ service, value: snapshot.bot });
       synchronize();
       void open();
     }
 
     const unsubscribe = service.subscribe((event) => {
-      if (!watching || (event.type !== "bot" && event.type !== "connection" &&
+      if (!watching || (event.type !== "connection" &&
           event.type !== "selection" && event.type !== "conversation" && event.type !== "spaces" &&
           event.type !== "workflowRoutineActivity")) return;
       if (eventsBeforeSnapshot) {
@@ -165,11 +152,7 @@ export function useSpaceReader(
       }
 
       const previousConnection = connectionKnown ? snapshot.connection.state : undefined;
-      snapshot = observe(snapshot, event);
-      const connected = snapshot.connection.state === "connected";
-      if ((event.type === "bot" && (snapshot.bot || connected)) || (event.type === "connection" && connected)) {
-        setBot({ service, value: snapshot.bot });
-      }
+      snapshot = applyEvent(snapshot, event);
       if (event.type === "selection" && pending && event.spaceId !== spaceId) pending.superseded = true;
       const connectionChanged = event.type === "connection" && previousConnection !== event.connection.state;
       if (connectionChanged) {
@@ -178,8 +161,7 @@ export function useSpaceReader(
         failed = false;
       }
       synchronize();
-      // The paired service publishes the restored thread before connecting. The fake publishes it just after.
-      if (connectionChanged && snapshot.connection.state === "connected") void Promise.resolve().then(open);
+      if (connectionChanged && snapshot.connection.state === "connected") void open();
     });
 
     retry.current = () => {
@@ -199,7 +181,6 @@ export function useSpaceReader(
 
   const current = focused && opening?.service === service ? opening : undefined;
   return {
-    bot: bot?.service === service ? bot.value : undefined,
     connection: current?.connection,
     liveConversation: current?.liveConversation,
     history: saved,

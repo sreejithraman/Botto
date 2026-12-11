@@ -28,7 +28,7 @@ const faceSize = 96;
 
 export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpenBotPage: () => void }) {
   const {
-    service, workspace, workspaceScope, openSpace, openCreatedSpace, fresh, openConversation,
+    service, workspace, workspaceScope, openSpace, openCreatedSpace, fresh, openMain, retryWorkspace,
     withFreshOpening, navigationVersion, opening, openError, ready, groups, connected,
   } = useShell();
   const { draft: { name, text, model, files, pending, error, created, uncertain, connectionBlocked }, lock, update } = fresh;
@@ -54,8 +54,8 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
 
   const needsMain = ready && !groups.main;
   useEffect(() => {
-    if (focused && connected && needsMain && !lock.operation) openConversation(null);
-  }, [connected, focused, lock, needsMain, openConversation]);
+    if (focused && connected && needsMain && !lock.operation) openMain();
+  }, [connected, focused, lock, needsMain, openMain]);
 
   useEffect(() => {
     if (!focused) return;
@@ -219,7 +219,7 @@ export function FreshSpace({ focused, onOpenBotPage }: { focused: boolean; onOpe
         {(error ?? openError) && (
           <Text accessibilityRole="alert" style={[styles.caption, { color: color.error[tone] }]}>{error ?? openError}</Text>
         )}
-        {openError && <RecoveryButton label="Retry opening" onPress={() => openConversation(null)} />}
+        {openError && <RecoveryButton label="Retry opening" onPress={workspace.error ? retryWorkspace : openMain} />}
         {created && pending === undefined && (
           <Text style={[styles.caption, secondary]}>The Space was created. Open it to continue.</Text>
         )}

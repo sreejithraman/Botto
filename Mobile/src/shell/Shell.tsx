@@ -1,4 +1,4 @@
-import type { Bot, BottoService, Connection, Conversation, Space } from "@botto/core/contract";
+import { watchSnapshot, type Bot, type BottoService, type Connection, type Conversation, type Space } from "@botto/core/contract";
 import { initialSpace, shelf } from "@botto/core/domain";
 import { FakeBottoService } from "@botto/core/fake";
 import { router } from "expo-router";
@@ -26,6 +26,7 @@ interface Workspace {
   readonly spaces: readonly Space[];
   readonly bot?: Bot;
   readonly connection?: Connection;
+  readonly error?: string;
 }
 
 interface Selection {
@@ -40,18 +41,11 @@ function useShellState(service: BottoService, workspaceScope: string, cacheDirec
   const fresh = useFreshDraft(service, workspaceScope);
   const freshLock = fresh.lock;
   const iconChanges = useMemo(() => createSpaceIconChanges(service), [service, workspaceScope]);
-  const [liveWorkspace, setWorkspace] = useState(emptyWorkspace);
-  const [cached, setCached] = useState<{ service: BottoService; directory: Workspace }>();
-  const { bot, connection, spaces } = liveWorkspace;
-  const workspace = useMemo(() => {
-    if (cached?.service === service && connection?.state !== "connected" && !spaces.length) {
-      return { ...cached.directory, connection };
-    }
-    return liveWorkspace;
-  }, [cached, connection, liveWorkspace, service, spaces.length]);
-  const [loadedService, setLoadedService] = useState<BottoService>();
-  const [serviceWithDirectory, setServiceWithDirectory] = useState<BottoService>();
-  const ready = loadedService === service;
+  const [attempt, setAttempt] = useState(0);
+  const retryWorkspace = () => setAttempt((value) => value + 1);
+  const [loaded, setLoaded] = useState<{ service: BottoService; workspace: Workspace }>();
+  const ready = loaded?.service === service;
+  const workspace = ready ? loaded.workspace : emptyWorkspace;
   const [selection, setSelection] = useState<Selection>({ id: null });
   const [moreSpaceId, setMoreSpaceId] = useState<string>();
   const [opening, setOpening] = useState(false);
@@ -119,7 +113,7 @@ function useShellState(service: BottoService, workspaceScope: string, cacheDirec
     return operation;
   }, [service]);
 
-  const openConversation = useCallback((id: null) => {
+  const openMain = useCallback(() => {
     if (mainRequest.current) return;
     const request = Symbol();
     mainRequest.current = request;
@@ -128,7 +122,7 @@ function useShellState(service: BottoService, workspaceScope: string, cacheDirec
     const ownsRequest = () => mainRequest.current === request && activeService.current === service;
     void scheduleSelection(ownsRequest, async () => {
       try {
-        await service.selectSpace(id);
+        await service.selectSpace(null);
       } catch {
         if (ownsRequest()) {
           mainRequest.current = undefined;
@@ -175,74 +169,40 @@ function useShellState(service: BottoService, workspaceScope: string, cacheDirec
   }, [scheduleSelection, service]);
 
   useEffect(() => {
-    let active = true;
     activeService.current = service;
     launchPending.current = true;
-    const directory = cacheDirectory ? workspaceDirectory.load(workspaceScope) : undefined;
-    setCached(directory && { service, directory });
-    setWorkspace(emptyWorkspace);
-    setLoadedService(directory ? service : undefined);
-    setServiceWithDirectory(undefined);
-    commitSpace(initialSpace(directory?.spaces ?? [])?.id ?? null);
+    let cached = cacheDirectory ? workspaceDirectory.load(workspaceScope) : undefined;
+    setLoaded(cached && { service, workspace: cached });
+    commitSpace(initialSpace(cached?.spaces ?? [])?.id ?? null);
     setMoreSpaceId(undefined);
     setOpening(false);
     setPinError(undefined);
-    // A snapshot can arrive after a subscription update. Keep the newer
-    // projection for each of the fields the shell displays.
-    const changed = new Set<"spaces" | "bot" | "connection">();
-    const unsubscribe = service.subscribe((event) => {
-      switch (event.type) {
-        case "spaces":
-          changed.add("spaces");
-          setServiceWithDirectory(service);
-          setWorkspace((current) => ({ ...current, spaces: event.spaces }));
-          break;
-        case "bot":
-          changed.add("bot");
-          setWorkspace((current) => ({ ...current, bot: event.bot ?? undefined }));
-          break;
-        case "connection":
-          changed.add("connection");
-          if (event.connection.state === "connected") setCached(undefined);
-          setWorkspace((current) => ({ ...current, connection: event.connection }));
-          break;
+    const unsubscribe = watchSnapshot(service, ({ bot, spaces, connection }, change) => {
+      if (change && change !== "bot" && change !== "spaces" && change !== "connection") return;
+      // A connected directory is authoritative, even when it is empty.
+      if (connection.state === "connected") cached = undefined;
+      const directory = cached && !spaces.length ? cached : { bot, spaces };
+      setLoaded({ service, workspace: { ...directory, connection } });
+      if (launchPending.current && !change && directory.spaces.length) {
+        commitSpace(initialSpace(directory.spaces)?.id ?? null);
+        if (connection.state === "connected") launchPending.current = false;
       }
-    });
-    void service.snapshot().then((snapshot) => {
-      if (!active) return;
-      if (snapshot.connection.state === "connected") {
-        setCached(undefined);
-        setServiceWithDirectory(service);
-      }
-      const initial = initialSpace(snapshot.spaces);
-      setWorkspace((current) => ({
-        spaces: changed.has("spaces") ? current.spaces : snapshot.spaces,
-        bot: changed.has("bot") ? current.bot : snapshot.bot,
-        connection: changed.has("connection") ? current.connection : snapshot.connection,
-      }));
-      if (initial && !changed.has("spaces") && launchPending.current) {
-        launchPending.current = false;
-        commitSpace(initial.id);
-      }
-      setLoadedService(service);
     }, () => {
-      if (!active) return;
-      setOpenError("Couldn’t load Spaces.");
-      setLoadedService(service);
+      setLoaded({ service, workspace: { ...(cached ?? emptyWorkspace), error: "Couldn’t load Spaces." } });
     });
     return () => {
-      active = false;
       mainRequest.current = undefined;
       activeService.current = undefined;
       unsubscribe();
     };
-  }, [cacheDirectory, commitSpace, service, workspaceScope]);
+  }, [attempt, cacheDirectory, commitSpace, service, workspaceScope]);
 
+  const { bot, spaces, connection } = workspace;
   useEffect(() => {
-    if (cacheDirectory && serviceWithDirectory === service && connection?.state === "connected") {
+    if (cacheDirectory && connection?.state === "connected") {
       workspaceDirectory.save(workspaceScope, { bot, spaces });
     }
-  }, [bot, cacheDirectory, connection?.state, service, serviceWithDirectory, spaces, workspaceScope]);
+  }, [bot, cacheDirectory, connection?.state, spaces, workspaceScope]);
 
   const groups = useMemo(() => shelf(workspace.spaces), [workspace.spaces]);
   const tabs = useMemo(() => spaceTabs(workspace.spaces, workspace.bot?.name), [workspace]);
@@ -300,11 +260,11 @@ function useShellState(service: BottoService, workspaceScope: string, cacheDirec
   }
 
   return {
-    workspace, groups, tabs, activeTab, selected, ready, opening, openError, pinError,
+    workspace, groups, tabs, activeTab, selected, ready, opening, openError: workspace.error ?? openError, pinError, retryWorkspace,
     connected: workspace.connection?.state === "connected", navigationVersion, openNotificationSpace,
     selectionReserved: reservedService === service, canOpenSpace,
     showMoreList: activeTab === "more" && Boolean(selection.moreList),
-    openSpace, openCreatedSpace, openConversation, withFreshOpening, openMoreSpace, showMore, selectTab, movePin,
+    openSpace, openCreatedSpace, openMain, withFreshOpening, openMoreSpace, showMore, selectTab, movePin,
     resetWorkspace,
     panelOpen, setPanelOpen, fresh, iconChanges,
   };
@@ -345,14 +305,6 @@ export function ShellProvider({
   useEffect(() => {
     if (initialDrafts) seedSpaceDrafts(workspaceScope, initialDrafts);
   }, [initialDrafts, workspaceScope]);
-  const notifications = useMemo(() => notificationConnection && {
-    ...notificationConnection,
-    onForget() {
-      try { forgetSpaceDrafts(notificationConnection.configuration?.id ?? workspaceScope); }
-      finally { notificationConnection.onForget(); }
-    },
-  }, [notificationConnection, workspaceScope]);
-
   function setDemoMode(enabled: boolean) {
     if (enabled === isDemo) return;
     if (enabled) {
@@ -374,7 +326,7 @@ export function ShellProvider({
       workspaceScope: isDemo ? demoScope : workspaceScope,
       isDemo, setDemoMode, settingsConnection,
     }}>
-      <NotificationsProvider connection={isDemo ? undefined : notifications} workspace={{
+      <NotificationsProvider connection={isDemo ? undefined : notificationConnection} workspace={{
         service: activeService,
         ready: !isDemo && activeShell.ready && activeShell.connected,
         navigationVersion: activeShell.navigationVersion,

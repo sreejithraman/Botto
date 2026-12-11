@@ -1,5 +1,6 @@
 import { openDatabaseAsync } from "expo-sqlite";
 import type { SpaceHistory } from "./spaceHistory";
+import { workspaceDirectory } from "./workspaceDirectory";
 
 const maxMessages = 400;
 const maxPayloadCharacters = 2 * 1024 * 1024;
@@ -58,6 +59,8 @@ export function createSpaceCache(open: () => Promise<SpaceCacheDatabase>) {
     },
 
     save(scope: string, spaceId: string, history: SpaceHistory): Promise<void> {
+      // A retiring reader can flush its final working turn after Forget.
+      if (!workspaceDirectory.isActive(scope)) return Promise.resolve();
       return write((db) => db.runAsync(
         `INSERT INTO space_history (scope, space_id, history) VALUES (?, ?, ?)
          ON CONFLICT (scope, space_id) DO UPDATE SET history = excluded.history`,

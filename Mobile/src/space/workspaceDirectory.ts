@@ -12,6 +12,10 @@ export const workspaceDirectory = {
     activeScope = scope;
   },
 
+  isActive(scope: string) {
+    return scope === activeScope;
+  },
+
   load(scope: string): WorkspaceDirectory | undefined {
     try {
       const stored = Storage.getItemSync(key);

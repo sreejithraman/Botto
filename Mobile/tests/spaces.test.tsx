@@ -63,7 +63,7 @@ beforeEach(() => {
   jest.spyOn(Dimensions, "get").mockReturnValue({ ...window, width: 390 });
   const warn = console.warn;
   jest.spyOn(console, "warn").mockImplementation((message, ...args) => {
-    // The simulator spike checks the visible transition through this native host remount.
+    // The iPhone Spaces flow checks the visible transition through this native host remount.
     if (!String(message).startsWith("NativeTabs remounted and reset all tab state")) warn(message, ...args);
   });
   mockSavedConnection(new FakeBottoService());

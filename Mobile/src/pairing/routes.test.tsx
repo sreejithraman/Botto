@@ -7,8 +7,9 @@ import { Storage } from "expo-sqlite/kv-store";
 import { Alert, AppState, Dimensions } from "react-native";
 import { redirectSystemPath } from "../../app/+native-intent";
 import { credentialStore, importLegacyData } from "../../modules/botto-continuity";
+import { historyDatabase } from "../../tests/historyDatabase";
 import { setSpaceDraft } from "../space/drafts";
-import type { SpaceHistory } from "../space/spaceHistory";
+import { spaceCache } from "../space/spaceCache";
 import { workspaceDirectory } from "../space/workspaceDirectory";
 import { createPairingRuntime } from "./connection";
 import { pairingFixture } from "./fixture";
@@ -18,14 +19,9 @@ jest.mock("react-native-safe-area-context", () => require("react-native-safe-are
 jest.mock("@shopify/react-native-skia", () => ({ Skia: { Surface: { Make: () => null } } }));
 jest.mock("../avatar", () => ({ BotAvatar: () => null }));
 jest.mock("expo-sqlite/kv-store");
-jest.mock("../space/spaceCache", () => {
-  const histories = new Map<string, SpaceHistory>();
-  const key = (scope: string, id: string) => JSON.stringify([scope, id]);
-  return { spaceCache: {
-    async load(scope: string, id: string) { return histories.get(key(scope, id)); },
-    async save(scope: string, id: string, history: SpaceHistory) { histories.set(key(scope, id), history); },
-  } };
-});
+const mockHistory = historyDatabase();
+afterAll(() => mockHistory.db.close());
+jest.mock("expo-sqlite", () => ({ openDatabaseAsync: () => mockHistory.open() }));
 jest.mock("./connection", () => ({ ...jest.requireActual("./connection"), createPairingRuntime: jest.fn() }));
 jest.mock("../../modules/botto-continuity", () => ({
   credentialStore: { load: jest.fn(), save: jest.fn(), clear: jest.fn() },
@@ -227,9 +223,8 @@ test("a cold launch with an unreachable Mac opens the cached conversation and dr
   await fireEvent.changeText(screen.getByLabelText("Message Pip"), "Keep the garden draft");
   await online.unmount();
 
-  const offline = new FakeBottoService();
+  const offline = new FakeBottoService({ connected: false });
   const snapshot = jest.spyOn(offline, "snapshot").mockResolvedValue(emptySnapshot);
-  offline.setConnection({ state: "disconnected" });
   offline.failNext("connect", { code: "disconnected", message: "Mac is asleep" });
   const select = jest.spyOn(offline, "selectSpace");
   const send = jest.spyOn(offline, "send");
@@ -250,7 +245,8 @@ test("a cold launch with an unreachable Mac opens the cached conversation and dr
     await offline.renameSpace("thread-garden", "Reconnected garden");
   });
   expect(await screen.findByText("Reconnected garden")).toBeVisible();
-  expect(screen.getByDisplayValue("Keep the garden draft")).toBeVisible();
+  expect(screen.getByLabelText("Message Pip")).toHaveDisplayValue("Keep the garden draft");
+  expect(send).not.toHaveBeenCalled();
 }, 15_000);
 
 test("a late legacy import preserves an explicit edit made in the mounted workspace", async () => {
@@ -311,10 +307,14 @@ test("Forget from Settings retires the paired service and returns to Welcome", a
   expect(await screen.findByText("studio.example")).toBeVisible();
   const directory = workspaceDirectory.load(configuration.id);
   expect(directory?.spaces.length).toBeGreaterThan(0);
+  const history = { messages: [], status: "working", hasEarlierMessages: false } as const;
+  await spaceCache.save(configuration.id, "thread-garden", history);
+  expect(await spaceCache.load(configuration.id, "thread-garden")).toEqual(history);
   await fireEvent.press(await screen.findByRole("button", { name: "Forget on this device" }));
   expect(await screen.findByRole("button", { name: "Pair with your Mac" })).toBeVisible();
   expect(credentialStore.clear).toHaveBeenCalledTimes(1);
   expect(disconnect).toHaveBeenCalledTimes(1);
+  expect(await spaceCache.load(configuration.id, "thread-garden")).toBeUndefined();
   workspaceDirectory.save(configuration.id, directory!);
   expect(workspaceDirectory.load(configuration.id)).toBeUndefined();
 });

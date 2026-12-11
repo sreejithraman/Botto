@@ -15,6 +15,7 @@
  * `EngineHost`: its operations and events pass straight through, and the
  * service connects whenever it reports `running`, a restart included.
  */
+import { ServiceUpdates } from "../updates.ts";
 import { readSavedPairing, type SavedPairing } from "../pairing/savedPairing.ts";
 import type { PairingConfirmation } from "../pairing/connectionRoutes.ts";
 import { routeProbeTimeout } from "../pairing/routes.ts";
@@ -309,7 +310,9 @@ class Selection {
 
 export class EngineBottoService implements BottoService {
   private readonly listeners = new Set<(event: BottoEvent) => void>();
-  private readonly delivered = new Map<BottoEvent["type"], string>();
+  private readonly publisher = new ServiceUpdates((event) => {
+    for (const listener of this.listeners) listener(event);
+  });
   private readonly http: Http;
   private readonly open: (origin: string, ticket: string) => Promise<Socket>;
   private readonly reconnectDelaysMs: readonly number[];
@@ -2254,25 +2257,8 @@ export class EngineBottoService implements BottoService {
     };
   }
 
-  /** Sends windows each value that differs from what they were last told. A new connection is announced after its data. */
   private sync(): void {
-    const snapshot = this.current();
-    const connection: BottoEvent = { type: "connection", connection: snapshot.connection };
-    const values: BottoEvent[] = [
-      { type: "bot", bot: snapshot.bot ?? null },
-      { type: "spaces", spaces: snapshot.spaces },
-      { type: "selection", spaceId: snapshot.selectedSpaceId ?? null },
-      ...(snapshot.conversation ? [{ type: "conversation", conversation: snapshot.conversation } as const] : []),
-    ];
-    const events = snapshot.connection.state === "connected" ? [...values, connection] : [connection, ...values];
-    for (const event of events) {
-      const value = JSON.stringify(event);
-      if (this.delivered.get(event.type) === value) continue;
-      this.delivered.set(event.type, value);
-      // A window drops its conversation on every selection change, so the next one goes out whole.
-      if (event.type === "selection") this.delivered.delete("conversation");
-      for (const listener of this.listeners) listener(event);
-    }
+    this.publisher.publish(this.current());
     this.syncWorkflowActivity();
   }
 

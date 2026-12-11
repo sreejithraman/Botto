@@ -34,7 +34,7 @@ const input = () => screen.getByPlaceholderText("Write your answer");
 const submit = () => screen.getByRole("button", { name: "Submit answer" });
 
 function page(service: FakeBottoService, { scope = "setup", space = garden, focused = true } = {}) {
-  return <SpaceScreen service={service} workspaceScope={scope} space={space} focused={focused} onOpenBotPage={() => {}} />;
+  return <SpaceScreen bot={fakeSeeds.default.bot} service={service} workspaceScope={scope} space={space} focused={focused} onOpenBotPage={() => {}} />;
 }
 
 function answerCalls(service: FakeBottoService) {
