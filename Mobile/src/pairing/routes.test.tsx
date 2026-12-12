@@ -9,6 +9,7 @@ import { redirectSystemPath } from "../../app/+native-intent";
 import { credentialStore, importLegacyData } from "../../modules/botto-continuity";
 import { historyDatabase } from "../../tests/historyDatabase";
 import { setSpaceDraft } from "../space/drafts";
+import { artifactCaptures } from "../space/files/artifactCaptures";
 import { spaceCache } from "../space/spaceCache";
 import { workspaceDirectory } from "../space/workspaceDirectory";
 import { createPairingRuntime } from "./connection";
@@ -159,7 +160,9 @@ test("a reviewed link mounts the new paired service and opens first run", async 
 });
 
 
-test.each(["older", "unreadable"])("Forget removes only the %s setup’s cached data without connecting", async (kind) => {
+test.each(["older", "unreadable", "missing directory", "failed directory read"])("Forget clears credentials and only identifiable caches (%s)", async (kind) => {
+  const known = kind === "older" || kind === "unreadable";
+  const forgetCaptures = jest.spyOn(artifactCaptures, "forget").mockResolvedValue(undefined);
   const runtime = pairingFixture();
   jest.spyOn(runtime, "service");
   jest.mocked(createPairingRuntime).mockReturnValue(runtime);
@@ -169,7 +172,7 @@ test.each(["older", "unreadable"])("Forget removes only the %s setup’s cached 
   workspaceDirectory.setActiveScope("other");
   await spaceCache.save("other", "room", history);
   workspaceDirectory.setActiveScope(configuration.id);
-  workspaceDirectory.save(configuration.id, await new FakeBottoService().snapshot());
+  if (known) workspaceDirectory.save(configuration.id, await new FakeBottoService().snapshot());
   await spaceCache.save(configuration.id, "room", history);
   workspaceDirectory.setActiveScope(undefined);
   const draftKey = JSON.stringify(["space-draft", configuration.id, "thread-garden"]);
@@ -183,11 +186,15 @@ test.each(["older", "unreadable"])("Forget removes only the %s setup’s cached 
   await fireEvent.press(await screen.findByRole("button", { name: "Forget saved setup" }));
   const confirm = alert.mock.lastCall?.[2]?.find(({ style }) => style === "destructive")?.onPress;
   expect(confirm).toBeDefined();
+  if (kind === "failed directory read") {
+    jest.spyOn(Storage, "getItemSync").mockImplementationOnce(() => { throw new Error("Database unavailable"); });
+  }
   await act(async () => { await confirm?.(); });
   expect(screen.queryByRole("button", { name: "Forget saved setup" })).toBeNull();
   expect(credentialStore.clear).toHaveBeenCalledTimes(1);
-  expect(Storage.getItemSync(draftKey)).toBeNull();
-  expect(await spaceCache.load(configuration.id, "room")).toBeUndefined();
+  expect(forgetCaptures.mock.calls).toEqual(known ? [[configuration.id]] : []);
+  expect(Storage.getItemSync(draftKey) === null).toBe(known);
+  expect(await spaceCache.load(configuration.id, "room")).toEqual(known ? undefined : history);
   expect(await spaceCache.load("other", "room")).toEqual(history);
   expect(runtime.service).not.toHaveBeenCalled();
 });

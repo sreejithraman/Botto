@@ -18,9 +18,9 @@ export const workspaceDirectory = {
 
   // A corrupt credential can still have a readable offline directory.
   storedScope(): string | undefined {
-    const stored = Storage.getItemSync(key);
-    if (!stored) return undefined;
     try {
+      const stored = Storage.getItemSync(key);
+      if (!stored) return undefined;
       const directory = JSON.parse(stored);
       if (directory?.version === 1 && typeof directory.scope === "string") return directory.scope;
     } catch {

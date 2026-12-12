@@ -154,8 +154,10 @@ export function ConnectionProvider({ credentials, runtime, importLegacyData, chi
       mount(undefined);
       setSession({ loading: false });
       workspaceDirectory.forget();
-      void artifactCaptures.forget(scope).catch(() => {});
-      if (scope) forgetSpaceDrafts(scope);
+      if (scope) {
+        void artifactCaptures.forget(scope).catch(() => {});
+        forgetSpaceDrafts(scope);
+      }
     } finally {
       workspaceDirectory.setActiveScope(mounted.current?.configuration.id);
       clearing.current = false;
