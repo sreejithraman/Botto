@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { requireNativeModule } from "expo";
-import { credentialStore, importLegacyData } from "./index";
+import { credentialStore } from "./index";
 
 const native = requireNativeModule("BottoContinuity");
 
@@ -25,10 +25,4 @@ test("an unreadable connection stays in storage and surfaces an error", async ()
   await expect(credentialStore.load()).rejects.toThrow();
   expect(await native.loadConnection()).toBe("corrupt");
   await credentialStore.clear();
-});
-
-test("the isolated import returns empty settings and drafts", async () => {
-  await expect(importLegacyData("5E0D3B52-9E4A-4F0B-9B7E-2D8A5C1E7F10")).resolves.toEqual({
-    settings: {}, drafts: [],
-  });
 });

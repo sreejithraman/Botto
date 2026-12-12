@@ -1,17 +1,17 @@
 import type { BotLook } from "@botto/core/contract";
+import { color } from "@botto/core/tokens";
 import { Canvas, Picture, Skia, type SkPicture } from "@shopify/react-native-skia";
 import { DONE_TURN_S, createAnimator } from "open-bot-avatar";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PixelRatio, View, useColorScheme } from "react-native";
-import { ActivityCue, hasOverlay } from "./ActivityCue";
+import { SymbolView } from "expo-symbols";
 import { avatarGeometry, type AvatarGeometry } from "./geometry";
 import { avatarFinish, drawnLook, isMaterial } from "./look";
 import { materialRetryMs, type MaterialRequest } from "./materialCache";
 import { HiddenMaterialRenderer, LiveMaterialFace, useMaterialStill } from "./materialViews";
 import { useAvatarLiveSlot, useAvatarMotionPolicy } from "./motionPolicy";
 import { avatarPicture, cueAnchor, materialPicture } from "./painter";
-import { avatarPose, engineState } from "./pose";
-import { idleAvatar, type AvatarPresentation } from "./presentation";
+import { avatarPose, engineState, idleAvatar, type AvatarPresentation } from "./pose";
 
 export interface BotAvatarProps {
   readonly look?: BotLook;
@@ -21,12 +21,10 @@ export interface BotAvatarProps {
   readonly presentation?: AvatarPresentation;
   /** Omit when the surrounding control already names the bot. */
   readonly accessibilityLabel?: string;
-  /** Minimum top edge of a cue, in points relative to the face. */
-  readonly minimumCueTop?: number;
 }
 
 export function BotAvatar({
-  look, size, motion = "still", presentation = idleAvatar, accessibilityLabel, minimumCueTop,
+  look, size, motion = "still", presentation = idleAvatar, accessibilityLabel,
 }: BotAvatarProps) {
   const appearance = useColorScheme() === "dark" ? "dark" : "light";
   const resolved = useMemo(() => drawnLook(look), [look]);
@@ -63,29 +61,27 @@ export function BotAvatar({
     color: finish.body, depth: finish.depth, state, mood: pose.mood, time: 0, reducedMotion: true,
   }), [resolved.definition, finish.body, finish.depth, state, pose.mood]);
 
-  const [tick, setTick] = useState<{ base: AvatarGeometry; frame?: AvatarGeometry; now: number }>();
+  const [tick, setTick] = useState<{ base: AvatarGeometry; frame: AvatarGeometry }>();
   const [animator] = useState(createAnimator);
-  const cueMoves = playing && (presentation.activity === "tools" || presentation.activity === "unavailable");
   useEffect(() => {
-    if (!nativeLive && !cueMoves) return;
+    if (!nativeLive) return;
     let request: number;
     let last = -Infinity;
     const frame = (time: number) => {
       if (time - last >= 32) {
         last = time;
-        const now = Date.now();
-        const next = nativeLive ? avatarGeometry(resolved.definition, {
+        const next = avatarGeometry(resolved.definition, {
           ...animator.step({ now: time, target: null, reducedMotion: false, state, mood: pose.mood }),
           color: finish.body, depth: finish.depth, state, mood: pose.mood, time: time / 1_000,
-          ...(pose.state === "done" && { stateAge: Math.max(0, now - presentation.enteredAt) / 1_000 }),
-        }) : undefined;
-        setTick({ base: stableGeometry, now, frame: next });
+          ...(pose.state === "done" && { stateAge: Math.max(0, Date.now() - presentation.enteredAt) / 1_000 }),
+        });
+        setTick({ base: stableGeometry, frame: next });
       }
       request = requestAnimationFrame(frame);
     };
     request = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(request);
-  }, [animator, cueMoves, finish.body, finish.depth, nativeLive, pose.mood, pose.state,
+  }, [animator, finish.body, finish.depth, nativeLive, pose.mood, pose.state,
     presentation.enteredAt, resolved.definition, stableGeometry, state]);
   useEffect(() => {
     if (!nativeLive) animator.reset();
@@ -97,7 +93,7 @@ export function BotAvatar({
   const stillRequest = useMemo<MaterialRequest | undefined>(() => liveInput && {
     ...liveInput, pixels: Math.min(1024, Math.max(1, Math.round(size * pixelRatio))),
   }, [liveInput, pixelRatio, size]);
-  const geometry = nativeLive && tick?.base === stableGeometry && tick.frame ? tick.frame : stableGeometry;
+  const geometry = nativeLive && tick?.base === stableGeometry ? tick.frame : stableGeometry;
   // Leave room for live ribbons, and for a still's shadow, glow or one-pixel rim.
   const pad = nativeLive ? Math.ceil(size * 0.5) : finish.host ? Math.ceil(size * 0.15) : finish.edge ? 1 / pixelRatio : 0;
   const picture = useMemo(() => avatarPicture(geometry, finish, size, pixelRatio, resolved.color, pad),
@@ -108,26 +104,30 @@ export function BotAvatar({
         size={size} pad={pad} edge={finish.edge} pixelRatio={pixelRatio} />
     : <AvatarCanvas picture={picture} size={size} pad={pad} />;
 
-  const overlay = hasOverlay(presentation.activity);
-  const tool = presentation.activity === "tools";
-  const anchor = useMemo(() => overlay ? cueAnchor(stableGeometry, !tool) : undefined, [overlay, stableGeometry, tool]);
+  const anchor = useMemo(() => presentation.activity === "failed" ? cueAnchor(stableGeometry) : undefined,
+    [presentation.activity, stableGeometry]);
+  const diameter = Math.max(48, size) * 0.30;
   const markFailed = useCallback(() => {
     if (liveKey !== undefined) setFailedMaterial({ key: liveKey, until: Date.now() + materialRetryMs });
   }, [liveKey]);
-  const elapsed = Math.max(0, (tick?.now ?? Date.now()) - presentation.enteredAt) / 1_000;
 
   return (
     <View style={{ width: size, height: size }} pointerEvents="none" accessible={Boolean(accessibilityLabel)}
       accessibilityRole={accessibilityLabel ? "image" : undefined}
-      accessibilityLabel={accessibilityLabel}
-      accessibilityValue={accessibilityLabel && presentation.activity === "offline" ? { text: "Offline" } : undefined}>
+      accessibilityLabel={accessibilityLabel}>
       <View accessibilityElementsHidden style={{ width: size, height: size }}>
         {playing && liveInput
           ? <LiveMaterialFace key={liveKey} input={liveInput} size={size} fallback={fallback} onFailure={markFailed} />
           : fallback}
         {anchor && (
-          <ActivityCue activity={presentation.activity} anchor={anchor} size={size} appearance={appearance}
-            elapsed={elapsed} live={cueMoves} minimumTop={minimumCueTop} />
+          <View style={{
+            position: "absolute", alignItems: "center", justifyContent: "center",
+            left: anchor.x * size / 100 + (Math.max(48, size) - size) * 0.36 - diameter / 2,
+            top: anchor.y * size / 100 - diameter / 2, width: diameter, height: diameter,
+            borderRadius: diameter / 2, backgroundColor: color.error[appearance], borderWidth: 1.5, borderColor: color.paper[appearance],
+          }}>
+            <SymbolView name="exclamationmark" size={diameter * 0.74} weight="heavy" tintColor="#ffffff" />
+          </View>
         )}
       </View>
     </View>

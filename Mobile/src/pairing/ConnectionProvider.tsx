@@ -2,8 +2,10 @@ import {
   decodeConnectionConfiguration, finalizePairing, PhonePairingError, type ConnectionConfiguration,
 } from "@botto/core/pairing";
 import type { CredentialStore } from "@botto/core/t3";
-import { createContext, type PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, type PropsWithChildren, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { LegacyData } from "../../modules/botto-continuity";
+import { forgetSpaceDrafts } from "../space/drafts";
+import { spaceCache } from "../space/spaceCache";
 import { artifactCaptures } from "../space/files/artifactCaptures";
 import { workspaceDirectory } from "../space/workspaceDirectory";
 import { openPairing, type MountedConnection, type PairingRuntime } from "./connection";
@@ -18,11 +20,10 @@ interface Session {
 }
 
 interface Connection extends Session {
-  readonly credentials: CredentialStore;
   readonly runtime: PairingRuntime;
   readonly retry: () => void;
   readonly pair: (candidate: ConnectionConfiguration, signal: AbortSignal) => Promise<void>;
-  readonly didForget: () => void;
+  readonly forget: () => Promise<void>;
 }
 
 const ConnectionContext = createContext<Connection | undefined>(undefined);
@@ -38,17 +39,7 @@ export function ConnectionProvider({ credentials, runtime, importLegacyData, chi
   const active = useRef(false);
   const pairing = useRef(false);
   const clearing = useRef(false);
-  const shellCredentials = useMemo<CredentialStore>(() => ({
-    load: () => credentials.load(),
-    save: (value) => credentials.save(value),
-    async clear() {
-      if (pairing.current || restoring.current || clearing.current) throw new PhonePairingError("inProgress");
-      clearing.current = true;
-      try { await credentials.clear(); }
-      finally { clearing.current = false; }
-    },
-  }), [credentials]);
-
+  const savedID = session.saved?.id;
   const mount = useCallback((next: MountedConnection | undefined) => {
     const previous = mounted.current;
     mounted.current = next;
@@ -146,17 +137,35 @@ export function ConnectionProvider({ credentials, runtime, importLegacyData, chi
     }
   }
 
-  const savedID = session.saved?.id;
-  const didForget = useCallback(() => {
-    const scope = mounted.current?.configuration.id ?? savedID;
-    mount(undefined);
-    setSession({ loading: false });
-    workspaceDirectory.forget();
-    void artifactCaptures.forget(scope).catch(() => {});
-  }, [mount, savedID]);
+  const forget = useCallback(async () => {
+    if (pairing.current || restoring.current || clearing.current) throw new PhonePairingError("inProgress");
+    const scope = mounted.current?.configuration.id ?? savedID ?? workspaceDirectory.storedScope();
+    clearing.current = true;
+    workspaceDirectory.setActiveScope(undefined);
+    try {
+      async function clearPairing() {
+        await credentials.clear();
+        if (await credentials.load() !== undefined) {
+          throw new Error("Botto couldn’t confirm that saved setup was removed. Try again.");
+        }
+      }
+      if (scope) await spaceCache.forget(scope, clearPairing);
+      else await clearPairing();
+      mount(undefined);
+      setSession({ loading: false });
+      workspaceDirectory.forget();
+      if (scope) {
+        void artifactCaptures.forget(scope).catch(() => {});
+        forgetSpaceDrafts(scope);
+      }
+    } finally {
+      workspaceDirectory.setActiveScope(mounted.current?.configuration.id);
+      clearing.current = false;
+    }
+  }, [credentials, mount, savedID]);
 
   return (
-    <ConnectionContext value={{ ...session, credentials: shellCredentials, runtime, retry, pair, didForget }}>
+    <ConnectionContext value={{ ...session, runtime, retry, pair, forget }}>
       {children}
     </ConnectionContext>
   );

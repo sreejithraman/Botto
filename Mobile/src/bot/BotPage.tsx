@@ -1,4 +1,4 @@
-import { applyEvent, type Bot, type BottoEvent, type BottoService, type ServiceSnapshot } from "@botto/core/contract";
+import type { Bot, BottoService } from "@botto/core/contract";
 import { BotProse, proseParts, proseTitle } from "@botto/core/presentation";
 import { space } from "@botto/core/tokens";
 import { Link } from "expo-router";
@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { textStyle } from "../design/fonts";
+import { useShell } from "../shell/Shell";
 import { Advanced } from "./Advanced";
 import { Routines } from "./Routines";
 import { Outputs } from "./Outputs";
@@ -24,39 +25,9 @@ function proseFor(service: BottoService) {
   return prose;
 }
 
-export function BotPage({ service, onClose }: { readonly service: BottoService; readonly onClose?: () => void }) {
+export function BotPage({ onClose }: { readonly onClose?: () => void }) {
   const colors = useBotColors();
-  const [attempt, setAttempt] = useState(0);
-  const [loaded, setLoaded] = useState<{ service: BottoService; snapshot: ServiceSnapshot }>();
-  const [error, setError] = useState<string>();
-  const snapshot = loaded?.service === service ? loaded.snapshot : undefined;
-  const bot = snapshot?.bot;
-  const retry = () => setAttempt((value) => value + 1);
-
-  useEffect(() => {
-    let current = true;
-    let pending: BottoEvent[] | undefined = [];
-    const release = service.subscribe((event) => {
-      if (event.type !== "bot" && event.type !== "connection" && event.type !== "spaces") return;
-      if (pending) pending.push(event);
-      else setLoaded((before) => before?.service === service
-        ? { service, snapshot: applyEvent(before.snapshot, event) }
-        : before);
-    });
-    setError(undefined);
-    void service.snapshot().then(
-      (initial) => {
-        if (!current) return;
-        setLoaded({ service, snapshot: (pending ?? []).reduce(applyEvent, initial) });
-        pending = undefined;
-      },
-      (failure: unknown) => { if (current) setError(errorMessage(failure)); },
-    );
-    return () => {
-      current = false;
-      release();
-    };
-  }, [service, attempt]);
+  const { workspace: { bot, error }, ready, retryWorkspace } = useShell();
 
   return (
     <SafeAreaView style={[styles.page, { backgroundColor: colors.paper }]}>
@@ -66,8 +37,8 @@ export function BotPage({ service, onClose }: { readonly service: BottoService; 
         contentContainerStyle={styles.scroll}
       >
         <View style={styles.content}>
-          {bot && snapshot ? (
-            <WorkspacePage key={bot.id} service={service} bot={bot} snapshot={snapshot} onClose={onClose} />
+          {bot ? (
+            <WorkspacePage key={bot.id} bot={bot} onClose={onClose} />
           ) : (
             <>
               {onClose && <Action label="Done" onPress={onClose} />}
@@ -77,11 +48,11 @@ export function BotPage({ service, onClose }: { readonly service: BottoService; 
           {error && (
             <>
               <Detail error>{error}</Detail>
-              <Action label="Try again" onPress={retry} />
+              <Action label="Try again" onPress={retryWorkspace} />
             </>
           )}
-          {!snapshot && !error && <Detail>Opening Botto’s page…</Detail>}
-          {snapshot && !bot && <Detail>Open a workspace to see your bot’s page.</Detail>}
+          {!ready && <Detail>Opening Botto’s page…</Detail>}
+          {ready && !error && !bot && <Detail>Open a workspace to see your bot’s page.</Detail>}
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -89,14 +60,12 @@ export function BotPage({ service, onClose }: { readonly service: BottoService; 
 }
 
 function WorkspacePage({
-  service, bot, snapshot, onClose,
+  bot, onClose,
 }: {
-  readonly service: BottoService;
   readonly bot: Bot;
-  readonly snapshot: ServiceSnapshot;
   readonly onClose?: () => void;
 }) {
-  const connected = snapshot.connection.state === "connected";
+  const { service, connected, workspace } = useShell();
   const prose = proseFor(service);
   const stored = useSyncExternalStore(prose.subscribe, prose.current);
   const drafts = stored?.botId === bot.id ? stored : undefined;
@@ -146,7 +115,7 @@ function WorkspacePage({
         </>
       )}
       {!drafts && !loadError && <Detail>{connected ? "Loading Personality and Memory…" : "Connect to load Personality and Memory."}</Detail>}
-      <Routines service={service} spaces={snapshot.spaces} connected={connected} />
+      <Routines service={service} spaces={workspace.spaces} connected={connected} />
       {drafts && <Skills service={service} paths={drafts.skills} connected={connected} />}
       <Outputs service={service} botName={bot.name} connected={connected} />
       <Advanced service={service} bot={bot} folder={drafts?.workspaceRoot} connected={connected} />

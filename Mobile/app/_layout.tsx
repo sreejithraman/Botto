@@ -45,9 +45,8 @@ function ConnectedShell() {
   const notificationSetup = mounted?.t3?.projectID ? mounted : connection.saved;
   const notifications = useMemo(() => ({
     configuration: notificationSetup,
-    credentials: connection.credentials,
-    onForget: connection.didForget,
-  }), [notificationSetup, connection.credentials, connection.didForget]);
+    forget: connection.forget,
+  }), [notificationSetup, connection.forget]);
 
   const service = connection.mounted?.service;
   const settings = {
@@ -113,9 +112,6 @@ function WorkspaceNavigator() {
         }} />
         <Stack.Protected guard={canOpenWorkspace && !wide}>
           <Stack.Screen name="(tabs)" options={{ animation: "none" }} />
-        </Stack.Protected>
-        <Stack.Protected guard={process.env.EXPO_PUBLIC_BOTTO_INTERNAL_TOOLS === "1"}>
-          <Stack.Screen name="tab-spike" />
         </Stack.Protected>
       </Stack>
       <SpacesPanel />

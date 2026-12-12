@@ -1,32 +1,22 @@
-import { DatabaseSync } from "node:sqlite";
+import { historyDatabase } from "../../tests/historyDatabase";
+import { workspaceDirectory } from "./workspaceDirectory";
 import { performanceHistory } from "./performanceFixture";
 import { createSpaceCache } from "./spaceCache";
 import type { SpaceHistory } from "./spaceHistory";
 
-function fixture() {
-  const db = new DatabaseSync(":memory:");
-  const open = async () => ({
-    async execAsync(sql: string) { db.exec(sql); },
-    async runAsync(sql: string, ...values: string[]) {
-      const result = db.prepare(sql).run(...values);
-      return { changes: Number(result.changes), lastInsertRowId: Number(result.lastInsertRowid) };
-    },
-    async getFirstAsync<T>(sql: string, ...values: string[]) {
-      return (db.prepare(sql).get(...values) as T | undefined) ?? null;
-    },
-  });
-  return { db, open };
-}
+jest.mock("expo-sqlite/kv-store");
 
 test("reads a durable, bounded window per pairing and Space, with previously observed activity", async () => {
-  const { db, open } = fixture();
+  const { db, open } = historyDatabase();
   try {
     const first = createSpaceCache(open);
     const messages = performanceHistory();
     const newest = { ...messages[399], id: "incoming", text: "Latest saved reply." };
     const history: SpaceHistory = { messages: [...messages, newest], hasEarlierMessages: false, status: "waiting" };
 
+    workspaceDirectory.setActiveScope("paired-workspace-a");
     await first.save("paired-workspace-a", "same-thread-id", history);
+    workspaceDirectory.setActiveScope("paired-workspace-b");
     await first.save("paired-workspace-b", "same-thread-id", { ...history, messages: [messages[0]], status: "idle" });
 
     const reopened = createSpaceCache(open);
@@ -37,7 +27,8 @@ test("reads a durable, bounded window per pairing and Space, with previously obs
     });
     expect((await reopened.load("paired-workspace-b", "same-thread-id"))?.messages).toEqual([messages[0]]);
     expect(await reopened.load("paired-workspace-a", "another-thread-id")).toBeUndefined();
-    await reopened.forget("paired-workspace-a");
+    await reopened.forget("paired-workspace-a", async () => {});
+    await first.save("paired-workspace-a", "same-thread-id", history);
     expect(await reopened.load("paired-workspace-a", "same-thread-id")).toBeUndefined();
     expect(await reopened.load("paired-workspace-b", "same-thread-id")).toBeDefined();
   } finally {
@@ -46,8 +37,9 @@ test("reads a durable, bounded window per pairing and Space, with previously obs
 });
 
 test("ordered writes and reads keep the last accepted revision", async () => {
-  const { db, open } = fixture();
+  const { db, open } = historyDatabase();
   try {
+    workspaceDirectory.setActiveScope("scope");
     const cache = createSpaceCache(open);
     const base: SpaceHistory = { messages: [], hasEarlierMessages: true, status: "working" };
     const old = cache.save("scope", "room", base);
@@ -60,8 +52,9 @@ test("ordered writes and reads keep the last accepted revision", async () => {
 });
 
 test("ignores an unsupported cache format before handing messages to the transcript", async () => {
-  const { db, open } = fixture();
+  const { db, open } = historyDatabase();
   try {
+    workspaceDirectory.setActiveScope("scope");
     const cache = createSpaceCache(open);
     const history: SpaceHistory = { messages: [], hasEarlierMessages: false, status: "idle" };
     await cache.save("scope", "legacy", history);

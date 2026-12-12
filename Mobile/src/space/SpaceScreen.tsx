@@ -1,4 +1,4 @@
-import type { BotLook, BottoService, ConnectionState, Conversation, Space } from "@botto/core/contract";
+import type { Bot, BotLook, BottoService, ConnectionState, Conversation, Space } from "@botto/core/contract";
 import { displayTitle, resolveLook } from "@botto/core/domain";
 import { color, radius, space as spacing } from "@botto/core/tokens";
 import { renderAvatarSvg, validateAvatar, type AvatarState } from "open-bot-avatar";
@@ -21,6 +21,7 @@ import { useSpaceRequests } from "./useSpaceRequests";
 
 export interface SpaceScreenProps {
   readonly service: BottoService;
+  readonly bot: Bot | undefined;
   /** Stable pairing/environment + workspace identity, with a separate scope for demo. */
   readonly workspaceScope: string;
   readonly space: Space;
@@ -32,7 +33,7 @@ export function SpaceScreen(props: SpaceScreenProps) {
   return <SelectedSpace key={JSON.stringify([props.workspaceScope, props.space.id])} {...props} />;
 }
 
-function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage }: SpaceScreenProps) {
+function SelectedSpace({ service, bot, workspaceScope, space, focused, onOpenBotPage }: SpaceScreenProps) {
   const canOpenSpace = useSpaceSelectionGate();
   const feedback = useMemo(() => createConversationHaptics(haptics), [service]);
   const visibility = useRef(false);
@@ -83,7 +84,7 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
         previousStatus === "waiting" ? "Previously waiting" : undefined
     ) : undefined;
   const title = displayTitle(space);
-  const botName = reader.bot?.name ?? "Botto";
+  const botName = bot?.name ?? "Botto";
   const canPickIcon = !space.isMain && !space.isArchived;
 
   useEffect(() => {
@@ -127,7 +128,7 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
         <View style={[styles.pill, { backgroundColor: color.raised[tone], borderColor: color.lineSubtle[tone] }]}>
           <Pressable testID="t3-chat-header" accessibilityRole="button" accessibilityLabel={status ? `${title}, ${status}` : title}
             accessibilityHint={`Open ${botName}’s page.`} onPress={onOpenBotPage} style={styles.headerLink}>
-            <HeaderFace look={reader.bot?.look} state={waiting ? "waiting" : working ? (phase === "thinking" ? "thinking" : "working") : "idle"} />
+            <HeaderFace look={bot?.look} state={waiting ? "waiting" : working ? (phase === "thinking" ? "thinking" : "working") : "idle"} />
             <View style={styles.headerWords}>
               <Text testID="space-title" numberOfLines={1} style={[styles.title, { color: color.ink[tone] }]}>{title}</Text>
               {status && <Text style={[styles.caption, { color: color.action[tone] }]}>{status}</Text>}
@@ -166,7 +167,7 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
             isWorking={working && !waiting}
             isTyping={isTyping}
             botName={botName}
-            botLook={reader.bot?.look}
+            botLook={bot?.look}
             offline={reader.offline}
             tone={tone}
             onAtLatestChange={setAtLatest}
@@ -185,7 +186,7 @@ function SelectedSpace({ service, workspaceScope, space, focused, onOpenBotPage 
       )}
       {!space.isArchived && (
         <View style={styles.footer}>
-          <SpaceComposer workspaceScope={workspaceScope} selectedSpace={space} bot={reader.bot} botName={botName} tone={tone}
+          <SpaceComposer workspaceScope={workspaceScope} selectedSpace={space} bot={bot} tone={tone}
             service={service} conversation={liveConversation} connection={reader.connection}
             active={focused && appActive} attachmentVisible={focused && !pickingIcon && !showingDetails && !requestCards.confirmation} canOpenSpace={canOpenSpace} feedback={feedback}
             recordSentAttachmentPreviews={previews.remember} />

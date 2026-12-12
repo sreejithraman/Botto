@@ -1,4 +1,3 @@
-import type { CredentialStore } from "@botto/core/t3";
 import type {
   PushInvitation, PushPairing, PushRegistration, PushRegistrationReply, PushScope, PushTarget,
 } from "../../modules/botto-push";
@@ -109,7 +108,7 @@ export class NotificationCoordinator {
     return this.run(() => this.retire((item) => !sameScope(item, scope)));
   }
 
-  forgetConnection(credentials: CredentialStore, hasSavedSetup: boolean, isCurrent: () => boolean): Promise<boolean> {
+  forgetConnection(forget: () => Promise<void>, hasSavedSetup: boolean, isCurrent: () => boolean): Promise<boolean> {
     if (this.state.busy) {
       this.publish({ notice: "Finish updating notifications before forgetting this connection." });
       return Promise.resolve(false);
@@ -122,11 +121,7 @@ export class NotificationCoordinator {
       }
       if (hasSavedSetup || this.state.pairings.some(({ registration }) => registration.target)) await this.retire(() => true);
       if (!isCurrent()) return false;
-      await credentials.clear();
-      if (!isCurrent()) return false;
-      if (await credentials.load() !== undefined) {
-        throw new Error("Botto couldn’t confirm that saved setup was removed. Try again.");
-      }
+      await forget();
       return true;
     });
   }

@@ -19,17 +19,8 @@ describe("a typed tunnel address", () => {
     ["https://botto.example.com?x=1", /^Enter only the address/u],
     ["https://botto.example.com/#token", /^Enter only the address/u],
     ["https://botto .example.com", /^Take out the spaces/u],
-  ])("%j says how to fix it", (input, words) => expect(tunnelProblem(input)).toMatch(words));
-
-  // The check only ever refuses what the host refuses, so it never blocks a tunnel that works.
-  test.each([
-    "botto.example.com",
-    "http://botto.example.com",
-    "ftp://botto.example.com",
-    "https://",
-    "https://me:secret@botto.example.com",
-    "https://botto.example.com/pair",
-    "https://botto.example.com?x=1",
-    "https://botto.example.com/#token",
-  ])("%j is refused by the host too", (input) => expect(pairingOrigin(input.trim())).toBeUndefined());
+  ])("%j explains why the host would refuse the address", (input, words) => {
+    expect(tunnelProblem(input)).toMatch(words);
+    expect(pairingOrigin(input.trim())).toBeUndefined();
+  });
 });

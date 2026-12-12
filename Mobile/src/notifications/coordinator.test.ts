@@ -112,18 +112,12 @@ test.each([true, false])("Turn Off Other Macs preserves the current Mac and Forg
   expect(send).toHaveBeenLastCalledWith({ scope: otherScope, generation: 2, target: null }, other);
   expect(load().find((item) => item.invitation.deviceID === first.deviceID)?.registration.target).toBeTruthy();
 
-  let setupValue: string | undefined = "saved setup";
-  const credentials = {
-    load: jest.fn(async () => setupValue),
-    save: jest.fn(async () => {}),
-    clear: jest.fn(async () => {
-      expect(load().map(({ registration }) => [registration.target, registration.generation]))
-        .toEqual([[null, 2], [null, 2]]);
-      setupValue = undefined;
-    }),
-  };
-  expect(await coordinator.forgetConnection(credentials, hasSavedSetup, () => true)).toBe(true);
-  expect(credentials.clear).toHaveBeenCalledTimes(1);
+  const forget = jest.fn(async () => {
+    expect(load().map(({ registration }) => [registration.target, registration.generation]))
+      .toEqual([[null, 2], [null, 2]]);
+  });
+  expect(await coordinator.forgetConnection(forget, hasSavedSetup, () => true)).toBe(true);
+  expect(forget).toHaveBeenCalledTimes(1);
   expect(coordinator.snapshot().notice).toMatch(/retry removal/);
 
   reachable = true;
@@ -136,14 +130,10 @@ test("Forget preserves a configured connection when local retirement cannot be s
   await coordinator.enable("first", scope);
   save.mockImplementationOnce(() => { throw new Error("Keychain locked"); });
   send.mockClear();
-  const credentials = {
-    load: jest.fn(async () => "saved setup"),
-    save: jest.fn(async () => {}),
-    clear: jest.fn(async () => {}),
-  };
-  expect(await coordinator.forgetConnection(credentials, true, () => true)).toBe(false);
+  const forget = jest.fn();
+  expect(await coordinator.forgetConnection(forget, true, () => true)).toBe(false);
   expect(coordinator.snapshot().notice).toBe("Keychain locked");
-  expect(credentials.clear).not.toHaveBeenCalled();
+  expect(forget).not.toHaveBeenCalled();
   expect(send).not.toHaveBeenCalled();
   expect(load()[0]?.registration.target).toBeTruthy();
 });
@@ -151,9 +141,9 @@ test("Forget preserves a configured connection when local retirement cannot be s
 test("Forget from Welcome can clear an unreadable setup when no active notification is known", async () => {
   const { coordinator, load, save } = setup();
   load.mockImplementation(() => { throw new Error("Keychain locked"); });
-  const credentials = { load: jest.fn(), save: jest.fn(), clear: jest.fn() };
-  expect(await coordinator.forgetConnection(credentials, false, () => true)).toBe(true);
-  expect(credentials.clear).toHaveBeenCalledTimes(1);
+  const forget = jest.fn();
+  expect(await coordinator.forgetConnection(forget, false, () => true)).toBe(true);
+  expect(forget).toHaveBeenCalledTimes(1);
   expect(save).not.toHaveBeenCalled();
 });
 
@@ -170,20 +160,6 @@ test.each([
 
   expect(coordinator.snapshot().notice).toBeUndefined();
   expect(load()).toEqual([expect.objectContaining({ confirmed: true, installationID })]);
-});
-
-test("Forget checks that the saved setup was cleared before reporting success", async () => {
-  const { coordinator, load } = setup();
-  await coordinator.enable("first", scope);
-  const credentials = {
-    load: jest.fn(async () => "saved setup"),
-    save: jest.fn(async () => {}),
-    clear: jest.fn(async () => {}),
-  };
-
-  expect(await coordinator.forgetConnection(credentials, true, () => true)).toBe(false);
-  expect(load()).toEqual([]);
-  expect(coordinator.snapshot().notice).toMatch(/couldn’t confirm/);
 });
 
 test("a native invitation error uses Botto’s copy without Expo’s wrapper", async () => {

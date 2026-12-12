@@ -58,7 +58,6 @@ export function createArtifactCaptureStore(
   let database: Promise<CaptureDatabase> | undefined;
   let tail: Promise<unknown> = Promise.resolve();
   const revoked = new Map<string, object>();
-  let globalRevocation = {};
 
   function remove(id: string) {
     // An interrupted or failed unlink is retried as orphan cleanup on the next open.
@@ -109,9 +108,8 @@ export function createArtifactCaptureStore(
   return {
     // A read admitted before Forget cannot recreate its capture after the purge.
     retention(scope: string): () => boolean {
-      const global = globalRevocation;
       const scoped = revoked.get(scope);
-      return () => global === globalRevocation && scoped === revoked.get(scope);
+      return () => scoped === revoked.get(scope);
     },
 
     load(key: CaptureKey): Promise<DownloadedFile | undefined> {
@@ -182,20 +180,13 @@ export function createArtifactCaptureStore(
       });
     },
 
-    forget(scope?: string): Promise<void> {
-      if (scope === undefined) {
-        globalRevocation = {};
-        revoked.clear();
-      } else {
-        revoked.set(scope, {});
-      }
-      const predicate = scope === undefined ? "" : " WHERE scope = ?";
-      const values = scope === undefined ? [] : [JSON.stringify(scope)];
+    forget(scope: string): Promise<void> {
+      revoked.set(scope, {});
       return enqueue(async () => {
-        const prefix = scope === undefined ? "" : `${await blobs.scopeTag(scope)}-`;
+        const prefix = `${await blobs.scopeTag(scope)}-`;
         try {
           const db = await ready();
-          await db.runAsync(`DELETE FROM captures${predicate}`, ...values);
+          await db.runAsync("DELETE FROM captures WHERE scope = ?", JSON.stringify(scope));
         } finally {
           // The namespace tag lets Forget remove the bytes even if the index cannot open.
           for (const id of blobs.list()) if (id.startsWith(prefix)) remove(id);

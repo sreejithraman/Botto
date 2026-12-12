@@ -47,51 +47,27 @@ finished, both apps exist and share these recipes:
   with an **In the Expo app** table that names how each workflow is checked
   there.
 
-Some names in the steps will change in the Expo app. None of these screens
-exist there yet:
-
-- The **Spaces drawer** will become the Spaces panel behind the native tab bar
-  on iPhone, and the floating rail and sidebar on iPad.
-- Pasting images and files into the composer will use a **Paste** action. Text
-  will still paste as usual.
-- The DEBUG launch options (`--demo`, `--diagram-cache-demo` and the others)
-  have no Expo equivalent yet. The Expo app will get development launch
-  arguments, limited to what Maestro and Jest need.
-
 ### What the Expo app has today
 
-- `Mobile/` is an Expo SDK 58 app on React Native 0.88, using the shared
-  `@botto/core` package in `packages/core/`. [Setup](../../setup.md#run-the-expo-app)
-  says how to build and run it.
-- Its screens run on core's in-memory fake service. The first screen lists
-  the sample Spaces and opens one. `/bot` is the Botto page, and `/bot/look`
-  its look picker. `/haptics-playground` is the haptics playground, in Debug
-  and internal builds only. There is no welcome screen, pairing, demo choice
-  or connection yet.
-- `Mobile/src/t3/` adapts the shared T3 client to the Expo runtime, but
-  nothing connects through it yet.
-- The notification extension in `Mobile/targets/notification-service/` and
-  the `botto-push` module are built, but no screen turns notifications on yet.
-- Its Jest tests and core's Vitest tests run in the
-  `mobile-js` CI job ([local checks](../../local-checks.md#expo-app-and-shared-core)).
-- There are no Maestro flows yet. [Maestro](https://maestro.dev) is the UI
-  test runner the Expo app will use in a simulator, as Playwright is for Botto
-  Desktop. Each flow arrives with the screen it checks. Until then, every Expo
-  row in the recipes is untested.
+The [Expo app](../../../Mobile/app/_layout.tsx) can restore a saved connection,
+pair with a Mac or open the demo. The SwiftUI Spaces drawer corresponds to
+the Spaces panel on iPhone and the rail and sidebar on iPad.
 
 ### Expo targets and launch modes
 
-Run Maestro flows on an owned iPhone or iPad simulator with a development build
-of `Mobile/`. Record the revision, simulator, OS and launch mode, as for the
-SwiftUI app.
+Use the [Expo setup](../../setup.md#run-the-expo-app)
+and [Maestro flows](../../../Mobile/.maestro/README.md) on an owned simulator.
+Record the revision, simulator, OS and launch mode. The [local checks](../../local-checks.md#expo-app-and-shared-core)
+cover Jest and Vitest.
 
-| Launch mode | What it gives | Status |
-| --- | --- | --- |
-| Fake | The scaffold's sample Spaces from core's fake service | On `main` |
-| Demo | **Explore the demo**: the sample world on core's fake service | Planned |
-| Isolated | Saved credentials kept in memory, so a run never reads or writes the Keychain | Planned |
-| Disposable engine | A simulator paired to an owned T3 engine with a temporary `HOME` and a free port, never `~/.botto` or ports 3774 and 3775 | Planned, with pairing |
-| Signed iPhone | A signed build on a physical iPhone | Planned, with Expo signing |
+- **Explore the demo** opens Milo without changing the pairing.
+- For isolated checks, build with `EXPO_PUBLIC_BOTTO_PAIRING_FIXTURE=1`
+  for Welcome or `paired` for a saved pairing. Both use in-memory credentials
+  and a fake service.
+- For a disposable engine, leave the fixture unset and pair with an owned
+  T3 instance using a temporary `HOME` and a free port. Avoid `~/.botto`
+  and ports 3774 and 3775.
+- Signed iPhone checks require a signed build on a physical device.
 
 The **In the Expo app** tables use these checks:
 

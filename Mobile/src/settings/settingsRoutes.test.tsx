@@ -78,8 +78,7 @@ function savedConnection(): NotificationConnection {
       username: "", password: "", connectionHeaders: {},
       t3: { ...scope, accessToken: "fixture-only" },
     },
-    credentials: { load: jest.fn(async () => undefined), save: jest.fn(), clear: jest.fn() },
-    onForget: jest.fn(),
+    forget: jest.fn(),
   };
 }
 
@@ -141,13 +140,12 @@ test("Settings retires the other Mac first and then forgets through the notifica
   await waitFor(() => expect(turnOff).toBeEnabled());
   await fireEvent.press(turnOff);
   await waitFor(() => expect(pairings.map(({ invitation }) => invitation.scope)).toEqual([scope]));
-  expect(connection.credentials.clear).not.toHaveBeenCalled();
+  expect(connection.forget).not.toHaveBeenCalled();
 
   const forget = screen.getByRole("button", { name: "Forget on this device" });
   await waitFor(() => expect(forget).toBeEnabled());
   await fireEvent.press(forget);
-  await waitFor(() => expect(connection.onForget).toHaveBeenCalledTimes(1));
-  expect(connection.credentials.clear).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(connection.forget).toHaveBeenCalledTimes(1));
   expect(pairings).toEqual([]);
   expect(await screen.findByRole("link", { name: "Open Settings" })).toBeVisible();
 });

@@ -1,6 +1,5 @@
 export { default } from "./BottoPush";
 export type {
-  PushErrorCode,
   PushInvitation,
   PushNotificationDestination,
   PushPairing,

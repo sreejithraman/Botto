@@ -10,8 +10,8 @@ reads the same catalog and draws the same face. The decision is
 
 `Sources/BottoCore/Resources/BottoAvatarCatalog.json` holds the 26 shapes, each
 with the colors that suit it, the 14 colors, the five textures and the random
-weights. Botto Desktop carries a byte-identical copy. `bot` is the signature
-shape, drawn for anything unknown.
+weights. Swift, Desktop and Expo use this file directly. The signature shape
+`bot` stands in for unknown shapes.
 
 - Never re-identify a shape. To retire one, keep it in the file hidden from the
   picker and the roll.

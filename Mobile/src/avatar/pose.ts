@@ -1,7 +1,14 @@
 import { DONE_TURN_S, stateDefinition, type AvatarMood, type AvatarStateDefinition } from "open-bot-avatar";
-import type { AvatarPresentation } from "./presentation";
 
-// These are the three Botto poses used by the bundled material renderer as well.
+export type BotActivity = "idle" | "replying" | "needsYou" | "succeeded" | "failed";
+
+export interface AvatarPresentation {
+  readonly activity: BotActivity;
+  readonly enteredAt: number;
+}
+
+export const idleAvatar: AvatarPresentation = { activity: "idle", enteredAt: 0 };
+
 const asking: AvatarStateDefinition = {
   id: "botto-asking",
   pose: () => ({ marks: [{
@@ -32,37 +39,22 @@ const asking: AvatarStateDefinition = {
   }] }),
 };
 
-const sleeping: AvatarStateDefinition = {
-  id: "botto-sleeping",
-  pose: (ctx) => ({
-    ...ctx.rest(2.2), blink: 1, gazeY: 0.5, gazeX: 0, roll: 4 + 2 * ctx.wave(7),
-    sy: 1 + 0.02 * ctx.wave(4.5), sx: 1 - 0.012 * ctx.wave(4.5),
-  }),
-};
-
 const replying: AvatarStateDefinition = {
   id: "botto-replying",
   pose: (ctx) => ({ ...stateDefinition("working").pose(ctx), ribbons: 0 }),
 };
 
-export const customStates = { asking, sleeping, replying };
-
 export interface AvatarPose {
-  readonly state: "idle" | "thinking" | "working" | "replying" | "asking" | "done" | "blocked" | "sleeping";
+  readonly state: "idle" | "replying" | "asking" | "done" | "blocked";
   readonly mood: AvatarMood;
 }
 
 export function avatarPose(presentation: AvatarPresentation, restingMood: AvatarMood, now: number, still: boolean): AvatarPose {
   switch (presentation.activity) {
     case "idle": return { state: "idle", mood: restingMood };
-    case "thinking": return { state: "thinking", mood: restingMood };
-    case "working":
-    case "tools": return { state: "working", mood: restingMood };
     case "replying": return { state: "replying", mood: "happy" };
     case "needsYou": return { state: "asking", mood: restingMood };
     case "failed": return { state: "blocked", mood: restingMood };
-    case "unavailable":
-    case "offline": return { state: "sleeping", mood: restingMood };
     case "succeeded":
       return !still && (now - presentation.enteredAt) / 1_000 < DONE_TURN_S
         ? { state: "done", mood: "happy" }
@@ -71,10 +63,7 @@ export function avatarPose(presentation: AvatarPresentation, restingMood: Avatar
 }
 
 export function engineState(state: AvatarPose["state"]) {
-  switch (state) {
-    case "asking":
-    case "sleeping":
-    case "replying": return customStates[state];
-    default: return state;
-  }
+  if (state === "asking") return asking;
+  if (state === "replying") return replying;
+  return state;
 }

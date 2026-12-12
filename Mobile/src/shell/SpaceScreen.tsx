@@ -60,6 +60,7 @@ export function ShellSurface({ wide = false, covered }: { wide?: boolean; covere
         ) : shell.selected ? (
           <SpaceScreen
             service={shell.service}
+            bot={shell.workspace.bot}
             workspaceScope={shell.workspaceScope}
             space={shell.selected}
             focused={focused && !shell.selectionReserved}

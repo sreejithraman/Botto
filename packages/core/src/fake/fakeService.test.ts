@@ -56,25 +56,6 @@ describe("FakeBottoService", () => {
     expect(await readIcon()).toEqual(drawn);
   });
 
-  it("starts with a set-up bot, its Main Space and a few Spaces", async () => {
-    const snapshot = await new FakeBottoService({ now }).snapshot();
-    expect(snapshot.connection.state).toBe("connected");
-    expect(snapshot.bot?.name).toBe("Pip");
-    expect(snapshot.spaces.filter((space) => space.isMain).map((space) => space.id)).toEqual([mainSpaceId]);
-    expect(snapshot.spaces.filter((space) => !space.isMain && !space.isArchived).length).toBeGreaterThanOrEqual(3);
-    expect(snapshot.selectedSpaceId).toBeUndefined();
-  });
-
-  it("starts a fresh install with a bot nobody has set up, and no Spaces", async () => {
-    const service = new FakeBottoService({ seed: "fresh", now });
-    const snapshot = await service.snapshot();
-    expect(snapshot.bot).toMatchObject({ name: "Botto" });
-    expect(snapshot.bot?.look).toBeUndefined();
-    expect(snapshot.spaces).toEqual([]);
-    const providers = await service.checkProviders();
-    expect(providers.every((provider) => provider.state !== "ready")).toBe(true);
-  });
-
   it("sets up a bot with a Main Space", async () => {
     const service = new FakeBottoService({ seed: "fresh", now });
     const events = record(service);
@@ -297,7 +278,7 @@ describe("FakeBottoService", () => {
 
       await service.connect();
       // What changed while away comes through, and the Space opens again, as on the engine.
-      expect(events.map((event) => event.type)).toEqual(["connection", "spaces", "selection", "conversation", "workflowRoutineActivity"]);
+      expect(events.map((event) => event.type)).toEqual(["spaces", "selection", "conversation", "connection", "workflowRoutineActivity"]);
       const last = events.findLast((event) => event.type === "conversation");
       expect(last?.type === "conversation" && last.conversation).toMatchObject({ isWorking: false });
       await service.send({ spaceId: mainSpaceId, selection: await opened(service, mainSpaceId), text: "Again", attachments: [] });
@@ -305,25 +286,6 @@ describe("FakeBottoService", () => {
       const { conversation } = await service.snapshot();
       expect(conversation?.queuedMessages).toEqual([]);
       expect(conversation?.messages.at(-1)?.text).toBe("You said: Again");
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("catches a window up when a test control restores the connection", async () => {
-    vi.useFakeTimers();
-    try {
-      const service = new FakeBottoService({ now, replyDelayMs: 100 });
-      await service.selectSpace(mainSpaceId);
-      await service.send({ spaceId: mainSpaceId, selection: await opened(service, mainSpaceId), text: "Hi", attachments: [] });
-      let window = await service.snapshot();
-      service.subscribe((event) => {
-        window = applyEvent(window, event);
-      });
-      service.setConnection({ state: "disconnected" });
-      await vi.advanceTimersByTimeAsync(100);
-      service.setConnection({ state: "connected" });
-      expect(window).toEqual(await service.snapshot());
     } finally {
       vi.useRealTimers();
     }

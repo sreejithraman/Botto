@@ -26,7 +26,7 @@ export default function SpaceRoute() {
         <Text style={[styles.label, { color: color.action[tone] }]}>Spaces</Text>
       </Pressable>
       {space ? (
-        <SpaceScreen service={service} workspaceScope={workspaceScope} space={space} focused={focused && !selectionReserved}
+        <SpaceScreen service={service} bot={workspace.bot} workspaceScope={workspaceScope} space={space} focused={focused && !selectionReserved}
           onOpenBotPage={() => router.push("/bot")} />
       ) : ready ? (
         <Text accessibilityRole="alert" style={[styles.notice, { color: color.ink[tone] }]}>

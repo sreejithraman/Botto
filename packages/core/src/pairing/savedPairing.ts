@@ -1,4 +1,4 @@
-import { asObject, text } from "../json.ts";
+import { parseObject, text } from "../json.ts";
 
 /**
  * The saved local pairing. Its shape is BottoCore's `T3Connection`, so the
@@ -17,13 +17,7 @@ export interface SavedPairing {
 
 export function readSavedPairing(source: string | undefined): SavedPairing | undefined {
   if (!source) return undefined;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(source);
-  } catch {
-    return undefined;
-  }
-  const object = asObject(parsed);
+  const object = parseObject(source);
   const environmentID = text(object?.["environmentID"]);
   const accessToken = text(object?.["accessToken"]);
   if (!object || environmentID === undefined || !accessToken) return undefined;

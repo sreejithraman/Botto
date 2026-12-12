@@ -35,8 +35,7 @@ export class BotProse {
   /** Settles once the host's bot is known; saves wait for it. */
   private live: Promise<void> | undefined;
   private following = false;
-  /** Bot events that arrive while a snapshot loads, applied on top of it. */
-  private pending: { readonly id: string | undefined }[] | undefined;
+  private botRevision = 0;
 
   /** The drafts, once a brain has loaded. */
   readonly current = (): ProseDrafts | undefined => this.drafts;
@@ -54,41 +53,25 @@ export class BotProse {
     return { soul: this.drafts?.soul.refreshRevision, memory: this.drafts?.memory.refreshRevision };
   }
 
-  /**
-   * Follows the host's bot from now on, from the service itself rather than any
-   * render, so nothing the page does can overrule a newer event. Bot events that
-   * arrive while the first snapshot loads apply on top of it, in order, as the
-   * shell's own snapshot does. Later calls return the same wait, or try the
-   * snapshot again if it failed.
-   */
+  /** A bot event during the initial read supersedes its result, including a removal. */
   follow(service: BottoService): Promise<void> {
     if (this.live) return this.live;
     if (!this.following) {
       this.following = true;
       service.subscribe((event) => {
         if (event.type !== "bot") return;
-        if (this.pending) this.pending.push({ id: event.bot?.id });
-        else this.setLiveBot(event.bot?.id);
+        this.botRevision++;
+        this.setLiveBot(event.bot?.id);
       });
     }
-    this.pending = [];
-    const live = service.snapshot().then(
+    const revision = this.botRevision;
+    this.live = service.snapshot().then(
       (snapshot) => {
-        const latest = this.pending?.at(-1);
-        this.pending = undefined;
-        this.setLiveBot(latest ? latest.id : snapshot.bot?.id);
+        if (revision === this.botRevision) this.setLiveBot(snapshot.bot?.id);
       },
-      () => {
-        // Without a snapshot the bot stays unknown, so nothing saves, until an event
-        // names it or the page asks again.
-        const latest = this.pending?.at(-1);
-        this.pending = undefined;
-        if (latest) this.setLiveBot(latest.id);
-        if (this.live === live) this.live = undefined;
-      },
+      () => { this.live = undefined; },
     );
-    this.live = live;
-    return live;
+    return this.live;
   }
 
   private setLiveBot(botId: string | undefined): void {

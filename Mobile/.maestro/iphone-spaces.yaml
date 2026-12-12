@@ -12,6 +12,9 @@ name: iPhone Spaces tabs and panel
     id: space-tab-pin-1
 - assertVisible: Lisbon trip
 - assertVisible: Plan three days in Lisbon\.
+- tapOn:
+    id: t3-space-message
+- inputText: Keep this draft
 - swipe:
     start: 2%, 40%
     end: 45%, 40%
@@ -28,6 +31,13 @@ name: iPhone Spaces tabs and panel
     direction: DOWN
     duration: 500
 - tapOn: Close Spaces
+- assertVisible:
+    id: space-title
+    text: ^Lisbon trip$
+- assertVisible:
+    id: t3-space-send
+    enabled: true
+- takeScreenshot: lisbon-draft-reordered
 - tapOn:
     id: space-tab-pin-1
 - assertVisible:
@@ -41,6 +51,9 @@ name: iPhone Spaces tabs and panel
 - assertVisible:
     id: spaces-panel
 - tapOn: Close Spaces
+- assertVisible:
+    id: space-title
+    text: ^Studio plans$
 - assertVisible:
     text: ^More$
     childOf:
@@ -63,6 +76,10 @@ name: iPhone Spaces tabs and panel
 - tapOn:
     id: space-row-thread-lisbon
 - assertVisible: Plan three days in Lisbon\.
+- assertVisible:
+    id: t3-space-send
+    enabled: true
+- takeScreenshot: lisbon-draft-overflow
 - tapOn:
     id: open-spaces
 - longPressOn:
@@ -78,3 +95,7 @@ name: iPhone Spaces tabs and panel
     childOf:
       text: ^Tab Bar$
 - assertVisible: Plan three days in Lisbon\.
+- assertVisible:
+    id: t3-space-send
+    enabled: true
+- takeScreenshot: lisbon-draft-unpinned

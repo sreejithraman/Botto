@@ -17,7 +17,6 @@ export interface ConnectionConfiguration {
   readonly artifactCacheOrigin?: string;
 }
 
-const decodedBytes = new WeakMap<ConnectionConfiguration, { source: string; snapshot: string }>();
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu;
 
 function optionalStrings<Key extends string>(object: JsonObject, keys: readonly Key[]): Partial<Record<Key, string>> | undefined {
@@ -69,20 +68,14 @@ export function decodeConnectionConfiguration(source: string): ConnectionConfigu
   const nativeCredential = decodeNativeCredential(object["nativeCredential"]);
   if (!optional || (object["t3"] != null && !t3) || (object["nativeCredential"] != null && !nativeCredential)) return undefined;
 
-  const configuration: ConnectionConfiguration = {
+  return {
     id, serverURL, username, password, connectionHeaders, ...optional,
     ...(t3 && { t3 }),
     ...(nativeCredential && { nativeCredential }),
     ...(alternateRoutes == null ? {} : { alternateRoutes }),
   };
-  decodedBytes.set(configuration, { source, snapshot: JSON.stringify(configuration) });
-  return configuration;
 }
 
 export function encodeConnectionConfiguration(configuration: ConnectionConfiguration): string {
-  const json = JSON.stringify(configuration);
-  const decoded = decodedBytes.get(configuration);
-  // Foundation's unsorted encoder can use a different key order for each write.
-  if (decoded?.snapshot === json) return decoded.source;
-  return json.replaceAll("/", "\\/");
+  return JSON.stringify(configuration).replaceAll("/", "\\/");
 }

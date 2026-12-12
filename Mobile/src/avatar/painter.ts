@@ -134,7 +134,7 @@ export function materialPicture(image: SkImage, size: number, edge: string | und
 }
 
 /** Find the projected contour where the overlay meets the face. */
-export function cueAnchor(frame: AvatarGeometry, top: boolean) {
+export function cueAnchor(frame: AvatarGeometry) {
   const slices = frame.layers.flatMap((layer) => layer.kind === "slice"
     ? [Skia.PathBuilder.Make().addPath(sectionPath(layer.d, layer.evenOdd))
       .setFillType(layer.evenOdd ? FillType.EvenOdd : FillType.Winding)
@@ -144,11 +144,9 @@ export function cueAnchor(frame: AvatarGeometry, top: boolean) {
   const bounds = slices.map((path) => path.getBounds());
   const x = (Math.min(...bounds.map((r) => r.x)) + Math.max(...bounds.map((r) => r.x + r.width))) / 2;
   const y = (Math.min(...bounds.map((r) => r.y)) + Math.max(...bounds.map((r) => r.y + r.height))) / 2;
-  const direction = top ? -1 : 1;
   for (let distance = 55; distance >= 0; distance -= 0.5) {
-    if (slices.some((path) => path.contains(x + distance, y + direction * distance))) {
-      const clearance = top ? 10 : 0;
-      return { x: x + distance + clearance, y: y + direction * (distance + clearance) };
+    if (slices.some((path) => path.contains(x + distance, y - distance))) {
+      return { x: x + distance + 10, y: y - distance - 10 };
     }
   }
   return { x, y };

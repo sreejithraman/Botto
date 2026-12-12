@@ -12,6 +12,22 @@ export const workspaceDirectory = {
     activeScope = scope;
   },
 
+  isActive(scope: string) {
+    return scope === activeScope;
+  },
+
+  // A corrupt credential can still have a readable offline directory.
+  storedScope(): string | undefined {
+    try {
+      const stored = Storage.getItemSync(key);
+      if (!stored) return undefined;
+      const directory = JSON.parse(stored);
+      if (directory?.version === 1 && typeof directory.scope === "string") return directory.scope;
+    } catch {
+      // No identifiable owner. Never clear unrelated scopes.
+    }
+  },
+
   load(scope: string): WorkspaceDirectory | undefined {
     try {
       const stored = Storage.getItemSync(key);

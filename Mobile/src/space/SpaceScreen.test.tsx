@@ -3,26 +3,20 @@ import { FakeBottoService, fakeSeeds } from "@botto/core/fake";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { Storage } from "expo-sqlite/kv-store";
 import { AppState, type AppStateStatus } from "react-native";
+import { historyDatabase } from "../../tests/historyDatabase";
 import { haptics } from "../haptics";
 import { pickAttachments, type AttachmentInput } from "./attachments/attachmentSources";
 import { setSpaceDraft } from "./drafts";
 import { spaceCache } from "./spaceCache";
-import type { SpaceHistory } from "./spaceHistory";
+import { workspaceDirectory } from "./workspaceDirectory";
 import { SpaceScreen } from "./SpaceScreen";
 
 // The reader mounts still icons. Native worklets are exercised on the simulator.
 jest.mock("react-native-reanimated", () => ({}));
 
-jest.mock("./spaceCache", () => {
-  const cache = new Map<string, unknown>();
-  const key = (scope: string, spaceId: string) => JSON.stringify([scope, spaceId]);
-  return {
-    spaceCache: {
-      async load(scope: string, spaceId: string) { return cache.get(key(scope, spaceId)); },
-      async save(scope: string, spaceId: string, history: SpaceHistory) { cache.set(key(scope, spaceId), history); },
-    },
-  };
-});
+const mockHistory = historyDatabase();
+afterAll(() => mockHistory.db.close());
+jest.mock("expo-sqlite", () => ({ openDatabaseAsync: () => mockHistory.open() }));
 jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
 jest.mock("expo-sqlite/kv-store");
 // The icon sheet's own behavior is covered with the Spaces shell. Here it only covers the Space.
@@ -55,17 +49,19 @@ const lisbon = fakeSeeds.default.spaces.find((space) => space.id === "thread-lis
 const gardenReply = "May I order the seed trays?";
 const lisbonReply = "Plan three days in Lisbon.";
 let testRun = 0;
+let scope: string;
 let previousAppState: typeof AppState.currentState;
 beforeEach(() => {
-  testRun++;
+  scope = `tests-${++testRun}`;
+  workspaceDirectory.setActiveScope(scope);
   previousAppState = AppState.currentState;
   AppState.currentState = "active";
   jest.mocked(pickAttachments).mockReset();
 });
 afterEach(() => { AppState.currentState = previousAppState; });
 
-function page(props: { service: BottoService; space?: Space; focused?: boolean; scope?: string; onOpenBotPage?: () => void }) {
-  return <SpaceScreen service={props.service} workspaceScope={props.scope ?? `tests-${testRun}`} space={props.space ?? garden}
+function page(props: { service: BottoService; space?: Space; focused?: boolean; onOpenBotPage?: () => void }) {
+  return <SpaceScreen bot={fakeSeeds.default.bot} service={props.service} workspaceScope={scope} space={props.space ?? garden}
     focused={props.focused ?? true} onOpenBotPage={props.onOpenBotPage ?? (() => {})} />;
 }
 
@@ -452,7 +448,7 @@ test("a lost send receipt is reconciled against reopened history without replayi
   await fireEvent.press(screen.getByRole("button", { name: "Send message" }));
   const check = await screen.findByRole("button", { name: "Check message" });
   expect(field).toHaveDisplayValue("Keep the receipt");
-  const stored = () => Storage.getItemSync(JSON.stringify(["space-draft", `tests-${testRun}`, lisbon.id]));
+  const stored = () => Storage.getItemSync(JSON.stringify(["space-draft", scope, lisbon.id]));
   expect(JSON.parse(stored()!)).toMatchObject({ text: "Keep the receipt", pending: { send: { text: "Keep the receipt" } } });
   await act(() => service.connect());
   expect(dispatch).toHaveBeenCalledTimes(1);
@@ -699,15 +695,14 @@ test("keeps history readable after disconnect and during a quiet revalidation", 
 });
 
 test("a new screen can read cached history offline and keeps it through a failed refresh", async () => {
-  const readingScope = "offline-reopen";
   const seeded = new FakeBottoService();
-  const view = await render(page({ service: seeded, scope: readingScope }));
+  const view = await render(page({ service: seeded }));
   expect(await screen.findByText(gardenReply)).toBeVisible();
   await view.unmount();
 
   const offline = new FakeBottoService({ connected: false });
   offline.failNext("selectSpace", { code: "failed", message: "Opening failed" });
-  await render(page({ service: offline, scope: readingScope }));
+  await render(page({ service: offline }));
   expect(await screen.findByText(gardenReply)).toBeVisible();
   expect(screen.getByText("Previously waiting")).toBeVisible();
   await act(() => offline.connect());
@@ -721,7 +716,7 @@ test("a new screen can read cached history offline and keeps it through a failed
 test("an uncached open can fail and the retry loads the current Space exactly once", async () => {
   const service = new FakeBottoService();
   service.failNext("selectSpace", { code: "failed", message: "Opening failed" });
-  await render(page({ service, space: lisbon, scope: "retry" }));
+  await render(page({ service, space: lisbon }));
   const retry = await screen.findByRole("button", { name: "Retry opening this space" });
   expect(screen.queryByText(lisbonReply)).toBeNull();
   await fireEvent.press(retry);
@@ -736,13 +731,13 @@ test("ignores an opening that finishes after selection changes", async () => {
   let finish: (value: Conversation | null) => void = () => {};
   const late = new Promise<Conversation | null>((resolve) => { finish = resolve; });
   const choose = jest.spyOn(service, "selectSpace").mockImplementation((id) => id === garden.id ? late : selectSpace(id));
-  const view = await render(page({ service, scope: "late" }));
+  const view = await render(page({ service }));
   await waitFor(() => expect(choose).toHaveBeenCalledWith(garden.id));
-  await view.rerender(page({ service, space: lisbon, scope: "late" }));
+  await view.rerender(page({ service, space: lisbon }));
   expect(await screen.findByText(lisbonReply)).toBeVisible();
   await act(() => finish({ ...fakeSeeds.default.conversations.find((item) => item.spaceId === garden.id)!, selection: "retired" }));
   expect(screen.queryByText(gardenReply)).toBeNull();
-  expect(await spaceCache.load("late", garden.id)).toBeUndefined();
+  expect(await spaceCache.load(scope, garden.id)).toBeUndefined();
 });
 
 test("a covered reader leaves the selection to the focused screen", async () => {
@@ -763,7 +758,7 @@ test("keeps a stream update that arrives while the initial snapshot is in flight
     deliver = () => resolve(snapshot);
   }));
 
-  await render(page({ service, space: lisbon, scope: "initial-snapshot" }));
+  await render(page({ service, space: lisbon }));
   await act(() => service.receiveReply(lisbon.id, "A newer reply arrived."));
   await act(deliver);
   expect(await screen.findByText("A newer reply arrived.")).toBeVisible();
@@ -851,18 +846,6 @@ test("marks only the live watermark once the unread transcript is visible at Lat
   } finally {
     AppState.addEventListener = addEventListener;
   }
-});
-
-test("retains the last bot identity when refocusing with a failed snapshot", async () => {
-  const service = new FakeBottoService();
-  const view = await render(page({ service }));
-  expect(await screen.findByText(gardenReply)).toBeVisible();
-  expect(screen.getByTestId("t3-chat-header").props.accessibilityHint).toBe("Open Pip’s page.");
-  await view.rerender(page({ service, focused: false }));
-  jest.spyOn(service, "snapshot").mockRejectedValueOnce(new Error("Snapshot unavailable"));
-  await view.rerender(page({ service, focused: true }));
-  expect(await screen.findByRole("button", { name: "Retry opening this space" })).toBeVisible();
-  expect(screen.getByTestId("t3-chat-header").props.accessibilityHint).toBe("Open Pip’s page.");
 });
 
 function stubAppState() {
@@ -977,7 +960,7 @@ describe("Paste puts clipboard text at the caret, like the SwiftUI editor", () =
     await fireEvent(field, "focus");
     await fireEvent(field, "selectionChange", { nativeEvent: { selection: { start: 2, end: 2 } } });
     await chooseAttachments("Paste");
-    await act(() => setSpaceDraft(`tests-${testRun}`, lisbon.id, "Draft edited elsewhere"));
+    await act(() => setSpaceDraft(scope, lisbon.id, "Draft edited elsewhere"));
     await act(() => picker.resolve({ text: "Clip", inputs: [] }));
     expect(field).toHaveDisplayValue("Draft edited elsewhere\nClip");
   });

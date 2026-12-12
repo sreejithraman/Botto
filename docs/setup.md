@@ -84,10 +84,10 @@ boundaries, and [verification](verification.md) for checked routes.
 
 The iPhone and iPad app is moving from SwiftUI to Expo
 ([ADR 0019](adr/0019-expo-iphone-and-ipad.md)). The Expo app lives in `Mobile/`.
-Until it replaces the SwiftUI app on TestFlight, the SwiftUI app above is the
-one testers install, and the one to pair with your Mac. The Expo app has no
-pairing yet. Today it opens on sample Spaces from the in-memory fake service in
-`@botto/core`.
+The SwiftUI app remains the TestFlight build. The Expo app can restore a
+saved connection, pair with a Mac or open **Explore the demo**. For isolated
+checks, use the [Maestro fixtures](../Mobile/.maestro/README.md) with
+in-memory credentials and sample Spaces.
 
 You need Node 22, version 22.13 or newer, Xcode with an iOS Simulator runtime,
 and CocoaPods. From the repository root, install the shared core and the app:

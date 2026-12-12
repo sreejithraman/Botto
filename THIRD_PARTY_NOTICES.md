@@ -49,7 +49,7 @@ the engine bundle and canonical resting previews. No engine code downloads at ru
 
 Botto Desktop draws avatars with the published `open-bot-avatar` npm package,
 version **0.5.2**, pinned in `package-lock.json` and bundled into the
-app. Its placeholder catalog, `packages/core/src/domain/avatarCatalog.json`, copies the
+app. Its shared catalog, `Sources/BottoCore/Resources/BottoAvatarCatalog.json`, copies the
 package's examples and the repository's `gallery/` definitions and colors at
 commit `e10afe49d46da8ffcc6545f5d6e8ba1de4ea8c5d`. Both are copyright (c) 2026
 Dominik Scholz under the same MIT License in

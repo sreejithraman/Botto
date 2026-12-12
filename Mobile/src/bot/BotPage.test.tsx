@@ -1,7 +1,9 @@
 import { FakeBottoService, fakeSeeds } from "@botto/core/fake";
 import { act, fireEvent, renderRouter, screen, waitFor } from "expo-router/testing-library";
+import { ShellProvider } from "../shell/Shell";
 import { BotPage } from "./BotPage";
 
+jest.mock("expo-sqlite/kv-store");
 jest.mock("@expo/ui/swift-ui", () => {
   const { Pressable, View } = jest.requireActual("react-native");
   return {
@@ -21,9 +23,22 @@ jest.mock("@expo/ui/swift-ui", () => {
   };
 });
 
-async function openPage(service: FakeBottoService) {
-  await renderRouter({ bot: () => <BotPage service={service} /> }, { initialUrl: "/bot" });
+async function openPage(service: FakeBottoService, onClose?: () => void) {
+  await renderRouter({
+    bot: () => <ShellProvider service={service} workspaceScope="bot-test"><BotPage onClose={onClose} /></ShellProvider>,
+  }, { initialUrl: "/bot" });
 }
+
+test("recovers from a failed workspace read when the service reconnects", async () => {
+  const service = new FakeBottoService();
+  await service.disconnect();
+  jest.spyOn(service, "snapshot").mockRejectedValueOnce(new Error("Offline"));
+  await openPage(service);
+  expect(await screen.findByRole("button", { name: "Try again" })).toBeVisible();
+  await act(() => service.connect());
+  expect(await screen.findByLabelText("Name")).toHaveDisplayValue("Pip");
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
 
 test("loads the brain, saves Personality and Memory, and reads the changes from the service", async () => {
   const service = new FakeBottoService();
@@ -233,7 +248,7 @@ test("saves the pending name before Done closes, and keeps a failed edit for ret
   const service = new FakeBottoService();
   const closing = jest.fn(() => service.snapshot());
   service.failNext("renameBot", { code: "failed", message: "The host refused the name." });
-  await renderRouter({ bot: () => <BotPage service={service} onClose={closing} /> }, { initialUrl: "/bot" });
+  await openPage(service, closing);
 
   await fireEvent.changeText(await screen.findByLabelText("Name"), "Builder");
   await fireEvent.press(screen.getByRole("button", { name: "Done" }));

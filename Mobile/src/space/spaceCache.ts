@@ -1,5 +1,6 @@
 import { openDatabaseAsync } from "expo-sqlite";
 import type { SpaceHistory } from "./spaceHistory";
+import { workspaceDirectory } from "./workspaceDirectory";
 
 const maxMessages = 400;
 const maxPayloadCharacters = 2 * 1024 * 1024;
@@ -8,6 +9,7 @@ const databaseName = "space-history.db";
 
 interface SpaceCacheDatabase {
   execAsync(sql: string): Promise<void>;
+  withTransactionAsync(task: () => Promise<void>): Promise<void>;
   getFirstAsync<T>(sql: string, ...values: string[]): Promise<T | null>;
   runAsync(sql: string, ...values: string[]): Promise<unknown>;
 }
@@ -58,6 +60,8 @@ export function createSpaceCache(open: () => Promise<SpaceCacheDatabase>) {
     },
 
     save(scope: string, spaceId: string, history: SpaceHistory): Promise<void> {
+      // A retiring reader can flush its final working turn after Forget.
+      if (!workspaceDirectory.isActive(scope)) return Promise.resolve();
       return write((db) => db.runAsync(
         `INSERT INTO space_history (scope, space_id, history) VALUES (?, ?, ?)
          ON CONFLICT (scope, space_id) DO UPDATE SET history = excluded.history`,
@@ -65,9 +69,14 @@ export function createSpaceCache(open: () => Promise<SpaceCacheDatabase>) {
       ));
     },
 
-    /** Call after retiring this scope's screens and service when forgetting a pairing. */
-    forget(scope: string): Promise<void> {
-      return write((db) => db.runAsync("DELETE FROM space_history WHERE scope = ?", scope));
+    forget(scope: string, clearPairing: () => Promise<void>): Promise<void> {
+      // All writes share this queue. Roll back the deletion if Keychain removal is unconfirmed.
+      return write((db) => db.withTransactionAsync(async () => {
+        await db.runAsync("DELETE FROM space_history WHERE scope = ?", scope).catch(() => {
+          throw new Error("Couldn’t remove cached messages. Try again.");
+        });
+        await clearPairing();
+      }));
     },
   };
 }

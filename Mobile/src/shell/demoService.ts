@@ -1,8 +1,6 @@
 import { FakeBottoService, fakeSeeds } from "@botto/core/fake";
 import type { Space } from "@botto/core/contract";
 
-export const demoWorkspaceScope = "demo:pip";
-
 export function demoService() {
   const service = new FakeBottoService();
   if (process.env.EXPO_PUBLIC_BOTTO_INTERNAL_TOOLS !== "1") return service;
