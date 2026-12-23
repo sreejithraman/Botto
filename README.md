@@ -12,23 +12,15 @@ Use the **Main Space** to coordinate your work with Botto. Keep ongoing work
 in named **Spaces** with their own history and drafts. Send files and photos,
 answer approvals and questions, and preview the files Botto makes.
 
-## Install on Mac
+## Status
 
-Install the signed, notarized Botto Desktop beta (Apple Silicon, macOS 15+) via Homebrew:
-
-```sh
-brew install --cask sreejithraman/tap/botto@beta
-```
-
-Once stable releases are published, install the stable channel with
-`brew install --cask sreejithraman/tap/botto`. Botto Desktop checks for updates
-from GitHub Releases. You can switch beta updates on or off in
-**Botto → Settings**. Existing SwiftUI Mac installs can upgrade through Sparkle
-or Homebrew.
+Botto is paused and this repository is archived. The Mac betas are no longer
+available to download. Known open work is collected in
+[#271](https://github.com/sreejithraman/Botto/issues/271).
 
 ## Try it
 
-1. Open **Botto.app** after installing it via Homebrew. It starts its bundled
+1. Run Botto Desktop [from source](Desktop/README.md). It starts its bundled
    T3 engine. See [engine setup](docs/t3-engine-bundling.md) for custom
    executable paths.
 2. Name your bot and choose its face, then follow the provider setup guide if shown.
